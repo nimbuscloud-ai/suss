@@ -1374,7 +1374,7 @@ describe("a folder an extract would read nothing in", () => {
       ],
     };
 
-    expect(withReadableCode(report)).toBe(report);
+    expect(withReadableCode(report)).toEqual(report);
   });
 
   it("says so when the folder's own tsconfig lists no source", () => {

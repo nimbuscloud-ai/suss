@@ -5,14 +5,14 @@ description: The languages, project layouts and frameworks suss reads today, and
 
 # Compatibility
 
-`suss extract` reads a TypeScript or JavaScript project through its tsconfig. It sees the same files and the same module resolution your compiler does. Python and Ruby have separate adapters that follow different rules. Those rules are in [Read Python or Ruby](/guides/python-and-ruby).
+`suss extract` reads a TypeScript or JavaScript project through its tsconfig. It sees the same files and the same module resolution your compiler does, and the app's JavaScript when the tsconfig leaves that out. Python and Ruby have separate adapters that follow different rules. Those rules are in [Read Python or Ruby](/guides/python-and-ruby).
 
 ## Languages
 
 | | Supported |
 |---|---|
 | TypeScript | Yes |
-| JavaScript | Yes, with `allowJs` in your tsconfig |
+| JavaScript | Yes |
 | Python | Yes: `suss extract --lang python` |
 | Ruby | Yes: `suss extract --lang ruby` |
 | Anything else | No |
@@ -48,12 +48,11 @@ A Python or Ruby handler that AWS Lambda runs doesn't get a route binding, since
 |---|---|
 | ESM | Yes |
 | Loading a package with `require` | Yes, the same as an `import`. In a `.ts` file TypeScript gives `require` no types, so the Drizzle and Google Cloud Storage packs miss the calls they find by type. |
-| JavaScript files | Yes. A tsconfig has to set `allowJs` and include them. |
 | `moduleResolution: "node"`, `"node16"`, `"nodenext"` | Yes |
 | `moduleResolution: "bundler"` | Yes |
 | `paths` aliases (`~/*`, `@app/*`) | Yes |
 | A tsconfig that `extends` a base | Yes. A base in another package of the same workspace is found before the install links it. An `extends` that still doesn't resolve to a file is reported as `tsconfigPartlyRead`, since TypeScript then reads with its defaults. |
-| JavaScript in a project with a tsconfig | When the tsconfig includes it. suss [reports the JavaScript a tsconfig leaves out](/guides/fix-an-empty-run#javascript-left-out). Without a tsconfig, suss reads all of it. |
+| JavaScript in a project with a tsconfig | Yes, when the tsconfig includes it or it's [part of the app](/guides/fix-an-empty-run#which-javascript-counts). An `exclude` or a written `allowJs: false` leaves it out, and suss says so. |
 | Project references (`composite`) | Yes. A tsconfig that doesn't list any files takes its file list from the union of its references. |
 
 ## Type declarations

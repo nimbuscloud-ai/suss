@@ -52,34 +52,19 @@ export function readDirectoryNoting(
   refused: Map<string, unknown>,
 ): ts.ParseConfigHost["readDirectory"] {
   const { sys } = compiler();
-  const { matchFiles, getFileMatcherPatterns } =
-    compiler() as unknown as CompilerWalk;
+  const { matchFiles } = compiler() as unknown as CompilerWalk;
   return (root, extensions, excludes, includes, depth) => {
     const caseSensitive = sys.useCaseSensitiveFileNames;
     const startedIn = sys.getCurrentDirectory();
-    // TypeScript lists a folder that `exclude` gives by name, and leaves out
-    // everything in it.
-    const leavesOutAllOf = (folder: string): boolean => {
-      const { excludePattern } = getFileMatcherPatterns(
-        root,
-        excludes,
-        includes,
-        caseSensitive,
-        startedIn,
-      );
-      return (
-        excludePattern !== undefined &&
-        new RegExp(excludePattern, caseSensitive ? "" : "i").test(
-          `${folder.split(path.sep).join("/")}/anything`,
-        )
-      );
-    };
     const namesIn = (listed: string): Names => {
       try {
         return namesOf(listed);
       } catch (error) {
         const folder = path.resolve(listed);
-        if (!isGone(error) && !leavesOutAllOf(folder)) {
+        // TypeScript lists a folder that `exclude` gives by name, and leaves
+        // out everything in it.
+        const isExcluded = excludedBy(root, excludes);
+        if (!isGone(error) && !isExcluded(path.join(folder, "anything"))) {
           refused.set(folder, error);
         }
         return { files: [], directories: [] };
@@ -97,6 +82,29 @@ export function readDirectoryNoting(
       (file) => sys.realpath?.(file) ?? file,
     );
   };
+}
+
+/** Whether the `exclude` of a tsconfig in `folder` matches a file, given its absolute path. */
+export function excludedBy(
+  folder: string,
+  excludes: readonly string[] | undefined,
+): (file: string) => boolean {
+  const { sys } = compiler();
+  const { getFileMatcherPatterns } = compiler() as unknown as CompilerWalk;
+  const caseSensitive = sys.useCaseSensitiveFileNames;
+  const { excludePattern } = getFileMatcherPatterns(
+    folder,
+    excludes,
+    undefined,
+    caseSensitive,
+    sys.getCurrentDirectory(),
+  );
+  if (excludePattern === undefined) {
+    return () => false;
+  }
+
+  const pattern = new RegExp(excludePattern, caseSensitive ? "" : "i");
+  return (file) => pattern.test(file.split(path.sep).join("/"));
 }
 
 function namesOf(folder: string): Names {

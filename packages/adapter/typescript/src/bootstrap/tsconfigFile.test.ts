@@ -131,6 +131,7 @@ describe("the config files a tsconfig gets its options from", () => {
     });
 
     expect(readTsconfig(tsconfig).configFiles.sort()).toEqual([
+      at("app/package.json"),
       tsconfig,
       at("config/base.json"),
       at("config/web.json"),
@@ -147,6 +148,17 @@ describe("the config files a tsconfig gets its options from", () => {
       tsconfig,
       at("base.json"),
       at("strict.json"),
+      at("app/package.json"),
+    ]);
+  });
+
+  it("lists the package.json of the folder a run reads, there or not", () => {
+    const tsconfig = write("tsconfig.json", {});
+    write("shop/index.ts", "export const ready = true;\n");
+
+    expect(readTsconfig(tsconfig, at("shop")).configFiles).toEqual([
+      tsconfig,
+      at("shop/package.json"),
     ]);
   });
 
@@ -157,6 +169,7 @@ describe("the config files a tsconfig gets its options from", () => {
       tsconfig,
       at("packages/config/library.json"),
       at("packages/config/base.json"),
+      at("packages/widgets/package.json"),
     ]);
   });
 
@@ -173,6 +186,7 @@ describe("the config files a tsconfig gets its options from", () => {
       tsconfig,
       at("app/tsconfig.json"),
       at("app/base.json"),
+      at("package.json"),
     ]);
   });
 });

@@ -375,6 +375,7 @@ export {
   distinctUnreadParts,
   distinctUnreadSides,
   type JavaScriptLeftOut,
+  type JavaScriptRead,
   type PackConfigNeed,
   type PackPathMissing,
   type ServingFile,
@@ -393,11 +394,14 @@ export {
 } from "./unread/unreadRecord.js";
 export {
   describeJavaScriptLeftOut,
+  describeJavaScriptRead,
   describeMissingPath,
   describeSourceOutside,
   describeTsconfigProblem,
+  isJavaScriptReadLine,
   isLeftOutWorthSaying,
   isOutsideWorthSaying,
+  isPartOfTheApp,
   isUnreadShown,
   UNREAD_FINDING_WORDS,
   UNREAD_FORMATS,

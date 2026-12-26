@@ -1895,6 +1895,7 @@ export {
   projectFileStamp,
   runDigest,
 } from "./adapterStamp.js";
+export { isBuiltFile } from "./builtJavaScript.js";
 export { createCacheLayer, ownersWhereWritten } from "./cache.js";
 export { CACHE_BUDGET_ENV, DEFAULT_CACHE_BUDGET } from "./cacheEviction.js";
 export {
@@ -1948,6 +1949,7 @@ export {
 export { KeptParses } from "./keptParses.js";
 export { linkOutOnTheWayTo, obstacleOnTheWay } from "./linkedFolders.js";
 export { byOrigin, lastValueWins } from "./ops.js";
+export { type PackageEntry, packageEntriesOf } from "./packageEntries.js";
 export {
   describeMissingPath,
   describeTsconfigProblem,
@@ -1960,6 +1962,13 @@ export {
   packPathCheck,
   tsconfigCheck,
 } from "./packHealth.js";
+export {
+  filesOfOneProject,
+  isProjectSourcePath,
+  PROJECT_WALK_DEPTH,
+  sourceOfBundle,
+  TEST_DIRECTORIES,
+} from "./projectSourcePaths.js";
 export {
   firstLineOfError,
   type ManifestUnread,

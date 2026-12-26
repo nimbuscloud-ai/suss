@@ -124,6 +124,12 @@ const javascriptLeftOut = {
    * starts the app does.
    */
   entry: z.enum(["app", "bin"]).optional(),
+  /** How many of the files its `exclude` matches. Absent when it doesn't match any. */
+  excluded: z.number().optional(),
+  /** How many of the files a build tool wrote. Set only when package.json points to one of those, since the app itself may be missing then. */
+  built: z.number().optional(),
+  /** Set when the tsconfig has `allowJs: false` written in it. */
+  allowJs: z.literal(false).optional(),
   serves: ServingFileSchema.optional(),
 };
 
@@ -150,6 +156,14 @@ const SourceOutsideProjectsSchema = z.object(sourceOutsideProjects);
 export type ServingFile = z.infer<typeof ServingFileSchema>;
 export type JavaScriptLeftOut = z.infer<typeof JavaScriptLeftOutSchema>;
 export type SourceOutsideProjects = z.infer<typeof SourceOutsideProjectsSchema>;
+
+/** JavaScript a run reads although the tsconfig doesn't include it. No note records it, because nothing is missing. */
+export interface JavaScriptRead
+  extends Omit<JavaScriptLeftOut, "excluded" | "built" | "allowJs"> {
+  /** Files among it that a build tool wrote. The run doesn't add these, and `count` doesn't have them in it. */
+  builtFiles?: Pick<JavaScriptLeftOut, "count" | "example" | "entry">;
+}
+
 export type PackConfigNeed = z.infer<typeof PackConfigNeedSchema>;
 export type PackPathMissing = z.infer<typeof PackPathMissingSchema>;
 export type TsconfigProblem = z.infer<typeof TsconfigProblemSchema>;
