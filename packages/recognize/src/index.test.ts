@@ -1490,6 +1490,8 @@ describe("a rule that says which value it reads", () => {
         of: { at: 0 },
         by: ({ input }) => [
           ...(input.text() === null ? [] : ["text"]),
+          ...(input.name("nothing") === null ? [] : ["name"]),
+          ...(input.asArg() === null ? [] : ["asArg"]),
           ...(input.flag() === null ? [] : ["flag"]),
           ...(input.parts() === null ? [] : ["parts"]),
           ...input.holes().map(() => "hole"),
