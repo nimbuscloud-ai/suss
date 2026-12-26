@@ -1,0 +1,24 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "route", "path": "/factory" },
+      "instead": { "statuses": ["unread"] },
+      "bug": "respondsWith(418) returns the handler, which sends the status that respondsWith was given. suss says that it couldn't read the status."
+    },
+    {
+      "row": { "kind": "route", "path": "/deferred" },
+      "instead": { "statuses": ["unread"] },
+      "bug": "The handler sends 202 in a deferred call. suss says that it couldn't read the status."
+    },
+    {
+      "row": { "kind": "route", "path": "/handler" },
+      "instead": { "statuses": [200] },
+      "bug": "gin.WrapH() makes a Gin handler of a net/http one, which sends 204 with WriteHeader. The Gin pack looks for the calls that send through a Gin context, and gives 200 because it finds none."
+    },
+    {
+      "row": { "kind": "route", "path": "/manifest" },
+      "missing": true,
+      "bug": "StaticFile serves the path. suss knows that the app serves files there and lists no route for it."
+    }
+  ]
+}

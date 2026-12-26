@@ -117,6 +117,10 @@
       "types": "./dist/connect.d.ts",
       "import": "./dist/connect.js"
     },
+    "./chi": {
+      "types": "./dist/chi.d.ts",
+      "import": "./dist/chi.js"
+    },
     "./database-sql": {
       "types": "./dist/database-sql.d.ts",
       "import": "./dist/database-sql.js"
@@ -161,6 +165,10 @@
       "types": "./dist/gcs.d.ts",
       "import": "./dist/gcs.js"
     },
+    "./gin": {
+      "types": "./dist/gin.d.ts",
+      "import": "./dist/gin.js"
+    },
     "./go-http": {
       "types": "./dist/go-http.d.ts",
       "import": "./dist/go-http.js"
@@ -168,6 +176,10 @@
     "./go-net-http": {
       "types": "./dist/go-net-http.d.ts",
       "import": "./dist/go-net-http.js"
+    },
+    "./gorilla-mux": {
+      "types": "./dist/gorilla-mux.d.ts",
+      "import": "./dist/gorilla-mux.js"
     },
     "./graphql-ruby": {
       "types": "./dist/graphql-ruby.d.ts",
@@ -379,6 +391,7 @@
     "@suss/framework-bigquery-ruby": "*",
     "@suss/framework-bullmq": "*",
     "@suss/framework-celery": "*",
+    "@suss/framework-chi": "*",
     "@suss/framework-cloudflare-workers": "*",
     "@suss/framework-connect": "*",
     "@suss/framework-database-sql": "*",
@@ -388,7 +401,9 @@
     "@suss/framework-fastify": "*",
     "@suss/framework-flask-restx": "*",
     "@suss/framework-gcs": "*",
+    "@suss/framework-gin": "*",
     "@suss/framework-go-net-http": "*",
+    "@suss/framework-gorilla-mux": "*",
     "@suss/framework-graphql-ruby": "*",
     "@suss/framework-grpc-js": "*",
     "@suss/framework-grpc-ruby": "*",

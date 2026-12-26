@@ -21,6 +21,9 @@ export interface PackSample {
 
 const WITH_POSTGRES = { storageSystem: "postgresql" };
 
+const goModuleUsing = (requirement: string): string =>
+  `module example.com/orders\n\ngo 1.24\n\nrequire ${requirement}\n`;
+
 export const PACK_SAMPLES: Readonly<Record<string, PackSample>> = {
   "ts-rest": { folders: ["ts-rest", "ts-rest-client"] },
   "react-router": { folders: ["react-router"] },
@@ -286,6 +289,62 @@ export const PACK_SAMPLES: Readonly<Record<string, PackSample>> = {
     folders: ["go-orders"],
     beside: ["go-net-http"],
     options: WITH_POSTGRES,
+  },
+  gin: {
+    files: {
+      "go.mod": goModuleUsing("github.com/gin-gonic/gin v1.10.0"),
+      "main.go": [
+        "package main",
+        "",
+        'import "github.com/gin-gonic/gin"',
+        "",
+        "func main() {",
+        "\tr := gin.Default()",
+        '\tr.GET("/orders/:id", func(c *gin.Context) { c.JSON(200, gin.H{}) })',
+        "\tr.Run()",
+        "}",
+      ].join("\n"),
+    },
+  },
+  chi: {
+    files: {
+      "go.mod": goModuleUsing("github.com/go-chi/chi/v5 v5.1.0"),
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        '\t"net/http"',
+        "",
+        '\t"github.com/go-chi/chi/v5"',
+        ")",
+        "",
+        "func main() {",
+        "\tr := chi.NewRouter()",
+        '\tr.Get("/orders/{id}", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })',
+        '\thttp.ListenAndServe(":80", r)',
+        "}",
+      ].join("\n"),
+    },
+  },
+  "gorilla-mux": {
+    files: {
+      "go.mod": goModuleUsing("github.com/gorilla/mux v1.8.1"),
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        '\t"net/http"',
+        "",
+        '\t"github.com/gorilla/mux"',
+        ")",
+        "",
+        "func main() {",
+        "\tr := mux.NewRouter()",
+        '\tr.HandleFunc("/orders/{id}", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }).Methods("GET")',
+        '\thttp.ListenAndServe(":80", r)',
+        "}",
+      ].join("\n"),
+    },
   },
 };
 

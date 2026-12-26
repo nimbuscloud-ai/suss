@@ -30,7 +30,7 @@ What each language has a pack for:
 
 | | TypeScript and JavaScript | Python | Ruby | Go |
 |---|---|---|---|---|
-| Routes | Express, Fastify, Hono, NestJS, Next.js, ts-rest, AWS Lambda behind API Gateway | FastAPI, flask-restx | Rails | net/http |
+| Routes | Express, Fastify, Hono, NestJS, Next.js, ts-rest, AWS Lambda behind API Gateway | FastAPI, flask-restx | Rails | net/http, Gin, chi, gorilla/mux |
 | Handlers a deployment lists | AWS Lambda, Cloudflare Workers | AWS Lambda | AWS Lambda | |
 | GraphQL | Apollo Server, NestJS GraphQL, Apollo Client | | graphql-ruby | |
 | Outbound HTTP | fetch, axios, openapi-fetch, clients hey-api generates, ts-rest | requests, httpx, aiohttp | Faraday, Net::HTTP | net/http |
@@ -67,7 +67,7 @@ One run reads every module under the folder. The summaries cover each route, eac
 | `suss infer stub` | It can't draft a stub for a Go project yet. |
 | `modules` in `suss.json` | suss doesn't use the list for Go, and the run prints a line about it. |
 | Several modules under a folder without a `go.mod` or a `go.work` | `suss init` reads each module separately, and calls between them aren't followed. To follow them, run `suss extract --lang go` with `--dir` set to the folder above them. |
-| Gin, chi, Echo, Fiber, gorilla/mux, GORM and sqlx | suss doesn't have a pack for these yet. `suss init` lists the ones your `go.mod` requires. |
+| Echo, Fiber, GORM and sqlx | suss doesn't have a pack for these yet. `suss init` lists the ones your `go.mod` requires. |
 
 ## Modules and resolution
 
