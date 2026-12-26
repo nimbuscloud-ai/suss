@@ -28,6 +28,7 @@ import { writesUndefined } from "../walk/undefinedValue.js";
 import { climbSyntax, peelSyntax, peelValue } from "../walk/unwrap.js";
 import { leavesArgumentsAlone } from "./argumentsLeftAlone.js";
 import { declaredValueOf, fieldsSpreadMaySet } from "./declaredType.js";
+import { failsAt } from "./failing.js";
 import { javascriptTruthiness } from "./truthiness.js";
 
 import type {
@@ -37,6 +38,7 @@ import type {
   Expression,
   Field,
   FunctionShape,
+  Handler,
   Lowering,
   Origin,
   Parameter,
@@ -53,6 +55,7 @@ import type {
   ObjectBindingPattern,
   ParameterDeclaration,
   SwitchStatement,
+  TryStatement,
 } from "ts-morph";
 import type { ResolutionStore } from "../facts/store.js";
 
@@ -156,6 +159,7 @@ export function typescriptLowering(options: LoweringOptions): Lowering<Node> {
       }
       return mutated.has(name);
     },
+    failsAt,
     leavesArgumentsAlone: (node) =>
       leavesArgumentsAlone(peelValue(node), resolution),
     fieldsSpreadMaySet,
@@ -623,7 +627,7 @@ export function statementOf(node: Node): Statement<Node> {
   if (Node.isReturnStatement(node)) {
     return { kind: "return", value: node.getExpression() ?? null };
   }
-  if (Node.isThrowStatement(node) && !caughtInSameFunction(node)) {
+  if (Node.isThrowStatement(node)) {
     return { kind: "throw" };
   }
   if (Node.isBlock(node)) {
@@ -633,19 +637,40 @@ export function statementOf(node: Node): Statement<Node> {
     return {
       kind: "try",
       steps: node.getTryBlock().getStatements(),
+      handlers: handlersOf(node),
+      otherwise: [],
       cleanup: node.getFinallyBlock()?.getStatements() ?? [],
+    };
+  }
+  // The name a `catch` gives its error, as the first step of its handler.
+  if (Node.isVariableDeclaration(node)) {
+    return {
+      kind: "declare",
+      bindings: declarationsOf(node.getNameNode(), null),
     };
   }
   return { kind: "opaque" };
 }
 
-/**
- * Whether a `try` with a `catch` in the same function surrounds the
- * statement. A `try` lowers to its body and its `finally`, and leaves
- * the `catch` out, so a throw inside one stays opaque and the statements
- * after the `try` still run.
- */
-function caughtInSameFunction(node: Node): boolean {
+function handlersOf(node: TryStatement): Handler<Node>[] {
+  const clause = node.getCatchClause();
+  if (clause === undefined) {
+    return [];
+  }
+  const caught = clause.getVariableDeclaration();
+  return [
+    {
+      takes: { kind: "every" },
+      steps: [
+        ...(caught === undefined ? [] : [caught]),
+        ...clause.getBlock().getStatements(),
+      ],
+    },
+  ];
+}
+
+/** Whether a `try` with a `catch` in the same function surrounds the statement. */
+export function caughtInSameFunction(node: Node): boolean {
   return catchesAround(node, isRoot).length > 0;
 }
 

@@ -16,6 +16,7 @@ import {
 } from "@suss/values";
 
 import { bodyStatements, children, field } from "../ast.js";
+import { rescueTakes } from "../caughtBy.js";
 import {
   collectFileConstants,
   emitConstantBindings,
@@ -81,6 +82,19 @@ async function literal(source: string): Promise<string | null> {
   return literalOf(await subjectOf(source));
 }
 
+function literalsIn(value: Value): string[] {
+  return [...(literalsOf(value, 9) ?? [])].sort();
+}
+
+/** Where a `rescue` or an `ensure` can be written, by what goes around the lines. */
+const BODIES_WITH_CLAUSES: [string, (lines: string[]) => string[]][] = [
+  [
+    "a begin's",
+    (lines) => ["  begin", ...lines.map((line) => `  ${line}`), "  end"],
+  ],
+  ["a method's own", (lines) => lines],
+];
+
 async function route(source: string): Promise<string | undefined> {
   return pathOf(await subjectOf(source));
 }
@@ -120,7 +134,9 @@ async function projectValues(files: Record<string, string>) {
   for (const { file, root } of parsed) {
     emitRequireFacts(db, file, root, known);
   }
-  bindEvaluator(db, { files: parsed, definitions });
+  bindEvaluator(db, { files: parsed, definitions }, [], (raise, classes) =>
+    rescueTakes(raise, classes, db),
+  );
   const subject = (name: string): Value => {
     const entry = parsed.find((candidate) => candidate.file.endsWith(name));
     if (entry === undefined) {
@@ -990,17 +1006,7 @@ describe("branches and choices", () => {
     ).toBe("/after");
   });
 
-  describe.each([
-    [
-      "a begin's",
-      (lines: string[]) => [
-        "  begin",
-        ...lines.map((line) => `  ${line}`),
-        "  end",
-      ],
-    ],
-    ["a method's own", (lines: string[]) => lines],
-  ])("%s ensure", (_, around) => {
+  describe.each(BODIES_WITH_CLAUSES)("%s ensure", (_, around) => {
     it.each([
       ["returns", ['return "a"'], ['return "b"'], ["b"]],
       ["ends on a value", ['"a"'], ['"b"'], ["a"]],
@@ -1030,6 +1036,185 @@ describe("branches and choices", () => {
         expect(literalsOf(value, 9)).toEqual(given);
       },
     );
+  });
+
+  describe.each(BODIES_WITH_CLAUSES)("%s rescue", (_, around) => {
+    it.each([
+      ["a call", ["load(1)", '"a"'], ["rescue KeyError", '  "b"'], ["a", "b"]],
+      [
+        "a call without arguments",
+        ["load", '"a"'],
+        ["rescue", '  "b"'],
+        ["a", "b"],
+      ],
+      ["nothing that may fail", ['"a"'], ["rescue", '  "b"'], ["a"]],
+      [
+        "a call, with an else",
+        ["load(1)"],
+        ["rescue KeyError => e", '  return "b"', "else", '  "a"'],
+        ["a", "b"],
+      ],
+      [
+        "a call, and gives each clause's value",
+        ["load(1)", '"a"'],
+        ["rescue KeyError", '  "b"', "rescue IOError, TypeError", '  "c"'],
+        ["a", "b", "c"],
+      ],
+      [
+        "the raise of its class",
+        ['raise KeyError, "off"'],
+        [
+          "rescue TypeError",
+          '  "a"',
+          "rescue IndexError",
+          '  "b"',
+          "rescue",
+          '  "c"',
+        ],
+        ["b"],
+      ],
+      [
+        "no raise of another class",
+        ["raise KeyError if flag", '"a"'],
+        ["rescue TypeError", '  "b"'],
+        ["a"],
+      ],
+      [
+        "no raise that isn't a StandardError",
+        ["raise NotImplementedError if flag", '"a"'],
+        ["rescue", '  "b"'],
+        ["a"],
+      ],
+      [
+        "a call, and raises again",
+        ["load(1)", '"a"'],
+        ["rescue KeyError", "  raise"],
+        ["a"],
+      ],
+      [
+        "a call, and retries before it gives up",
+        ["load(1)", '"a"'],
+        ["rescue KeyError", "  if flag", "    retry", "  end", '  "b"'],
+        ["a", "b"],
+      ],
+    ])("runs after %s", async (_label, steps, clauses, given) => {
+      const { subject } = await projectValues({
+        "app.rb": [
+          "def pick(flag)",
+          ...around([...steps.map((line) => `    ${line}`), ...clauses]),
+          "end",
+          "subject = pick(x)",
+        ].join("\n"),
+      });
+      expect(literalsIn(subject("app.rb"))).toEqual(given);
+    });
+  });
+
+  it.each([
+    ["a rescue", ["load(1)", '"a"', "rescue KeyError", '"b"'], ["a", "b"]],
+    ["an ensure", ['return "a"', "ensure", 'return "b"'], ["b"]],
+    ["an early return", ['return "a" if flag', '"b"'], ["a", "b"]],
+  ])(
+    "reads a method with %s that's called by its bare name",
+    async (_form, lines, given) => {
+      const value = await subjectOf(
+        ["def pick", ...lines, "end", "subject = pick"].join("\n"),
+      );
+      expect(literalsIn(value)).toEqual(given);
+    },
+  );
+
+  it.each([
+    ['def pick = "a"', "pick"],
+    ['def pick = "a"', "pick()"],
+    ["def pick(code) = code", 'pick("a")'],
+  ])("reads `%s`, called as `%s`", async (method, call) => {
+    const value = await subjectOf(`${method}\nsubject = ${call}`);
+    expect(literalsIn(value)).toEqual(["a"]);
+  });
+
+  describe.each(["pick", "pick()"])(
+    "what a method keeps, read by `%s`",
+    (call) => {
+      const kept = async (...lines: string[]) => {
+        const { parsed, db } = await projectValues({
+          "order.rb": `
+class Order
+  def show
+    subject = ${call}
+    subject
+  end
+
+  def other
+    "a"
+  end
+
+  def codes
+    @kept ||= { ok: "a" }
+  end
+
+  def pick
+    ${lines.join("\n    ")}
+  end
+end
+`,
+        });
+        const [order] = parsed;
+        const line = order && nodeWithText(order.root, `subject = ${call}`);
+        const read = line ? field(line, "right") : null;
+        return read === null ? null : literalsIn(evaluatedValue(read, db));
+      };
+
+      it("is what its last line assigns when nothing is there", async () => {
+        expect(await kept('@code ||= "a"')).toEqual(["a"]);
+        expect(await kept("@code ||= other")).toEqual(["a"]);
+        expect(await kept("return @code if @code", '@code = "a"')).toEqual([
+          "a",
+        ]);
+      });
+
+      it("has every entry of a hash its last line assigns", async () => {
+        expect(await kept('@codes ||= { ok: "a" }', "@codes[:ok]")).toEqual([
+          "a",
+        ]);
+        expect(await kept("codes[:ok]")).toEqual(["a"]);
+      });
+    },
+  );
+
+  it.each([
+    ["a name", ['code = "a"'], ["a"]],
+    ["an instance variable", ['@code = "a"'], ["a"]],
+    ["an attribute", ['self.code = "a"'], ["a"]],
+    ["a name after +=", ['code = "a"', 'code += "b"'], ["ab"]],
+    ["a string after <<", ['code = "a"', 'code << "b"'], ["ab"]],
+    [
+      "one arm of an if",
+      ["if flag", '  @code = "a"', "else", '  "b"', "end"],
+      ["a", "b"],
+    ],
+  ])("gives what the last line assigns to %s", async (_form, lines, given) => {
+    const value = await subjectOf(
+      ["def pick", ...lines, "end", "subject = pick()"].join("\n"),
+    );
+    expect(literalsIn(value)).toEqual(given);
+  });
+
+  it.each([
+    ["@code ||= read(1)", "a value read once"],
+    ["first, second = read(1)", "several names"],
+    ["read(1) { |row| row }", "a call with a block"],
+    ["rows.first << read(1)", "what a << gives"],
+    ["def other; end", "a method it defines"],
+    ["# A subclass defines this", "a method with nothing in it"],
+  ])("doesn't know what `%s` gives (%s)", async (line) => {
+    for (const call of ["pick", "pick()"]) {
+      const value = await subjectOf(
+        ["def pick", `  ${line}`, "end", `subject = "/#{${call}}"`].join("\n"),
+      );
+      expect(pathOf(value)).not.toContain("undefined");
+      expect(literalOf(value)).toBeNull();
+    }
   });
 
   it("reads a name in a method's own ensure as each return left it", async () => {
@@ -2073,6 +2258,35 @@ describe("what a parameter takes when a caller passes nothing", () => {
       body: { type: "literal", value: null },
       retries: { type: "literal", value: 3 },
       at: { type: "unresolved", sourceText: "Time.now" },
+    });
+  });
+
+  it("quotes a default that only falls back to a literal, written there or in a method", async () => {
+    const { parsed, db } = await projectValues({
+      "portal.rb": [
+        "class Portal",
+        "  def title(locale = default_locale, format = usual_format, theme = ENV['THEME'] || 'light')",
+        "  end",
+        "",
+        "  def default_locale",
+        "    config_value('locale').presence || 'en'",
+        "  end",
+        "",
+        "  def usual_format",
+        "    'html'",
+        "  end",
+        "end",
+      ].join("\n"),
+    });
+    const root = (parsed[0] as EvaluatedFile).root;
+    const title = [...methodDefinitionsIn("portal.rb", root).values()].find(
+      (one) => field(one, "name")?.text === "title",
+    ) as RbNode;
+
+    expect(Object.fromEntries(parameterDefaults(title, db))).toEqual({
+      locale: { type: "unresolved", sourceText: "default_locale" },
+      format: { type: "literal", value: "html" },
+      theme: { type: "unresolved", sourceText: "ENV['THEME'] || 'light'" },
     });
   });
 });

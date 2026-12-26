@@ -22,17 +22,25 @@ import {
 } from "../ast.js";
 import { BUILTINS_LEAVING_ARGUMENTS_ALONE } from "../facts/languageWords.js";
 import { parameterShapes } from "../facts/values.js";
-import { exceptsAround } from "../handlers.js";
+import {
+  bodyOf,
+  exceptClausesOf,
+  exceptParts,
+  exceptsAround,
+} from "../handlers.js";
 import { takesReceiver, writtenReceiver } from "../receivers.js";
 import { ENVIRONMENT } from "../stdlib/environment.js";
 import { declaredValueOf } from "./declaredType.js";
+import { failsAt } from "./failing.js";
 import { pythonTruthiness } from "./truthiness.js";
 
 import type {
+  Catching,
   Element,
   Expression,
   Field,
   FunctionShape,
+  Handler,
   Lowering,
   Origin,
   RewrittenParameter,
@@ -57,6 +65,8 @@ export interface EvaluationContext {
   callable(call: PyNode): PyNode | null;
   /** Whether a call the engine can't follow only reads what it is given, as `Lowering.leavesArgumentsAlone` asks. */
   leavesArgumentsAlone?(call: PyNode): boolean;
+  /** Whether an `except` for these classes takes what `raise` raises, as `Lowering.catches` asks. */
+  catches?(raise: PyNode | null, classes: readonly PyNode[]): Catching;
 }
 
 export interface LoweringOptions {
@@ -204,6 +214,8 @@ export function pythonLowering(options: LoweringOptions): Lowering<PyNode> {
         context?.leavesArgumentsAlone?.(peeled) === true
       );
     },
+    failsAt,
+    catches: (raise, classes) => context?.catches?.(raise, classes) ?? "maybe",
     freeNamesOf,
     holeNameOf: (node) =>
       environmentVariableOf(peelValue(node), originOf) ?? placeholderName(node),
@@ -516,22 +528,45 @@ const STATEMENT_TYPES: Record<string, (node: PyNode) => Statement<PyNode>> = {
     kind: "return",
     value: children(node)[0] ?? null,
   }),
-  raise_statement: (node) =>
-    caughtInSameFunction(node) ? OPAQUE : { kind: "throw" },
+  raise_statement: () => ({ kind: "throw" }),
   try_statement: (node) => ({
     kind: "try",
     steps: blockStatements(field(node, "body")),
-    cleanup: children(node).flatMap((clause) =>
-      clause.type === "finally_clause"
-        ? blockStatements(children(clause)[0] ?? null)
-        : [],
-    ),
+    handlers: exceptClausesOf(node).map(handlerOf),
+    otherwise: clausesOf(node, "else_clause"),
+    cleanup: clausesOf(node, "finally_clause"),
+  }),
+  // The name an `except` gives its error, as the first step of its handler.
+  as_pattern_target: (node) => ({
+    kind: "declare",
+    bindings: [{ name: node.text, value: null }],
   }),
   with_statement: (node) => ({
     kind: "block",
     body: blockStatements(field(node, "body")),
   }),
 };
+
+/** The statements of a `try`'s own `else` or `finally`. */
+function clausesOf(node: PyNode, type: string): PyNode[] {
+  return children(node).flatMap((clause) =>
+    clause.type === type ? blockStatements(bodyOf(clause)) : [],
+  );
+}
+
+function handlerOf(clause: PyNode): Handler<PyNode> {
+  const { listed, target } = exceptParts(clause);
+  return {
+    takes:
+      listed.length === 0
+        ? { kind: "every" }
+        : { kind: "classes", classes: listed },
+    steps: [
+      ...(target === null ? [] : [target]),
+      ...blockStatements(bodyOf(clause)),
+    ],
+  };
+}
 
 function statementOf(node: PyNode): Statement<PyNode> {
   const lower = STATEMENT_TYPES[node.type];
@@ -624,13 +659,8 @@ export function isRoot(node: PyNode): boolean {
   return ROOT_TYPES.has(node.type);
 }
 
-/**
- * Whether a `try` with an `except` in the same function surrounds the
- * statement. A `try` lowers to its body and its `finally`, and leaves
- * the handlers out, so a raise inside one stays opaque and the
- * statements after the `try` still run.
- */
-function caughtInSameFunction(node: PyNode): boolean {
+/** Whether a `try` with an `except` in the same function surrounds the statement. */
+export function caughtInSameFunction(node: PyNode): boolean {
   return exceptsAround(node, isRoot).length > 0;
 }
 

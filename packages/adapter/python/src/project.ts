@@ -84,6 +84,7 @@ import { discoverUnits } from "./discovery.js";
 import { bindEnvFacts, envFactsIn, settleNamedParameters } from "./envReads.js";
 import {
   bindExceptions,
+  exceptTakes,
   handledByLibraries,
   statusCallsOf,
 } from "./exceptionClasses.js";
@@ -388,6 +389,7 @@ export function factsForFile(options: FileFactsOptions): Database {
     },
     leftAloneBy(options.packs),
     constantsOf(options.packs),
+    (raise, classes) => exceptTakes(raise, classes, db),
   );
   bindEnvFacts(db, [envFactsIn(options.file, options.root, options.module)]);
   bindExceptions(db, options.packs);
@@ -685,6 +687,7 @@ async function runPython(
       { files: bound, definitions },
       leftAloneBy(options.packs),
       constantsOf(options.packs),
+      (raise, classes) => exceptTakes(raise, classes, db),
     );
     bindEnvFacts(db, envFacts);
     bindExceptions(db, options.packs);

@@ -17,6 +17,7 @@ import {
   expr,
   fieldsInOrder,
   fn,
+  handler,
   lit,
   loop,
   member,
@@ -50,7 +51,7 @@ import {
   type Value,
 } from "./value.js";
 
-import type { Lowering, Parameter } from "./language.js";
+import type { Handler, Lowering, Parameter } from "./language.js";
 import type { ReadCounter } from "./reads.js";
 
 /** A name a destructured parameter binds out of the argument at `position`. */
@@ -365,6 +366,24 @@ describe("Evaluator", () => {
       module([helper, expr(target)]);
       expect(evaluate(target)).toEqual(hole("value"));
     });
+
+    it("gives what an assignment assigns when that's the function's result", () => {
+      const given = (operator: string | null, isResult: boolean) => {
+        const helper = fn(
+          [],
+          [
+            assign(name("code"), lit("a")),
+            assign(name("code"), lit("b"), operator, isResult),
+          ],
+        );
+        const target = call(null, "helper", [], { calls: helper });
+        module([helper, expr(target)]);
+        return evaluate(target);
+      };
+      expect(literalOf(given(null, true))).toBe("b");
+      expect(literalOf(given("+", true))).toBe("ab");
+      expect(given(null, false)).toEqual(constant(undefined));
+    });
   });
 
   describe("a try whose cleanup may leave", () => {
@@ -518,6 +537,235 @@ describe("Evaluator", () => {
       );
       module([helper, expr(target)]);
       expect(literalOf(evaluate(target))).toBe("PUT");
+    });
+
+    it("reads a name in the cleanup as it was before each call that may fail", () => {
+      expect(
+        given(
+          declare({ code: lit("a") }),
+          attempt(
+            [
+              expr(call(null, "load", [])),
+              assign(name("code"), lit("b")),
+              expr(call(null, "save", [])),
+              assign(name("code"), lit("c")),
+            ],
+            [ret(name("code"))],
+          ),
+        ),
+      ).toEqual(["a", "b", "c"]);
+    });
+  });
+
+  describe("a try with handlers", () => {
+    const load = () => expr(call(null, "load", []));
+    /** What a call to a function with these statements gives, as each text it may be. */
+    const given = (...statements: TestNode[]): readonly string[] => {
+      const helper = fn(["flag"], statements);
+      const target = call(null, "helper", [name("input")], { calls: helper });
+      module([helper, expr(target)]);
+      return literalsOf(evaluate(target), 9) ?? [];
+    };
+    const caught = (
+      steps: TestNode[],
+      handlers: Handler<TestNode>[],
+      otherwise: TestNode[] = [],
+      cleanup: TestNode[] = [],
+    ) => attempt(steps, cleanup, { handlers, otherwise });
+
+    it("keeps what a handler gives when something in the steps may fail", () => {
+      const a = [load(), ret(lit("a"))];
+      expect(given(caught(a, [handler([ret(lit("b"))])]))).toEqual(["a", "b"]);
+      expect(given(caught(a, [handler([throws()])]), ret(lit("c")))).toEqual([
+        "a",
+      ]);
+      expect(given(caught(a, [handler([])]), ret(lit("c")))).toEqual([
+        "a",
+        "c",
+      ]);
+    });
+
+    it("leaves out a handler nothing in the steps can start", () => {
+      expect(
+        given(caught([ret(lit("a"))], [handler([ret(lit("b"))])])),
+      ).toEqual(["a"]);
+      expect(
+        given(
+          caught([ret(lit("a"))], [handler([ret(lit("b"))])]),
+          ret(lit("c")),
+        ),
+      ).toEqual(["a"]);
+    });
+
+    it("counts a read of a member only when the steps have no call", () => {
+      const read = () => expr(member(name("flag"), "id"));
+      const inHandler = [handler([ret(name("code"))])];
+      const start = declare({ code: lit("a") });
+      expect(given(start, caught([read(), ret(lit("z"))], inHandler))).toEqual([
+        "a",
+        "z",
+      ]);
+      expect(
+        given(
+          start,
+          caught(
+            [read(), assign(name("code"), lit("b")), load(), ret(lit("z"))],
+            inHandler,
+          ),
+        ),
+      ).toEqual(["b", "z"]);
+    });
+
+    it("starts a handler from what the names were before each call and throw", () => {
+      expect(
+        given(
+          declare({ code: lit("a") }),
+          caught(
+            [
+              load(),
+              assign(name("code"), lit("b")),
+              branch(name("flag"), [throws()], []),
+              assign(name("code"), lit("c")),
+            ],
+            [handler([assign(name("code"), name("code"))])],
+          ),
+          ret(name("code")),
+        ),
+      ).toEqual(["a", "b", "c"]);
+    });
+
+    it("runs only the handler that takes a class", () => {
+      const handlers = [
+        handler([ret(lit("b"))], "Missing"),
+        handler([ret(lit("c"))], "Taken", "Busy"),
+        handler([ret(lit("d"))]),
+      ];
+      expect(given(caught([throws("Missing")], handlers))).toEqual(["b"]);
+      expect(given(caught([throws("Busy")], handlers))).toEqual(["c"]);
+      expect(given(caught([throws("Other")], handlers))).toEqual(["d"]);
+      expect(given(caught([throws()], handlers))).toEqual(["b", "c", "d"]);
+    });
+
+    it("goes on to the try around it when no handler surely takes the error", () => {
+      const outer = (inner: TestNode) =>
+        given(caught([inner], [handler([ret(lit("d"))])]), ret(lit("e")));
+      const missing = handler([ret(lit("b"))], "Missing");
+      expect(outer(caught([throws("Missing")], [missing]))).toEqual(["b"]);
+      expect(outer(caught([throws("Other")], [missing]))).toEqual(["d"]);
+      expect(outer(caught([load()], [missing]))).toEqual(["b", "d", "e"]);
+      expect(outer(caught([throws()], [handler([throws()])]))).toEqual(["d"]);
+    });
+
+    it("runs `otherwise` after steps that got to their end, outside the handlers", () => {
+      const inHandler = [handler([ret(lit("b"))])];
+      expect(given(caught([], inHandler, [ret(lit("c"))]))).toEqual(["c"]);
+      expect(given(caught([load()], inHandler, [ret(lit("c"))]))).toEqual([
+        "b",
+        "c",
+      ]);
+      expect(given(caught([], inHandler, [load(), ret(lit("c"))]))).toEqual([
+        "c",
+      ]);
+      expect(
+        given(caught([ret(lit("a"))], inHandler, [ret(lit("c"))])),
+      ).toEqual(["a"]);
+    });
+
+    it("runs the cleanup after a handler, and passes on what no handler took", () => {
+      const codeInCleanup = (handlers: Handler<TestNode>[]) =>
+        given(
+          declare({ code: lit("a") }),
+          caught(
+            [load(), assign(name("code"), lit("b"))],
+            handlers,
+            [],
+            [ret(name("code"))],
+          ),
+        );
+      const setsCode = handler([assign(name("code"), lit("c"))]);
+      const setsCodeForOne = handler(
+        [assign(name("code"), lit("c"))],
+        "Missing",
+      );
+      expect(codeInCleanup([setsCode])).toEqual(["b", "c"]);
+      expect(codeInCleanup([setsCodeForOne])).toEqual(["a", "b", "c"]);
+
+      const inner = attempt([load()], [assign(name("code"), lit("b"))]);
+      expect(
+        given(
+          declare({ code: lit("a") }),
+          caught([inner, ret(lit("z"))], [handler([ret(name("code"))])]),
+        ),
+      ).toEqual(["b", "z"]);
+    });
+
+    it("keeps the value a name has on the paths that got to it", () => {
+      expect(
+        given(
+          caught(
+            [load(), declare({ code: lit("a") }), load()],
+            [handler([load()])],
+          ),
+          ret(name("code")),
+        ),
+      ).toEqual(["a"]);
+    });
+
+    it("doesn't settle on the first value a loop leaves for the handler", () => {
+      const target = name("code");
+      module([
+        declare({ code: lit("a") }),
+        caught(
+          [loop([load(), assign(name("code"), lit("b"))])],
+          [handler([expr(target)])],
+        ),
+      ]);
+      expect(literalOf(evaluate(target))).toBeNull();
+    });
+
+    it("reads a name inside each part of the try", () => {
+      const inStep = name("code");
+      const inHandler = name("code");
+      const inQuietHandler = name("code");
+      const inOtherwise = name("code");
+      const inCleanup = name("code");
+      module([
+        fn(
+          [],
+          [
+            declare({ code: lit("a") }),
+            caught(
+              [load(), assign(name("code"), lit("b")), expr(inStep)],
+              [handler([expr(inHandler), assign(name("code"), lit("c"))])],
+              [expr(inOtherwise), assign(name("code"), lit("d"))],
+              [expr(inCleanup)],
+            ),
+            caught(
+              [assign(name("code"), lit("e"))],
+              [handler([expr(inQuietHandler)])],
+            ),
+          ],
+        ),
+      ]);
+      expect(literalOf(evaluate(inStep))).toBe("b");
+      expect(literalOf(evaluate(inHandler))).toBe("a");
+      expect(literalOf(evaluate(inOtherwise))).toBe("b");
+      expect(literalsOf(evaluate(inCleanup), 9)).toEqual(["c", "d"]);
+      expect(literalsOf(evaluate(inQuietHandler), 9)).toEqual(["c", "d"]);
+    });
+
+    it("doesn't mix the names of a called function into the handler", () => {
+      const inner = fn([], [declare({ code: lit("x") }), load(), throws()]);
+      const calling = call(null, "inner", [], { calls: inner });
+      expect(
+        given(
+          declare({ code: lit("a") }),
+          caught(
+            [expr(calling), ret(lit("z"))],
+            [handler([ret(name("code"))])],
+          ),
+        ),
+      ).toEqual(["a", "z"]);
     });
   });
 

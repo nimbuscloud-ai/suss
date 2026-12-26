@@ -7,6 +7,8 @@
  * nothing bound.
  */
 
+import { listsOfTry } from "@suss/values";
+
 import { BLANK, enclosingFunction, FUNCTION_TYPES } from "../facts/names.js";
 import { statementsOf } from "../paths/syntax.js";
 import { bindingNameOf } from "./bindings.js";
@@ -67,7 +69,7 @@ const INNER: Record<
   // The last arm first: a clause that falls through lists the next
   // clause's statements too, and a node there is reached through its own.
   branch: (shape) => (shape.kind === "branch" ? [...shape.arms].reverse() : []),
-  try: (shape) => (shape.kind === "try" ? [shape.steps, shape.cleanup] : []),
+  try: (shape) => (shape.kind === "try" ? listsOfTry(shape) : []),
   declare: () => [],
   assign: () => [],
   expression: () => [],

@@ -20,6 +20,8 @@ interface Lowering<N> {
   holeNameOf(node: N): string;
   declaredValueOf?(node: N): Value | null;
   followsWrites?(root: N, name: string): boolean;
+  failsAt?(stmt: N): Failing | null;
+  catches?(thrown: N | null, classes: readonly N[]): Catching;
   escapingNames?(stmt: N): readonly string[];
   leavesArgumentsAlone?(call: N): boolean;
   fieldsSpreadMaySet?(spread: N): ReadonlySet<string> | null;
@@ -201,12 +203,18 @@ hole, such as `+`.
 
 ## Running a try
 
-A return or a throw ends the steps of a try, and the cleanup runs from
-every place they were left, with the values the names have there. A
-return, a throw or a jump in the cleanup replaces what the steps
-returned. When the cleanup only does so on some paths, both values stay.
-A throw that nothing in the same function catches gives the function no
-value.
+A handler starts from every place in the steps that may fail: a throw it
+may take, or a statement with a call in it. Nothing says which calls
+fail, so the values of the steps and of each handler all stay. A read of
+a field counts when the steps have no call. The lowering says which
+statements may fail with `failsAt`, and with `catches` whether a handler
+for a class takes an error. A throw that no handler takes gives the
+function no value.
+
+The cleanup runs from every place the steps and the handlers were left,
+with the values the names have there. A return, a throw or a jump in it
+replaces what they returned. When the cleanup only does so on some
+paths, both values stay.
 
 ## Taking one arm of a branch
 

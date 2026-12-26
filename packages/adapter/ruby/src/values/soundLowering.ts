@@ -17,11 +17,17 @@ import {
   children,
   field,
   hashKeySymbolName,
+  isRaiseCall,
   METHOD_TYPES,
   symbolValue,
 } from "../ast.js";
 import { RESCUING_BODIES } from "../handlers.js";
-import { isRoot, isTailExpression, rubyLowering } from "./lowering.js";
+import {
+  isRoot,
+  isTailExpression,
+  rescuedInSameFunction,
+  rubyLowering,
+} from "./lowering.js";
 import { rubySoundRows } from "./rows.js";
 
 import type { Lowering, Statement } from "@suss/values";
@@ -116,6 +122,10 @@ function soundStatementOf(node: RbNode): Statement<RbNode> | null {
   if (NO_OP_TYPES.has(node.type)) {
     return NO_OP;
   }
+  // The `rescue` it lands in may read what the steps before it changed.
+  if (isRaiseCall(node) && rescuedInSameFunction(node)) {
+    return OPAQUE;
+  }
   // A `return` in an `ensure` replaces whatever the body returned.
   if (
     RESCUING_BODIES.has(node.type) &&
@@ -157,7 +167,7 @@ function callsExactly(
   target: RbNode,
   definitionsNamed: (name: string) => number,
 ): boolean {
-  const method = field(call, "method");
+  const method = call.type === "identifier" ? call : field(call, "method");
   const receiver = field(call, "receiver");
   if (
     method === null ||

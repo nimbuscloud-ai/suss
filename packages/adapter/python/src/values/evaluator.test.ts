@@ -16,6 +16,7 @@ import {
 } from "@suss/values";
 
 import { children, field, isFunction } from "../ast.js";
+import { exceptTakes } from "../exceptionClasses.js";
 import { emitValueFacts, nodeId } from "../facts/values.js";
 import { emitModuleImportFacts } from "../facts.js";
 import { findPythonFiles } from "../index.js";
@@ -66,6 +67,10 @@ async function literal(source: string): Promise<string | null> {
   return literalOf(await subjectOf(source));
 }
 
+function literalsIn(value: Value): string[] {
+  return [...(literalsOf(value, 9) ?? [])].sort();
+}
+
 async function route(source: string): Promise<string | undefined> {
   return pathOf(await subjectOf(source));
 }
@@ -100,7 +105,13 @@ async function projectValues(files: Record<string, string>) {
     }
     parsed.push({ file, root: tree.rootNode, module });
   }
-  bindEvaluator(db, { files: parsed, definitions });
+  bindEvaluator(
+    db,
+    { files: parsed, definitions },
+    undefined,
+    undefined,
+    (raise, classes) => exceptTakes(raise, classes, db),
+  );
   const subject = (name: string): Value => {
     const entry = parsed.find((candidate) => candidate.file.endsWith(name));
     if (entry === undefined) {
@@ -382,6 +393,88 @@ describe("branches and choices", () => {
       expect(literalsOf(subject("app.py"), 9)).toEqual(given);
     },
   );
+
+  it.each([
+    [
+      "an except after a call",
+      ["load()", 'return "a"'],
+      ["except KeyError:", '    return "b"'],
+      ["a", "b"],
+    ],
+    [
+      "an except after nothing that may fail",
+      ['return "a"'],
+      ["except KeyError:", '    return "b"'],
+      ["a"],
+    ],
+    [
+      "the else instead of the except",
+      ["load()"],
+      [
+        "except KeyError as error:",
+        '    return "b"',
+        "else:",
+        '    return "a"',
+      ],
+      ["a", "b"],
+    ],
+    [
+      "an except that sets a name",
+      ["load()", 'code = "a"'],
+      ["except KeyError:", '    code = "b"', "return code"],
+      ["a", "b"],
+    ],
+    [
+      "each except of a call",
+      ["load()", 'return "a"'],
+      [
+        "except KeyError:",
+        '    return "b"',
+        "except (OSError, ValueError):",
+        '    return "c"',
+      ],
+      ["a", "b", "c"],
+    ],
+    [
+      "the except for the class it raises",
+      ["raise KeyError()"],
+      [
+        "except ValueError:",
+        '    return "a"',
+        "except LookupError:",
+        '    return "b"',
+        "except Exception:",
+        '    return "c"',
+      ],
+      ["b"],
+    ],
+    [
+      "an except for another class",
+      ["if flag:", "    raise KeyError()", 'return "a"'],
+      ["except ValueError:", '    return "b"'],
+      ["a"],
+    ],
+    [
+      "an except that raises again",
+      ["load()", 'return "a"'],
+      ["except KeyError:", "    raise"],
+      ["a"],
+    ],
+  ])("gives a function's values with %s", async (_, steps, clauses, given) => {
+    const { subject } = await projectValues({
+      "app.py": [
+        "def pick(flag):",
+        '    code = "a"',
+        "    try:",
+        ...steps.map((line) => `        ${line}`),
+        ...clauses.map((line) => `    ${line}`),
+        "",
+        "subject = pick(x)",
+        "",
+      ].join("\n"),
+    });
+    expect(literalsIn(subject("app.py"))).toEqual(given);
+  });
 
   it("runs the body of a with", async () => {
     expect(

@@ -65,6 +65,7 @@ export const FAILURE_CAUSES: readonly FailureCause[] = [
           "field of a shared object, then a read",
           "field of a shared object, read in a called function",
           "field of a shared object, passed as a path",
+          "field of a shared object that a function gives back",
         ],
         seeds: [28],
       },
@@ -74,17 +75,13 @@ export const FAILURE_CAUSES: readonly FailureCause[] = [
     id: "returned-object-field-writes",
     summary:
       "Field writes on an object returned by a function are ignored, so suss keeps the returned literal's field value.",
-    example: "field of an object that a function made",
+    example: "a function gives the same object each time",
     byLanguage: {
       javascript: {
         cases: ["a function gives the same object each time"],
       },
       ruby: {
-        cases: [
-          "field of an object that a function made",
-          "a function makes a new object each time and also keeps the last one",
-          "a function gives the same object each time",
-        ],
+        cases: ["a function gives the same object each time"],
       },
     },
   },
@@ -180,20 +177,6 @@ export const FAILURE_CAUSES: readonly FailureCause[] = [
       },
       ruby: {
         cases: ["local that changes after a function was stored"],
-      },
-    },
-  },
-  {
-    id: "read-before-write-of-shared-name",
-    summary:
-      "A function copies a shared name into a local and then overwrites the shared name, and suss resolves the local to the later write.",
-    example: "shared name given back before it changes",
-    byLanguage: {
-      ruby: {
-        cases: [
-          "shared name given back before it changes",
-          "a function gives back a shared value and then replaces it",
-        ],
       },
     },
   },

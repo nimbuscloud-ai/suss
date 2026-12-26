@@ -15,7 +15,7 @@
 import { children, field, isAsync } from "../ast.js";
 import { isMethod } from "../receivers.js";
 import { containerUses } from "./containerUses.js";
-import { peelValue, pythonLowering } from "./lowering.js";
+import { caughtInSameFunction, peelValue, pythonLowering } from "./lowering.js";
 import {
   enclosingRoot,
   isWritten,
@@ -114,6 +114,10 @@ function soundStatementOf(node: PyNode): Statement<PyNode> | null {
     return NO_OP;
   }
   if (OPAQUE_TYPES.has(node.type)) {
+    return OPAQUE;
+  }
+  // The `except` it lands in may read what the steps before it changed.
+  if (node.type === "raise_statement" && caughtInSameFunction(node)) {
     return OPAQUE;
   }
   // A function defined here runs later and may change what it reads, so

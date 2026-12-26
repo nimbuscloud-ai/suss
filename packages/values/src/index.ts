@@ -5,6 +5,7 @@ export {
   type Fork,
   type ForksMet,
 } from "./engine.js";
+export { type FailingSyntax, failingIn, RUNS_ELSEWHERE } from "./failing.js";
 export {
   ABSENT_FIELD,
   type FieldReading,
@@ -21,16 +22,20 @@ export {
   type Callee,
   type CallInput,
   type CallOutput,
+  type Catching,
   type Declaration,
   type Element,
   type Expression,
   expressionBodyOf,
+  type Failing,
   type Field,
   type ForkTest,
   type FunctionBody,
   type FunctionShape,
+  type Handler,
   type Literal,
   type Lowering,
+  listsOfTry,
   type Origin,
   type Parameter,
   parameter,
@@ -40,6 +45,8 @@ export {
   type Site,
   type Statement,
   statementsOf,
+  type Takes,
+  type Try,
 } from "./language.js";
 export {
   join,
