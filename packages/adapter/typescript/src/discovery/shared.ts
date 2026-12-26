@@ -37,6 +37,7 @@ import type {
   WrapperFunctionShape,
 } from "@suss/extractor";
 import type { FunctionRoot } from "../conditions.js";
+import type { WrittenRoutePath } from "../resolve/routePath.js";
 import type { UnfollowedCall } from "../resolve/unfollowedCall.js";
 import type { GraphqlCallSite } from "./graphqlCallClient.js";
 import type { RouterCalls } from "./routerCalls.js";
@@ -183,10 +184,7 @@ export interface DiscoveredUnit {
    * extract from `app.get(...)` registration calls: the wrong
    * shape for decorator-driven controllers).
    */
-  routeInfo?: {
-    method: string | null;
-    path: string | null;
-  };
+  routeInfo?: WrittenRoutePath & { method: string | null };
   /** Set when the route's router is mounted at several paths and this unit is one of them. */
   mount?: { siblings: number; prefix: string };
   /** Which router the route is on, and the full prefix this unit is served under. */

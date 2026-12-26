@@ -707,6 +707,32 @@ describe("a service with a route suss couldn't read in full", () => {
     ]);
   });
 
+  it("lists a call to the wider path a route may have, and still reports one that fits none", () => {
+    const pages = route("GET", "/pages{name}", { file: "src/pages.ts" });
+    pages.metadata = withHttpMetadata(pages.metadata, {
+      unreadPath: { why: WHY, fits: ["/pages*"] },
+    });
+
+    expect(
+      outcomeOf(
+        [pages],
+        [
+          ["loadHelp", "GET", "/pages/help"],
+          ["loadPage", "GET", "/page"],
+          ["sendHelp", "POST", "/pages/help"],
+        ],
+      ),
+    ).toEqual({
+      reported: [
+        ["sendHelp", "error", "high"],
+        ["loadPage", "error", "high"],
+      ],
+      listed: [
+        [["GET /pages{name}: GET /pages*"], ["loadHelp: GET /pages/help"]],
+      ],
+    });
+  });
+
   it("lists each route once, with the routes that may take the same calls together", () => {
     const { listed } = outcomeOf(
       [

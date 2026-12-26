@@ -8,6 +8,7 @@ import {
   requestUrlOf,
   routePatternOf,
   statedRequestPath,
+  unreadInRoutePattern,
 } from "./routePath.js";
 import {
   constant,
@@ -33,6 +34,40 @@ describe("routePatternOf", () => {
     );
     expect(routePatternOf(text(""))).toBeUndefined();
     expect(routePatternOf(constant(404))).toBeUndefined();
+  });
+});
+
+describe("unreadInRoutePattern", () => {
+  it.each([
+    ["none in a path that reads as text", text("/users/:id"), []],
+    [
+      "a value after the first slash",
+      string([textPiece(["/admin/"]), holePiece("PREFIX")]),
+      ["PREFIX"],
+    ],
+    [
+      "one value written twice",
+      string([textPiece(["/"]), holePiece("X"), holePiece("X")]),
+      ["X"],
+    ],
+    [
+      "none for a choice between two texts",
+      string([textPiece(["/"]), textPiece(["v1", "v2"])]),
+      [],
+    ],
+    [
+      "a choice suss can't write out",
+      string([textPiece(["/"]), textPiece(["a?", "b"])]),
+      ["value"],
+    ],
+    [
+      "none in the host",
+      string([textPiece(["https://"]), holePiece("HOST"), textPiece(["/a"])]),
+      [],
+    ],
+    ["none in a value that isn't a string", constant(404), []],
+  ])("gives %s", (_what, value, parts) => {
+    expect(unreadInRoutePattern(value)).toEqual(parts);
   });
 });
 

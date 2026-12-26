@@ -193,6 +193,7 @@ describe("discoverRegistrationCalls: handler discovery", () => {
     expect(units[0]?.routeInfo).toEqual({
       method: "GET",
       path: "{prefix}/items",
+      unreadParts: ["prefix"],
     });
   });
 

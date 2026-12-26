@@ -913,6 +913,8 @@ export interface RawCodeStructure {
   uncertainPath?: UncertainPath;
   /** What is known of the path when the binding has none because suss couldn't read it. */
   unreadPath?: UnreadPath;
+  /** The holes in the binding's path that are values suss couldn't read, by what is between their braces. The rest are path parameters. */
+  unreadPathParts?: readonly string[];
   /**
    * Why the adapter could not read this unit's body, when reading it threw.
    * The summary keeps the unit's identity and binding, and the reason comes

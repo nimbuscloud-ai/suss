@@ -1111,7 +1111,9 @@ export const HttpMetadataSchema = z.object({
    * `fits` lists the paths the whole one fits, with `{path*}` where the
    * part is missing: `/admin/{path*}` for a route on a router at
    * `/admin`, and `/{path*}/orders` for one whose prefix is missing.
-   * Without `fits` the route may be at any path.
+   * Without `fits` the route may be at any path. A route with an unread
+   * value in its path keeps the path, `/v{version}/orders`, and `fits`
+   * has the ones it may have when that value contains a slash.
    */
   unreadPath: z
     .object({ why: z.string(), fits: z.array(z.string()).optional() })

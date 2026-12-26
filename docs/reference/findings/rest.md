@@ -481,6 +481,8 @@ suss check --dir .suss
 
 The JSON has the same groups under [`unchecked.unreadRoutes`](/reference/cli/check#unchecked).
 
+A route such as `` app.get(`/v${settings.version}/orders`, h) `` keeps its path, `GET /v{version}/orders`. The version may be `1` or `1/beta`, so a call to `/v1/beta/orders` is listed under the route too, and a call to `/orders` is still reported.
+
 #### What else serves requests
 
 There's no catch-all route. The framework pack that read each route states what else in the framework serves requests, and the call doesn't fall under any of them. A service whose pack doesn't state any of this, such as one Hono serves, isn't checked.
