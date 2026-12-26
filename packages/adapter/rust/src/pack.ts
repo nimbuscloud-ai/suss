@@ -274,7 +274,8 @@ function importedNamesIn(
       ? null
       : exportedFrom(db, from, modules);
     if (exported !== null) {
-      names.set(written, exported);
+      // A glob brings in the macros and the functions of a module, and one name can be both.
+      names.set(written, written.endsWith("!") ? `${exported}!` : exported);
     }
   }
   return names;

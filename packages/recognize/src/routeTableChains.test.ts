@@ -4,6 +4,7 @@
 
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { fn } from "./__fixtures__/writtenCalls.js";
 import { imported } from "./ops.js";
 import { composeAppRoutes } from "./routeTable.js";
 import { readRouteTable } from "./routeTableDiscovery.js";
@@ -60,10 +61,16 @@ interface CallSpec {
   readonly chained?: boolean;
   /** The calls a receiver written as two values comes to, where it comes to no one. */
   readonly shared?: readonly CallOps[];
+  /** The receiver, for one that comes to no call, such as a parameter. */
+  readonly receiver?: ValueOps;
   readonly args?: readonly ValueOps[];
   readonly file?: string;
   /** The calls the function returns, where its branches return more than one. */
   readonly returned?: readonly CallOps[];
+  /** The project function the call runs. */
+  readonly runs?: ValueOps;
+  /** The function the call is written in. */
+  readonly in?: ValueOps;
   /** The module and the name the call's own function is imported from, for `isFrom`. */
   readonly from?: { readonly module: string; readonly name: string };
   /** For ops that cannot say where the call is. */
@@ -88,7 +95,9 @@ function call(spec: CallSpec): CallOps {
   const file = spec.file ?? MAIN;
   const key = `${file}:${written}-${written + 5}`;
   const args = spec.args ?? [];
-  const bare = spec.on === undefined && spec.shared === undefined;
+  const bare = [spec.on, spec.shared, spec.receiver].every(
+    (written) => written === undefined,
+  );
   const made = {
     method: () => (bare ? null : spec.name),
     calleeText: () => (bare ? spec.name : `value.${spec.name}`),
@@ -96,6 +105,19 @@ function call(spec: CallSpec): CallOps {
     receiverCalls: () => spec.shared ?? [],
     returnedCalls: () => spec.returned ?? [],
     calleeImportedFrom: () => spec.from?.module ?? null,
+    ...(bare
+      ? {}
+      : {
+          receiverValue: () =>
+            spec.receiver ??
+            value({
+              source: "router",
+              writtenAs: spec.shared ?? [],
+              ...(spec.on === undefined ? {} : { built: spec.on }),
+            }),
+        }),
+    functionCalled: () => spec.runs ?? null,
+    enclosingBody: () => spec.in ?? null,
     chainedOn: () => chainedOnto.get(made) ?? null,
     ...(spec.siteless === true ? {} : { site: () => key }),
     file: () => file,
@@ -584,11 +606,195 @@ describe("an axum router written as a chain of calls", () => {
     expect(doubted(built(call({ name: "docs", from })))).toEqual([]);
   });
 
-  it("serves nothing for a route whose argument comes to no call", () => {
+  it("says a route whose argument comes to no call is unread", () => {
     const root = call({ name: "Router" });
     link(root, "route", [path("/svc"), name("service")]);
 
-    expect(said(axum())).toEqual([]);
+    expect(said(axum())).toEqual(["chainLinkUnread route"]);
+  });
+
+  it("gives each router a function builds the links on its own way, and serves only the ones on the way to the app", () => {
+    const start = call({ name: "Router" });
+    const health = link(start, "route", [
+      path("/health"),
+      methods(MAIN, ["get", "health"]),
+    ]);
+    const base = fn("base", built(health));
+    const add = (on: CallOps, at: string, handler: string) =>
+      link(on, "route", [path(at), methods(MAIN, ["get", handler])]);
+    const orders = add(call({ name: "base", runs: base }), "/orders", "orders");
+    const users = add(call({ name: "base", runs: base }), "/users", "users");
+    const root = call({ name: "base", runs: base });
+    const nested = [orders, users].reduce(
+      (on, end, position) =>
+        link(on, "nest", [path(`/v${position + 1}`), built(end)]),
+      root,
+    );
+    call({
+      name: "serve",
+      args: [name("listener"), built(nested, "app")],
+      from: { module: "axum", name: "serve" },
+    });
+
+    expect(said(axum())).toEqual([
+      "GET /health health",
+      "GET /v1/health health",
+      "GET /v1/orders orders",
+      "GET /v2/health health",
+      "GET /v2/users users",
+    ]);
+  });
+
+  it("claims no path for a route on a router that comes to no call, or for a method written outside a route", () => {
+    call({ name: "Router" });
+    call({
+      name: "route",
+      shared: [],
+      args: [path("/a"), methods(MAIN, ["get", "a"], ["post", "b"])],
+    });
+    methods(MAIN, ["get", "c"]);
+    call({ name: "get", shared: [], args: [path("key")] });
+    call({
+      name: "route",
+      on: call({ name: "library_router" }),
+      args: [path("/d"), methods(MAIN, ["get", "d"])],
+    });
+
+    expect(said(axum())).toEqual([
+      "unreached a",
+      "unreached b",
+      "unreached d",
+      "unreached c",
+    ]);
+  });
+
+  it("serves a route on a router passed to a function under every mount of what the function returns, when the app is passed to the one that serves it", () => {
+    const parameterOf = (of: ValueOps): ValueOps =>
+      Object.assign(name("router"), {
+        parameterAt: (one: ValueOps) => (one === of ? 0 : null),
+      });
+    const add = fn("add");
+    const added = call({
+      name: "route",
+      receiver: parameterOf(add),
+      in: add,
+      args: [path("/health"), methods(MAIN, ["get", "health"])],
+    });
+    Object.assign(add, { returns: () => [built(added)] });
+    const app = [USERS, MAIN].reduce(
+      (on, file, position) => {
+        const start = call({ name: "Router", file });
+        const args = [built(start)];
+        const end = call({ name: "add", args, runs: add, file });
+        return link(on, "nest", [path(`/v${position}`), built(end)]);
+      },
+      call({ name: "Router" }),
+    );
+    const run = fn("run");
+    const running = call({ name: "run", args: [built(app)], runs: run });
+    Object.assign(run, { callers: () => [running] });
+    call({
+      name: "serve",
+      args: [name("listener"), parameterOf(run)],
+      in: run,
+      from: { module: "axum", name: "serve" },
+    });
+
+    expect(said(axum())).toEqual([
+      "GET /v0/health health",
+      "GET /v1/health health",
+    ]);
+  });
+
+  it("serves an app that one function passes on to the one that serves it, and leaves out a router only a test passes there", () => {
+    const parameterOf = (of: ValueOps): ValueOps =>
+      Object.assign(name("router"), {
+        parameterAt: (one: ValueOps) => (one === of ? 0 : null),
+      });
+    const inner = call({ name: "Router", file: USERS });
+    const users = link(
+      inner,
+      "route",
+      [path("/users"), methods(USERS, ["get", "list"])],
+      USERS,
+    );
+    const app = link(call({ name: "Router" }), "nest", [
+      path("/api"),
+      built(users),
+    ]);
+    const start = fn("start");
+    const serve = fn("serve");
+    const starting = call({ name: "start", args: [built(app)], runs: start });
+    const tested = call({ name: "start", args: [built(users)], runs: start });
+    Object.assign(start, { callers: () => [tested, starting] });
+    const serving = call({
+      name: "serve_app",
+      args: [parameterOf(start)],
+      in: start,
+      runs: serve,
+    });
+    Object.assign(serve, { callers: () => [serving] });
+    call({
+      name: "serve",
+      args: [name("listener"), parameterOf(serve)],
+      in: serve,
+      from: { module: "axum", name: "serve" },
+    });
+    const files = [MAIN, USERS].map((file) => module(file, AXUM_NAMES));
+    const serves = (inTestCode: (one: CallOps) => boolean) =>
+      said(composeAppRoutes(AXUM_ROUTES, files, { inTestCode }));
+
+    expect(serves((one) => one === tested)).toEqual(["GET /api/users list"]);
+    expect(serves(() => false)).toEqual([
+      "GET /api/users list",
+      "GET /users list",
+    ]);
+  });
+
+  it("serves a nested router at the top level as well when a method serves it from a value suss can't follow", () => {
+    const inner = call({ name: "Router", file: USERS });
+    const users = link(
+      inner,
+      "route",
+      [path("/users"), methods(USERS, ["get", "list"])],
+      USERS,
+    );
+    link(call({ name: "Router" }), "nest", [path("/api"), built(users)]);
+    expect(said(axum())).toEqual(["GET /api/users list"]);
+
+    call({
+      name: "into_make_service",
+      on: users,
+      receiver: name("state.router"),
+      file: USERS,
+    });
+    expect(said(axum())).toEqual(["GET /api/users list", "GET /users list"]);
+  });
+
+  it("reads the methods of a route from what the argument is written as when the way there doesn't read", () => {
+    const get = call({ name: "get", args: [name("list")] });
+    const post = link(get, "post", [name("create")]);
+    const kept = Object.assign(name("self.methods"), {
+      asCall: (how?: { follow: string }) =>
+        how?.follow === "writtenAs" ? post : null,
+    });
+    link(call({ name: "Router" }), "route", [path("/orders"), kept]);
+
+    expect(said(axum())).toEqual(["GET /orders list", "POST /orders create"]);
+  });
+
+  it("says a mount without a router is unread, and leaves out a file that imports nothing from the framework", () => {
+    const root = call({ name: "Router" });
+    link(root, "nest", [path("/api")]);
+    const other = "/app/cli.rs";
+    call({ name: "route", args: [path("/a"), name("a")], file: other });
+    const files = [module(MAIN, AXUM_NAMES), module(other, {}, () => false)];
+
+    const set = composeAppRoutes(AXUM_ROUTES, files);
+    expect(set.outcomes).toEqual([]);
+    expect(set.gaps).toEqual([
+      { kind: "unread", file: MAIN, name: "nest", through: [root] },
+    ]);
   });
 
   it("puts the path a mounted root states after the mount's, and claims none when it does not read", () => {
@@ -870,6 +1076,32 @@ describe("a chi router mounted onto another", () => {
       "GET /ping ping",
       "GET /api/songs songs",
       "GET /songs songs",
+    ]);
+  });
+
+  it("serves a mounted router at the top level as well when a method of its own serves it", () => {
+    const table: RouteTableDeclaration = {
+      ...CHI_ROUTES,
+      roots: { ...CHI_ROUTES.roots, servedBy: { methods: ["Run"] } },
+    };
+    const sub = call({ name: "NewRouter", file: API_GO });
+    call({ name: "Get", on: sub, args: [path("/x"), name("x")], file: API_GO });
+    const r = call({ name: "NewRouter", file: MAIN_GO });
+    call({
+      name: "Mount",
+      on: r,
+      args: [path("/s"), built(sub)],
+      file: MAIN_GO,
+    });
+    const files = [MAIN_GO, API_GO].map((file) =>
+      module(file, { NewRouter: "NewRouter" }),
+    );
+    expect(said(composeAppRoutes(table, files))).toEqual(["GET /s/x x"]);
+
+    call({ name: "Run", on: sub, file: API_GO });
+    expect(said(composeAppRoutes(table, files))).toEqual([
+      "GET /s/x x",
+      "GET /x x",
     ]);
   });
 

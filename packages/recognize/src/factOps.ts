@@ -1442,6 +1442,16 @@ class FactValue implements ValueOps {
           .map((row) => factValueOps(String(row[1]), this.facts));
   }
 
+  callers(): readonly CallOps[] | null {
+    const found = this.facts.callers?.callersOf([this.key]).get(this.key);
+    if (found === undefined || found.some((one) => one.passes === "moved")) {
+      return null;
+    }
+    return found
+      .filter((one) => one.passes !== "handedOver")
+      .flatMap((one) => factCallOps(one.call, this.facts) ?? []);
+  }
+
   decorators(): readonly Decorator[] {
     const found = functionBehind(this.key, this.facts);
     return found === null ? [] : decoratorsOn(found, this.facts);
@@ -1562,6 +1572,13 @@ class FactValue implements ValueOps {
       (key) =>
         factCallOps(constructionMadeBy(key, this.facts), this.facts) ?? [],
     );
+  }
+
+  callsNamed(): readonly CallOps[] {
+    const calls = valuesOfName(this.key, this.facts).map((key) =>
+      factCallOps(key, this.facts),
+    );
+    return calls.every((call) => call !== null) ? calls : [];
   }
 
   nothing(): boolean {
@@ -3134,6 +3151,36 @@ function valueOfName(key: string, source: FactSource): string | null {
     at = next;
   }
   return at;
+}
+
+/** Every value a name is set to, through other names, or the key itself when it is no name. A name whose values the facts don't all state is its own. */
+function valuesOfName(key: string, source: FactSource): string[] {
+  const values = new Set<string>();
+  const passed = new Set<string>();
+  const setTo = (name: string): string[] => {
+    source.read(name);
+    const bound = source.db.lookup("binds", 0, name);
+    const isAll = source.db.lookup("writesAllStated", 0, name).length > 0;
+    const rows =
+      bound.length === 0 && isAll
+        ? source.db.lookup("mayHold", 0, name)
+        : bound;
+    return rows.map((row) => String(row[1]));
+  };
+  const visit = (at: string): void => {
+    if (passed.has(at)) {
+      return;
+    }
+
+    passed.add(at);
+    const set = isName(at, source) ? setTo(at) : [];
+    if (set.length === 0) {
+      values.add(at);
+    }
+    set.forEach(visit);
+  };
+  visit(key);
+  return [...values];
 }
 
 /**

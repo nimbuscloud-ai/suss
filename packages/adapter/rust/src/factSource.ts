@@ -489,6 +489,15 @@ const MAX_SHAPE_HOPS = 6;
 
 const UNKNOWN: TypeShape = { type: "unknown" };
 
+/** A node's text, with the `!` after a macro's name. A function can have the same name, as tracing's `trace!` and axum's `trace` do. */
+function asWritten(node: RustNode): string {
+  const around = node.parent;
+  const isMacroName =
+    around?.type === "macro_invocation" &&
+    around.childForFieldName("macro")?.id === node.id;
+  return isMacroName ? `${node.text}!` : node.text;
+}
+
 /** The fact source for one run's database. */
 export function rustFactSource(db: Database): RustFactSource {
   const bound = projects.get(db);
@@ -639,7 +648,10 @@ export function rustFactSource(db: Database): RustFactSource {
       const node = nodeAt(key);
       return formOf(node, collectionAt(db, key, node));
     },
-    textOf: (key) => nodeAt(key)?.text ?? nameIn(key),
+    textOf: (key) => {
+      const node = nodeAt(key);
+      return node === null ? nameIn(key) : asWritten(node);
+    },
     lineOf: (key) => {
       const node = nodeAt(key);
       return node === null ? null : fileLine(node);

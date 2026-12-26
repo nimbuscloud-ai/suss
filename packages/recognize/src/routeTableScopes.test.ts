@@ -62,6 +62,10 @@ function fn(
     passedTo: () =>
       spec.passed === true ? { call: {} as CallOps, at: 0 } : null,
     bodyCalls: () => [],
+    callers: () =>
+      [...writtenIn.values()]
+        .flat()
+        .filter((one) => one.functionCalled?.() === made),
     parameterAt: () => null,
   } as unknown as ValueOps;
   writtenInFunction.set(made, []);

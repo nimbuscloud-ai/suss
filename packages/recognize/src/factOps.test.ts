@@ -31,6 +31,7 @@ import {
 
 import type { Effect } from "@suss/behavioral-ir";
 import type { CallOps, ReceiverOrigin, ValueOps } from "@suss/extractor";
+import type { Caller, CallerQuestions } from "@suss/resolution";
 
 /**
  * The facts for, in source order:
@@ -3234,6 +3235,69 @@ describe("what a route table asks of the facts", () => {
         .asCalls?.()
         .map((call) => call.site?.()),
     ).toEqual([]);
+  });
+
+  it("lists each call the source sets a name to, through other names, and none when one of them isn't a call", () => {
+    const named = (...rows: [relation: string, ...row: string[]][]) => {
+      const facts = source();
+      for (const [relation, ...row] of rows) {
+        (facts.db as Database).add(relation, row);
+      }
+      return factValueOps("router", facts)
+        .callsNamed?.()
+        .map((call) => call.site?.());
+    };
+    expect(
+      named(["binds", "router", "made"], ["binds", "made", "new"]),
+    ).toEqual(["new"]);
+    expect(
+      named(["binds", "router", "new"], ["binds", "router", "put"]),
+    ).toEqual(["new", "put"]);
+    expect(
+      named(["binds", "router", "new"], ["binds", "router", "opts"]),
+    ).toEqual([]);
+    // Each name is set to the other, so neither is ever a call.
+    expect(
+      named(["binds", "router", "made"], ["binds", "made", "router"]),
+    ).toEqual([]);
+  });
+
+  it("counts what a name may have only when the facts have each of its writes", () => {
+    const calls = (writesAllStated: boolean) => {
+      const facts = source();
+      const db = facts.db as Database;
+      db.add("mayHold", ["router", "new"]);
+      db.add("mayHold", ["router", "put"]);
+      if (writesAllStated) {
+        db.add("writesAllStated", ["router"]);
+      }
+      return factValueOps("router", facts)
+        .callsNamed?.()
+        .map((call) => call.site?.());
+    };
+    expect(calls(true)).toEqual(["new", "put"]);
+    expect(calls(false)).toEqual([]);
+  });
+
+  it("lists the calls that run a function, and null when a call's arguments may be elsewhere", () => {
+    const callersOf = (...passes: Caller["passes"][]) => {
+      const calls = ["new", "send"].flatMap((call, at): Caller[] => {
+        const passed = passes[at];
+        return passed === undefined
+          ? []
+          : [{ call, fn: "build", passes: passed, receivers: [] }];
+      });
+      const callers = {
+        callersOf: () => new Map([["build", calls]]),
+      } as unknown as CallerQuestions;
+      return factValueOps("build", source({ callers }))
+        .callers?.()
+        ?.map((call) => call.site?.());
+    };
+    expect(callersOf("inPlace", "spread")).toEqual(["new", "send"]);
+    expect(callersOf("inPlace", "handedOver")).toEqual(["new"]);
+    expect(callersOf("inPlace", "moved")).toBeUndefined();
+    expect(factValueOps("build", source()).callers?.()).toBeNull();
   });
 
   it("lists each call a function returns for a call to it, and none when it returns one", () => {

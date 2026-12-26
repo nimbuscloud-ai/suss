@@ -317,7 +317,7 @@ describe("the module ops the pack runner gives a pattern", () => {
       "kit::start",
       "kit::inner",
       "kit::size",
-      "println",
+      "println!",
       "kit::shown",
     ]);
   });

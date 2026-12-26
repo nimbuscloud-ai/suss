@@ -533,6 +533,12 @@ export interface ValueOps {
   member?(name: string, singleton?: boolean): ValueOps | null;
   /** The values the function this value settles to returns. */
   returns?(): readonly ValueOps[];
+  /**
+   * The calls outside test code that run the function this value is, or
+   * null when nothing says which they are, or when one of them passes its
+   * arguments in other positions, as one bound with `bind` does.
+   */
+  callers?(): readonly CallOps[] | null;
   /** The decorators written on the function this value settles to, in source order. */
   decorators?(): readonly Decorator[];
   /** Whether the body of the function this value settles to opens with the directive. */
@@ -619,6 +625,8 @@ export interface ValueOps {
    * router that a branch makes again. Empty where the adapter does not say.
    */
   earlierCalls?(): readonly CallOps[];
+  /** Each call the source sets this name to, through other names alone. None when it is set to anything else as well. */
+  callsNamed?(): readonly CallOps[];
   /** Whether the source writes the language's literal for no value here: `None`, `nil`, `null` or `undefined`. */
   nothing?(): boolean;
   /**
