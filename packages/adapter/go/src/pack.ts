@@ -1,10 +1,10 @@
 /**
- * The contract a Go pack is written against, and the runner that reads a
- * pack declared with `@suss/recognize` over Go's facts: route tables over
- * every file at once, the declared discovery patterns in each file, and
- * the request, invocation and read hooks at each site of a body. What a
- * route, a request or an effect becomes in a summary is left to the
- * readers that build units, so the runner hands back what the pack read.
+ * The contract a Go pack is written against, and the shared pack runner
+ * over Go's facts: route tables over every file at once, the declared
+ * discovery patterns in each file, and the request, invocation and read
+ * hooks at each site of a body. What a route, a request or an effect
+ * becomes in a summary is left to the readers that build units, so the
+ * runner hands back what the pack read.
  *
  * A pack is plain data: it describes what a library defines, and nothing
  * a project chose. The README's pack runner section says which hook runs
@@ -12,66 +12,82 @@
  */
 
 import {
-  packRecognizers,
-  runPackHook,
-  runPackRecognizer,
-} from "@suss/extractor";
-import { composeAppRoutes, discoverDeclared } from "@suss/recognize";
-import { factCallOps, factModuleOps, factReadOps } from "@suss/recognize/ops";
+  composeAppRoutes,
+  type RouteSet,
+  type RouteTableDeclaration,
+} from "@suss/recognize";
+import {
+  factCallOps,
+  factModuleOps,
+  nodesUnder,
+  packRunner,
+} from "@suss/recognize/ops";
+import { askResolution } from "@suss/resolution";
 
-import { factSourceOf } from "./factSource.js";
+import { factSourceOf, goNodeAt } from "./factSource.js";
 import { nodeKey, specsOf } from "./facts/names.js";
+import { structFields } from "./fieldSets.js";
+import { passesUnused } from "./functionUses.js";
+import { handedValues } from "./handedValues.js";
+import { libraryRouters } from "./libraryRouters.js";
+import { goMounts } from "./mountReads.js";
+import { packageVariables, withNamesSetAgain } from "./namesSetAgain.js";
+import { nameUses } from "./nameUses.js";
+import { once } from "./once.js";
+import { goPathReaders } from "./pathReads.js";
+import { goRouterFlow } from "./routerFlow.js";
+import { withSpreadRead } from "./spreadArguments.js";
+import { handlersBehind } from "./structHandlers.js";
+import { throughCalls } from "./throughCalls.js";
+import { whenUsed } from "./whenUsed.js";
 
 import type { Effect } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
 import type {
   CallOps,
   CallScope,
-  DeclaredDiscoveryPattern,
-  FactSource,
-  InvocationRecognizer,
   ModuleOps,
-  PackTally,
-  ReadOps,
-  RequestClaim,
-  RequestRecognizer,
+  ProgramStarts,
 } from "@suss/extractor";
 import type {
-  DeclaredUnit,
-  RouteSet,
-  RouteTableDeclaration,
-} from "@suss/recognize";
+  DeclaredPack,
+  PackFile,
+  PackRequestRead,
+  PackTallies,
+  PackUnit,
+} from "@suss/recognize/ops";
 import type { GoParsedFile } from "./facts/modules.js";
+import type { StructFields } from "./fieldSets.js";
+import type { GoHandlerWords, ValuesElsewhere } from "./handlerReads.js";
+import type { GoSharedRouter, LibraryRouters } from "./libraryRouters.js";
+import type { NamesSet, PackageVariables } from "./namesSetAgain.js";
+import type { NameUses } from "./nameUses.js";
 import type { GoNode } from "./parser.js";
+import type { GoRouterFlow } from "./routerFlow.js";
+import type { GoRouterTypes } from "./routerTypes.js";
 
-export interface GoPack {
-  name: string;
-  /** Part of the cache key. Bump it on any change to what the pack reads. */
-  version?: string;
-  /** Wire protocol for the boundary bindings the pack's units get, such as "http". */
-  protocol: string;
+export interface GoPack extends DeclaredPack {
   /** The routes the library serves, each table read over every file of the run. */
   routes?: readonly GoRoutePattern[];
-  /** Patterns every adapter reads the same way, through the module ops over this adapter's facts. */
-  declaredDiscovery?: readonly DeclaredDiscoveryPattern[];
-  /** The requests the library sends, as `requestRecognizersOf` compiles them. */
-  requestRecognizers?: readonly RequestRecognizer[];
-  /** The hooks `pack()` compiles for the walk over calls. */
-  invocationRecognizers?: readonly InvocationRecognizer[];
-  /** The hooks `pack()` compiles for the walk over reads, which visits calls too. */
-  accessRecognizers?: readonly InvocationRecognizer[];
 }
 
 /** One route table a pack declares. */
-export interface GoRoutePattern {
+export interface GoRoutePattern extends GoHandlerWords {
   readonly table: RouteTableDeclaration;
+  /** The router the library builds for the whole program. Unset leaves what is registered on one out. */
+  readonly sharedRouter?: GoSharedRouter;
+  /** The methods of the library's router that start a server with it, as gin's `Run` does. */
+  readonly startsServer?: readonly string[];
 }
 
 /** A file of the run as the runner reads it, with the path a person sees. */
-export interface GoPackFile {
-  readonly parsed: GoParsedFile;
-  readonly displayPath: string;
-}
+export type GoPackFile = PackFile<GoParsedFile>;
+
+/** A unit a declared discovery pattern found, with the pack that declared it. */
+export type GoDeclaredUnit = PackUnit<GoPack>;
+
+/** The requests one pack's hook read at a call. */
+export type GoRequestRead = PackRequestRead<GoPack>;
 
 /** Function bodies run when they are called, so their calls are not the package body's. */
 const DEFERRED_BODIES: ReadonlySet<string> = new Set([
@@ -83,6 +99,8 @@ const DEFERRED_BODIES: ReadonlySet<string> = new Set([
 /** A nested function's sites belong to the unit it becomes, so a body's walk stops at one. */
 const NESTED_BODIES: ReadonlySet<string> = new Set(["func_literal"]);
 
+const NO_BODIES: ReadonlySet<string> = new Set();
+
 /** The nodes a read can be at: an index, a member and a call. */
 const READ_SITES: ReadonlySet<string> = new Set([
   "index_expression",
@@ -90,36 +108,46 @@ const READ_SITES: ReadonlySet<string> = new Set([
   "call_expression",
 ]);
 
-/** Every node under `root` that passes `keep`, in source order, not going into a node `stop` says to skip. */
-function nodesUnder(
-  root: GoNode,
-  keep: (node: GoNode) => boolean,
-  stop: (node: GoNode) => boolean,
-): GoNode[] {
-  const found: GoNode[] = [];
-  const visit = (node: GoNode): void => {
-    if (keep(node)) {
-      found.push(node);
-    }
-    for (const child of node.namedChildren) {
-      if (!stop(child)) {
-        visit(child);
-      }
-    }
-  };
-  visit(root);
-  return found;
+/** The children a walk goes into, less the ones of a type it stops at. */
+function childrenOutside(
+  stop: ReadonlySet<string>,
+): (node: GoNode) => readonly GoNode[] {
+  return (node) => node.namedChildren.filter((child) => !stop.has(child.type));
 }
 
 /**
  * The file as the declared patterns ask about it. Go keys a package's
  * exports on its directory, so the file's exports are the package-level
- * names it declares itself.
+ * names it declares itself. With `names`, a call's receiver and
+ * arguments are read as what a name was set to by then.
  */
-export function goModuleOps(file: GoParsedFile, db: Database): ModuleOps {
+export function goModuleOps(
+  file: GoParsedFile,
+  db: Database,
+  names?: NamesSet,
+  routers?: LibraryRouters,
+): ModuleOps {
   const source = factSourceOf(db);
+  // A route table asks for a file's calls many times over.
+  const known = new Map<CallScope, CallOps[]>();
   return factModuleOps(file.path, source, {
-    calls: (scope) => callsWritten(file, source, scope),
+    calls: (scope) => {
+      const calls = known.get(scope) ?? [
+        ...(routers?.madeIn(file.path) ?? []),
+        ...callsWritten(file, db, scope).flatMap(({ ops, call }) => {
+          if (names?.passesUnused({ node: call, file }) === true) {
+            return [];
+          }
+          const read =
+            names === undefined
+              ? ops
+              : withNamesSetAgain(ops, call, file, names, db);
+          return [routers?.onShared(read, call, file.path) ?? read];
+        }),
+      ];
+      known.set(scope, calls);
+      return calls;
+    },
     exports: () => {
       const declared = namesDeclaredAtTop(file.root);
       return db
@@ -188,18 +216,20 @@ function importedWholeIn(
 /** The calls the package body runs outside every function, or every call in the file for `file`. */
 function callsWritten(
   file: GoParsedFile,
-  source: FactSource,
+  db: Database,
   scope: CallScope,
-): CallOps[] {
-  const stop =
-    scope === "moduleBody"
-      ? (node: GoNode) => DEFERRED_BODIES.has(node.type)
-      : () => false;
+): { ops: CallOps; call: GoNode }[] {
+  const source = factSourceOf(db);
   return nodesUnder(
     file.root,
     (node) => node.type === "call_expression",
-    stop,
-  ).flatMap((call) => factCallOps(nodeKey(file.path, call), source) ?? []);
+    childrenOutside(scope === "moduleBody" ? DEFERRED_BODIES : NO_BODIES),
+  ).flatMap((call) => {
+    const ops = factCallOps(nodeKey(file.path, call), source);
+    return ops === null
+      ? []
+      : [{ ops: withSpreadRead(ops, call, file.path, db), call }];
+  });
 }
 
 /** What one route table read over the run. */
@@ -207,106 +237,186 @@ export interface GoRouteSet {
   readonly pack: GoPack;
   readonly pattern: GoRoutePattern;
   readonly set: RouteSet;
+  readonly routerFlow: GoRouterFlow;
 }
 
-/**
- * Each route table the packs declare, read over every file of the run
- * at once, since a router built in one file can be handed to a function
- * in another that registers its routes.
- */
+/** What reads a value given anywhere in the program. Every route table of a run shares one, since each indexes the files. */
+export interface ProgramReaders extends Required<ValuesElsewhere> {
+  readonly routers: LibraryRouters;
+  readonly uses: () => NameUses;
+  readonly variables: () => PackageVariables;
+  readonly fields: StructFields;
+  /** The type of any expression, with every table's routers counted. */
+  readonly routerTypes: GoRouterTypes;
+  /** What each table says about its library's servers. */
+  readonly startsServer: readonly Pick<GoRoutePattern, "startsServer">[];
+}
+
+export function programReaders(
+  files: readonly GoPackFile[],
+  packs: readonly GoPack[],
+  db: Database,
+): ProgramReaders {
+  const parsed = files.map((file) => file.parsed);
+  const patterns = packs.flatMap(({ routes }) => routes ?? []);
+  const uses = nameUses(parsed, db);
+  const variables = once(() => packageVariables(parsed));
+  const routers = libraryRouters(parsed, patterns, db);
+  const fields = structFields(parsed, patterns, db, uses, variables);
+  const handed = handedValues(files, db, variables);
+  return {
+    uses,
+    variables,
+    fields,
+    routers,
+    routerTypes: fields.types,
+    startsServer: patterns,
+    sharedRouter: routers.shared?.site ?? null,
+    handed,
+    behind: handlersBehind(fields, db),
+    whenUsed: whenUsed(fields, uses, handed, variables, db),
+  };
+}
+
+/** Reads all of a pack but its route tables, which ask for more about routers than the runner knows. */
+const RUNNER = packRunner<GoPack, GoParsedFile, GoNode, Database>({
+  moduleOps: (file, db) => goModuleOps(file, db),
+  source: factSourceOf,
+  keyOf: nodeKey,
+  lineOf: (node) => node.startPosition.row + 1,
+  isCall: (node) => node.type === "call_expression",
+  isReadSite: (node) => READ_SITES.has(node.type),
+});
+
+/** Each route table the packs declare, read over every file of the run at once. */
 export function goRouteSets(
   files: readonly GoPackFile[],
   packs: readonly GoPack[],
   db: Database,
+  readers: ProgramReaders = programReaders(files, packs, db),
 ): GoRouteSet[] {
+  const { uses, variables, fields, routers, ...elsewhere } = readers;
   const patterns = packs.flatMap((pack) =>
     (pack.routes ?? []).map((pattern) => ({ pack, pattern })),
   );
   if (patterns.length === 0) {
     return [];
   }
+  const everyCall = (): readonly CallOps[] =>
+    sources.flatMap(({ module }) => module.calls("file"));
+  // One question about the whole program costs less than one for each file,
+  // and Go has no replay cache that would charge each callee for the rest.
+  const readingCallees = once(() => askCallees(everyCall(), db));
+  const byPath = new Map(files.map(({ parsed }) => [parsed.path, parsed]));
+  const fileOf = (site: string): GoParsedFile | undefined =>
+    byPath.get(site.slice(0, site.lastIndexOf(":")));
+  const { convertedTo } = fields.types;
+  const isPassedUnused = passesUnused(uses, db);
   const sources = files.map((file) => ({
-    module: goModuleOps(file.parsed, db),
+    module: goModuleOps(
+      file.parsed,
+      db,
+      {
+        passesUnused: isPassedUnused,
+        variables: variables(),
+        whenUsed: elsewhere.whenUsed,
+        through: (written) =>
+          throughCalls(written, { db, fileOf, convertedTo }),
+      },
+      routers,
+    ),
     displayPath: file.displayPath,
   }));
-  const tests = new Set(
-    files
-      .filter(({ parsed }) => parsed.testCode !== null)
-      .map(({ parsed }) => parsed.path),
+  const programStarts = goProgramStarts(files, db);
+  const mounts = goMounts(
+    files,
+    patterns.map(({ pattern }) => pattern),
+    db,
+    elsewhere,
+    everyCall,
   );
-  const inTestCode = (call: CallOps): boolean => tests.has(call.file?.() ?? "");
-  return patterns.map(({ pack, pattern }) => ({
-    pack,
-    pattern,
-    set: composeAppRoutes(pattern.table, sources, { inTestCode }),
-  }));
+  const paths = goPathReaders(db, elsewhere);
+  return patterns.map(({ pack, pattern }) => {
+    const routerFlow = goRouterFlow(files, db, pattern, {
+      mounts,
+      paths,
+      uses,
+      variables,
+      fields,
+      whenUsed: elsewhere.whenUsed,
+    });
+    const set = composeAppRoutes(pattern.table, sources, {
+      inTestCode: (call) => programStarts.isTest(call.file?.() ?? ""),
+      readingCallees,
+      programStarts,
+      routerFlow,
+      constructions: { loopAround: routerFlow.loopAround },
+    });
+    return { pack, pattern, set, routerFlow };
+  });
 }
 
-/** A unit a declared discovery pattern found, with the pack that declared it. */
-export interface GoDeclaredUnit {
-  readonly pack: GoPack;
-  readonly unit: DeclaredUnit;
+/** Go runs each package's variables, then every `init`, then `main`. */
+function goProgramStarts(
+  files: readonly GoPackFile[],
+  db: Database,
+): ProgramStarts {
+  const byPath = new Map(files.map(({ parsed }) => [parsed.path, parsed]));
+  return {
+    isTest: (path) => (byPath.get(path)?.testCode ?? null) !== null,
+    startOf: (site) => {
+      const node = goNodeAt(db, site);
+      const name =
+        node?.type === "function_declaration"
+          ? node.childForFieldName("name")?.text
+          : undefined;
+      if (name === "init") {
+        return "setup";
+      }
+      const file = byPath.get(site.slice(0, site.lastIndexOf(":")));
+      return name === "main" && file?.packageName === "main" ? "program" : null;
+    },
+  };
 }
 
-/** The units the packs' declared discovery patterns find in one file. A pattern that throws finds nothing, and the failure goes on its pack's tally. */
+/** Asks what these calls' callees come to in one question, so the table's own question about each finds its answer there. */
+function askCallees(calls: readonly CallOps[], db: Database): void {
+  const callees = calls.flatMap((call) =>
+    db.lookup("call", 0, call.site?.() ?? "").map((row) => String(row[1])),
+  );
+  askResolution(db, callees, "wanted");
+}
+
+/** The units the packs' declared discovery patterns find in one file. */
 export function goDeclaredUnits(
   file: GoPackFile,
   packs: readonly GoPack[],
   db: Database,
-  tallies?: ReadonlyMap<string, PackTally>,
+  tallies?: PackTallies,
 ): GoDeclaredUnit[] {
-  let module: ModuleOps | null = null;
-  return packs.flatMap((pack) =>
-    (pack.declaredDiscovery ?? []).flatMap((pattern) => {
-      module ??= goModuleOps(file.parsed, db);
-      const inModule = module;
-      return runPackHook(
-        tallies?.get(pack.name),
-        { pack: pack.name, hook: "discovery", file: file.parsed.path },
-        () => discoverDeclared(pattern.match, pattern.kind, inModule),
-        [],
-      ).map((unit) => ({ pack, unit }));
-    }),
-  );
+  return RUNNER.declaredUnits(file, packs, db, tallies);
 }
 
-/** The requests one pack's hook read at a call. */
-export interface GoRequestRead {
-  readonly pack: GoPack;
-  readonly hook: RequestRecognizer;
-  readonly claims: readonly RequestClaim[];
-}
-
-/** The requests the packs' request hooks read at a call. A hook that throws reads none, and the failure goes on its pack's tally. */
+/** The requests the packs' request hooks read at a call. */
 export function goRequestsAt(
   call: GoNode,
   file: string,
   packs: readonly GoPack[],
   db: Database,
-  tallies?: ReadonlyMap<string, PackTally>,
+  tallies?: PackTallies,
 ): GoRequestRead[] {
-  const hooks = packs.flatMap((pack) =>
-    (pack.requestRecognizers ?? []).map((hook) => ({ pack, hook })),
-  );
-  const ops =
-    hooks.length === 0 || call.type !== "call_expression"
-      ? null
-      : factCallOps(nodeKey(file, call), factSourceOf(db));
-  if (ops === null) {
-    return [];
-  }
-  const line = call.startPosition.row + 1;
-  return hooks.flatMap(({ pack, hook }) => {
-    const claims = runPackHook(
-      tallies?.get(pack.name),
-      { pack: pack.name, hook: "requestRecognizers", file, line },
-      () => hook(call, { ops }),
-      null,
-    );
-    return claims === null || claims.length === 0
-      ? []
-      : [{ pack, hook, claims }];
-  });
+  return RUNNER.requestsAt(call, file, packs, db, tallies);
+}
+
+/** The effects the packs' invocation and read hooks make at one site. */
+export function goDeclaredEffectsAt(
+  site: GoNode,
+  file: string,
+  packs: readonly GoPack[],
+  db: Database,
+  tallies?: PackTallies,
+): Effect[] {
+  return RUNNER.effectsAt(site, file, packs, db, tallies);
 }
 
 /** The sites under `root` a pack's invocation and read hooks run at, in source order. `root` itself is not one; a nested function's sites are its own. */
@@ -314,59 +424,6 @@ export function goReadSites(root: GoNode): GoNode[] {
   return nodesUnder(
     root,
     (node) => node !== root && READ_SITES.has(node.type),
-    (node) => NESTED_BODIES.has(node.type),
-  );
-}
-
-/** The ops a hook asks of one site, each built the first time it is asked for. */
-interface SiteContext {
-  readonly read: ReadOps;
-  readonly ops: CallOps | null;
-}
-
-function siteContext(
-  key: string,
-  site: GoNode,
-  source: FactSource,
-): SiteContext {
-  let read: ReadOps | undefined;
-  let ops: CallOps | null | undefined;
-  return {
-    get read() {
-      read ??= factReadOps(key, source);
-      return read;
-    },
-    get ops() {
-      if (ops === undefined) {
-        ops = site.type === "call_expression" ? factCallOps(key, source) : null;
-      }
-      return ops;
-    },
-  };
-}
-
-/**
- * The effects the packs' invocation and read hooks make at one site.
- * An invocation hook runs at a call, and a read hook at any site, since
- * a getter such as `os.Getenv("PORT")` is a call that reads.
- */
-export function goDeclaredEffectsAt(
-  site: GoNode,
-  file: string,
-  packs: readonly GoPack[],
-  db: Database,
-  tallies?: ReadonlyMap<string, PackTally>,
-): Effect[] {
-  const hooks = packRecognizers(packs, tallies).filter(
-    (hook) =>
-      site.type === "call_expression" || hook.hook === "accessRecognizers",
-  );
-  if (hooks.length === 0 || !READ_SITES.has(site.type)) {
-    return [];
-  }
-  const context = siteContext(nodeKey(file, site), site, factSourceOf(db));
-  const at = { file, line: site.startPosition.row + 1 };
-  return hooks.flatMap(
-    (hook) => runPackRecognizer(hook, at, site, context) ?? [],
+    childrenOutside(NESTED_BODIES),
   );
 }

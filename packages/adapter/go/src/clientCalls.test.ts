@@ -163,6 +163,41 @@ var Warm = func() {
     ]);
   });
 
+  it("lists a method under its type, and leaves the type out of the name", async () => {
+    const units = await unitsOf(`type Cache struct{}
+
+type Store struct{}
+
+func (c *Cache) Load() {
+	relayhttp.Get("/cache")
+}
+
+func (s Store) Load() {
+	relayhttp.Get("/store")
+	go func() {
+		relayhttp.Get("/later")
+	}()
+}
+
+func Load() {
+	relayhttp.Get("/plain")
+}
+`);
+
+    expect(units.map(request)).toEqual([
+      "Load GET /cache",
+      "Load GET /store",
+      "Load.func1 GET /later",
+      "Load GET /plain",
+    ]);
+    expect(units.map((unit) => unit.identity.exportPath)).toEqual([
+      ["Cache", "Load"],
+      ["Store", "Load"],
+      ["Store", "Load.func1"],
+      ["Load"],
+    ]);
+  });
+
   it("gives a branch per path to each place the function ends, with the conditions on the way", async () => {
     const units = await unitsOf(`func Fetch() (int, error) {
 	resp, err := relayhttp.Get("/orders/1")

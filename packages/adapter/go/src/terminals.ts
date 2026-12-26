@@ -44,15 +44,58 @@ import type { GoRun } from "./paths/bodyPaths.js";
 import type { CalledFunction } from "./paths/deferred.js";
 import type { SentValue } from "./responses/values.js";
 
+/** A call that sets the status a later terminal sends, as a method on a parameter or a library function passed that parameter. */
+export type GoStatusWritePattern =
+  | StatusWritePattern
+  | ({
+      readonly type: "parameterArgumentCall";
+      readonly callee: LibraryCallee;
+      readonly statusArgument: number;
+    } & ParameterAddress);
+
 /** What a Go pack says a handler sends its response through. */
 export interface GoResponsePatterns {
   readonly terminals: readonly TerminalPattern[];
   /** Calls that set the status a later terminal sends, besides the ones a terminal's `statusFrom` points to. */
-  readonly statusWrites?: readonly StatusWritePattern[];
+  readonly statusWrites?: readonly GoStatusWritePattern[];
+  /** Methods that send a status when they return a non-nil error and nothing when their error is nil, as gin's `c.BindJSON(&in)` sends 400 on error. */
+  readonly sendsOnError?: readonly ErrorStatusPattern[];
+  /**
+   * A parameter role whose Go type belongs to this pack's library, as gin's
+   * `*gin.Context` does, rather than `net/http`. An external package outside
+   * `knownTo` can only take that parameter as a `context.Context` (or `any`),
+   * so handing it to such a call doesn't send a response unless a method of
+   * the run turns its context back.
+   */
+  readonly contextRole?: ContextRolePattern;
   /** Library calls that take the response object and never send through it, as `http.MaxBytesReader` does. Any other call suss can't read may have sent. */
   readonly neverSends?: readonly QuietCallee[];
   /** Methods that send the status set so far. */
   readonly flushes?: readonly FlushPattern[];
+  /**
+   * The methods that keep the handlers after this one from running, for a
+   * library that runs them once middleware returns, as gin does unless it
+   * called `c.Abort()`. Unset reads a return in middleware like any other.
+   */
+  readonly stopsChain?: readonly ResponseMethod[];
+}
+
+/** A method of the parameter with this role in the pack's input mapping. */
+export interface ResponseMethod {
+  readonly on: string;
+  /** A field of that parameter the method is on, as `Writer` in `c.Writer.Flush()`. */
+  readonly property?: string;
+  readonly method: string;
+}
+
+export interface ErrorStatusPattern extends ResponseMethod {
+  readonly status: number;
+}
+
+export interface ContextRolePattern {
+  readonly role: string;
+  /** Import-path tokens of external packages that know the library's context type, such as `["gin", "otelgin"]`. */
+  readonly knownTo: readonly string[];
 }
 
 /**
@@ -60,10 +103,7 @@ export interface GoResponsePatterns {
  * set none, as `w.(http.Flusher).Flush()` does. A status written after it
  * is too late, so this is for a library that keeps the first one.
  */
-export interface FlushPattern {
-  /** The role of the parameter it is called on, from the pack's input mapping. */
-  readonly on: string;
-  readonly method: string;
+export interface FlushPattern extends ResponseMethod {
   readonly otherwise: number;
 }
 
@@ -89,21 +129,38 @@ export type QuietCallee = LibraryCallee & { readonly returnsResponse?: true };
  */
 export function statusWritePatternsOf(
   patterns: GoResponsePatterns,
-): StatusWritePattern[] {
+): GoStatusWritePattern[] {
   return statusWriteRulesOf(patterns).map((one) => one.pattern);
 }
 
 /** A pack's status write, and whether it sends the status there and then, which it does where the library keeps the first one. */
-interface StatusWriteRule {
-  readonly pattern: StatusWritePattern;
+export interface StatusWriteRule {
+  readonly pattern: GoStatusWritePattern;
   readonly sends: boolean;
+  readonly onError?: true;
+  readonly fixedStatus?: StatusCode;
 }
 
-function statusWriteRulesOf(patterns: GoResponsePatterns): StatusWriteRule[] {
+export function statusWriteRulesOf(
+  patterns: GoResponsePatterns,
+): StatusWriteRule[] {
   const own = (patterns.statusWrites ?? []).map((pattern) => ({
     pattern,
     sends: false,
   }));
+  const onError = (patterns.sendsOnError ?? []).map(
+    ({ on, method, status }): StatusWriteRule => ({
+      pattern: {
+        type: "parameterMethodCall",
+        parameterRole: on,
+        method,
+        statusArgument: -1,
+      },
+      sends: true,
+      onError: true,
+      fixedStatus: { type: "literal", value: status },
+    }),
+  );
   const earlier = patterns.terminals.flatMap((pattern): StatusWriteRule[] => {
     const write = pattern.statusFrom?.earlier;
     return write?.method === undefined
@@ -120,7 +177,7 @@ function statusWriteRulesOf(patterns: GoResponsePatterns): StatusWriteRule[] {
           },
         ];
   });
-  return [...own, ...earlier];
+  return [...own, ...onError, ...earlier];
 }
 
 /** How a terminal that sends a status written earlier on its path picks it: which write wins, and the status where the path wrote none. */
@@ -140,7 +197,7 @@ export function writtenStatusRule(
     return {
       keeps: statusFrom.earlier.keeps,
       otherwise: { type: "literal", value: statusFrom.otherwise },
-      onlySent: false,
+      onlySent: statusFrom.earlier.keeps === "first",
     };
   }
   const otherwise = own ?? defaultStatusOf(extraction);
@@ -229,16 +286,32 @@ export interface GoStatusWrite {
   readonly status: StatusCode;
   /** Whether the call sends the status itself, so a path that ends after it has responded. */
   readonly sends: boolean;
+  /** Set when the call only sends this status on paths where its returned error isn't nil. */
+  readonly onError?: true;
+  /** Set for a flush, which does nothing once the path has sent its header. */
+  readonly isFlush?: true;
 }
 
-/** The key a parameter address is looked up by. Null for an address into a property of the parameter, which a Go handler has no form of. */
+/** Where the object a pack's method is on is found. */
+export function addressOfMethod({
+  on,
+  property,
+}: ResponseMethod): ParameterAddress {
+  return {
+    parameterRole: on,
+    ...(property === undefined ? {} : { parameterProperty: property }),
+  };
+}
+
+/** The key a parameter address is looked up by, including a field read off it such as `c.Writer`. */
 export function addressKey(address: ParameterAddress): string | null {
-  if (address.parameterProperty !== undefined) {
-    return null;
-  }
-  return address.parameterRole === undefined
-    ? `position:${address.parameterPosition}`
-    : `role:${address.parameterRole}`;
+  const base =
+    address.parameterRole === undefined
+      ? `position:${address.parameterPosition}`
+      : `role:${address.parameterRole}`;
+  return address.parameterProperty === undefined
+    ? base
+    : `${base}.${address.parameterProperty}`;
 }
 
 /** The name each parameter position declares, null for one written without a name. */
@@ -259,26 +332,57 @@ export function parameterKey(
   return name === null ? null : nameKey(nodeKey(file, fn), name.text);
 }
 
+/** Where a pack's patterns find the response object, and which of those can send it. */
+export interface ResponseAddresses {
+  readonly addressed: ReadonlySet<string>;
+  readonly sending: ReadonlySet<string>;
+}
+
 /** The response objects of a unit by their parameters' keys, from the roles its route gave each parameter, at the addresses the pack's patterns use. */
 export function unitObjects(
   fn: GoNode,
   file: string,
   parameters: readonly RawParameter[],
-  addressed: ReadonlySet<string>,
+  { addressed, sending }: ResponseAddresses,
 ): Map<string, Held> {
   const slots = parameterSlots(fn);
   const objects = new Map<string, Held>();
   for (const parameter of parameters) {
     const key = parameterKey(file, fn, slots[parameter.position] ?? null);
-    const addresses = [
-      `position:${parameter.position}`,
-      `role:${parameter.role}`,
-    ].filter((address) => addressed.has(address));
-    if (key !== null && addresses.length > 0) {
-      objects.set(key, { kind: "response", addresses });
+    const bases = [`position:${parameter.position}`, `role:${parameter.role}`];
+    const addresses = bases.filter((address) => addressed.has(address));
+    const properties = propertiesUnder(bases, addressed);
+    const reached = [...addresses, ...Object.values(properties ?? {}).flat()];
+    if (key !== null && reached.length > 0) {
+      const canSend = reached.some((address) => sending.has(address));
+      objects.set(key, {
+        kind: "response",
+        addresses,
+        ...(properties === undefined ? {} : { properties }),
+        ...(canSend ? {} : { canSend }),
+      });
     }
   }
   return objects;
+}
+
+function propertiesUnder(
+  bases: readonly string[],
+  addressed: ReadonlySet<string>,
+): Readonly<Record<string, readonly string[]>> | undefined {
+  const byField = new Map<string, string[]>();
+  for (const base of bases) {
+    const prefix = `${base}.`;
+    for (const entry of addressed) {
+      if (entry.startsWith(prefix)) {
+        const field = entry.slice(prefix.length);
+        if (field.length > 0 && !field.includes(".")) {
+          byField.set(field, [...(byField.get(field) ?? []), entry]);
+        }
+      }
+    }
+  }
+  return byField.size === 0 ? undefined : Object.fromEntries(byField);
 }
 
 /** Whether `node` refers to the response object at the address. */
@@ -291,6 +395,7 @@ function refersToObjectAt(
   const held = heldAt(node, scope);
   return (
     held?.kind === "response" &&
+    held.through?.by !== "wrapper" &&
     wanted !== null &&
     held.addresses.includes(wanted)
   );
@@ -626,7 +731,11 @@ const UNREAD_BODY: RawTerminal["body"] = {
 function isPassedResponse(call: GoNode, scope: GoResponseScope): boolean {
   return argumentsOf(call).some((argument) => {
     const held = heldAt(argument, scope);
-    return held?.kind === "response" && held.through?.by !== "encoder";
+    return (
+      held?.kind === "response" &&
+      held.canSend !== false &&
+      held.through?.by !== "encoder"
+    );
   });
 }
 
@@ -654,7 +763,8 @@ function comesFromResponse(
   seen: ReadonlySet<number> = new Set(),
 ): boolean {
   const name = chainStart(node);
-  if (heldAt(name, scope)?.kind === "response") {
+  const held = heldAt(name, scope);
+  if (held?.kind === "response" && held.canSend !== false) {
     return true;
   }
   const declared = localDeclarationFor(name)?.name;
@@ -768,15 +878,36 @@ function bodyOf(
   return node === null ? null : bodyAt(node, scope);
 }
 
-/** Each call in the function's own body that a terminal pattern says sends the response. */
+/** Each call in the function's own body that a terminal pattern says sends the response, and each one that hands the request on. */
 export function terminalCallsIn(scope: GoResponseScope): GoTerminalCall[] {
   return ownCalls(scope.fn).flatMap((call) => {
     const statement = pathKeyOf(call);
-    const found = encodingAt(call, scope) ?? sendingAt(call, scope);
+    const found =
+      handingOnAt(call, scope) ??
+      encodingAt(call, scope) ??
+      sendingAt(call, scope);
     return found === null || statement === null
       ? []
       : [{ ...found, statement }];
   });
+}
+
+/** The call of the next handler, as `next(w, r)` and `next.ServeHTTP(w, r)` are. */
+function handingOnAt(
+  call: GoNode,
+  scope: GoResponseScope,
+): Omit<GoTerminalCall, "statement"> | null {
+  const callee = call.childForFieldName("function");
+  const held = callee === null ? null : heldAt(callee, scope);
+  if (held?.kind !== "next") {
+    return null;
+  }
+  const pattern: TerminalPattern = {
+    kind: "delegate",
+    match: { type: "parameterCall", parameterPosition: held.position },
+    extraction: {},
+  };
+  return { call, pattern, status: null, body: null };
 }
 
 function sendingAt(
@@ -800,29 +931,41 @@ function sendingAt(
 /** Each call in the function's own body that sets the status a later terminal sends, or sends the status itself. */
 export function statusWritesIn(scope: GoResponseScope): GoStatusWrite[] {
   const writes = statusWriteRulesOf(scope.patterns);
-  return ownCalls(scope.fn).flatMap((call) => {
+  return ownCalls(scope.fn).flatMap((call): GoStatusWrite[] => {
     const flushed = flushedBy(call, scope);
     if (flushed !== null) {
-      return [{ call, status: flushed, sends: true }];
+      return [{ call, status: flushed, sends: true, isFlush: true }];
     }
     const chain = methodChainOf(call, scope);
-    const written = writes.find(
-      ({ pattern }) =>
-        pattern.type === "parameterMethodCall" &&
-        chain !== null &&
-        chainMatching(chain, [pattern.method], pattern.passThroughMethods) !==
-          null &&
-        refersToObjectAt(chain.root, pattern, scope),
+    const written = writes.find(({ pattern }) =>
+      pattern.type === "parameterMethodCall"
+        ? chain !== null &&
+          chainMatching(chain, [pattern.method], pattern.passThroughMethods) !==
+            null &&
+          refersToObjectAt(chain.root, pattern, scope)
+        : pattern.type === "parameterArgumentCall" &&
+          isPassedObjectAt(call, pattern, scope) &&
+          callsLibrary(call, pattern.callee, scope),
     );
-    if (written?.pattern.type !== "parameterMethodCall") {
+    if (
+      written === undefined ||
+      written.pattern.type === "parameterPropertyWrite"
+    ) {
       return [];
     }
-    const node = argumentsOf(call)[written.pattern.statusArgument];
+    const node =
+      written.pattern.statusArgument < 0
+        ? undefined
+        : argumentsOf(call)[written.pattern.statusArgument];
+    const status =
+      written.fixedStatus ??
+      (node === undefined ? null : statusAt(node, scope));
     return [
       {
         call,
-        status: node === undefined ? null : statusAt(node, scope),
+        status,
         sends: written.sends,
+        ...(written.onError === true ? { onError: true } : {}),
       },
     ];
   });
@@ -834,6 +977,26 @@ export function statusWritesIn(scope: GoResponseScope): GoStatusWrite[] {
  * controller, can fail and send nothing, so that one isn't read here.
  */
 function flushedBy(call: GoNode, scope: GoResponseScope): StatusCode {
+  const flush = methodCalled(call, scope.patterns.flushes, scope);
+  return flush === null ? null : { type: "literal", value: flush.otherwise };
+}
+
+/** The calls that keep the handlers after this one from running. */
+export function chainStopsIn(scope: GoResponseScope): GoNode[] {
+  const { stopsChain } = scope.patterns;
+  return stopsChain === undefined
+    ? []
+    : ownCalls(scope.fn).filter(
+        (call) => methodCalled(call, stopsChain, scope) !== null,
+      );
+}
+
+/** Which of these methods a call makes on the response object itself. */
+function methodCalled<Listed extends ResponseMethod>(
+  call: GoNode,
+  listed: readonly Listed[] | undefined,
+  scope: GoResponseScope,
+): Listed | null {
   const callee = call.childForFieldName("function");
   const method = callee?.childForFieldName("field")?.text;
   const on = callee?.childForFieldName("operand") ?? null;
@@ -841,14 +1004,12 @@ function flushedBy(call: GoNode, scope: GoResponseScope): StatusCode {
   if (held?.kind !== "response" || held.through?.by === "wrapper") {
     return null;
   }
-  const flush = (scope.patterns.flushes ?? []).find(
+  const found = listed?.find(
     (one) =>
       one.method === method &&
-      held.addresses.includes(addressKey({ parameterRole: one.on }) ?? ""),
+      held.addresses.includes(addressKey(addressOfMethod(one)) ?? ""),
   );
-  return flush === undefined
-    ? null
-    : { type: "literal", value: flush.otherwise };
+  return found ?? null;
 }
 
 const methodsListed = new WeakMap<GoResponsePatterns, ReadonlySet<string>>();
@@ -918,6 +1079,14 @@ export function terminalOf(
     body,
     ...(pattern.producesResponse === true ? { producesResponse: true } : {}),
     ...(doubt === undefined ? {} : { statusDoubt: doubt }),
+  };
+}
+
+/** A path that hands the request on by calling the next handler. */
+export function handedOnTerminal(call: GoNode): RawTerminal {
+  return {
+    ...bareTerminal("delegate", call),
+    delegateTarget: call.childForFieldName("function")?.text ?? null,
   };
 }
 

@@ -15,28 +15,26 @@
 
 import { restBinding, statusMembersOf } from "@suss/behavioral-ir";
 import { requestFieldsOf, requestKey } from "@suss/extractor";
-import { scalarOf } from "@suss/values";
 
 import { FUNCTION_TYPES } from "./facts/names.js";
+import { declaredPathOf, functionsIn } from "./functionNames.js";
+import { namedFunctionAround } from "./handlerReads.js";
 import { goReadSites, goRequestsAt } from "./pack.js";
 import { bodyReadingIn, goBodyPaths } from "./paths/bodyPaths.js";
+import { linesOf } from "./paths/syntax.js";
+import { functionBranches } from "./paths/unitBranches.js";
 import { readAt, responsePlaces, withResponseReads } from "./responseReads.js";
-import { evaluatedValue } from "./values/evaluator.js";
 
-import type { Database } from "@suss/datalog";
 import type {
   ClientResponse,
   PackTally,
-  RawBranch,
   RawCodeStructure,
-  RawCondition,
-  RawTerminal,
   RequestClaim,
 } from "@suss/extractor";
+import type { NamedFunction } from "./functionNames.js";
 import type { GoPack, GoPackFile } from "./pack.js";
 import type { GoNode } from "./parser.js";
 import type { GoBodyPaths, GoRun } from "./paths/bodyPaths.js";
-import type { GoExit, GoExitKind } from "./paths/exits.js";
 import type { ResponseReads } from "./responseReads.js";
 
 export interface GoClientOptions {
@@ -44,15 +42,9 @@ export interface GoClientOptions {
   readonly tallies?: ReadonlyMap<string, PackTally> | undefined;
 }
 
-/** A function of the file, with the name its unit takes. */
-interface Caller {
-  readonly fn: GoNode;
-  readonly name: string;
-}
-
 /** A request a hook found, before its unit is built. */
 interface FoundRequest {
-  readonly caller: Caller;
+  readonly caller: NamedFunction;
   readonly call: GoNode;
   readonly claim: RequestClaim;
   readonly response: ClientResponse;
@@ -74,7 +66,7 @@ export function goClientUnits(
     return [];
   }
   const path = file.parsed.path;
-  const found = callersIn(file.parsed.root).flatMap((caller) =>
+  const found = functionsIn(file.parsed.root).flatMap((caller) =>
     goReadSites(caller.fn)
       .filter((site) => site.type === "call_expression")
       .flatMap((call) =>
@@ -129,144 +121,6 @@ function pathsReader(
   };
 }
 
-/**
- * Every function the file writes, outermost first, with its name. A
- * function literal takes the name of the function around it and its
- * place among that function's own literals. A literal outside every
- * function counts among the file's.
- */
-function callersIn(root: GoNode): Caller[] {
-  const found: Caller[] = [];
-  const visit = (node: GoNode, around: Caller | null, count: number[]) => {
-    for (const child of node.namedChildren) {
-      if (!FUNCTION_TYPES.has(child.type)) {
-        visit(child, around, count);
-        continue;
-      }
-
-      const caller = { fn: child, name: callerName(child, around, count) };
-      found.push(caller);
-      visit(child, caller, [0]);
-    }
-  };
-  visit(root, null, [0]);
-  return found;
-}
-
-/** `Sync.func1` for the first literal in `Sync`, and `Sync.func1.1` for the first literal inside that one. */
-function callerName(
-  fn: GoNode,
-  around: Caller | null,
-  count: number[],
-): string {
-  const declared = fn.childForFieldName("name");
-  if (fn.type !== "func_literal" && declared !== null) {
-    return declared.text;
-  }
-  count[0] = (count[0] ?? 0) + 1;
-  if (around === null) {
-    return `func${count[0]}`;
-  }
-  const joint = around.fn.type === "func_literal" ? "." : ".func";
-  return `${around.name}${joint}${count[0]}`;
-}
-
-/** The lines a node spans, one-based. */
-function linesOf(node: GoNode): { start: number; end: number } {
-  return { start: node.startPosition.row + 1, end: node.endPosition.row + 1 };
-}
-
-const TERMINAL_KINDS: Record<GoExitKind, RawTerminal["kind"]> = {
-  return: "return",
-  panic: "throw",
-  fatal: "exit",
-  processExit: "exit",
-};
-
-/** The code a process exits with: 1 for a `log.Fatal` call, and what `os.Exit` is passed. */
-const EXIT_CODES: Record<
-  GoExitKind,
-  (exit: GoExit, db: Database) => RawTerminal["statusCode"]
-> = {
-  return: () => null,
-  panic: () => null,
-  fatal: () => ({ type: "literal", value: 1 }),
-  processExit: (exit, db) =>
-    exit.code === null ? null : exitCodeOf(exit.code, db),
-};
-
-function exitCodeOf(code: GoNode, db: Database): RawTerminal["statusCode"] {
-  const value = scalarOf(evaluatedValue(code, db));
-  return typeof value === "number"
-    ? { type: "literal", value }
-    : { type: "dynamic", sourceText: code.text };
-}
-
-function terminalAt(
-  kind: RawTerminal["kind"],
-  location: { start: number; end: number },
-  statusCode: RawTerminal["statusCode"] = null,
-): RawTerminal {
-  return {
-    kind,
-    statusCode,
-    body: null,
-    exceptionType: null,
-    message: null,
-    component: null,
-    renderTree: null,
-    delegateTarget: null,
-    emitEvent: null,
-    location,
-  };
-}
-
-function branchOf(
-  terminal: RawTerminal,
-  conditions: readonly RawCondition[],
-): RawBranch {
-  return {
-    conditions: [...conditions],
-    terminal,
-    effects: [],
-    location: terminal.location,
-    isDefault: conditions.length === 0,
-  };
-}
-
-/**
- * One branch per path to each place the function ends. A function with
- * no results also returns off the end of its body. Go compiles no path
- * off the end of a function with results, so for one of those such a
- * path is one the lowering could not rule out, and gives no branch.
- */
-function callerBranches(
-  fn: GoNode,
-  paths: GoBodyPaths | null,
-  db: Database,
-): RawBranch[] {
-  const whole = linesOf(fn);
-  const ending = (paths?.exits ?? []).flatMap(({ exit, paths: each }) => {
-    const terminal = terminalAt(
-      TERMINAL_KINDS[exit.kind],
-      linesOf(exit.statement),
-      EXIT_CODES[exit.kind](exit, db),
-    );
-    return each.map((path) => branchOf(terminal, path.unitConditions));
-  });
-  const end = { start: whole.end, end: whole.end };
-  const offTheEnd =
-    paths === null || fn.childForFieldName("result") !== null
-      ? []
-      : paths.fallthroughConditions.map((conditions) =>
-          branchOf(terminalAt("return", end), conditions),
-        );
-  const branches = [...ending, ...offTheEnd];
-  return branches.length === 0
-    ? [branchOf(terminalAt("return", whole), [])]
-    : branches;
-}
-
 /** The response members the pack declares for the body, the status and the success flag. */
 function responseAccessors(
   response: ClientResponse,
@@ -297,6 +151,30 @@ function responseAccessors(
   };
 }
 
+/**
+ * A method's client has its type in the path and leaves it out of the
+ * name, `health` under `["Server", "health"]`, as in the other languages.
+ * A `.sussignore` rule matches the name, and the path tells two types'
+ * methods apart. A literal in a method is `health.func1` under `Server`.
+ */
+function listedAs(
+  caller: NamedFunction,
+): Pick<RawCodeStructure["identity"], "name" | "exportName" | "exportPath"> {
+  const around = namedFunctionAround(caller.fn);
+  const declared = around === null ? null : declaredPathOf(around);
+  const type = declared !== null && declared.length > 1 ? declared[0] : null;
+  if (type === null || type === undefined) {
+    return {
+      name: caller.name,
+      exportName: caller.name,
+      exportPath: [caller.name],
+    };
+  }
+
+  const name = caller.name.slice(`${type}.`.length);
+  return { name, exportName: name, exportPath: [type, name] };
+}
+
 function clientUnit(
   request: FoundRequest,
   file: GoPackFile,
@@ -313,20 +191,18 @@ function clientUnit(
     run,
   };
   const branches = withResponseReads(
-    callerBranches(caller.fn, paths, run.db),
+    functionBranches(caller.fn, paths, run.db),
     caller.fn,
     reads,
   );
   return {
     identity: {
-      name: caller.name,
+      ...listedAs(caller),
       nameKind: "binding",
       kind: "client",
       file: file.displayPath,
       range: linesOf(caller.fn),
       span: { start: caller.fn.startIndex, end: caller.fn.endIndex },
-      exportName: caller.name,
-      exportPath: [caller.name],
     },
     boundaryBinding: restBinding({
       transport: pack.protocol,

@@ -24,7 +24,7 @@ import type { Closure, Held } from "../builders.js";
 import type { GoNode } from "../parser.js";
 import type { GoRun } from "../paths/bodyPaths.js";
 import type { GoResponsePatterns, GoResponseScope } from "../terminals.js";
-import type { BodyRead, Returned, ScopeToRead } from "./state.js";
+import type { BodyRead, Mark, Returned, ScopeToRead } from "./state.js";
 
 /** How many helpers deep a hand-off is followed. A builder's methods take two or three of them. */
 const MAX_HELPER_DEPTH = 8;
@@ -315,6 +315,7 @@ function neverReturns(scope: ScopeToRead): BodyRead {
     ended: [],
     returned: [],
     failed: [],
+    unlisted: [],
     results: [],
     made: new Set(),
     readBack: new Map(),
@@ -402,6 +403,7 @@ function outcomesOf(read: BodyRead | null): string {
   return JSON.stringify([
     [...outcomes].sort(),
     [...new Set(failed)].sort(),
+    [...new Set(read.unlisted.map((gives) => JSON.stringify(gives)))].sort(),
     readBack.map(String).sort(),
     read.canPanicLate,
   ]);
@@ -411,29 +413,51 @@ function endedText({ location: _where, ...terminal }: RawTerminal): string {
   return JSON.stringify(terminal);
 }
 
-function returnedText({ ending }: Returned, run: GoRun): string {
+function markText(mark: Mark): unknown {
+  if (mark.kind === "unread") {
+    return mark.call.id;
+  }
+
+  return mark.kind === "stopped"
+    ? mark.isSure
+    : [mark.first, mark.last, mark.sends];
+}
+
+function returnedText({ ending, gives }: Returned, run: GoRun): string {
   const { marks, fields } = ending.state;
-  const markTexts = marks.map((mark) =>
-    mark.kind === "unread" ? mark.call.id : [mark.first, mark.last, mark.sends],
-  );
+  const markTexts = marks.map(markText);
   const fieldTexts = [...fields].map(([id, { set, rest, pointedTo }]) => [
     id,
     rest,
     [...set].map(([field, value]) => [field, valueKey(value, run)]),
     [...pointedTo],
   ]);
-  return JSON.stringify([markTexts, fieldTexts]);
+  return JSON.stringify([markTexts, fieldTexts, gives]);
 }
 
 /** The function's paths when there are few enough to follow, with the ones that come out the same made into one when there aren't. */
 function withinLimits(read: BodyRead): BodyRead | null {
-  if (read.ended.length + read.returned.length <= MAX_HELPER_PATHS) {
+  const isFewEnough = ({ ended, returned }: BodyRead) =>
+    ended.length + returned.length <= MAX_HELPER_PATHS;
+  if (isFewEnough(read)) {
     return read;
   }
   const fewer = oncePerOutcome(read);
-  return fewer.ended.length + fewer.returned.length <= MAX_HELPER_PATHS
-    ? fewer
-    : null;
+  if (isFewEnough(fewer)) {
+    return fewer;
+  }
+  const fewest = oncePerOutcome(withoutResults(read));
+  return isFewEnough(fewest) ? fewest : null;
+}
+
+/** The function's paths without what they give back, so more of them come out the same. */
+function withoutResults(read: BodyRead): BodyRead {
+  const forgetting = (one: Returned): Returned => ({ ...one, gives: [] });
+  return {
+    ...read,
+    returned: read.returned.map(forgetting),
+    failed: read.failed.map(forgetting),
+  };
 }
 
 /**

@@ -7,7 +7,11 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { removePackProjects } from "./__fixtures__/packProject.js";
-import { sentByHandlers } from "./__fixtures__/responseUnits.js";
+import {
+  CONTEXT,
+  ROUTER,
+  sentByHandlers,
+} from "./__fixtures__/responseUnits.js";
 
 afterEach(removePackProjects);
 
@@ -224,6 +228,201 @@ func written(w http.ResponseWriter, r *http.Request) {
 `);
 
     expect(found).toEqual({ written: ["201 when always"] });
+  });
+});
+
+describe("a call that sends a status only when it returns an error", () => {
+  const bound = (source: string) =>
+    sentByHandlers(
+      {
+        "app/app.go": `package app
+
+import (
+	"errors"
+	"log"
+
+	"example.com/web"
+)
+
+type user struct{ Name string }
+${source}`,
+      },
+      "app/app.go",
+      {
+        ...ROUTER,
+        sendsOnError: [{ on: "context", method: "Bind", status: 400 }],
+      },
+      CONTEXT,
+    );
+
+  it("sends it where the handler finds the error, unless the handler sends another", async () => {
+    const found = await bound(`
+func inHeader(c *web.Context) {
+	var in user
+	if err := c.Bind(&in); err != nil {
+		return
+	}
+	c.JSON(201, in)
+}
+
+func direct(c *web.Context) {
+	if c.Bind(&user{}) != nil {
+		return
+	}
+	c.JSON(201, nil)
+}
+
+func negated(c *web.Context) {
+	err := c.Bind(&user{})
+	if !(err == nil) {
+		return
+	}
+	c.JSON(201, nil)
+}
+
+func besideOther(c *web.Context) {
+	err := c.Bind(&user{})
+	if err != nil && ready() {
+		return
+	}
+	if err == nil {
+		c.JSON(201, nil)
+	}
+}
+
+func eitherWay(c *web.Context) {
+	if err := c.Bind(&user{}); err != nil || !ready() {
+		c.JSON(422, nil)
+		return
+	}
+	c.JSON(201, nil)
+}
+
+func setAgain(c *web.Context) {
+	err := c.Bind(&user{})
+	if err != nil {
+		return
+	}
+	err = save()
+	if err != nil {
+		c.JSON(409, nil)
+		return
+	}
+	c.JSON(201, nil)
+}
+
+func ready() bool { return true }
+
+func save() error { return errors.New("taken") }
+`);
+
+    expect(found).toEqual({
+      inHeader: ["201 when not err != nil", "400 when err != nil"],
+      direct: [
+        "201 when not c.Bind(&user{}) != nil",
+        "400 when c.Bind(&user{}) != nil",
+      ],
+      negated: ["201 when not !(err == nil)", "400 when !(err == nil)"],
+      besideOther: [
+        "201 when not err != nil && ready(), err == nil",
+        "400 when err != nil && ready()",
+        "400 when not err != nil && ready(), not err == nil",
+      ],
+      eitherWay: [
+        "422 (in doubt) when err != nil || !ready()",
+        "201 when not err != nil || !ready()",
+      ],
+      setAgain: [
+        "409 when not err != nil, err != nil",
+        "201 when not err != nil, not err != nil",
+        "400 when err != nil",
+      ],
+    });
+  });
+
+  it("may have sent it where the handler doesn't look at the error", async () => {
+    const found = await bound(`
+func dropped(c *web.Context) {
+	c.Bind(&user{})
+	c.JSON(201, nil)
+}
+
+func logged(c *web.Context) {
+	err := c.Bind(&user{})
+	log.Println(err)
+	c.JSON(201, nil)
+}
+
+func otherError(c *web.Context) {
+	err := c.Bind(&user{})
+	err = errors.New("late")
+	if err != nil {
+		c.JSON(500, nil)
+		return
+	}
+	c.JSON(201, nil)
+}
+
+func otherTest(c *web.Context) {
+	in := user{}
+	c.Bind(&in)
+	if in.Name == "" {
+		c.JSON(422, nil)
+		return
+	}
+	c.JSON(201, nil)
+}
+`);
+
+    expect(found).toEqual({
+      dropped: ["201 (in doubt) when always"],
+      logged: ["201 (in doubt) when always"],
+      otherError: [
+        "500 (in doubt) when err != nil",
+        "201 (in doubt) when not err != nil",
+      ],
+      otherTest: [
+        '422 (in doubt) when in.Name == ""',
+        '201 (in doubt) when not in.Name == ""',
+      ],
+    });
+  });
+
+  it("sends it in a helper that finds the error, and may have where the helper only returns the call", async () => {
+    const found = await bound(`
+func read(c *web.Context, in *user) error {
+	if err := c.Bind(in); err != nil {
+		return err
+	}
+	return nil
+}
+
+func show(c *web.Context) {
+	var in user
+	if err := read(c, &in); err != nil {
+		return
+	}
+	c.JSON(200, in)
+}
+
+func passesOn(c *web.Context) {
+	if err := bindOnly(c); err != nil {
+		return
+	}
+	c.JSON(200, nil)
+}
+
+func bindOnly(c *web.Context) error { return c.Bind(&user{}) }
+`);
+
+    expect(found).toEqual({
+      show: ["400 when err != nil", "200 when not err != nil, not err != nil"],
+      passesOn: [
+        "200 (in doubt) when not err != nil",
+        "unread bindOnly(c) (unread) when err != nil",
+      ],
+      bindOnly: ["unread c.Bind(&user{}) (unread) when always"],
+    });
   });
 });
 

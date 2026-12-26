@@ -5,7 +5,7 @@ import { goRequestBodies } from "./requestBodies.js";
 
 import type { RawParameter } from "@suss/extractor";
 import type { PackProject } from "./__fixtures__/packProject.js";
-import type { FillingMethod } from "./factSource.js";
+import type { FillingFunction, FillingMethod, GoBinder } from "./factSource.js";
 import type { GoRequestBody } from "./requestBodies.js";
 
 afterEach(removePackProjects);
@@ -33,7 +33,7 @@ function bodiesOf(
   declaration: string,
   parameters: readonly RawParameter[] = NET_HTTP,
   from: readonly string[] = ["request"],
-  binders: readonly FillingMethod[] = [],
+  binders: readonly GoBinder[] = [],
 ): GoRequestBody[] {
   const fn = project.node("app/app.go", declaration, "function_declaration");
   return goRequestBodies(fn, {
@@ -370,6 +370,55 @@ func create(c *router.Context) {
       "func create",
       [{ name: "c", position: 0, role: "context", typeText: null }],
       ["context"],
+      binders,
+    );
+
+    expect(body?.typeText).toBe("Order");
+    expect(body?.shape).toEqual(TAGGED_ORDER);
+  });
+
+  it("reads a package-function binder such as render.DecodeJSON(r.Body, &req)", async () => {
+    const project = await packProject({
+      "render/render.go": `package render
+
+import "io"
+
+func DecodeJSON(r io.Reader, v any) error { return nil }
+`,
+      "app/app.go": `package app
+
+import (
+	"net/http"
+
+	"example.com/app/render"
+)
+
+${ORDER}
+func create(w http.ResponseWriter, r *http.Request) {
+	var req Order
+	if err := render.DecodeJSON(r.Body, &req); err != nil {
+		return
+	}
+}
+`,
+    });
+    const binders: FillingFunction[] = [
+      {
+        codec: "json",
+        importedFrom: ["example.com/app/render"],
+        functionName: "DecodeJSON",
+        from: 0,
+        into: 1,
+      },
+    ];
+    const [body] = bodiesOf(
+      project,
+      "func create",
+      [
+        { name: "w", position: 0, role: "response", typeText: null },
+        { name: "r", position: 1, role: "request", typeText: null },
+      ],
+      ["request"],
       binders,
     );
 

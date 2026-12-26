@@ -9,6 +9,14 @@
  * all compile, since Go rejects a name nothing uses.
  */
 
+import {
+  giversFrom,
+  RESULTS_PRELUDE,
+  resultTestedIn,
+} from "./randomResults.js";
+
+import type { Giver } from "./randomResults.js";
+
 /** Draws a whole number from 0 up to `sides`. */
 export type Dice = (sides: number) => number;
 
@@ -27,7 +35,7 @@ interface Cell {
   value: unknown;
 }
 
-interface Writer {
+export interface Writer {
   header(status: number): void;
   body(): void;
   /** Null for a wrapper, which has none of the optional interfaces. */
@@ -40,9 +48,10 @@ interface Struct {
 }
 
 /** One run of the handler. */
-interface World {
+export interface World {
   readonly program: Program;
-  readonly n: number;
+  /** What the function that runs has as its `n`. */
+  n: number;
   /** Whether the library calls do the most they could, or nothing. */
   readonly libraryActs: boolean;
   sent: number | null;
@@ -65,7 +74,7 @@ interface World {
 }
 
 /** A function being run: its variables, and the calls it deferred. */
-interface Env {
+export interface Env {
   readonly world: World;
   readonly names: Map<string, Cell>;
   readonly around: Env | null;
@@ -88,7 +97,7 @@ type Completion =
   | "goto"
   | { returns: Returned };
 
-interface Expression<Value> {
+export interface Expression<Value> {
   readonly text: string;
   readonly run: (env: Env) => Value;
 }
@@ -107,6 +116,11 @@ export interface Program {
   readonly adds: Adds;
   /** Whether a name that has a builder is given another one. */
   readonly rewritesBuilder: boolean;
+  readonly givers: readonly Giver[];
+  /** How many values of `n` to run it with, counting from 0. */
+  readonly inputs: number;
+  /** Whether the handler is what a function returns that is handed the next handler. */
+  readonly isMiddleware?: boolean;
 }
 
 /**
@@ -125,10 +139,11 @@ export type Adds =
   | "any service in the receiver"
   | "other fields"
   | "wrappers and failures"
-  | "errors it returns";
+  | "errors it returns"
+  | "results of helpers";
 
 /** The names a statement can use, by what they are. */
-interface Names {
+export interface Names {
   readonly dice: Dice;
   readonly fresh: () => string;
   /** The forms this program uses out of a table of them. */
@@ -161,6 +176,8 @@ interface Names {
   readonly returnsError: boolean;
   /** The builders of the whole program that a statement gives another value. */
   readonly rewritten: Set<string>;
+  /** The helpers whose results the program tests. */
+  readonly givers: readonly Giver[];
 }
 
 const HELPERS = 4;
@@ -258,7 +275,7 @@ function unlessItPanics<Result>(
 
 const noSmaller = (): Statement[] => [];
 
-function simple(text: string, act: (env: Env) => unknown): Statement {
+export function simple(text: string, act: (env: Env) => unknown): Statement {
   return {
     text,
     smaller: noSmaller,
@@ -272,7 +289,7 @@ function simple(text: string, act: (env: Env) => unknown): Statement {
 const LABEL = "done:";
 
 /** The statements in a scope of their own. Smaller ones leave one out, or have one made smaller. */
-function listOf(statements: readonly Statement[]): Statement {
+export function listOf(statements: readonly Statement[]): Statement {
   return {
     text: statements.map(({ text }) => text).join("\n"),
     smaller: () =>
@@ -310,7 +327,7 @@ function listOf(statements: readonly Statement[]): Statement {
   };
 }
 
-function pick<One>(dice: Dice, from: readonly One[]): One {
+export function pick<One>(dice: Dice, from: readonly One[]): One {
   return from[dice(from.length)] as One;
 }
 
@@ -336,7 +353,7 @@ function structAt(env: Env, name: string): Struct {
   return "b" in held ? held.b : held;
 }
 
-function writerIn(names: Names): Expression<Writer> {
+export function writerIn(names: Names): Expression<Writer> {
   const { dice, writers } = names;
   if (dice(5) === 0) {
     const builder = builderIn(names);
@@ -345,7 +362,10 @@ function writerIn(names: Names): Expression<Writer> {
       run: (env) => builder.run(env).w.value as Writer,
     };
   }
-  const name = pick(dice, writers);
+  return writerNamed(pick(dice, writers));
+}
+
+export function writerNamed(name: string): Expression<Writer> {
   return { text: name, run: (env) => cellOf(env, name).value as Writer };
 }
 
@@ -400,7 +420,11 @@ function numberIn(names: Names): Expression<number> {
   return pick(dice, pointers.length > 0 ? made : made.slice(0, -1))();
 }
 
-function noteAnswer({ asked: all }: World, text: string, answer: boolean) {
+export function noteAnswer(
+  { asked: all }: World,
+  text: string,
+  answer: boolean,
+) {
   all.set(text, (all.get(text) ?? new Set()).add(answer));
 }
 
@@ -426,7 +450,7 @@ export const COMPARES: Readonly<
 };
 
 /** A test of a number. Each is written its own way, so how it came out can be looked up by its text. */
-function comparisonIn(names: Names): Expression<boolean> {
+export function comparisonIn(names: Names): Expression<boolean> {
   const { dice, fresh } = names;
   const operator = pick(dice, Object.keys(COMPARES));
   const compare = COMPARES[operator] as (one: number, other: number) => boolean;
@@ -2240,6 +2264,7 @@ const ADDED: Readonly<Record<Adds, Maker | null>> = {
   "other fields": otherFieldIn,
   "wrappers and failures": wrapperOrFailureIn,
   "errors it returns": errorStatementIn,
+  "results of helpers": resultTestedIn,
 };
 
 function statementsIn(names: Names, length: number): Statement[] {
@@ -2254,7 +2279,7 @@ function statementsIn(names: Names, length: number): Statement[] {
   }).flat();
 }
 
-function blockIn(around: Names): Statement {
+export function blockIn(around: Names): Statement {
   const names: Names = {
     ...around,
     depth: around.depth + 1,
@@ -2324,6 +2349,8 @@ export function randomProgram(seed: number, adds: Adds = "nothing"): Program {
   // In a big program one thing suss leaves in doubt hides a mistake about another, so most are small.
   const depth = dice(3) === 0 ? 0 : MAX_DEPTH - 1;
   const rewritten = new Set<string>();
+  const givers =
+    adds === "results of helpers" ? giversFrom(addedDice, fresh) : [];
   const named = (helper: number): Names => ({
     dice,
     fresh,
@@ -2348,12 +2375,15 @@ export function randomProgram(seed: number, adds: Adds = "nothing"): Program {
     errors: [],
     returnsError: adds === "errors it returns" && helper === -1,
     rewritten,
+    givers,
   });
   return {
     helpers: Array.from({ length: HELPERS }, (_, at) => bodyIn(named(at))),
     handler: bodyIn(named(-1)),
     adds,
     rewritesBuilder: rewritten.size > 0,
+    givers,
+    inputs: INPUTS,
   };
 }
 
@@ -2643,6 +2673,8 @@ const PRELUDE_FOR: Readonly<Record<Adds, (prelude: string) => string>> = {
   "wrappers and failures": (prelude) => `${prelude}${FAILURES_PRELUDE}`,
   "errors it returns": (prelude) =>
     `${prelude.replace("import (", 'import (\n\t"example.com/web"')}${ERRORS_PRELUDE}`,
+  "results of helpers": (prelude) =>
+    `${prelude.replace("import (", 'import (\n\t"errors"\n\t"fmt"')}${RESULTS_PRELUDE}`,
 };
 
 const CONTEXTS: ReadonlySet<Adds> = new Set([
@@ -2657,13 +2689,13 @@ export function handlerStart({ adds }: Program): string {
 }
 
 /** What the program itself wrote, without the functions they all share. */
-export function ownText({ helpers, handler }: Program): string {
-  return [...helpers, handler].map(({ text }) => text).join("\n");
+export function ownText({ givers, helpers, handler }: Program): string {
+  return [...givers, ...helpers, handler].map(({ text }) => text).join("\n");
 }
 
 /** The Go file of a program. */
 export function sourceOf(program: Program, packageName: string): string {
-  const { adds } = program;
+  const { adds, isMiddleware = false } = program;
   const writer = CONTEXTS.has(adds) ? "ResponseWriter" : "http.ResponseWriter";
   const [result, atTheEnd] =
     adds === "errors it returns" ? [" error", "\nreturn nil"] : ["", ""];
@@ -2671,16 +2703,23 @@ export function sourceOf(program: Program, packageName: string): string {
     ({ text }, at) =>
       `func h${at}(w ${writer}, b *B, code int, n int, only int) bool {\n${text}\nreturn false\n}`,
   );
+  const start = handlerStart(program);
+  const [opening, closing] = isMiddleware
+    ? [
+        `${start}next http.Handler) http.Handler {\n\treturn http.HandlerFunc(func(`,
+        "})\n}",
+      ]
+    : [start, "}"];
   return `package ${packageName}
 
 ${PRELUDE_FOR[adds](PRELUDE)}
-${helpers.join("\n\n")}
+${[...program.givers.map(({ text }) => text), ...helpers].join("\n\n")}
 
-${handlerStart(program)}w ${writer}, r *http.Request)${result} {
+${opening}w ${writer}, r *http.Request)${result} {
 	n := len(r.Method)
 	b := New(w, 299)
 ${program.handler.text}${atTheEnd}
-}
+${closing}
 `;
 }
 
@@ -2698,10 +2737,10 @@ const USUAL_TURNS: readonly Turns[] = [
   { libraryActs: true, turn: 0, encoders: "send" },
 ];
 
-const INPUTS = [0, 1, 2, 3];
+const INPUTS = 4;
 
 /** How many runs `outcomesOf` gives for a program when none of them stops early. */
-export const USUAL_RUNS = INPUTS.length * USUAL_TURNS.length;
+export const USUAL_RUNS = INPUTS * USUAL_TURNS.length;
 
 /** Every run of a program, less the ones a panic stops, where the server closes the connection. A goroutine runs at once or never. */
 export function outcomesOf(program: Program): Outcome[] {
@@ -2723,11 +2762,17 @@ export function failingOutcomesOf(program: Program): Outcome[] {
     (["fail at once", "fail late"] as const).flatMap((encoders) =>
       USUAL_TURNS.map((turns) => ({ ...turns, encoders })),
     ),
+    null,
   ).filter(({ sent }) => sent !== null);
 }
 
-function runsUnder(program: Program, all: readonly Turns[]): Outcome[] {
-  return INPUTS.flatMap((n) =>
+/** `atTheEnd` is the status of a run that sends nothing itself. */
+function runsUnder(
+  program: Program,
+  all: readonly Turns[],
+  atTheEnd: number | null = program.adds === "errors it returns" ? null : 200,
+): Outcome[] {
+  return Array.from({ length: program.inputs }, (_, n) => n).flatMap((n) =>
     all.flatMap((turns) => {
       const world: World = {
         program,
@@ -2763,7 +2808,8 @@ function runsUnder(program: Program, all: readonly Turns[]): Outcome[] {
         }
         throw error;
       }
-      return [{ n, sent: world.sent, asked: world.asked }];
+      const sent = world.sent ?? (world.hijacked ? null : atTheEnd);
+      return [{ n, sent, asked: world.asked }];
     }),
   );
 }

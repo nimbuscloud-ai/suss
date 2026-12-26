@@ -122,7 +122,6 @@ func onTheLeft(w http.ResponseWriter, r *http.Request) {
     ],
     later: [
       '304 when tag == "a"',
-      '403 when notModified(w, r.Host), not tag == "a"',
       '200 when not notModified(w, r.Host) && refuse(w), not tag == "a", not notModified(w, r.Host)',
     ],
   });

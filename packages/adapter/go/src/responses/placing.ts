@@ -15,7 +15,7 @@ import { testsBefore } from "./shortCircuit.js";
 import { changedBy, hasSent } from "./state.js";
 import { OWN_VALUE, variableNameIn } from "./values.js";
 
-import type { IdSet } from "@suss/extractor";
+import type { IdSet, RawTerminal } from "@suss/extractor";
 import type { GoNode } from "../parser.js";
 import type { PlacedStep } from "./builderSteps.js";
 import type { FollowedRead, Step } from "./state.js";
@@ -145,10 +145,16 @@ export function whatEndsTheList(
   return exits.has(next) ? "leaves" : "jumps";
 }
 
-/** Whether calling the function can send a response, or set a status. */
+/** How a path ends that leaves nothing for its caller to send: with a response, or by handing the request on. */
+const RESPONDS: ReadonlySet<RawTerminal["kind"]> = new Set([
+  "response",
+  "delegate",
+]);
+
+/** Whether calling the function can send a response, set a status, or hand the request on. */
 export function canSend({ read }: FollowedRead): boolean {
   return (
-    read.ended.some(({ terminal }) => terminal.kind === "response") ||
+    read.ended.some(({ terminal }) => RESPONDS.has(terminal.kind)) ||
     read.returned.some(({ ending }) => ending.state.marks.length > 0)
   );
 }
@@ -170,6 +176,7 @@ const IN_DOUBT: InDoubt = {
   status: unread,
   responded: unread,
   unread: itself,
+  stopped: () => [{ kind: "stopped", isSure: false }],
   made: unsettled,
   copied: unsettled,
   lost: itself,

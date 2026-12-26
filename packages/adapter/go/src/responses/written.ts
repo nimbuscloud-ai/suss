@@ -8,6 +8,7 @@ import { factSourceOf } from "../factSource.js";
 import {
   bareTerminal,
   bodyOfValue,
+  handedOnTerminal,
   statusDoubtOf,
   statusOfValue,
   terminalOf,
@@ -102,6 +103,13 @@ export function writtenOnPath(
   marks: readonly Mark[],
   rule: WrittenStatusRule,
 ): WrittenStatus {
+  if (!rule.onlySent && marks.some(isSent)) {
+    return writtenOnPath(marks, {
+      keeps: "first",
+      otherwise: rule.otherwise,
+      onlySent: true,
+    });
+  }
   const counts = countsFor(rule);
   const writes = marks.flatMap((mark, index) =>
     counts(mark) ? [{ mark, index }] : [],
@@ -220,6 +228,9 @@ export function terminalOn(
   { pattern, call, status, body, isError }: GoTerminalCall,
   scope: GoResponseScope,
 ): OpenTerminal {
+  if (pattern.kind === "delegate") {
+    return sentTerminal(state.marks) ?? handedOnTerminal(call);
+  }
   const fill = fillOn(state, scope);
   const written = writtenFor(pattern, filledStatus(status, fill), state.marks);
   const terminal = terminalOf(pattern, call, filledBody(body, fill), written);

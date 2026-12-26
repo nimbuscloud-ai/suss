@@ -36,31 +36,40 @@ module, so the files there resolve their imports against it.
 
 A file with a build constraint such as `//go:build linux` is read like
 any other file. Every variant of a function written for different
-platforms is read.
+platforms is read. One that only a test build compiles is read as test
+code. When a file needs a custom tag, a declaration that another file
+has for the ordinary build is left out (see "Build constraints" below).
 
 A `go.work` file at the root lists the workspace's modules. Each `use`
 line has to point at a module the walk found. One that points elsewhere,
 such as a folder above the root, is reported in `unread` and left out of
 the workspace. A go.mod with no `module` line, or one that cannot be
-read, is reported the same way, and its files belong to no module.
+read, is reported the same way, and its files belong to no module. One
+in `testdata` isn't reported, since a test can keep a broken go.mod
+there on purpose.
 
 ## Which files are test code
 
-A file is test code for one of three reasons.
+A file is test code for one of four reasons.
 
 - `testName`: the names suss counts as test code in every language,
   through `isTestFile` in `@suss/behavioral-ir`. For Go that is a
   `_test.go` file, a folder such as `testing` anywhere, and a `test`
   folder at the top of the project or at the top of the file's module.
 - `testdata`: the file is under a `testdata` folder.
+- `buildTag`: the file's build constraint needs a tag that only a test
+  build sets, as `//go:build test` and `//go:build e2e && linux` do. Go
+  has no list of those tags, so `buildConstraint.ts` has the names people
+  use. A file for `test || dev` is production code, since a build with
+  `dev` compiles it.
 - `fixtures`: the file is in a package under a `fixtures` folder that no
   production file imports. A webhook integration can keep sample
   handlers in `webhooks/fixtures`, which only the package's tests
   import. Those handlers register routes, and the checker must not pair
   them with production clients.
 
-The first two need only the path. The third needs each file's imports,
-so it is computed by `testCodeIn`, after the files are parsed. Each
+The first two need only the path. The other two need the file parsed, so
+`testCodeIn` works them out after that. Each
 fixtures package starts as test code, and one that a production file
 imports stops being test code, repeated until nothing changes. A
 fixtures package imported only by another fixtures package that tests
@@ -73,7 +82,17 @@ API, and an app's own API client. Treating every package only tests
 import as test code would have dropped each of those.
 
 A generated mock outside a `_test.go` file is not test code by these
-rules.
+rules. Its types are marked apart, so that a call production code makes
+through an interface never runs a mock: `mocks.ts` says which files are
+mocks. A file is one when its header says mockery or MockGen generated
+it, when it is in a `mocks` folder, or when its package is a test
+helper. Go's convention calls a test helper after the package it helps
+test with `test` after it, such as `storetest` beside `store`, or gives
+it a name that starts with `test`, such as `testlib` or `testutils`. The
+package before `test` has to be one in the same module or in the
+standard library, so a package called `latest` stays production code.
+Nothing else treats a mock as test code, so a production file that
+imports one can still read what it declares.
 
 ## How an import resolves
 
@@ -154,7 +173,9 @@ scope, keyed on the function. Every other block opens a scope, and so
 do `if`, `for`, `switch` and `select` statements and each case clause.
 A name is in scope from the end of the statement that declares it, so
 in `repo := repo.Group("")` the `repo` on the right is the outer one.
-A type switch declares its alias again in each clause.
+A parameter is in scope in the body alone, so the type of
+`user user.User` is read off the `user` package. A type switch declares
+its alias again in each clause, after the types the clause lists.
 
 A read is looked up in this order: the scopes around it, the package,
 the file's imports, Go's universe block, then dot imports.
@@ -190,6 +211,34 @@ candidate. A read of `Open` reaches each of them, and the package
 exports each of them. A variable declared in both gets each value, with
 `writesAllStated` when every declaration states one.
 
+A tag that the project makes up is different. Wire writes the same
+function twice, and an ordinary `go build` compiles the second one:
+
+```go
+//go:build wireinject
+
+func NewAPI() http.Handler { panic(wire.Build(newRouter)) }
+```
+
+```go
+//go:build !wireinject
+
+func NewAPI() http.Handler { return newRouter() }
+```
+
+An ordinary build has every custom tag off, while the platform, the
+architecture, `cgo`, `unix` and the Go version can be anything. suss
+leaves out a declaration that no such build can have when another file
+of the package declares the same name and can be built. It does this
+before it states any facts, so calls, units and routes all see one
+function. The same goes for a method, a type and a variable. A group of
+constants goes when every name in it is declared elsewhere.
+
+Everything else in the file stays. A route that only an `enterprise`
+file registers is still listed, because some build serves it. suss reads
+`//go:build`, and the older `// +build` lines when a file has no
+`//go:build`.
+
 ### Test code
 
 A read in production code never resolves to a declaration in test
@@ -204,8 +253,10 @@ and through the package otherwise.
 Go builds a package's `_test.go` files only into that package's own
 tests. So an import from a test in the same folder, such as the
 external `store_test` package, sees the view, and every other importer
-sees the package. Production code that imports a package made only of
-test code, such as a `testing` folder, gets nothing from it.
+sees the package. A test build compiles a `buildTag` file into the
+package itself, so when a package has one, a test in any folder sees the
+view. Production code that imports a package made only of test code, such
+as a `testing` folder, gets nothing from it.
 
 A test that assigns a production package variable, such as a clock it
 swaps out, keeps that write to itself. Production reads of the variable
@@ -224,15 +275,68 @@ field is a member with its declared type as `instanceOf`, so a method
 read off `s.repo` finds the method of the field's type. An interface's
 methods are members of the interface.
 
+Which types implement an interface is not written down in Go. A type
+does when it has every method the interface lists, with the same
+parameter and result types. The adapter marks an interface type and
+states how many parameters each method and each method an interface
+lists takes. For a method of a name some interface lists, it also states
+how many results the method gives back, and the type at each position as
+a text, `*/app/model.Item`. The text is the same in every file, whatever
+the file calls the package and whichever alias it uses. An unexported
+method belongs to the package that declares it, so the adapter states
+that package too. The shared rules match the methods up by all of these.
+
+These types get no text, so a method that differs only there still
+matches, and the shared rules take a match on one of them to be in
+doubt:
+
+- a type parameter,
+- a struct with fields or an interface with methods, written out in
+  place,
+- a type declared inside a function,
+- an array whose size is a constant's name,
+- a C type, since each package has its own copy of `C.int`,
+- a name that nothing in the run declares.
+
+A type from another module gets its import path and name. suss can't see
+whether it is an alias there, so a method that takes the alias and one
+that takes the type behind it don't match. For the standard library, the
+aliases come from the same files as the table described below.
+
 An embedded field is a member under its type's name, and a base the
 struct `extends`, since Go promotes its fields and methods. Each base is
 also stated by the text it is written with, such as `http.Handler`, for
 a pack that matches a library base.
 
+A base from a library has no declaration in the run, so the methods it
+promotes are unknown, and a type that embeds one might implement any
+interface. The standard library is the exception. Go publishes its whole
+exported API, release by release, in the `api` folder of the Go source,
+and `standardLibraryTypes.ts` is generated from those files by a script
+in the repository's `scripts` folder. It lists every exported type with
+its methods, their parameter counts and the release each came in. The
+adapter states a standard library base as `libraryType`, with a
+`libraryMethod` for each method the release in the module's `go` line
+has, so a type that embeds it has known methods. A go.mod with no `go`
+line asks for Go 1.16, as Go reads it. A base from any other library
+stays unknown.
+
+Code can also put a library value in a field typed with a project
+interface, such as an `*http.Client` where the interface asks for `Do`.
+The adapter states `libraryValueType` for each standard library type
+with a method of a name some interface in the run lists, and the shared
+rules use it to mark a followed call that may run the library's code. It
+leaves out the packages for tests, such as `testing` and
+`net/http/httptest`.
+
 Go takes the shallowest member with a name. When the struct has a field
 or method of the same name as one it would promote, a read steps to
 both, and the shared `readsOverridden` rule says the promoted one is
-hidden.
+hidden. The adapter also states `embeds` for an embedded field's type,
+because Go differs from a language with classes in two ways. Two
+embedded types can have a method of one name at different depths, and a
+method can come from an interface in a field, `type Server struct{ Store }`.
+The shared rules work out both from there.
 
 A function or a type is exported as its declaration. A variable, a
 constant or an alias is exported as its key, whose writes say what it
@@ -294,6 +398,12 @@ entry under some key, and `computedKeyAt` says which expression
 computes it. In `[]*User{{Name: "x"}}` the inner literal is a
 construction of the type the outer one gives.
 
+`Handlers{"list": list}` is stated as a construction too, because
+`Handlers` can be declared in a file or a library this file can't see.
+Its elements are still under their keys, because a key written as a
+string or a number can't be a struct's field. `writtenEntryAt` has a row
+for each element of every literal.
+
 ### Collections
 
 A slice, array, map or channel type is an object whose members are its
@@ -313,7 +423,18 @@ as a slice or an array.
 
 An index under a key written out as a string or a number is
 `readsEntry`. Under any other key it can be any entry the collection is
-written with.
+written with, `choosesWrittenEntry`. The name a range clause gives each
+element reads one the same way. So does a receive, whose entries are the
+values sent on the channel: `ch <- f` states `holdsUnderKey(ch, f)`.
+
+A range clause can also call what it goes over, as `for range walk` does
+when `walk` is a function. The grammar doesn't tell the two apart, so
+the clause is a call that the function around it makes, and `loopsOver`
+says what it goes over. Neither is stated for a clause over a number, or
+over a value declared as a collection next to it.
+
+`len(handlers)` and `cap(handlers)` are stated without their argument,
+since they never run or keep what is in `handlers`.
 
 ### Type assertions and type switches
 
@@ -339,9 +460,21 @@ outermost `+` and only when a string literal is one of its operands.
 `job.Retries = 3` assigns the field. When job is a variable the
 function declares, the function's writes to `job.Retries` are settled
 the way a name's writes are, and the one left is a store through that
-name. A write through a parameter, a receiver or a chain of fields is
-an unplaced store, so a question about where a value goes still finds
-it. `registry[name] = h` gives the registry an entry under some key.
+name. A write through a method's pointer receiver is the method's own
+store, and the rules read it from every method of the type:
+
+```go
+func (s *Server) init()   { s.router = chi.NewRouter() }
+func (s *Server) routes() { s.router.Get("/items", list) } // on that router
+```
+
+Two methods that each set the field give it two values, and a reader
+that needs one has no answer. The rules don't order the methods, so a
+method that runs before the write reads the value too. A write through a
+receiver that isn't a pointer changes a copy. That one, and a write
+through a parameter or a chain of fields, is an unplaced store, so a
+question about where a value goes still finds it. `registry[name] = h`
+gives the registry an entry under some key.
 
 ## Struct tags
 
@@ -768,15 +901,22 @@ request body and a client's response body are both read through it.
 
 ### The pack runner
 
-`pack.ts` runs a pack's declarations over Go's facts, the way the
-Python adapter's declared discovery does:
+`pack.ts` gives `@suss/recognize`'s runner what it needs to know about
+Go, and the runner reads a pack's declarations over Go's facts. The Rust
+adapter runs the same one. Go reads a pack's route tables itself, since
+it follows routers further than the runner does:
 
 - `goModuleOps(file, db)` is the module a pattern reads. Its exports
   are the package-level names the file declares, and its body calls are
   the calls outside every function, as in a package variable's value.
 - `goRouteSets(files, packs, db)` composes each declared route table
   over every file. What a call in a test file says about a router that
-  production makes is left out.
+  production makes is left out. When a table looks for the project functions a
+  router is handed to, it first asks what the callees of every call in
+  the program come to, in one question. A replay cache would charge
+  each of those callees with every file that question read. The CLI has
+  no replay cache for Go yet. Once it has one, ask for each callee by
+  itself.
 - `goDeclaredUnits(file, packs, db)` runs the declared discovery
   patterns.
 - `goRequestsAt(call, file, packs, db)` runs the request hooks at a
@@ -863,6 +1003,14 @@ parameter it is made on, as `w.WriteHeader(404)` on a handler's
   While a dependency ledger observes the database, a read serves only the
   handler that asked for it, because another handler's read wouldn't tell
   the ledger what this one depends on.
+- Middleware responds on some paths and hands the request on when it calls
+  the next handler. The reader knows the parameter that handler comes in
+  from route discovery, and follows it like the writer: through another
+  name, a helper, or a field of the struct the middleware returns. A
+  path that calls it ends there as `delegate`. A status sent before the
+  call is the one the route responds with, so that path is a response.
+- Code suss can't read that gets the next handler without the writer
+  can't respond, so it leaves nothing in doubt.
 - A handler that middleware wraps, as in `auth(created)(w, r)`, isn't
   read as `created`, since `auth` decides whether `created` runs. The
   response is unread.
@@ -999,6 +1147,54 @@ normal run makes about 200 of them. Run it with `SUSS_FUZZ_RUNS=200`, for
   which runs get a certain one
 - more than a few branches have conditions that rule each other out
 
+#### When a helper says which path ran
+
+```go
+func ok(w http.ResponseWriter, r *http.Request) bool {
+	if r.Host == "" {
+		http.Error(w, "no host", 400)
+		return false
+	}
+	return true
+}
+
+func save(w http.ResponseWriter, r *http.Request) {
+	if !ok(w, r) {
+		return
+	}
+	w.WriteHeader(204)
+}
+```
+
+`save` returns early only after the path of `ok` that sent the 400, so it
+has two responses, 400 and 204. Without this it would also list the 200
+that net/http sends when a handler returns and hasn't sent anything.
+
+suss leaves a path of the helper out when it returns one value and the
+caller's test found the opposite one. That covers `true` and `false`, and
+whether an error or a pointer is `nil`, for each of several results. The
+helper can also return a named result, an error it tested, or what another
+helper gave back. The caller can test the call itself or a variable.
+
+A variable has the value of the last write before the test. Both paths stay
+when suss isn't sure of a value:
+
+| What makes it uncertain | Example |
+|---|---|
+| The last write is only on some of the paths | `if r.Method == "GET" { fine = false }` |
+| Something else can write to the variable | `flip(&fine)`, or a write in a function literal |
+| The function has a `goto`, or the write is in a loop around the test | |
+| The helper returns a value that isn't written out there | `return r.Host != ""`, `return ErrNoHost` |
+| A pointer that may be `nil` is returned as an `error` | `var p *problem; return p` |
+| A deferred call recovers from a panic or writes the result | `defer func() { err = nil }()` |
+| The test is a call in a `case` | `case !ok(w, r):` |
+
+`randomResults.test.ts` makes handlers of this kind where every test in a
+helper is about something else, so it can run each one with every
+combination of them true or false. Half of them are middleware, whose
+helpers call the next handler on some paths. The test fails when a run has
+no response, and also when suss lists a response that no run sends.
+
 #### When a response fails
 
 ```go
@@ -1055,6 +1251,14 @@ names exactly.
   that takes its compressor from a `sync.Pool`.
 - A writer wrapped by the project's own type, as in
   `http.Error(&recorder{ResponseWriter: w}, "no", 400)`.
+- A status that middleware changes by passing on its own writer. When
+  `teapot` below runs `next.ServeHTTP(&teapot{w}, r)`, a handler that
+  sends 204 sends 418, and suss says 204:
+
+  ```go
+  func (t *teapot) WriteHeader(code int) { t.ResponseWriter.WriteHeader(418) }
+  ```
+
 - A function that gives back a handler, when the handler is called right
   there, as in `http.HandlerFunc(show)(w, r)`,
   `http.HandlerFunc(show).ServeHTTP(w, r)` or `auth(show)(w, r)`.
@@ -1073,9 +1277,11 @@ names exactly.
 
 ### What a pack can't read yet
 
-- A struct literal states `holdsProperty` for each field but no
-  `writtenEntryAt`, so `ValueOps.property` and a route table of objects
-  read nothing off `Route{Path: "/x"}`. A map literal reads.
+- A pack can read the fields of `Route{Path: "/x"}` where the literal is
+  written, and can't read them through a variable. In
+  `var home = Route{Path: "/x"}` the rules follow `home` to the type
+  `Route`, so `ValueOps.object` doesn't reach the literal. A map literal
+  reads both ways.
 - The facts state no `bodyCallAt`, so a callback's own statements, as
   in `routes(func() { get("/x") })`, are not a route table's entries.
   Entries made on a callback's parameter, as chi writes them, read.
@@ -1083,16 +1289,1038 @@ names exactly.
   construction under the type spec the name binds. So a field a method
   reads, as `r.base` in `func (r *Resource)`, does not read under each
   struct literal that builds the type.
-- A call through a package's import, `alerts.Notify(deliver)`, does not
-  fill `Notify`'s parameter, since `callsFunction` has no rule for a
-  member read off a package. A call in the same package fills it.
-- The evaluator doesn't know net/http's method constants, so a pack
-  can't read a request's method when the code writes `http.MethodGet`.
-  A method written as `"GET"` reads.
-- A Go 1.22 pattern puts the method inside the path string, as in
-  `mux.HandleFunc("GET /orders", list)`. A route table reads the string
-  whole, so a net/http pack has to split the method off.
-- A route table starts from a value the entries are made on.
-  `http.HandleFunc("/orders", list)` registers on net/http's own mux,
-  which the source never writes as a value, so a route table can't
-  read it.
+
+## Routes
+
+`goRouteUnits(files, packs, db)` turns what each route table serves
+into units. Each route is a handler unit on the function it runs, bound
+to its method and path, with the middleware around it as wrapper
+references and a middleware unit for each function that middleware
+runs. A unit's branches start empty, and the response reader adds
+them. `goUnitSummary(unit)` builds the summary once they are in.
+
+A pack's route pattern says, beside its table:
+
+| field | what it says | gin | chi | ServeMux |
+|---|---|---|---|---|
+| `pathSyntax` | how a path parameter is written | `colons` | `braces` | `serveMux` |
+| `inputMapping` | which handler parameter is which part of the request | `c` is the context | `w`, `r` | `w`, `r` |
+| `wrapperForm` | how middleware is written | `handler` | `takesNext` | `takesNext` |
+| `handlerPasses` | calls that hand a handler on unchanged | | `http.HandlerFunc` | `http.HandlerFunc` |
+| `servedThrough` | the method a value of a type serves a request through | | `ServeHTTP` | `ServeHTTP` |
+| `stripsPrefix` | the call that takes a prefix off the path before its handler runs, with which argument is which | | `http.StripPrefix` | `http.StripPrefix` |
+| `handlerType` | the library's own handler types, and what a handler function takes | `HandlerFunc`, taking a `Context` | net/http's, built in | net/http's, built in |
+| `unread` | why a route has no path, in the library's words | Go's defaults | Go's defaults | Go's defaults |
+
+### The function a route runs
+
+The value a route is registered with comes to a function in one of
+these ways:
+
+- A function, a method value such as `s.list`, or a function literal
+  is that function.
+- A call that hands on its argument, `http.HandlerFunc(list)`, is read
+  through to `list`.
+- A call that passes one handler, `auth(list)`, is middleware around
+  `list`. A call that passes none, `api.ListRepos(store)`, is a
+  factory, and the function it returns is the handler. A call that
+  passes more than one is read as a factory too.
+- A value of a type whose `ServeHTTP` method is declared, as `&orders{}`
+  is, runs that method.
+- A router the project builds is a mount, which the next section covers.
+
+Whether an argument is a handler comes from the type of the parameter it
+fills. `showUser(loadUser)` is a factory because `showUser` takes a
+`func(string) (User, error)`. A handler type is net/http's `Handler`,
+`HandlerFunc` or `ServeMux`, one the pack declares, a function type that
+takes what those take and returns nothing or an error, an interface with
+`ServeHTTP`, or a project type or alias declared as any of these. A library's
+function has no parameters to read, so there an argument counts when it
+comes to a router or to a function that takes a request.
+
+When the argument is a handler suss can't read, as in
+`auth(promhttp.Handler())`, the route still lists `auth` and its handler
+is left unread.
+
+A name written more than once is read as what was written before the
+read, so `h = auth(h)` followed by `h = logged(h)` is both, in a helper
+that runs them on its own parameter too. A name that a branch may set to
+something else has more than one handler, and the route is left unread
+with the middleware every one of them has.
+
+A handler kept in a parameter is read at each call that hands it over,
+and one kept in a struct's field at each place that sets the field. The
+facts settle both to the function `auth` returns, which passes over the
+call to `auth` and loses the router inside it. `handedValues.ts` does
+this from the calls and field writes in production code. A field is
+read off the same value when the facts know it, and otherwise off every
+value of the same struct type.
+
+One read goes eight calls deep and looks at 5,000 values at most,
+`READ_LIMIT`. What it hasn't reached by then counts as a handler suss
+can't follow.
+
+A route whose value comes to no function suss reads, such as a library's
+`http.FileServer(dir)`, is a unit announced at its registration, with
+its body marked as elsewhere, so it pairs and isn't read as a handler
+that does nothing.
+
+A declared function goes by its name, and a method by `Type.method`, so
+two types' `ServeHTTP` in one file stay apart. A literal written at the
+registration is labelled by the method it is registered with, and a
+function a factory returns by the factory's name, as a label. A literal
+written as middleware is numbered in the function around it,
+`main.func1`, so two on one line stay apart.
+
+A client unit on a method has the method alone as its name, `health`,
+and the type in its path, `["Server", "health"]`, as a client does in the
+other languages. `suss ask "what calls Server.health"` finds it by the
+path, and a `.sussignore` rule matches the name.
+
+### Routers no call builds
+
+A route table starts from the call that builds a router. Go code can
+have a ServeMux with no such call:
+
+```go
+var mux http.ServeMux
+mux.HandleFunc("/items", list)
+
+http.HandleFunc("/health", show)
+http.ListenAndServe(":80", nil)
+```
+
+Before any table reads, `libraryRouters` states a call for each variable
+declared with a type in the table's `kinds` and no value. Literals and
+`new` already have one in the facts.
+
+net/http's default ServeMux is a router no call in the program builds. A pack
+declares it on its route pattern:
+
+```ts
+sharedRouter: {
+  named: "DefaultServeMux",
+  builtBy: "NewServeMux",
+  registeredBy: { "net/http/pprof": ["/debug/pprof/"], expvar: ["/debug/vars"] },
+}
+```
+
+suss states one call for it, at the first import of net/http, and every
+read of `http.DefaultServeMux` is that call. The package's functions
+with the same names as the table's roles, `http.Handle` and
+`http.HandleFunc`, register on it.
+
+Some packages register on it when they are imported, as `net/http/pprof`
+does, and suss doesn't read their source. `registeredBy` gives the
+patterns, and they are listed beside the routes wherever the default
+ServeMux is served. A mount of it stays listed as well, since it serves
+more than the routes suss read. A package the pack doesn't list isn't
+seen registering anything.
+
+Each program has a default ServeMux of its own, so two `main` packages in
+one module don't share their routes. `programs.ts` follows the imports of
+each `main` package to find the files it is built from, and a route in a
+package both use is listed where each program serves it. A file with
+`//go:build ignore` is a program by itself.
+
+A program doesn't always serve its default ServeMux:
+
+```go
+func main() {
+	http.HandleFunc("/health", show)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/items", list)
+	http.ListenAndServe(":80", mux)
+}
+```
+
+Nothing serves `/health` here, so it has no path, and its reason points
+at the `ListenAndServe`. A gin or chi server counts too. A pack lists
+the methods of its router that start one, as `startsServer: ["Run"]`.
+
+| What suss reads | What it says about the route |
+|---|---|
+| Every server of the program has a handler of its own | nothing serves it |
+| The program puts another ServeMux in the variable later | nothing serves it |
+| No program here is built with the package, and only this project can import it | nothing serves it |
+| No program here is built with the package, and another project can import it | it has no path, since a program elsewhere may serve it |
+| Suss can't follow a server's handler, or the handler may be nil | the path it is registered with |
+| The project starts no server, as in a library | the path it is registered with |
+
+A program that assigns `http.DefaultServeMux` has one ServeMux from
+before the assignment and one from after. A server with a nil handler
+reads the variable for every request, so it serves the last one. The
+order is known inside one function, and between a package's variables,
+`init` and `main`, which run in that order. Anywhere else the route has
+no path, because suss can't tell which of the two it is on.
+
+A server with no handler, or a nil one, serves the default ServeMux with
+nothing around it. When another server has `auth(http.DefaultServeMux)`,
+`bareServers` decides whether `auth` runs for every request. It is
+listed as middleware suss can't be sure of when a server is bare, and
+also when suss can't tell, as here:
+
+```go
+srv := &http.Server{}
+if secure {
+	srv.Handler = auth(http.DefaultServeMux)
+}
+```
+
+### A router served through another
+
+```go
+api := http.NewServeMux()
+api.HandleFunc("GET /items", list)
+root := http.NewServeMux()
+root.Handle("/api/", http.StripPrefix("/api", auth(api)))
+http.ListenAndServe(":80", logged(root))
+```
+
+`list` is served at `GET /api/items`, behind `logged` and then `auth`.
+A ServeMux passes the whole path on, so without the `StripPrefix` the
+route would be `GET /items`, which `/api/` doesn't include, and the unit
+would have no path and say why.
+
+Each router is keyed by the call that builds it. The routes whose
+handler comes to one are its mounts, and a route is built once for each
+place its router is served, from the router out. A router mounted with
+the prefix and without it serves both paths. The mount has no unit of
+its own once a route is reached through it. It keeps one when the
+handler may also be something else.
+
+The outermost router has no mount. What is around it is read off the
+handler the program passes to net/http, through `ListenAndServe`,
+`ListenAndServeTLS`, `Serve`, `ServeTLS` or the `Handler` of an
+`http.Server`, or of a struct that embeds one. When none of those
+reaches the router, it is read off what the function that builds the
+router returns. A router served twice at one path keeps the middleware
+both servers run.
+
+Sometimes suss can't follow a server's handler, as when a method of an
+interface returns it. A router nothing else serves may be behind that
+server, so its routes list the server as middleware suss can't read. A
+loop that runs `h = auth(h)` is listed the same way, since it may add
+`auth` any number of times. A handler a library makes, such as
+`promhttp.Handler()`, isn't one of the project's routers and adds
+nothing.
+
+A router is often kept in a struct that is itself a handler:
+
+```go
+type API struct{ http.Handler }
+
+func NewAPI() *API {
+	a := &API{}
+	a.Handler = a.routes()
+	return a
+}
+
+root.Mount("/api", NewAPI())
+```
+
+suss reads through the struct to the router when one statement in the
+program sets the field, so the routes `a.routes()` adds are under
+`/api`. It does the same for a type whose `ServeHTTP` has
+`a.router.ServeHTTP(w, r)` as its only statement. Such a method adds
+nothing to the request, so it isn't listed as middleware. When two
+statements set the field, the routes have no path, and whatever is
+around the mount is one piece of middleware suss can't read.
+
+A function can take a router and give back one of its own that mounts
+it. What the call serves is then the router the function built:
+
+```go
+func withHealth(next http.Handler) http.Handler {
+	r := chi.NewRouter()
+	r.Get("/health", ok)
+	r.Mount("/", next)
+	return r
+}
+
+root.Mount("/x", withHealth(users))
+root.Mount("/y", withHealth(orders))
+```
+
+`/health` is served under `/x` and `/y`. The routes in `users` and
+`orders` have no path when two calls pass different routers, because
+suss reads `withHealth` once and can't say which copy has which. The
+same goes for a router that comes through a struct, as
+`from(deps{h: users})` or `keep(users).h` does, when several calls fill
+the field. A function that returns its parameter, or wraps it in
+middleware, gives each call the router that call passed.
+
+When a prefix doesn't read, a route that has another path keeps that
+one, and the mount goes on the list of what serves beside the routes. A
+route with no other path has none.
+
+A route has no path in three more cases, each with its own reason:
+
+- The mount takes a method the route doesn't, as `GET /api/` does for a
+  `POST` route.
+- The router is registered on net/http's `DefaultServeMux`, with
+  `http.Handle("/api/", api)`, and no pack declares that router with
+  `sharedRouter`. One registered at `/` keeps its routes' paths, since
+  `/` serves every path as it is.
+- The routers above it mount one another and nothing serves any of them.
+
+Two routers that mount one another, with a server on one, are each
+served through the other once. A request that comes back to a router it
+already went through runs the same routes, so those longer paths aren't
+listed, and the mount that leads back is listed as serving everything
+under its path.
+
+A router has at most 64 places, `PLACE_LIMIT`. One mounted twice at each
+of twelve levels would have 4,096, each with a copy of every route. The
+mounts past the limit are listed beside the routes as serving any path.
+
+### Paths
+
+| syntax | one segment | the rest of the path | other |
+|---|---|---|---|
+| `colons` | `:id`, up to the next slash | `*path`, read as `{path*}` | |
+| `braces` | `{id}`, `{id:[0-9]+}` | a bare `*` | |
+| `serveMux` | `{id}` | `{path...}`, read as `{path*}` | `{$}` ends the path; a path ending in `/` serves everything under it, read as `/*` |
+
+A path that starts with a hole starts with the base the deployment
+serves the app under, as the table's `deploymentBase` writes it. The
+base is kept as written and the parameters are read after it, so
+`{RootPath}/repos/{owner}` keeps `{RootPath}`.
+
+`pathReads.ts` reads a helper's path once for each caller, through `+`
+and `path.Join`. These two calls give `{BasePath}/api` and
+`{BasePath}/web`:
+
+```go
+func mount(r chi.Router, p string, h http.Handler) {
+    r.Mount(path.Join(cfg.BasePath, p), h)
+}
+
+mount(r, "/api", api())
+mount(r, "/web", web())
+```
+
+A base has to be one value that didn't read, at the front of the whole
+path. A path with two of them has no path, and so does one under
+another prefix. A value that depends on what the caller passed, such as
+`strings.ToLower(p)`, isn't a base either. A field is one only when a
+single statement in the program sets it. Setting an empty one to a
+default, as in `if cfg.Base == "" { cfg.Base = "/api" }`, doesn't count.
+
+A ServeMux pattern may start with a host, `api.example.com/items`. The
+host is left out of the path and isn't put on the binding, because the
+checker would then turn down every client that writes a relative URL.
+
+A route whose path did not read is a unit with no path that says why,
+in the pack's `unread` words or Go's defaults.
+
+### Middleware
+
+Middleware runs outermost first: each scope's, each `Use` before the
+route on the same router, the route's own handlers before the last, and
+then the calls written around the handler value. A `Use` inside a
+project function runs where the function is called, so it covers the
+caller's routes after the call and none before it.
+
+- In the `handler` form, as gin writes it, the middleware is a handler,
+  and its unit is the function it comes to, a factory's returned
+  function included.
+- In the `takesNext` form, as net/http and chi write it, the middleware
+  is handed the next handler and returns one. Its unit is the handler
+  it returns, named after the function that returns it. The unit also
+  says which function is handed the next handler, and in which
+  parameter. The response reader uses that and nothing else to read
+  `next.ServeHTTP(w, r)` as handing the request on.
+
+Middleware in the `handler` form passes the request on by returning when
+the pack lists the methods that stop the chain under `stopsChain`, as
+gin's `Abort`:
+
+    func auth(c *gin.Context) {
+        if c.GetHeader("X-Key") == "" {
+            c.Status(401)
+            c.Abort()
+            return
+        }
+    }
+
+The first path sends 401 and the other hands the request on. A path that
+may have called `Abort`, or that gave `c` to code suss didn't read, is
+both. Without `stopsChain` such a return is read as in any handler. The
+reader doesn't know `c.Next()`, so `c.Next(); c.Abort()` is read as
+stopping the chain, though the next handler has already run by then.
+
+Middleware suss can't read is a reference to no unit, placed where it
+is written: a library's own, such as `gin.Recovery()`, one that returns
+more than one handler, and a slice spread into `Use(mws...)` or a route.
+A slice written in full, in place or behind a local name nothing writes
+again, is read as the arguments it writes. One `append` adds to, one a
+function returns, a variadic parameter and a package's variable are not,
+since part of a slice could give the wrong handler. The
+checker reads such a reference as middleware that may send any status
+from 300 up, and lowers its confidence in a finding about one. A spread
+list is listed after the middleware that did read, wherever it runs in
+the chain, because the route table keeps it apart from the rest.
+
+### What a library serves beside its routes
+
+Each pack's statement lists what may serve a call no route matches:
+
+- a mount the table could not follow serves every path under where it
+  is mounted, or any path when that did not read;
+- a pack's `fallbacks`, such as gin's `NoRoute`, serve any path. The
+  call has to be on a router, or on a receiver suss can't place, so
+  `http.NotFound(w, r)` and a project type's own method aren't listed;
+- a pack's `statics`, such as gin's `Static`, serve GET and HEAD under
+  their prefix when called on a root, and any path when called on a
+  group, since the scan doesn't see the group's prefix.
+
+All three are served wherever the router they are on is served, as its
+routes are. A `NoRoute` on a router mounted under `/api` serves any path
+under `/api`, and a `Static("/files", dir)` there serves `/api/files`. A
+router the table can't place leaves its entry serving any path.
+
+Calls in test code are left out.
+
+### Test code
+
+A route registered in test code, or whose handler is written there, is
+test code, and so is middleware only such a route runs. When a test hands
+its own router to a production function, the routes that function adds
+aren't listed at the test's path, because the program doesn't serve them
+there. The summary of a test route has `location.inTests` set. Test code
+is what the rules under "Which files are test code" say.
+
+A `Use` in a test covers the routes that test serves and none the
+program does. In production code, Go runs a package's variables, then
+`init`, then `main`, so a `Use` in `init` covers what `main` registers. A
+function nothing calls is read after those and covers nothing of theirs.
+
+A router built in a function nothing calls is still read as served, in
+Go and in every other language, since the route table finds routers by
+the call that builds them and doesn't ask who runs it. So is a router
+the program builds and then drops, as `h := newA(); h = newB()` drops
+the first one.
+
+### A value that changes after it is written
+
+```go
+func add(g *gin.RouterGroup) {
+    if os.Getenv("V2") != "" {
+        g = g.Group("/v2")
+    }
+    g.GET("/items", list)
+}
+```
+
+The facts read `g` as the group the caller passed. `whenUsed.ts` says
+whether something may have changed a value between where it was written
+and where a route uses it, and paths, routers, handlers, middleware,
+struct fields and lists all ask it. Where the order of the statements
+settles the value, the route uses that. Otherwise:
+
+| What changed | What suss lists |
+|---|---|
+| a path | the route with no path |
+| the router a route is on | the route with no path |
+| a handler | the route with no function |
+| middleware | the route with that piece unread |
+| a mounted router | the routes of each router it may be |
+| a struct's field that a path starts with | the route with no path, also when the field is read off a call, `conf().Base`, or an element, `all[0].Base` |
+| a struct's field that a caller passes as a string | that caller's route with no path |
+| a struct's field with a router in it, or a package's variable set from itself, `api = api.Group("/v1")` | the route with no path |
+| a struct's field with a handler or middleware in it | as for a handler or middleware above |
+| an element of a list, `paths[0] = "/a"` | one route for the loop, with no path |
+
+It doesn't matter whether a statement, a method, an option function or
+another package sets the field. One that is only trimmed, as in
+`cfg.Base = "/" + strings.Trim(cfg.Base, "/")`, is the same base.
+
+A base that comes from one environment variable is labelled with it, so
+`os.Getenv("BASE_PATH")` gives `{BASE_PATH}/items`, through names,
+fields, parameters and project functions. When a branch picks between
+two variables the base gets neither name.
+
+`paths = append(paths, "/b")` adds a route for `/b`, in a branch or not.
+A name that is set again after a nested function reads it may have
+either value when the function runs, so it is never settled.
+
+suss doesn't tell two values of one struct type apart. When two
+constructors set the same field, every value of the type may have either.
+
+A route that has no path because of any of this says why, with the file
+and line where suss lost the value.
+
+### A router kept in a field
+
+```go
+func (s *Server) init() {
+	r := chi.NewRouter()
+	r.Route("/api", func(r chi.Router) {
+		r.Use(auth)
+		s.router = r
+	})
+}
+func (s *Server) routes() { s.router.Get("/items", list) } // GET /api/items, behind auth
+```
+
+A route on `s.router` belongs to the router the field was set to, in
+whichever method that was. When a callback set it, the route is read
+where the callback is handed, with that call's path and middleware. When
+the field may be one of two routers, the route has no path.
+
+```go
+func (s *Server) Add(at string, h http.HandlerFunc) { s.router.Get(at, h) }
+
+s.Add("/a", list) // GET /a, handled by list
+s.Add("/b", show) // GET /b, handled by show
+```
+
+`Add` is read once for each call to it, with what that call passes. The
+same goes for a function that registers on a router in a package's
+variable, and for a method that calls `Add` with its own caller's path.
+`callerReads.ts` decides which functions those are.
+
+The route has no path in these cases:
+
+- Nothing outside a test calls the function where suss can see it.
+- The function returns the group it makes, as `return
+  s.router.Group(at)` does, and callers pass different paths. suss would
+  otherwise list every caller's routes under every caller's path.
+- The path goes through a field before it is registered, as in
+  `opts.path = at`.
+
+### Several routers from one piece of code
+
+```go
+func New() *Server { return &Server{router: chi.NewRouter()} }
+
+a, b := New(), New()
+a.routes()                 // registers /items
+root.Mount("/a", a.router) // GET /a/items
+root.Mount("/b", b.router) // nothing
+```
+
+The facts have one `chi.NewRouter()` for both servers. The route table
+tells the two apart by the call that builds each server and the calls
+that led there, which `constructions.ts` in `@suss/recognize` reads. A
+route goes under a mount only when both belong to the same server. The
+same works for a function that returns the router itself, for a method
+such as `init` that sets the field, and for `s.Add("/items", list)`.
+
+A group whose path is its function's parameter is another group at each
+call, even on one router:
+
+```go
+func under(e *gin.Engine, v string) *gin.RouterGroup { return e.Group("/" + v) }
+
+a, b := under(e, "v1"), under(e, "v2")
+a.GET("/a", list) // GET /v1/a
+b.GET("/b", list) // GET /v2/b
+```
+
+`under(e, "v1").GET("/a", list)`, with no variable for the group, has no
+path, and neither does a route on a group kept in a field or made by a
+method.
+
+A route has no path when the source doesn't say which server it is on:
+
+- One struct literal is written for each server, and a method registers
+  the route.
+- `New(r)` is called with two routers.
+- `a` is given another server later, or `init` runs twice on one server.
+- The router is in a field of a field, or the calls are in a loop.
+- A ServeMux is mounted through `http.StripPrefix` or middleware. suss
+  finds those mounts after the route table is read.
+
+When only one struct literal in the program sets a field and nothing
+assigns it, `builtWith` in `whenUsed.ts` reads the field as what that
+literal gives it, in every method.
+
+A call that gives back what it is passed is read with that call's own
+arguments, as `keep(b).R` and `from(deps{h: a})` are. `throughCalls.ts`
+does that.
+
+### A router suss loses track of
+
+```go
+func (s *server) secure() { s.r.Use(auth) }
+func (s *server) routes() { s.r.GET("/items", list) }
+
+public := &server{r: gin.New()}
+admin := &server{r: gin.New()}
+```
+
+suss can't tell which router `s.r` is here. Wherever it loses a router,
+what is registered there puts other routes in doubt, and none of it is
+dropped:
+
+- A route is listed with its method and handler. It has no path, and the
+  reason gives the part suss did read, `/items`.
+- A `Use` is unread middleware on the routes of every router it may have
+  been called on.
+- A router mounted there has no path for its routes, and neither does
+  any router that may be the one in a mount suss can't read. The reason
+  gives that mount when there is one.
+
+A mount can have one router suss follows and one it loses, when a
+helper's callers pass both or a name is set to either. `valuesLost.ts`
+goes back through every value the mount's handler may be, so the lost
+one still has its doubt.
+
+`routerFlow.ts` decides which routers those are. A router may be one
+suss lost when its type fits and the program puts it in a field, a
+package's variable or a struct, or passes it to a call suss doesn't
+follow. A router that never leaves the function that builds it isn't in
+doubt. A type that can't be the router's, such as another library's,
+rules it out as well.
+
+A `Use` that only some ways to a route run is unread middleware on that
+route. That covers one in an `if`, one after an early return, and one in
+a function that suss can't see every caller of. A `Use` in the other arm
+of the route's `if` isn't on the route at all. `defer secure(r)` runs
+when its function returns, so it covers what the caller registers next.
+
+A path built from a name with several values, as in a loop over
+`[]string{"v1", "v2"}`, gives a route for each value, up to 64. When one
+of the values doesn't read, the route has no path.
+
+### What route discovery leaves out
+
+These give a wrong route or leave one out:
+
+- suss doesn't compare conditions, so a branch that can't be taken still
+  counts. Here it lists `/b/items` as well as `/a/items`:
+
+  ```go
+  if os.Getenv("A") != "" {
+      g := r.Group("/a")
+      if os.Getenv("A") == "" {
+          g = r.Group("/b")
+      }
+      g.GET("/items", list)
+  }
+  ```
+
+  A condition on a loop's own variable isn't compared either, so suss
+  lists `/v1/b` here as well as `/v2/b`. `if v == "v1" { continue }`
+  before the route does the same:
+
+  ```go
+  for _, v := range []string{"v1", "v2"} {
+      g := r.Group("/" + v)
+      if v == "v2" {
+          g.GET("/b", list)
+      }
+  }
+  ```
+
+- A `Use` after a route in the same loop covers the route on the next
+  time round, and suss lists it on neither:
+
+  ```go
+  for _, p := range []string{"/a", "/b"} {
+      r.GET(p, list)
+      r.Use(auth)
+  }
+  ```
+
+- A router's method called through a variable isn't read, so a `Use` is
+  missing from the routes here, and a `GET` would be missing itself:
+
+  ```go
+  use := r.Use
+  use(auth)
+  r.GET("/items", list)
+  ```
+
+- A slice of handlers that a function changes is read as it was written.
+  After `swap(hs)` runs `hs[0] = show`, `r.GET("/a", hs...)` still gives
+  the first handler.
+- The same condition in two functions isn't compared either. `main` only
+  calls `mount` with `V2` set, so `users` is never served, and suss lists
+  its routes under `/api` as well as the ones in `orders`:
+
+  ```go
+  func mount(r chi.Router, h http.Handler) {
+      if os.Getenv("V2") != "" {
+          h = orders
+      }
+      r.Mount("/api", h)
+  }
+
+  if os.Getenv("V2") != "" {
+      mount(r, users)
+  }
+  ```
+
+- What a function gives back isn't read for each call. `with` gives back
+  the router it was passed or a new one, so once `reg` runs for two
+  routers, suss mounts each of them on the other as well. For a router
+  under `/b` it lists `/b/m/m/items`, which nothing serves, and leaves
+  out `/b/items` without a word:
+
+  ```go
+  func with(o Options) chi.Router {
+      r := o.Router
+      if r == nil {
+          r = chi.NewRouter()
+      }
+      r.Get("/items", list)
+      return r
+  }
+
+  func reg(r chi.Router) {
+      with(Options{Router: r})
+      r.Mount("/m", with(Options{}))
+  }
+
+  reg(a)
+  reg(b)
+  ```
+
+- An unread value the path starts with is read as a base with a slash
+  after it. `r.Get(os.Getenv("BASE")+"-items", list)` gives
+  `{BASE}/-items`, and `"/" + tenant + "/x"` gives a base and `/x`.
+- A package's variable that something changes through its address keeps
+  the value it was written with. This gives `/a/x`:
+
+  ```go
+  var base = "/a"
+
+  flag.StringVar(&base, "base", base, "where the app is served")
+  r.Get(base+"/x", list)
+  ```
+
+- A struct copied before its field is set again is read as if it were
+  set too. This gives `/b/x`:
+
+  ```go
+  old := *cfg
+  cfg.Base = "/b"
+  r.Get(old.Base+"/x", list)
+  ```
+
+- A router wrapped in a function that takes the router's own type gives
+  its routes no path. The function may change the path before the router
+  sees it, as this one does:
+
+  ```go
+  func lower(api chi.Router) http.Handler {
+      return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+          r.URL.Path = strings.ToLower(r.URL.Path)
+          api.ServeHTTP(w, r)
+      })
+  }
+
+  root.Mount("/v1", lower(api))
+  ```
+
+- A mounted ServeMux with no routes is listed as a mount, at `* /v1/*`,
+  when the handler mounted forwards to it. The app returns 404 for every
+  path there:
+
+  ```go
+  func empty() http.Handler {
+      mux := http.NewServeMux()
+      return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+          mux.ServeHTTP(w, r)
+      })
+  }
+
+  root.Handle("/v1/", http.StripPrefix("/v1", empty()))
+  ```
+
+- A function that takes its router in an options struct gives its routes
+  no path when several calls pass it different routers and it checks for
+  nil, or different bases. With one call, both are read. This gives
+  `/v1/items` and `/api/items` no path:
+
+  ```go
+  func With(o Options) {
+      r := o.Router
+      if r == nil {
+          r = chi.NewRouter()
+      }
+      r.Get(o.Base+"/items", list)
+  }
+
+  With(Options{Router: root, Base: "/v1"})
+  With(Options{Router: api, Base: ""})
+  root.Mount("/api", api)
+  ```
+
+  One call in a function that runs for two routers also gives no path
+  when another function that runs calls `With` too. A variable that calls
+  the function, as `add := With` does, counts as a call suss can't read.
+
+- A router that comes from `sync.OnceValue` loses its routes, and nothing
+  says so. suss lists a registration it can't place only when it knows
+  that the receiver is a router, and here that takes the result type of a
+  generic call:
+
+  ```go
+  var get = sync.OnceValue(func() chi.Router { return chi.NewRouter() })
+
+  r := get()
+  r.Get("/items", list)
+  ```
+
+- A deferred function that sets a named result after the `return` is
+  passed over. This gives `/api/users`, and the routes of `page` are
+  listed as though nothing mounted them:
+
+  ```go
+  func pick() (h http.Handler) {
+      defer func() { h = page() }()
+      return users()
+  }
+
+  r.Mount("/api", pick())
+  ```
+
+- A list that a function changes before it returns it is read as the
+  function first wrote it. This gives `/a`, and an appended path would be
+  missing:
+
+  ```go
+  func paths() []string {
+      all := []string{"/a"}
+      all[0] = "/b"
+      return all
+  }
+
+  for _, p := range paths() {
+      r.Get(p, list)
+  }
+  ```
+
+- So is a list with an element set through its address or through a
+  slice of it, as `first := &paths[0]; *first = "/b"` or
+  `rest := paths[1:]; rest[0] = "/b"` does.
+- A base in front of a path parameter in one expression has no path, and
+  neither has a base in a ServeMux pattern. Both say so:
+
+  ```go
+  r.Get(os.Getenv("BASE")+"/{id}", list)
+  mux.HandleFunc("GET "+os.Getenv("BASE")+"/x", list)
+  ```
+
+- A field that a branch sets to one router or another gives both routers'
+  routes no path:
+
+  ```go
+  if os.Getenv("LITE") != "" {
+      a.api = newLite()
+  } else {
+      a.api = newFull()
+  }
+  r.Mount("/b", a.api)
+  ```
+
+- A constructor that takes a router and keeps it in a struct reads as
+  middleware. Here `NewAPI` is listed on the routes in `users`:
+
+  ```go
+  func NewAPI(h http.Handler) *API { return &API{h: h} }
+
+  r.Mount("/a", NewAPI(users))
+  ```
+
+- With a table whose `joins` is `merged`, two slashes in a path the
+  source writes become one. chi serves this at `/a//x`, and suss lists
+  `/a/x`:
+
+  ```go
+  func add(r chi.Router, p string) { r.Get(p+"/x", list) }
+
+  add(r, "/a/")
+  ```
+
+- A route registered through a variable set to net/http's own function is
+  missing:
+
+  ```go
+  handle := http.HandleFunc
+  handle("/items", list)
+  ```
+
+- A file that brings net/http in with a dot import has no routes on the
+  default ServeMux:
+
+  ```go
+  import . "net/http"
+
+  func main() { HandleFunc("/items", list) }
+  ```
+
+- What an imported package registers on the default ServeMux is missing
+  when the pack's `registeredBy` doesn't list that package:
+
+  ```go
+  import _ "example.com/metrics"
+
+  func main() { http.ListenAndServe(":80", nil) }
+  ```
+
+- A program counts as having a package's routes when it imports the
+  package, even if it never calls the function that registers them. A
+  server in a function nothing calls counts as started.
+- The routes an import registers have no prefix when the program puts no
+  routes of its own on the default ServeMux and mounts it with a table
+  suss doesn't read. They are listed with the path the package gives them.
+- A pack is skipped when no file in the project imports its library. So
+  routes on a chi router are missing when another library builds it and
+  the project never imports chi itself:
+
+  ```go
+  r := platform.NewRouter()
+  r.Get("/items", list)
+  ```
+
+These are listed with something unread:
+
+- A handler reached through an interface is not followed until the
+  adapter states which implementation each interface has.
+- A loop over a list parameter, `for _, p := range paths`, gives one route
+  with no path for each call when the callers pass different lists.
+- A static directory under a group is read as serving any path.
+- A function or method that does something of its own before it calls
+  `router.ServeHTTP(w, r)` is listed as the handler where it is
+  registered. The router's routes have no path, since the function may
+  have changed the request.
+- A loop over option functions, `for _, o := range opts { o(r) }`, puts
+  unread middleware on the routes when one of the functions calls `Use`.
+- Routes on `s.r`, as at the start of the previous section, have no path.
+- A route has no path when the function that builds its router is called
+  more than once and the route is registered outside it. Here `list` has
+  no path, and anything `build` registers itself is listed under both.
+  The same goes for a route after a loop that builds the router:
+
+  ```go
+  func build() chi.Router { return chi.NewRouter() }
+
+  a, b := build(), build()
+  a.Get("/items", list)
+  r.Mount("/a", a)
+  r.Mount("/b", b)
+  ```
+
+Two layouts are slow to read: 128 groups nested in one another, and a
+chain of 256 helpers that each hand the router to the next.
+
+`randomRoutes.test.ts` runs random programs through an interpreter and
+compares the routes. The interpreter's gin, chi and ServeMux were
+written from what those libraries document.
+
+## Reading a project into summaries
+
+`extractGoProject` runs the readers above over a whole project:
+
+1. It parses every file and states the facts for all of them. Which
+   types implement each interface comes right after, before anything asks
+   the first question, because an answer given earlier could miss a type.
+2. It finds the routes with their middleware, what each one sends, and
+   the functions that send requests.
+3. It follows the calls from those and from startup code, which is
+   `main`, every `init` and the values of package variables. Every
+   function it gets to has a summary.
+4. It adds what each piece of middleware sends to the routes it runs
+   around, and links each call to the summary of the function it runs.
+
+What this leaves out:
+
+- A function that no route, request or startup code leads to has no
+  summary.
+- `withoutTestFiles` takes the test files out of the list, so they are
+  never parsed. A run without them can't say that a test calls a
+  function. The adapter reads whatever list it is given, so a pack for a
+  testing library can still get those files.
+- Every run reads the whole project again.
+
+## Using the parts yourself
+
+`extractGoProject` is built from functions this package also exports. The
+examples below build on each other.
+
+To follow names, read every file and state the facts into a database
+that `@suss/resolution` asks questions of:
+
+```ts
+import { Database } from "@suss/datalog";
+import { askResolution } from "@suss/resolution";
+
+import {
+  discoverGoProject,
+  emitGoFacts,
+  readGoFiles,
+} from "@suss/adapter-go";
+
+const project = discoverGoProject("/path/to/app");
+const read = await readGoFiles(project);
+// read.unread lists each file that could not be read or parsed, with the reason
+const db = new Database();
+const facts = emitGoFacts(db, project, read);
+askResolution(db, ["/path/to/app/web/web.go:310-325"]);
+db.lookup("wantedResolves", 0, "/path/to/app/web/web.go:310-325");
+// the `Find` method `s.repo.Find` calls, found through the field's declared type
+```
+
+To read what an expression comes to, bind the evaluator to the same
+database and pass it a node:
+
+```ts
+import { bindGoEvaluator, evaluatedValue, soundValueOf } from "@suss/adapter-go";
+
+bindGoEvaluator(db, { files: read.files, facts });
+evaluatedValue(pathArgument, db);
+// a string, a template such as "/api/v1/users/{id}", a status number, or a hole
+soundValueOf(errArgument, db);
+// every value it can have in any run, or a hole when the reader can't see every run
+```
+
+To run a pack, bind the project once, then hand the pack runner the
+files and the pack:
+
+```ts
+import { relative } from "node:path";
+
+import {
+  bindGoProject,
+  goDeclaredEffectsAt,
+  goReadSites,
+  goRequestsAt,
+  goRouteSets,
+} from "@suss/adapter-go";
+
+bindGoProject(db, { files: read.files, facts });
+const files = read.files.map((parsed) => ({
+  parsed,
+  displayPath: relative("/path/to/app", parsed.path),
+}));
+goRouteSets(files, [pack], db);
+// each route table the pack declares, composed over every file
+goRequestsAt(call, file.path, [pack], db);
+// the method, path and host of each request the pack reads at a call
+goReadSites(fn).flatMap((site) => goDeclaredEffectsAt(site, file.path, [pack], db));
+// the storage, SQL and message effects the pack records in a function
+```
+
+`bindGoProject` also binds the evaluator, so a pack's URL, path or SQL
+text reads through the same values as `evaluatedValue`. The fact source
+it builds, `factSourceOf(db)`, is what `@suss/recognize/ops` reads.
+[What a pack reads](#what-a-pack-reads) lists its members.
+
+To turn a pack's route tables into units, hand the same files to
+`goRouteUnits`:
+
+```ts
+import { goRouteUnits, goUnitSummary } from "@suss/adapter-go";
+
+const { routes, wrappers, servedBeside } = goRouteUnits(files, [pack], db);
+// a handler unit for each route, bound to its method and path, with the
+// middleware it runs as wrappers; a unit for each middleware function;
+// and what each pack serves beside its routes
+goUnitSummary(routes[0]);
+// the summary, marked as test code when the route is registered in test code
+```

@@ -468,6 +468,7 @@ function emitImportFacts(
     db.add("imports", [key, binding.path, "*"]);
     if (binding.scope !== null) {
       db.add("imports", [key, binding.scope, "*"]);
+      db.add("namesPackage", [key, binding.scope]);
     }
   }
 }

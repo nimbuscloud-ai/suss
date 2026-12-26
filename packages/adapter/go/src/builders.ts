@@ -14,6 +14,7 @@ import {
   nodeKey,
   peeledValue,
 } from "./facts/names.js";
+import { SERVE_HTTP } from "./handlerTypes.js";
 import {
   readsVariable,
   variableAt,
@@ -28,13 +29,17 @@ import type { Write } from "./responses/writes.js";
 import type { ResolveType } from "./tags.js";
 import type { GoResponseScope } from "./terminals.js";
 
-/** What an expression keeps the response in. */
-export type Held = HeldResponse | Builder | Closure | Lost;
+/** What an expression keeps the response in, or the next handler, which can respond when it is handed the response. */
+export type Held = HeldResponse | NextHandler | Builder | Closure | Lost;
 
 /** The response object itself, with the parameter addresses a pack finds it at. */
 export interface HeldResponse {
   readonly kind: "response";
   readonly addresses: readonly string[];
+  /** Parameter addresses reached by reading a field off this object, as `c.Writer` reaches `role:context.Writer`. */
+  readonly properties?: Readonly<Record<string, readonly string[]>>;
+  /** False for a parameter a status is kept on and nothing is sent through, as `*http.Request` is for chi's `render.Status`. */
+  readonly canSend?: false;
   /**
    * How the expression got to the response, when it isn't the parameter
    * itself. A pack lists what the parameter's own methods send, so one it
@@ -48,6 +53,12 @@ export interface HeldResponse {
 export type Through =
   | { readonly by: "assertion" | "wrapper" }
   | { readonly by: "encoder"; readonly pattern: TerminalPattern };
+
+/** The handler that middleware is handed at this parameter, or that handler's `ServeHTTP`. Calling it hands the request on. */
+export interface NextHandler {
+  readonly kind: "next";
+  readonly position: number;
+}
 
 /** A struct with the response object in one of its fields. */
 export interface Builder {
@@ -110,10 +121,19 @@ const HELD_BY: Record<string, HeldReader> = {
   selector_expression: (node, scope) => {
     const operand = node.childForFieldName("operand");
     const from = operand === null ? null : heldAt(operand, scope);
+    const field = node.childForFieldName("field")?.text ?? "";
+    if (from?.kind === "next") {
+      return field === SERVE_HTTP ? from : null;
+    }
+
+    if (from?.kind === "response" && from.through === undefined) {
+      const addresses = from.properties?.[field];
+      return addresses === undefined ? null : { kind: "response", addresses };
+    }
+
     if (from?.kind !== "builder") {
       return from?.kind === "lost" ? LOST : null;
     }
-    const field = node.childForFieldName("field")?.text ?? "";
     return ownerOf(from, field)?.keeps.get(field) ?? null;
   },
   index_expression: (node, scope) => {
@@ -299,8 +319,9 @@ function outlivesItsPass(
   held: Held,
 ): boolean {
   const isCopied = held.kind === "builder" && !held.pointer;
+  const isGiven = held.kind === "response" || held.kind === "next";
   const around = outermostPass(statement, declaration);
-  if (held.kind === "response" || isCopied || around === null) {
+  if (isGiven || isCopied || around === null) {
     return false;
   }
   const parts =
@@ -379,7 +400,7 @@ export function isNew(node: GoNode): boolean {
 }
 
 /** The type a struct literal or a `new(T)` makes a value of. */
-function typeMadeBy(node: GoNode): GoNode | null {
+export function typeMadeBy(node: GoNode): GoNode | null {
   if (node.type === "composite_literal") {
     return node.childForFieldName("type");
   }
@@ -493,6 +514,7 @@ type KeyOfHeld = {
 
 const KEY_OF_HELD: KeyOfHeld = {
   response: (held) => held,
+  next: (held) => held,
   lost: (held) => held,
   closure: ({ literal }) => ["closure", literal.id],
   builder: ({ id, pointer, type, keeps, declares }) => {
@@ -605,7 +627,11 @@ function literalHeld(literal: GoNode, scope: GoResponseScope): Held | null {
 
 /** Whether a field with the value is followed. A struct kept by value is a copy, and only pointers are followed inside a builder. */
 function isKeptInField(held: Held): boolean {
-  return held.kind === "response" || (held.kind === "builder" && held.pointer);
+  return (
+    held.kind === "response" ||
+    held.kind === "next" ||
+    (held.kind === "builder" && held.pointer)
+  );
 }
 
 function heldInElement(element: GoNode, scope: GoResponseScope): Held | null {

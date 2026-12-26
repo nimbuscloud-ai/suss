@@ -90,7 +90,7 @@ The engine reads a `switch` group the way C does, and Go's control flow differs 
 
 ## Deferred calls and recover
 
-A deferred call runs as the function leaves, on every path that ran its `defer`, last deferred first. The lowering reads `defer` as an ordinary statement, so the deferred call does not branch the path. A caller that places effects places a deferred call's effects at the `defer` statement, so they fire only on paths that ran it, and then orders them with `inRunOrder`: the path's own effects first, then the deferred calls' in reverse. A path that ends the process with `log.Fatal` or `os.Exit` runs none of them. A `defer` inside a loop runs once per iteration, which the order does not count.
+A deferred call runs as the function leaves, on every path that ran its `defer`, last deferred first. The lowering reads `defer` as an ordinary statement, so the deferred call does not branch the path. A caller that places effects places a deferred call's effects at the `defer` statement, so they fire only on paths that ran it, and sets `deferredOrder` on their site. `effectsFiringOn` then puts the path's own effects first and the deferred calls' after them in reverse. A path that ends the process with `log.Fatal` or `os.Exit` runs none of them. A `defer` inside a loop runs once per iteration, which the order does not count.
 
 A deferred function that calls `recover()` can stop a panic, and then the function returns from wherever its deferred functions leave it. `goBodyPaths` records the first such call in `recovers`, whether it defers a literal or a function declared elsewhere, which it follows through `wantedResolves`. A reader should not follow a recovering function's panics.
 

@@ -1922,6 +1922,18 @@ const STATED_RULES = [
       lit("call", v("r"), v("c")),
     ],
   ),
+  // The same, off the name of a package, as Go's `jobs.Run(sync)` is. Take
+  // it out once a rule on `imports` does this for Python's modules too.
+  rule(
+    "callsNamed",
+    [v("r"), v("f")],
+    [
+      lit("moduleExport", v("m"), v("n"), v("f")),
+      lit("namesPackage", v("p"), v("m")),
+      lit("readsProperty", v("c"), v("p"), v("n")),
+      lit("call", v("r"), v("c")),
+    ],
+  ),
   // `const f = (x) => ...` declares the name and puts the parameters on
   // the arrow, so everything above arrives at the declaration and
   // `paramOf` is about the arrow. One binds hop joins the two.

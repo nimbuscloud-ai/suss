@@ -129,11 +129,14 @@ const RATCHET = {
   "packages/cli/src/inspect.ts": 3, // #147's remaining piece
 };
 
+/** Test code may narrow to the protocol it tests, in a fixture as in a `.test.ts` file. */
+const SKIP_DIRECTORIES = new Set(["coverage", "__fixtures__"]);
+
 function* sourceFiles(dir) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const abs = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      if (isOutsideSource(entry.name) || entry.name === "coverage") {
+      if (isOutsideSource(entry.name) || SKIP_DIRECTORIES.has(entry.name)) {
         continue;
       }
       yield* sourceFiles(abs);

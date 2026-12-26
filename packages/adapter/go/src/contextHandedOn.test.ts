@@ -256,6 +256,74 @@ func toLibrary(c *web.Context) {
   });
 });
 
+describe("a library outside the router's own, when the pack says whose type the context is", () => {
+  const OF_WEB: GoResponsePatterns = {
+    ...ROUTER,
+    contextRole: { role: "context", knownTo: ["web"] },
+  };
+
+  const LIBRARY = `
+var shared = driver.New()
+
+func open() driver.Client { return driver.New() }
+`;
+
+  it("can't respond through it", async () => {
+    const found = await sentBy(
+      `${LIBRARY}${handlersThat({
+        library: 'driver.Put(c, "a")',
+        inParens: '(driver.Put)(c, "a")',
+        ofField: 's.client.Put(c, "a")',
+        ofVariable: 'shared.Put(c, "a")',
+        ofResult: 'open().Put(c, "a")',
+        ofLibraryResult: "driver.New().Read(c)",
+        ofLocal: 'one := driver.New(); one.Put(c, "a")',
+        ofFirstResult: 'one, err := driver.Open(); _ = err; one.Put(c, "a")',
+        ofLiteral: 'one := &driver.Pool{}; one.Put(c, "a")',
+        ofNew: 'one := new(driver.Pool); one.Put(c, "a")',
+        ofDeclared: 'var one *driver.Pool; one.Put(c, "a")',
+        ofChain:
+          'one := driver.New(); one = one.Named("b").Quiet(); one.Put(c, "a")',
+        ofEither:
+          'one := driver.New(); if s.client != nil { one = driver.Other() }; one.Put(c, "a")',
+      })}`,
+      OF_WEB,
+    );
+
+    expect(Object.keys(found)).toHaveLength(13);
+    expect(found).toEqual(
+      Object.fromEntries(Object.keys(found).map((name) => [name, CERTAIN])),
+    );
+  });
+
+  it("may respond when it's an add-on of the library, or suss can't tell which package it's from", async () => {
+    const found = await sentBy(
+      `
+func pick(id string) driver.Client { if id == "" { return nil }; return kept }
+
+var kept = elsewhere
+${handlersThat({
+  itself: "web.Abort(c)",
+  itsOwnType: "web.New().Abort(c)",
+  itsContext: "c.Copy().Send(c)",
+  undeclared: 'elsewhere.Put(c, "a")',
+  ofUndeclared: 'kept.Put(c, "a")',
+  ofIndex: 'clients["a"].Put(c, "a")',
+  ofTwoPackages:
+    'one := driver.New(); if s.client != nil { one = web.New() }; one.Put(c, "a")',
+  setFromItself: 'one := driver.New(); one = wrap(one); one.Put(c, "a")',
+  inList: 'driver.Put([]any{c}, "a")',
+})}`,
+      OF_WEB,
+    );
+
+    expect(Object.keys(found)).toHaveLength(9);
+    expect(found).toEqual(
+      Object.fromEntries(Object.keys(found).map((name) => [name, DOUBTFUL])),
+    );
+  });
+});
+
 describe("a function suss can read", () => {
   it("can't respond when it only passes the context on as one", async () => {
     const found = await sentBy(`

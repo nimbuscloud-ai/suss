@@ -12,7 +12,12 @@
 import { IdMap, IdSet } from "@suss/extractor";
 
 import { enclosingFunction } from "../facts/names.js";
-import { isErrorOf, needsFailure } from "./fieldTests.js";
+import {
+  isErrorOf,
+  needsCurrentFailure,
+  needsCurrentSuccess,
+  needsFailure,
+} from "./fieldTests.js";
 import { stateAfter } from "./landings.js";
 import { lastReturned } from "./passedOn.js";
 import { hasSent } from "./state.js";
@@ -25,6 +30,9 @@ import type { PathState, Step } from "./state.js";
 
 const MAY_HAVE_SENT =
   "the response before it failed, and suss can't tell whether that was after its status was sent";
+
+const MAY_HAVE_SENT_ON_ERROR =
+  "the call sends a status when it returns an error, and this path doesn't check whether the error is nil";
 
 /** A response that failed on a path, and the tests that are only met when it does. */
 export interface Failure {
@@ -50,24 +58,44 @@ export function withFailures(
   returnedAt: GoNode | null = null,
 ): FailedSteps {
   const failures: Failure[] = [];
-  const taken = steps.map((step, index): Step => {
+  const taken: Step[] = [];
+  for (const step of steps) {
+    if (step.kind === "status" && step.onError === true) {
+      const failed =
+        path.some((info) => needsCurrentFailure(step.at, info)) ||
+        (returnedAt !== null && returnsErrorOf(returnedAt, step.at));
+      if (failed) {
+        const { onError: _onError, ...sent } = step;
+        taken.push(sent);
+        continue;
+      }
+      if (!path.some((info) => needsCurrentSuccess(step.at, info))) {
+        taken.push({
+          kind: "unread",
+          call: step.at,
+          why: MAY_HAVE_SENT_ON_ERROR,
+        });
+      }
+      continue;
+    }
     const call = failingCall(step);
     if (call === null) {
-      return step;
+      taken.push(step);
+      continue;
     }
     const tests = path.filter((info) => needsFailure(call, info, scope));
     const isReturned = returnedAt !== null && returnsErrorOf(returnedAt, call);
-    if (
-      (tests.length === 0 && !isReturned) ||
-      hasSentBy(steps.slice(0, index), scope)
-    ) {
-      return step;
+    if ((tests.length === 0 && !isReturned) || hasSentBy(taken, scope)) {
+      taken.push(step);
+      continue;
     }
     failures.push({ call, tests });
-    return step.kind === "called"
-      ? { ...step, hasFailed: true }
-      : { kind: "unread", call, why: MAY_HAVE_SENT };
-  });
+    taken.push(
+      step.kind === "called"
+        ? { ...step, hasFailed: true }
+        : { kind: "unread", call, why: MAY_HAVE_SENT },
+    );
+  }
   return { steps: taken, failures };
 }
 

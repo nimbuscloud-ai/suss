@@ -1097,6 +1097,21 @@ func first(w http.ResponseWriter, r *http.Request) {
 	w.(http.Flusher).Flush()
 }
 
+func guardedAfterHeader(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusAccepted)
+	if flusher, ok := w.(http.Flusher); ok {
+		flusher.Flush()
+	}
+}
+
+func guardedAfterHeaderReturn(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusAccepted)
+	if flusher, ok := w.(http.Flusher); ok {
+		flusher.Flush()
+		return
+	}
+}
+
 type stream struct {
 	w       http.ResponseWriter
 	flusher http.Flusher
@@ -1137,9 +1152,75 @@ func other(w http.ResponseWriter, r *http.Request, out *bufio.Writer) {
       "201 when not ok",
     ]);
     expect(await at("func first")).toEqual(["202 when always"]);
+    expect(await at("func guardedAfterHeader")).toEqual(["202 when always"]);
+    expect(await at("func guardedAfterHeaderReturn")).toEqual([
+      "202 when always",
+    ]);
     expect(await at("func built")).toEqual(["200 when always"]);
     expect(await at("func deferred")).toEqual(["201 when always"]);
     expect(await at("func other")).toEqual(["201 when always"]);
+  });
+
+  it("does not duplicate an already-sent WriteHeader across a guarded Flush when fallthrough terminals are declared", async () => {
+    const withFallthrough: GoResponsePatterns = {
+      ...NET_HTTP,
+      terminals: [
+        ...NET_HTTP.terminals,
+        {
+          kind: "response",
+          match: { type: "returnStatement" },
+          extraction: {},
+          statusFrom: {
+            earlier: {
+              method: "WriteHeader",
+              at: 0,
+              on: "response",
+              keeps: "first",
+            },
+            otherwise: 200,
+          },
+        },
+        {
+          kind: "response",
+          match: { type: "functionFallthrough" },
+          extraction: {},
+          statusFrom: {
+            earlier: {
+              method: "WriteHeader",
+              at: 0,
+              on: "response",
+              keeps: "first",
+            },
+            otherwise: 200,
+          },
+        },
+      ],
+    };
+    const project = await packProject({
+      "app/app.go": `package app
+
+import "net/http"
+
+func cookieFlush(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusAccepted)
+	if f, ok := w.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+`,
+    });
+
+    expect(
+      sent(
+        await branchesOf(
+          project,
+          "app/app.go",
+          "func cookieFlush",
+          withFallthrough,
+          WRITER,
+        ),
+      ),
+    ).toEqual(["202 when always"]);
   });
 });
 
