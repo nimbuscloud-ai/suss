@@ -63,9 +63,9 @@
     },
     {
       "framework": "express",
-      "verdict": "silent",
-      "detail": "GET /notes is missing",
-      "bug": "One method puts the app in a field, and another method adds the route to that field. suss leaves the route out and doesn't say that it couldn't read something, so check reports a 404 for every client of /notes, at high confidence.",
+      "verdict": "in doubt",
+      "detail": "GET /notes is unread",
+      "bug": "One method puts the app in a field, and another method adds the route to that field. suss doesn't list the route, and says that something there is unread.",
       "forms": ["field-set-by-a-method"]
     },
     {

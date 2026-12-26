@@ -350,10 +350,11 @@ storesProperty(r, n, x, k)  x is written to the property n of r. k is
                             unplaced for any other write, such as one
                             through a parameter or one of several
                             writes that never settle. No rule places
-                            an unplaced write on an object, and only
-                            passedOn reads one. Python and Ruby state
-                            one for every such write, and TypeScript
-                            only for a local a router reader asks about
+                            an unplaced write on an object. passedOn
+                            and heldBy read where the value went.
+                            TypeScript states r["n"] = x this way too,
+                            since it reads r["n"] as the property n,
+                            and r[k] = x is holdsUnderKey
 ```
 
 Calls:
