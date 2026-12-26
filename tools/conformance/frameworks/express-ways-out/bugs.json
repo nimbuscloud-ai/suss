@@ -153,9 +153,9 @@
         "boundary": "GET /process-ends-in-a-try/after",
         "severity": "error",
         "confidence": "high",
-        "unit": "runExitInTry"
+        "unit": "runOnlyExitInTry"
       },
-      "bug": "process.exit(0) terminates the process before finally runs, so /process-ends-in-a-try/after is never called. suss treats finally as reachable and reports restMethodOnUnknownPath at high confidence."
+      "bug": "Nothing before process.exit(0) can throw, so process.exit(0) terminates the process before finally runs and /process-ends-in-a-try/after is never called. suss treats finally as reachable and reports restMethodOnUnknownPath at high confidence."
     }
   ]
 }

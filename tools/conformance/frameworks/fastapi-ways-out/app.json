@@ -4,5 +4,16 @@
   "install": "pip",
   "start": [".venv/bin/python", "-m", "waysoutapp.main"],
   "packages": ["fastapi"],
-  "versions": ["0"]
+  "versions": ["0"],
+  "expectedFindings": [
+    {
+      "kind": "finding",
+      "from": "client",
+      "finding": "restMethodOnUnknownPath",
+      "boundary": "GET /process-ends-in-a-try/after",
+      "severity": "error",
+      "confidence": "high",
+      "unit": "runExitInTry"
+    }
+  ]
 }
