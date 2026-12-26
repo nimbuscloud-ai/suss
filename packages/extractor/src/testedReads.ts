@@ -49,8 +49,13 @@ export interface PresenceReading<N> {
   ): boolean;
   /** Whether the test asks if the value is there, rather than what it is. */
   isAbout(test: N, value: TestedValue<N>, what: RuledOut): boolean;
-  /** Whether the read only asks if its value is there, as in `if (body.error)`. */
-  isAsked(read: N): boolean;
+  /** The test that only asks if the read's value is there, as in `if (body.error)`, or null when the code uses the value. */
+  askedBy(read: N): N | null;
+  /**
+   * Whether the program throws once this test finds the value missing. A
+   * ternary, an `&&` and an `||` never do, since they go on either way.
+   */
+  throwsWithout(test: N, value: TestedValue<N>): boolean;
   /** Whether the node is written inside the other one, or is that node. */
   isInside(node: N, other: N): boolean;
 }
@@ -92,27 +97,40 @@ function afterTests<N>(
     return read;
   }
   const tests = presence.testsBefore(node);
-  const { sent, notNull } =
+  const { sent, sentOrThrown, notNull } =
     tests.length === 0 ? NOTHING_SHOWN : shownBy(tests, read.path, asking);
-  const asked =
-    read.path.length > places.bodyDepth &&
-    (sent === read.path.length || presence.isAsked(node));
+  const members = read.path.length;
+  const asked = members > places.bodyDepth ? presence.askedBy(node) : null;
+  const throwsWithout =
+    asked !== null && presence.throwsWithout(asked, valueAt(read.path, places));
+  const copes =
+    members > places.bodyDepth &&
+    (sent === members || (asked !== null && !throwsWithout));
+  // Step `i` reads the member after the first `i`.
+  const thrown = withSteps(undefined, places.bodyDepth, sentOrThrown);
+  const thrownWithoutAt = throwsWithout
+    ? withSteps(thrown, members - 1, members)
+    : thrown;
   return {
     ...read,
-    ...(asked ? { whenMissing: { is: "tested" } } : {}),
-    // Step `i` reads the member after the first `i`.
+    ...(copes ? { whenMissing: { is: "tested" } } : {}),
     shownAt: withSteps(read.shownAt, places.bodyDepth, sent),
+    ...(thrownWithoutAt.size > 0 ? { thrownWithoutAt } : {}),
     nullSafeAt: withSteps(read.nullSafeAt, 1, notNull + 1),
   };
 }
 
-/** How many of a path's leading members are known to be sent, and how many of them known not to be null. */
+/** How many of a path's leading members the tests in front of a read have shown. */
 interface Shown {
+  /** The ones the server sent. */
   readonly sent: number;
+  /** The same with the tests that throw without the member. */
+  readonly sentOrThrown: number;
+  /** The ones that aren't null. */
   readonly notNull: number;
 }
 
-const NOTHING_SHOWN: Shown = { sent: 0, notNull: 0 };
+const NOTHING_SHOWN: Shown = { sent: 0, sentOrThrown: 0, notNull: 0 };
 
 interface Asking<N> {
   readonly written: readonly WrittenRead<N>[];
@@ -125,20 +143,43 @@ function shownBy<N>(
   path: readonly string[],
   asking: Asking<N>,
 ): Shown {
-  const deepest = (what: RuledOut, down: number): number => {
-    for (let count = path.length; count > down; count--) {
+  const deepest = (
+    from: number,
+    down: number,
+    shows: (passed: PassedTest<N>, place: readonly string[]) => boolean,
+  ): number => {
+    for (let count = from; count > down; count--) {
       const place = path.slice(0, count);
-      if (tests.some((passed) => rulesOutAt(passed, place, what, asking))) {
+      if (tests.some((passed) => shows(passed, place))) {
         return count;
       }
     }
     return down;
   };
-  const { bodyDepth } = asking.places;
-  const sent = deepest("missing", bodyDepth);
+  const { presence, places } = asking;
+  const { bodyDepth } = places;
+  const sentOrThrown = deepest(path.length, bodyDepth, (passed, place) =>
+    rulesOutAt(passed, place, "missing", asking),
+  );
+  const sent = deepest(
+    sentOrThrown,
+    bodyDepth,
+    (passed, place) =>
+      rulesOutAt(passed, place, "missing", asking) &&
+      !presence.throwsWithout(passed.test, valueAt(place, places)),
+  );
   // A field can't be sent inside an object that's null.
-  const notNull = deepest("null", Math.max(sent - 1, 0));
-  return { sent: sent > bodyDepth ? sent : 0, notNull };
+  const notNull = deepest(
+    path.length,
+    Math.max(sentOrThrown - 1, 0),
+    (passed, place) => rulesOutAt(passed, place, "null", asking),
+  );
+  const pastBody = (count: number): number => (count > bodyDepth ? count : 0);
+  return {
+    sent: pastBody(sent),
+    sentOrThrown: pastBody(sentOrThrown),
+    notNull,
+  };
 }
 
 function rulesOutAt<N>(

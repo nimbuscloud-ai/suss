@@ -567,7 +567,6 @@ describe("a function that calls a request function", () => {
     'if "error" in body:\n    m = body["error"]["message"]',
     'if "error" not in body:\n    m = "G"\nelse:\n    m = body["error"]["message"]',
     'if "error" not in body:\n    return None\nm = body["error"]["message"]',
-    'if not body.get("error"):\n    raise ValueError()\nm = body["error"]["message"]',
     'if isinstance(body.get("error"), dict):\n    m = body["error"]["message"]',
     'if body.get("error") is not None:\n    m = body["error"]["message"]',
     'if body.get("error") and options:\n    m = body["error"]["message"]',
@@ -607,6 +606,54 @@ describe("a function that calls a request function", () => {
   ])("needs a field with no test in front of it in %j", async (lines, keys) => {
     expect(await neededAfter(lines)).toEqual(keys);
   });
+
+  it.each([
+    ['if not body.get("ok"):\n    raise ValueError()', ["ok"]],
+    ['assert body.get("ok")', ["ok"]],
+    [
+      'match body.get("ok"):\n    case None:\n        raise ValueError()\n    case _:\n        m = "G"',
+      ["ok"],
+    ],
+    [
+      'if not body.get("error"):\n    raise ValueError()\nm = body["error"]["message"]',
+      ["error"],
+    ],
+    [
+      'error = body.get("error")\nif not error:\n    raise ValueError()\nm = error["message"]',
+      ["error"],
+    ],
+    [
+      'if "error" in body:\n    return body["error"]["message"]\nraise ValueError()',
+      ["error"],
+    ],
+    [
+      'if "error" in body:\n    m = body["error"]\nelif options:\n    m = "G"\nelse:\n    raise ValueError()',
+      ["error"],
+    ],
+    [
+      'match body.get("error"):\n    case None:\n        raise ValueError()\n    case _:\n        m = body["error"]["message"]',
+      ["error"],
+    ],
+    [
+      'match body.get("error"):\n    case dict():\n        return body["error"]["message"]\nraise ValueError()',
+      ["error"],
+    ],
+  ])("needs a field it raises without in %j", async (lines, keys) => {
+    expect(await neededAfter(lines)).toEqual(keys);
+  });
+
+  it.each([
+    'if "error" not in body:\n    raise ValueError()\nraise ValueError(body["error"]["message"])',
+    'if "error" in body:\n    m = body["error"]["message"]\nraise ValueError(m)',
+    'm = body["error"]["message"] if "error" in body else "G"\nraise ValueError(m)',
+    'if "error" in body:\n    raise ValueError(body["error"]["message"])',
+    'match body.get("error"):\n    case None:\n        m = "G"\n    case dict():\n        m = body["error"]["message"]\n    case _:\n        raise ValueError()',
+  ])(
+    "copes without a field it raises with or goes on without in %j",
+    async (lines) => {
+      expect(await neededAfter(lines)).toEqual([]);
+    },
+  );
 
   // A read behind a test of anything but its own field is left out of every path.
   it.fails(

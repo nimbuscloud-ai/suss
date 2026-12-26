@@ -11,8 +11,8 @@
  * apply the same rule to their own syntax.
  */
 
+import { absentPathRaises, continuationRaises } from "./absentPath.js";
 import {
-  children,
   enclosingDefinition,
   field,
   readAsType,
@@ -21,11 +21,9 @@ import {
 import { ownerOfName } from "./facts/locals.js";
 import { readKey } from "./facts/values.js";
 import {
-  BRANCHES,
+  CASE_TYPES,
   climbParens,
   conditionOf,
-  exitOf,
-  firstExit,
   isAnd,
   isLogical,
   isNegation,
@@ -273,6 +271,9 @@ function isTestedAt(
   { parent, child, compared, negated, throughLogical }: AskedAt,
   tested: Tested,
 ): boolean {
+  if (CASE_TYPES.has(child.type)) {
+    return !absentPathRaises(child, tested);
+  }
   if (conditionOf(parent)?.id === child.id) {
     return !absentPathRaises(parent, tested);
   }
@@ -309,85 +310,6 @@ function isPresentAt(node: RbNode, tested: Tested): boolean {
   }
   return false;
 }
-
-/**
- * Whether a missing value can end in a raise from this branch point:
- * some branch a missing value can take raises, or falls through to a
- * raise after the conditional. For a loop or `&&`, only what runs after
- * the whole expression is checked.
- */
-function absentPathRaises(owner: RbNode, tested: Tested): boolean {
-  const branches = BRANCHES[owner.type];
-  const test = field(owner, "condition");
-  if (branches === undefined || test === null || LOOP_TYPES.has(owner.type)) {
-    return continuationRaises(owner);
-  }
-  const arms: (RbNode | null)[] = [];
-  if (!isShownBy(test, true, tested)) {
-    arms.push(armOf(owner, branches.whenTrue));
-  }
-  if (!isShownBy(test, false, tested)) {
-    arms.push(armOf(owner, branches.whenFalse));
-  }
-  return arms.some((arm) => armRaises(arm, owner, tested));
-}
-
-const LOOP_TYPES = new Set([
-  "while",
-  "while_modifier",
-  "until",
-  "until_modifier",
-]);
-
-function armOf(owner: RbNode, name: string | undefined): RbNode | null {
-  return name === undefined ? null : field(owner, name);
-}
-
-/** Whether one branch of a conditional raises, either in the branch or in what runs after the conditional. */
-function armRaises(arm: RbNode | null, owner: RbNode, tested: Tested): boolean {
-  if (arm?.type === "elsif") {
-    return absentPathRaises(arm, tested);
-  }
-  const exit = arm === null ? null : exitOf(arm);
-  return exit === "raise" || (exit === null && continuationRaises(owner));
-}
-
-/**
- * Whether the statements after this node, up to the end of the method,
- * reach a `raise` before a `return`, `next` or `break`. A loop or block
- * body that reaches its end returns control to its caller, so the climb
- * stops there, as it does at a method.
- */
-function continuationRaises(from: RbNode): boolean {
-  let current = from;
-  let parent = current.parent;
-  while (parent !== null) {
-    if (STATEMENT_LIST_TYPES.has(parent.type)) {
-      const statements = children(parent);
-      const at = statements.findIndex((one) => one.id === current.id);
-      const exit = firstExit(statements.slice(at + 1));
-      if (exit !== null) {
-        return exit === "raise";
-      }
-    }
-    if (PATH_END_TYPES.has(parent.type)) {
-      return false;
-    }
-    current = parent;
-    parent = current.parent;
-  }
-  return false;
-}
-
-const PATH_END_TYPES = new Set([
-  "method",
-  "singleton_method",
-  "lambda",
-  "block",
-  "do_block",
-  "return",
-  ...LOOP_TYPES,
-]);
 
 /** A local the read initializes, the method or block it belongs to, and the key all its uses share. */
 interface Local {

@@ -7,6 +7,7 @@
  *   data.get("error", {})    # gives the default
  */
 
+import { raisesWithout } from "./absentPath.js";
 import { children, field, isFunction } from "./ast.js";
 import { classesListed } from "./exceptionClasses.js";
 import { callArguments, onlyValueSetTo } from "./facts/values.js";
@@ -128,7 +129,9 @@ export function keyedReading(
       ),
     asksOnly: (test, value) =>
       asksOnlyPresence(test, testedAs(value, "missing")),
-    isAsked: (read) => !raises(read) && isAsked(read),
+    askedBy: (read) => (raises(read) ? null : askedBy(read)),
+    throwsWithout: (test, value) =>
+      raisesWithout(test, testedAs(value, "missing")),
     isInside: (node, other) =>
       node.startIndex >= other.startIndex && node.endIndex <= other.endIndex,
     textOf: (node) => node.text,
@@ -193,15 +196,15 @@ function operandsOf(
   return left === null || right === null ? null : { left, right };
 }
 
-/** Whether a read is only tested: by a branch, by an `assert`, or by a comparison with `None`. */
-function isAsked(read: PyNode): boolean {
+/** The test a read is only made for: in a branch, in an `assert`, or in a comparison with `None`. */
+function askedBy(read: PyNode): PyNode | null {
   const asked = testAround(read, true);
-  return (
-    asked !== null &&
+  return asked !== null &&
     (asked.compared ||
       asked.parent.type === "assert_statement" ||
       conditionOf(asked.parent)?.id === asked.child.id)
-  );
+    ? asked.child
+    : null;
 }
 
 const MISSING_KEY_ERRORS = new Set([

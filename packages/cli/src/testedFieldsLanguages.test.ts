@@ -3,7 +3,7 @@
  * to end. The server sends an error body with a message and nothing else,
  * and a page that's null after the last one. A client that tests a field
  * before it reads it copes with both. One that reads the field first, or
- * reads it where the test says it's missing, doesn't.
+ * where the test says it's missing, or that throws without it, doesn't.
  */
 
 import fs from "node:fs";
@@ -83,6 +83,28 @@ const TYPESCRIPT = `
     }
   }
 
+  export async function throwsWithout(show: (text: string) => void) {
+    const response = await fetch("/orders", { method: "POST" });
+    if (response.status === 201) {
+      const data = await response.json();
+      if (!data.order) {
+        throw new Error("No order.");
+      }
+      show(data.order.id);
+    }
+  }
+
+  export async function throwsEitherWay() {
+    const response = await fetch("/orders", { method: "POST" });
+    if (response.status === 400) {
+      const data = await response.json();
+      if (!data.error) {
+        throw new Error("Failed.");
+      }
+      throw new Error(data.error.message);
+    }
+  }
+
   export async function testsPage(show: (text: string) => void) {
     const response = await fetch("/events");
     if (response.status === 200) {
@@ -145,6 +167,24 @@ def reads_where_missing(show):
         show(message)
 
 
+def throws_without(show):
+    response = requests.post(f"{BASE}/orders")
+    if response.status_code == 201:
+        order = response.json().get("order")
+        if order is None:
+            raise ValueError("No order.")
+        show(order["id"])
+
+
+def throws_either_way():
+    response = requests.post(f"{BASE}/orders")
+    if response.status_code == 400:
+        data = response.json()
+        if "error" not in data:
+            raise ValueError("Failed.")
+        raise ValueError(data["error"]["message"])
+
+
 def tests_page(show):
     response = requests.get(f"{BASE}/events")
     if response.status_code == 200:
@@ -205,6 +245,24 @@ class OrdersClient
         message = data["error"]["message"]
       end
       show(message)
+    end
+  end
+
+  def throws_without
+    response = Faraday.post("#{BASE}/orders")
+    if response.status == 201
+      order = JSON.parse(response.body)["order"]
+      raise ArgumentError, "No order." if order.nil?
+      show(order["id"])
+    end
+  end
+
+  def throws_either_way
+    response = Faraday.post("#{BASE}/orders")
+    if response.status == 400
+      data = JSON.parse(response.body)
+      raise ArgumentError, "Failed." unless data["error"]
+      raise ArgumentError, data["error"]["message"]
     end
   end
 
@@ -317,6 +375,7 @@ describe("a field the client tests before it reads it", () => {
       expect(await misreadsOf(language, extract())).toEqual({
         never_tests: "error, high confidence",
         reads_where_missing: "error, high confidence",
+        throws_without: "error, high confidence",
         tests_page_too_late: "error, low confidence",
       });
     },

@@ -697,8 +697,10 @@ function readsPerBranch(
           path: [...start, ...read.path],
           nullSafeAt: stepsPast(start.length, read.nullSafeAt),
           shownAt: stepsPast(start.length, read.shownAt),
+          thrownWithoutAt: stepsPast(start.length, read.thrownWithoutAt),
           readElsewhere: start.length + (read.readElsewhere ?? 0),
         })),
+      branch,
     ),
   );
 }

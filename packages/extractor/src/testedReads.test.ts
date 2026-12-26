@@ -29,9 +29,13 @@ const places: TestedPlaces<string> = {
   bodyDepth: 1,
 };
 
+/** `throwing` lists the tests whose statement throws for a missing value, and `askedBy` is the test that every read is made for. */
 function presenceOf(
   before: readonly PassedTest<string>[],
-  isAsked = false,
+  {
+    askedBy = null,
+    throwing = [],
+  }: { askedBy?: string | null; throwing?: readonly string[] } = {},
 ): PresenceReading<string> {
   return {
     testsBefore: () => before,
@@ -47,7 +51,8 @@ function presenceOf(
       const { word, value: about } = asked(test);
       return word !== "unread" && value.matches(about);
     },
-    isAsked: () => isAsked,
+    askedBy: () => askedBy,
+    throwsWithout: (test) => throwing.includes(test),
     isInside: (node, other) => other.endsWith(node),
   };
 }
@@ -130,10 +135,61 @@ describe("readsAfterTests", () => {
   });
 
   it("asks for the field where the read is only tested", () => {
-    const written: WrittenRead<string>[] = [
-      { node: "json.error", read: { path: ["json", "error"] } },
-    ];
-    const [read] = readsAfterTests(written, presenceOf([], true), places);
-    expect(read?.read.whenMissing).toEqual({ is: "tested" });
+    expect(askedFor(presenceOf([], { askedBy: "truthy json.error" }))).toEqual({
+      path: ["json", "error"],
+      whenMissing: { is: "tested" },
+      shownAt: steps(),
+      nullSafeAt: steps(),
+    });
+  });
+
+  describe("where the program throws without the value", () => {
+    it("says so for a read that the test is made for", () => {
+      const askedBy = "truthy json.error";
+      const presence = presenceOf([], { askedBy, throwing: [askedBy] });
+      expect(askedFor(presence)).toEqual({
+        path: ["json", "error"],
+        shownAt: steps(),
+        thrownWithoutAt: steps(1),
+        nullSafeAt: steps(),
+      });
+    });
+
+    it("says so for a read after the test, which still rules out a null", () => {
+      const test = "truthy json.error";
+      const passed = [{ test, outcome: true }];
+      expect(askedFor(presenceOf(passed, { throwing: [test] }))).toEqual({
+        path: ["json", "error"],
+        shownAt: steps(),
+        thrownWithoutAt: steps(1),
+        nullSafeAt: steps(1, 2),
+      });
+    });
+
+    it("goes by a test that doesn't throw when there is one", () => {
+      const passed = ["truthy json.error", "sent json.error"].map((test) => ({
+        test,
+        outcome: true,
+      }));
+      const presence = presenceOf(passed, { throwing: ["truthy json.error"] });
+      expect(askedFor(presence)).toEqual({
+        path: ["json", "error"],
+        whenMissing: { is: "tested" },
+        shownAt: steps(1),
+        thrownWithoutAt: steps(1),
+        nullSafeAt: steps(1, 2),
+      });
+    });
   });
 });
+
+/** What a read of `json.error` says, given its tests. */
+function askedFor(presence: PresenceReading<string>) {
+  const read = { path: ["json", "error"] };
+  const [one] = readsAfterTests(
+    [{ node: "json.error", read }],
+    presence,
+    places,
+  );
+  return one?.read;
+}

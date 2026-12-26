@@ -544,6 +544,12 @@ describe("a read the program uses only behind a presence test", () => {
         "else",
         '  raise "D is required"',
         "end",
+        'case ENV["E"]',
+        "when String",
+        '  use(ENV["E"])',
+        "else",
+        '  raise "E is required"',
+        "end",
       ]),
     ).toEqual([
       { name: "A", defaulted: false },
@@ -552,6 +558,8 @@ describe("a read the program uses only behind a presence test", () => {
       { name: "C", defaulted: false },
       { name: "D", defaulted: false },
       { name: "D", defaulted: false },
+      { name: "E", defaulted: false },
+      { name: "E", defaulted: false },
     ]);
   });
 

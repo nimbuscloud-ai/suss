@@ -15,12 +15,11 @@
 
 import { Node, ts } from "ts-morph";
 
-import { findEnclosingFunction, isFunctionRoot } from "../discovery/shared.js";
+import { findEnclosingFunction } from "../discovery/shared.js";
 import { symbolBehind } from "../resolve/functionBehind.js";
+import { absentPathThrows, continuationThrows } from "./absentPath.js";
 import {
   conditionOf,
-  exitOf,
-  firstExit,
   isShownBy,
   negatedOperand,
   type Tested,
@@ -37,7 +36,6 @@ import type {
   ElementAccessExpression,
   Identifier,
   PropertyAccessExpression,
-  Statement,
   Symbol as TsSymbol,
   VariableDeclaration,
 } from "ts-morph";
@@ -268,7 +266,10 @@ function isTestedAt(
   { parent, child, compared, negated, throughLogical }: AskedAt,
   tested: Tested,
 ): boolean {
-  if (conditionOf(parent) === child) {
+  if (
+    conditionOf(parent) === child ||
+    (compared && Node.isSwitchStatement(parent))
+  ) {
     return !absentPathThrows(parent, tested);
   }
   if (throughLogical && Node.isExpressionStatement(parent)) {
@@ -302,77 +303,6 @@ function isPresentAt(node: Node, tested: Tested): boolean {
     parent = child.getParent();
   }
   return false;
-}
-
-/**
- * Whether a missing value can end in a throw once it reaches this
- * branch point. For an `if`, that is any branch a missing value can take
- * which throws, or falls through to a throw after the `if`. For a
- * ternary, a loop or `&&`, it is what runs after the whole expression.
- */
-function absentPathThrows(owner: Node, tested: Tested): boolean {
-  if (!Node.isIfStatement(owner)) {
-    return continuationThrows(owner);
-  }
-  const test = owner.getExpression();
-  const arms: (Node | undefined)[] = [];
-  if (!isShownBy(test, true, tested)) {
-    arms.push(owner.getThenStatement());
-  }
-  if (!isShownBy(test, false, tested)) {
-    arms.push(owner.getElseStatement());
-  }
-  return arms.some((arm) => armThrows(arm, owner, tested));
-}
-
-/** Whether one branch of an `if` throws, itself or in what runs after the `if`. */
-function armThrows(
-  arm: Node | undefined,
-  owner: Node,
-  tested: Tested,
-): boolean {
-  if (arm !== undefined && Node.isIfStatement(arm)) {
-    return absentPathThrows(arm, tested);
-  }
-  const exit = arm === undefined ? null : exitOf(arm);
-  return exit === "throw" || (exit === null && continuationThrows(owner));
-}
-
-/**
- * Whether the statements that run after this node, up to the end of the
- * function, reach a `throw` before a `return`, `continue` or `break`.
- * A loop body that falls off its end goes round again, so the climb
- * stops at a loop as it does at a function.
- */
-function continuationThrows(from: Node): boolean {
-  let current = from;
-  let parent = current.getParent();
-  while (parent !== undefined) {
-    if (Node.isBlock(parent) || Node.isSourceFile(parent)) {
-      const statements = parent.getStatements();
-      const after = statements.slice(
-        statements.indexOf(current as Statement) + 1,
-      );
-      const exit = firstExit(after);
-      if (exit !== null) {
-        return exit === "throw";
-      }
-    }
-    if (endsThePath(parent)) {
-      return false;
-    }
-    current = parent;
-    parent = current.getParent();
-  }
-  return false;
-}
-
-function endsThePath(node: Node): boolean {
-  return (
-    isFunctionRoot(node) ||
-    Node.isIterationStatement(node) ||
-    Node.isReturnStatement(node)
-  );
 }
 
 function isKeyOfRead(read: Node, key: Node, container: Node): boolean {

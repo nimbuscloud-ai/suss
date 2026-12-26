@@ -255,6 +255,16 @@ describe("isDefaultedAt with a presence test", () => {
         'function f(a: boolean) { if (env.X) { use(env.X); } else if (a) { return; } else { throw new Error("X"); } }',
       ),
     ).toBe(false);
+    expect(
+      defaultedReads(
+        'function f() { switch (typeof env.X) { case "string": use(env.X); break; default: throw new Error("X"); } }',
+      ),
+    ).toEqual([false, false]);
+    expect(
+      defaultedReads(
+        'function f() { switch (typeof env.X) { case "undefined": case "object": throw new Error("X"); default: use(env.X); } }',
+      ),
+    ).toEqual([false, false]);
   });
 
   it("says yes when the code after the test leaves without throwing", () => {

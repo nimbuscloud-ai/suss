@@ -15,6 +15,7 @@ import { whenMissingAt } from "@suss/extractor";
 
 import { stringValueOf } from "../discovery/resolveValue.js";
 import { nodeId } from "../facts/extract.js";
+import { throwsWithout } from "../walk/absentPath.js";
 import { isFallback } from "../walk/fallback.js";
 import {
   conditionOf,
@@ -85,13 +86,15 @@ export const PRESENCE: PresenceReading<Node> = {
         leavesOut: "valueTests",
       }),
     ),
-  isAsked: (read) => {
+  askedBy: (read) => {
     const asked = testAround(read, true);
-    return (
-      asked !== null &&
+    return asked !== null &&
       (asked.compared || conditionOf(asked.parent) === asked.child)
-    );
+      ? asked.child
+      : null;
   },
+  throwsWithout: (test, value) =>
+    throwsWithout(test, testedAs(value, "missing")),
   isInside: (node, other) =>
     node.getStart() >= other.getStart() && node.getEnd() <= other.getEnd(),
 };

@@ -938,7 +938,6 @@ describe("a method that calls a request method", () => {
     'if body.key?("error")\n m = body["error"]["message"]\nend',
     'unless body.key?("error")\n m = "G"\nelse\n m = body["error"]["message"]\nend',
     'return nil unless body.include?("error")\nm = body["error"]["message"]',
-    'raise ArgumentError unless body["error"]\nm = body["error"]["message"]',
     'if body["error"].is_a?(Hash)\n m = body["error"]["message"]\nend',
     'if body.dig("error", "message")\n m = body["error"]["message"]\nend',
     'if body["error"] && options\n m = body["error"]["message"]\nend',
@@ -992,6 +991,50 @@ describe("a method that calls a request method", () => {
   ])("needs a field with no test in front of it in %j", async (lines, keys) => {
     expect(await neededAfter(lines)).toEqual(keys);
   });
+
+  it.each([
+    ['raise ArgumentError unless body["ok"]', ["ok"]],
+    ['case body["ok"]\nwhen nil\n raise ArgumentError\nend', ["ok"]],
+    [
+      'raise ArgumentError unless body["error"]\nm = body["error"]["message"]',
+      ["error"],
+    ],
+    [
+      'error = body["error"]\nraise ArgumentError if error.nil?\nm = error["message"]',
+      ["error"],
+    ],
+    [
+      'return body["error"]["message"] if body.key?("error")\nraise ArgumentError',
+      ["error"],
+    ],
+    [
+      'if body["error"]\n m = body["error"]\nelsif options\n m = "G"\nelse\n raise ArgumentError\nend',
+      ["error"],
+    ],
+    [
+      'case body["error"]\nwhen Hash\n m = body["error"]["message"]\nelse\n raise ArgumentError\nend',
+      ["error"],
+    ],
+    [
+      'case body["error"]\nwhen Hash\n return body["error"]["message"]\nend\nraise ArgumentError',
+      ["error"],
+    ],
+  ])("needs a field it raises without in %j", async (lines, keys) => {
+    expect(await neededAfter(lines)).toEqual(keys);
+  });
+
+  it.each([
+    'raise ArgumentError unless body["error"]\nraise ArgumentError, body["error"]["message"]',
+    'm = body["error"]["message"] if body["error"]\nraise ArgumentError, m',
+    'm = body["error"] ? body["error"]["message"] : "G"\nraise ArgumentError, m',
+    'raise ArgumentError, body["error"]["message"] if body["error"]',
+    'case body["error"]\nwhen nil\n m = "G"\nwhen Hash\n m = body["error"]["message"]\nelse\n raise ArgumentError\nend',
+  ])(
+    "copes without a field it raises with or goes on without in %j",
+    async (lines) => {
+      expect(await neededAfter(lines)).toEqual([]);
+    },
+  );
 
   // A read behind a test of anything but its own field is left out of every path.
   it.fails(

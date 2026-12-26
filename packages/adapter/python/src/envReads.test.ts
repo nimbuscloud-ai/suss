@@ -500,6 +500,11 @@ describe("a read the program uses only behind a presence test", () => {
         "    return None",
         "else:",
         '    raise RuntimeError("D")',
+        'match os.getenv("E"):',
+        "    case None:",
+        '        raise RuntimeError("E")',
+        "    case _:",
+        '        use(os.getenv("E"))',
       ]),
     ).toEqual([
       { name: "A", defaulted: false },
@@ -508,6 +513,8 @@ describe("a read the program uses only behind a presence test", () => {
       { name: "C", defaulted: false },
       { name: "D", defaulted: false },
       { name: "D", defaulted: false },
+      { name: "E", defaulted: false },
+      { name: "E", defaulted: false },
     ]);
   });
 

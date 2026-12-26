@@ -380,7 +380,18 @@ The adapter's presence reader treats all of these as the same question:
 | the key | `"error" in body`, `Object.hasOwn` | `"error" in body` | `key?` |
 | the type | `typeof`, `Array.isArray`, `instanceof` | `isinstance`, a `case` | `is_a?`, a `when` |
 
-It doesn't matter whether an `if`, a ternary, an `&&`, a loop or a `switch` makes the test, or an `if` before the read that returns or throws. A test through a name counts as well, as in `const { error } = body; if (error)`. In Python and Ruby, a read that raises for a missing key counts as tested when a handler around it catches exactly that error.
+It doesn't matter whether an `if`, a ternary, an `&&`, a loop or a `switch` makes the test, or an `if` before the read that returns. A test through a name counts as well, as in `const { error } = body; if (error)`. In Python and Ruby, a read that raises for a missing key counts as tested when a handler around it catches exactly that error.
+
+A test doesn't help a client that throws when the field is missing. After a server renames `user`, this one throws on every response:
+
+```ts
+if (!body.user) {
+  throw new Error("No user.");
+}
+return body.user.name;
+```
+
+`throwsWithout` asks the adapter whether a missing value ends in a throw, in an arm of the test or in the code after it, and `thrownWithoutAt` lists those members on the read. `readShapeOf` gets the branch along with its reads. A branch that returns needs the members it throws without. A branch that ends in a throw doesn't: most code for a 400 throws with the server's message when there is one, and with its own when there isn't.
 
 The two things a test can rule out are kept apart. `body.error !== null` is true for `{}`, and `"error" in body` is true for `{ error: null }`.
 

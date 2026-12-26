@@ -8,6 +8,7 @@
  *   data.fetch("error", {})        # gives the default
  */
 
+import { raisesWithout } from "./absentPath.js";
 import {
   children,
   field,
@@ -163,7 +164,9 @@ export function keyedReading(
       ),
     asksOnly: (test, value) =>
       asksOnlyPresence(test, testedAs(value, "missing")),
-    isAsked: (read) => !raises(read) && isAsked(read, methods),
+    askedBy: (read) => (raises(read) ? null : askedBy(read, methods)),
+    throwsWithout: (test, value) =>
+      raisesWithout(test, testedAs(value, "missing")),
     isInside: (node, other) =>
       node.startIndex >= other.startIndex && node.endIndex <= other.endIndex,
     textOf: (node) => node.text,
@@ -219,13 +222,13 @@ function nullSafeSteps(
   );
 }
 
-/** Whether a read is only tested: by a branch, by its class, or by a comparison with `nil`. */
-function isAsked(read: RbNode, methods: PresenceMethods): boolean {
+/** The test a read is only made for: in a branch, of its class, or in a comparison with `nil`. */
+function askedBy(read: RbNode, methods: PresenceMethods): RbNode | null {
   const asked = testAround(read, { methods, namesCount: true });
-  return (
-    asked !== null &&
+  return asked !== null &&
     (asked.compared || conditionOf(asked.parent)?.id === asked.child.id)
-  );
+    ? asked.child
+    : null;
 }
 
 const MISSING_KEY_ERRORS = new Set(["KeyError", "IndexError"]);

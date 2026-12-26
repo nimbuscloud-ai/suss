@@ -467,7 +467,7 @@ export function testsInto(parent: RbNode, child: RbNode): PassedTest<RbNode>[] {
     : [{ test, outcome }];
 }
 
-const CASE_TYPES = new Set(["case", "case_match"]);
+export const CASE_TYPES = new Set(["case", "case_match"]);
 
 function armsBefore(clause: RbNode): RbNode[] {
   const clauses = clause.parent === null ? [] : children(clause.parent);

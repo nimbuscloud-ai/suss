@@ -28,7 +28,7 @@ import {
 } from "./readsWithDefault.js";
 
 import type { StatusMembers, TypeShape } from "@suss/behavioral-ir";
-import type { RawCondition } from "./index.js";
+import type { RawBranch, RawCondition } from "./index.js";
 
 /** One place a value's walk ended, and the properties read off it on the way. */
 export interface ReadStop<N> {
@@ -282,6 +282,12 @@ export interface ResponseRead {
   /** The steps whose member the server sent wherever the read runs, since a test in front of it says so. */
   shownAt?: ReadonlySet<number>;
   /**
+   * The steps whose member the program throws without, as `user` in
+   * `if (!body.user) { throw new Error("no user"); }`. Only a branch that
+   * ends in a throw either way does without that member.
+   */
+  thrownWithoutAt?: ReadonlySet<number>;
+  /**
    * How many members, from the first on, another expression read, when this
    * read copes with a missing value: the two of `next?.id` after
    * `const next = body.page?.next`. That expression is a read of its own,
@@ -317,9 +323,26 @@ export type WhenMissing =
  * together under `requiredAnyOf`, and fields it has a default for under
  * `readsWithDefault`. A record is `nullSafe` when every read of a field
  * off it is. A read through a name only counts for the steps after it.
+ * What the program throws without is needed, unless `branch` throws too.
  */
-export function readShapeOf(reads: readonly ResponseRead[]): TypeShape | null {
-  return shapeOf(reads, choicesWithDefault(reads));
+export function readShapeOf(
+  reads: readonly ResponseRead[],
+  branch?: Pick<RawBranch, "terminal">,
+): TypeShape | null {
+  const onBranch =
+    branch?.terminal.kind === "throw" ? reads.map(throwingEitherWay) : reads;
+  return shapeOf(onBranch, choicesWithDefault(onBranch));
+}
+
+/** The read on a branch that throws with the value too, so it does without what the program throws without. */
+function throwingEitherWay(read: ResponseRead): ResponseRead {
+  return {
+    ...read,
+    shownAt: new Set([
+      ...(read.shownAt ?? []),
+      ...(read.thrownWithoutAt ?? []),
+    ]),
+  };
 }
 
 function shapeOf(
@@ -397,7 +420,7 @@ function objectShape(
   if (shape?.type !== "record") {
     return { type: "unknown" };
   }
-  const asked = own.some(isTested) || through.some(isShown);
+  const asked = own.some(isTested) || [...own, ...through].some(isShown);
   return (asked && copesWithout([...own, ...through])) ||
     (copesWithout(own) && needsNothingOf(shape))
     ? optionalShape(shape)

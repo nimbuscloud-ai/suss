@@ -95,6 +95,7 @@ export function withResponseReads(
   return branches.map((branch) => {
     const expectedInput = readShapeOf(
       sited.filter((one) => readsOn(one.site, branch, decides)),
+      branch,
     );
     return expectedInput === null ? branch : { ...branch, expectedInput };
   });
