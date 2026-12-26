@@ -109,7 +109,7 @@ describe("extract over a Rust workspace", () => {
     );
     expect(findings[0]?.confidence?.reasons).toEqual([
       expect.stringContaining(
-        "when a value in the path doesn't fit the type the route declares",
+        "suss doesn't know which values the client puts there",
       ),
     ]);
   });

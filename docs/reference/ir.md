@@ -113,16 +113,7 @@ Keys are namespaced by boundary semantics: HTTP-scoped entries go under `metadat
 
 #### `metadata.http.refusedInput`
 
-A framework may refuse a request before the handler runs, because a value doesn't fit the type the code declares for it. The transition for that response has `metadata.http.refusedInput`, with the part of the request that causes it: `pathParams`, `queryParams`, `requestBody` or another role an [input](#input) can have. `GET /orders/{id}` with `Path<u64>` has it on the 400 that axum sends:
-
-```json
-{
-  "output": { "type": "response", "statusCode": { "type": "literal", "value": 400 }, "…": "" },
-  "metadata": { "http": { "refusedInput": "pathParams" } }
-}
-```
-
-It's left out when more than one part can cause the response, or when suss couldn't read an input that may.
+On a transition for a request the framework refused before the handler ran, `metadata.http.refusedInput` is the part of the request that caused it: `pathParams`, `queryParams`, `requestBody` or another role an [input](#input) can have. The [summary format](/reference/summary-format#refused-requests) has an example.
 
 #### `metadata.wrappers`
 

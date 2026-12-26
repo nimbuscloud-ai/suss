@@ -125,7 +125,7 @@ const PATH_PARAMS = "pathParams";
  */
 function pathValueFitsReason(transition: Transition): string | null {
   return readHttpMetadata(transition)?.refusedInput === PATH_PARAMS
-    ? "the framework sends this status when a value in the path doesn't fit the type the route declares for it, and suss doesn't know whether this client can send one that doesn't"
+    ? "the framework sends this status only when a value in the path has the wrong type, and suss doesn't know which values the client puts there, so the status may never come"
     : null;
 }
 

@@ -82,7 +82,7 @@ On a 6,000-file frontend this took the file from 653 MB to 52 MB.
 | `definitions` | record, optional | Types a `ref` shape points at, keyed by definition. |
 | `inputReads` | array, optional | What the unit read out of the values it was given, once each. |
 | `receiverClass` | object, optional | The subclass an inherited method runs on, for a summary of the method on that subclass. |
-| `metadata` | record, optional | Framework-specific data, namespaced by boundary semantics. [`wrappers.applied`](/reference/ir#metadata) lists the filters and middleware around a route, with the `conditions` each one runs under. On a transition, `wrappers.tested` lists the conditions that a function the unit calls tests, and which function that is, and [`http.refusedInput`](/reference/ir#metadata-http-refusedinput) is the part of the request a framework refused. [`servedBeside`](/reference/ir#metadata) lists what else serves requests in the route's service, with `routerUnread` on an entry where the app goes into code that suss couldn't follow. |
+| `metadata` | record, optional | Framework-specific data, namespaced by boundary semantics. [`wrappers.applied`](/reference/ir#metadata) lists the filters and middleware around a route, with the `conditions` each one runs under. On a transition, `wrappers.tested` lists the conditions that a function the unit calls tests, and which function that is, and [`http.refusedInput`](#refused-requests) is the part of the request a framework refused. [`servedBeside`](/reference/ir#metadata) lists what else serves requests in the route's service, with `routerUnread` on an entry where the app goes into code that suss couldn't follow. |
 
 `location.inTests` is true when the unit is test code and the file's path doesn't show it, because the file's project starts below the directory the path is measured from, as `packages/api/test/app.js` does in an extract of the whole repository.
 
@@ -215,6 +215,27 @@ There are two conditions here, joined with AND: the id is present, and `db.findB
 Conditions are structured when the reader could take the expression apart, and opaque when it couldn't. An opaque predicate keeps the source text and a reason. A downstream tool knows the branch is there and decides for itself how to treat it.
 
 The `id` is content-addressed: `${functionName}:${terminalKind}:${statusKey}:${hash7}`, where the hash is over the ordered condition chain's source text. Reordering branches keeps the ids. Changing a status, a condition or a terminal kind gives you a new one.
+
+### Refused requests
+
+A framework can send a response before the handler runs, because a value in the request doesn't fit the type the code declares. FastAPI sends 422 for `GET /orders/abc` when the route takes `order_id: int`:
+
+```json
+{
+  "conditions": [
+    { "type": "opaque", "sourceText": "request input fails validation", "reason": "complexExpression" }
+  ],
+  "output": {
+    "type": "response",
+    "statusCode": { "type": "literal", "value": 422 },
+    "body": null,
+    "headers": {}
+  },
+  "metadata": { "http": { "refusedInput": "pathParams" } }
+}
+```
+
+`refusedInput` is the part of the request that causes the response, such as `pathParams`, `queryParams` or `requestBody`. It's left out when more than one part can cause it, or when suss couldn't read an input that may. A reader that doesn't know the field sees the same 422 as before.
 
 ### Unreachable branches {#a-branch-that-can-never-run}
 
