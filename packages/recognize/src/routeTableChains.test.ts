@@ -75,8 +75,12 @@ const chainedOnto = new Map<CallOps, CallOps>();
 /** Every call each file writes, in the order the test writes them, as `calls("file")` lists them. */
 const writtenIn = new Map<string, CallOps[]>();
 
+/** The names each file imports for the calls that say where they come from. */
+const importedIn = new Map<string, Map<string, string>>();
+
 beforeEach(() => {
   writtenIn.clear();
+  importedIn.clear();
 });
 
 function call(spec: CallSpec): CallOps {
@@ -110,6 +114,10 @@ function call(spec: CallSpec): CallOps {
     chainedOnto.set(spec.on, made);
   }
   writtenIn.set(file, [...(writtenIn.get(file) ?? []), made]);
+  if (spec.from !== undefined) {
+    const names = importedIn.get(file) ?? new Map<string, string>();
+    importedIn.set(file, names.set(spec.name, spec.from.name));
+  }
   return made;
 }
 
@@ -154,7 +162,11 @@ function module(
       calls: () => writtenIn.get(file) ?? [],
       decorated: () => [],
       mentions,
-      importedNames: () => new Map(Object.entries(imports)),
+      importedNames: () =>
+        new Map([
+          ...Object.entries(imports),
+          ...(importedIn.get(file) ?? new Map<string, string>()),
+        ]),
       importedWhole: () => new Set(),
     } as unknown as ModuleOps,
     displayPath: file,
