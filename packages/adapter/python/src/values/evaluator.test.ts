@@ -419,6 +419,27 @@ describe("branches and choices", () => {
     ).toBe("/c");
   });
 
+  it("runs the statements before a read in the else after an elif", async () => {
+    const { db, parsed } = await projectValues({
+      "app.py": [
+        'if kind == "a":',
+        '    parts = ["a"]',
+        'elif kind == "b":',
+        '    parts = ["b"]',
+        "else:",
+        '    parts = ["c"]',
+        '    parts.append("d")',
+        '    send("/".join(parts))',
+        "",
+      ].join("\n"),
+    });
+    const send = (parsed[0] as EvaluatedFile).root
+      .descendantsOfType("call")
+      .find((call) => field(call as PyNode, "function")?.text === "send");
+    const [url] = children(field(send as PyNode, "arguments"));
+    expect(literalOf(evaluatedValue(url as PyNode, db))).toBe("c/d");
+  });
+
   it("runs a try body and its finally", async () => {
     expect(
       await literal(

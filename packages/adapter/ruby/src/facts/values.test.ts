@@ -1989,6 +1989,23 @@ describe("ruby value facts", () => {
     ).toContain("config.force_ssl");
   });
 
+  it("states what an assignment of a class body gives, as it does for one in a method", async () => {
+    const source = [
+      "class Worker",
+      "  config.url = primary_url",
+      "  LIMITS[:url] = backup_url",
+      "end",
+      "",
+    ].join("\n");
+    const db = await factsFor(source);
+    expect(
+      rows(db, "storesProperty").map((row) => [row[1], row[2], row[3]]),
+    ).toEqual([["url", keyOf(source, "primary_url"), "unplaced"]]);
+    expect(rows(db, "holdsUnderKey").map((row) => row[1])).toEqual([
+      keyOf(source, "backup_url"),
+    ]);
+  });
+
   it("states what a method's parameter defaults read, and leaves their calls off the method's own", async () => {
     const source = [
       "class Client",

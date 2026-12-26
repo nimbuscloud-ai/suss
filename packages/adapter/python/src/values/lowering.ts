@@ -701,16 +701,21 @@ export function caughtInSameFunction(node: PyNode): boolean {
 }
 
 /**
- * Whether `node` is one of the statements a branch, loop or block
- * lowers to: a child of the module or of a block, or an `elif` clause,
- * which the `if` before it lists as its other arm.
+ * The statements of a path between `parent` and `node`, its child: the
+ * node itself in the module or in a block. The clauses of an `if` are
+ * siblings in the tree, but each lowers to an arm of the `elif` before
+ * it, so the path to one goes through every `elif` that comes earlier.
  */
-function isPathStatement(node: PyNode, parent: PyNode): boolean {
-  return (
-    parent.type === "module" ||
-    parent.type === "block" ||
-    node.type === "elif_clause"
-  );
+function pathStepsTo(node: PyNode, parent: PyNode): PyNode[] {
+  if (parent.type === "module" || parent.type === "block") {
+    return [node];
+  }
+  return node.type === "elif_clause" || node.type === "else_clause"
+    ? children(parent).filter(
+        ({ type, startIndex }) =>
+          type === "elif_clause" && startIndex <= node.startIndex,
+      )
+    : [];
 }
 
 function siteOf(node: PyNode): Site<PyNode> | null {
@@ -721,9 +726,7 @@ function siteOf(node: PyNode): Site<PyNode> | null {
     if (parent === null) {
       return null;
     }
-    if (isPathStatement(current, parent)) {
-      path.unshift(current);
-    }
+    path.unshift(...pathStepsTo(current, parent));
     if (isRoot(parent)) {
       return { root: parent, path };
     }
