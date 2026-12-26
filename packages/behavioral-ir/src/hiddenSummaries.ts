@@ -15,7 +15,6 @@ import { type BoundaryBinding, boundaryKey } from "@suss/ir-core";
 
 import { canHaveText, hintsIn, type Marks, marksFor } from "./hiddenHints.js";
 import {
-  CONSTANT_KEY,
   hiddenInText,
   isSecret,
   isTypeUnder,
@@ -24,9 +23,11 @@ import {
   type Part,
   quotedText,
   ruleOf,
+  SECRETS_KEY,
 } from "./hiddenRules.js";
 import { givesValue, hideSecretValue } from "./hiddenText.js";
-import { HIDDEN_VALUE, isSecretName } from "./hiddenValues.js";
+import { HIDDEN_VALUE, isTelling } from "./hiddenValues.js";
+import { withoutSecrets } from "./secretsRead.js";
 
 type Node = Record<string, unknown>;
 
@@ -65,13 +66,6 @@ function literalText(value: unknown): string | null {
     isNode(value) && (value.kind === "string" || value.type === "literal");
   return literal && typeof value.value === "string" ? value.value : null;
 }
-
-/**
- * A text that is hidden wherever else its summary has it. A plain word such
- * as `development` can be a password in one place and a mode in another.
- */
-const isTelling = (text: string): boolean =>
-  text.length >= 8 && /[^a-z]/.test(text) && !isSecretName(text);
 
 /** One run over a set of summaries, or over the records of one cache entry. */
 class Hiding {
@@ -212,15 +206,9 @@ class Hiding {
     return name === null ? hiddenInText(value) : this.named(value, name);
   }
 
-  /** An argument, with the constant it was read from taken off. */
   private argument(node: Node, value: string, name: Name): Node {
-    const { [CONSTANT_KEY]: constant, ...rest } = node;
-    const hidden = this.literalValue(value, name ?? nameOf(constant));
-    if (hidden === HIDDEN_VALUE) {
-      return { kind: "identifier", name: HIDDEN_VALUE };
-    }
-
-    return withValue(constant === undefined ? node : rest, hidden);
+    const hidden = this.withTextHidden(node, value, name);
+    return hidden ?? { kind: "identifier", name: HIDDEN_VALUE };
   }
 
   private literal(
@@ -229,14 +217,33 @@ class Hiding {
     name: Name,
     inType: boolean,
   ): Node {
-    const hidden = this.literalValue(value, name);
-    if (hidden !== HIDDEN_VALUE) {
-      return withValue(node, hidden);
+    const hidden = this.withTextHidden(node, value, name);
+    if (hidden !== null) {
+      return hidden;
     }
 
     return inType
       ? { type: "text" }
       : { type: "unresolved", sourceText: HIDDEN_VALUE };
+  }
+
+  /** The literal with the secrets in its text replaced and its list of them taken off, or null when all of the text is hidden. */
+  private withTextHidden(node: Node, value: string, name: Name): Node | null {
+    const { [SECRETS_KEY]: read, ...rest } = node;
+    const left = Array.isArray(read) ? this.withoutRead(value, read) : value;
+    const hidden = left === HIDDEN_VALUE ? left : this.literalValue(left, name);
+    if (hidden === HIDDEN_VALUE) {
+      return null;
+    }
+
+    return withValue(read === undefined ? node : rest, hidden);
+  }
+
+  private withoutRead(text: string, secrets: readonly string[]): string {
+    for (const secret of secrets.filter(isTelling)) {
+      this.hiddenByName.add(secret);
+    }
+    return withoutSecrets(text, secrets);
   }
 
   private fields(node: Node, name: Name, inType: boolean): Node {

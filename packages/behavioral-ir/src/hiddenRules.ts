@@ -136,8 +136,8 @@ const PARTS: ReadonlyMap<string, Part> = new Map([
   ["transitions", "transitions"],
 ]);
 
-/** The name an argument was read from. The walk takes it off, whatever it is. */
-export const CONSTANT_KEY = "constant";
+/** Under this key a literal has the secrets suss read in its text. The walk takes the list off. */
+export const SECRETS_KEY = "secrets";
 
 /** What a key says about the value under it. */
 export interface KeyRule {
@@ -163,7 +163,7 @@ function ruleFor(key: string): KeyRule {
     typeInReturn: key === "value",
     part,
     alone: !secret && !sameName && part === null,
-    canHide: key === CONSTANT_KEY || canHide(key),
+    canHide: key === SECRETS_KEY || canHide(key),
   };
 }
 

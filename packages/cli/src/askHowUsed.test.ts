@@ -261,7 +261,7 @@ describe("how is <unit> used", () => {
   it("puts the calls that pass a hidden value in one group that says so", () => {
     const reset = (line: number, key: string) => ({
       ...calling("RESET_TOKEN", line),
-      args: [{ kind: "string", value: key, constant: "RESET_TOKEN" }],
+      args: [{ kind: "string", value: key, secrets: [key] }],
     });
     const file = "script/reset.rb";
     const passing = unit("Reset.run", file, 1, {

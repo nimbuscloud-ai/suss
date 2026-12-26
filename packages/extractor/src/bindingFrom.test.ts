@@ -107,15 +107,9 @@ describe("requestBindingFrom", () => {
 
 describe("writtenValueRef", () => {
   it("is the literal a default settles to, or a hole quoting the default", () => {
-    expect(writtenValueRef("get", ":get")).toEqual({
-      type: "literal",
-      value: "get",
-    });
-    expect(writtenValueRef(null, "nil")).toEqual({
-      type: "literal",
-      value: null,
-    });
-    expect(writtenValueRef(undefined, "Time.now\n  .utc")).toEqual({
+    const literal = { type: "literal" as const, value: "get" };
+    expect(writtenValueRef(literal, ":get")).toBe(literal);
+    expect(writtenValueRef(null, "Time.now\n  .utc")).toEqual({
       type: "unresolved",
       sourceText: "Time.now .utc",
     });

@@ -14,9 +14,12 @@
  * is one nothing has asked the content of yet; `force` computes it once.
  */
 
+import { secretsUnder, withSecrets } from "@suss/behavioral-ir";
+
 import { textsOfConstant } from "./constantText.js";
 import { COUNTS_NOTHING, type Kept, type ReadCounter } from "./reads.js";
 
+import type { ValueRef } from "@suss/behavioral-ir";
 import type { ConstantText } from "./constantText.js";
 
 export type Range = "one" | "optional" | "many" | "any";
@@ -163,9 +166,126 @@ const TAKEN_OVER_UNREAD = new WeakMap<Value, string | undefined>();
 
 /** A copy of a fallback's default, marked as taken over an unread value, with `over` as that value's name when the source gives one. */
 export function overUnread(value: Value, over?: string): Value {
-  const copy = { ...force(value) };
+  const forced = force(value);
+  const copy = withSecretsOf(forced, { ...forced });
   TAKEN_OVER_UNREAD.set(copy, over);
   return copy;
+}
+
+/**
+ * Strings suss read under the name of a password, a token or a key, and
+ * strings computed from one, each with the secrets in its text. Whoever
+ * writes the text into a summary passes them on, so they can be hidden
+ * there. The evaluator itself goes on with the whole text.
+ */
+const SECRETS_IN = new WeakMap<Value, readonly string[]>();
+
+const NO_SECRETS: readonly string[] = [];
+
+export function secretsIn(value: Value): readonly string[] {
+  return SECRETS_IN.get(force(value)) ?? NO_SECRETS;
+}
+
+/** References to a list under such a name, `API_TOKENS`. Its items get the name when somebody follows the reference. */
+const LIST_UNDER = new WeakMap<Value, string>();
+
+/** The value of something that has the name of a secret, `API_TOKEN` or `settings["password"]`. */
+export function readAsSecret(value: Value, name: string): Value {
+  const forced = force(value);
+  if (forced.kind !== "ref") {
+    const texts = literalsOf(forced, SET_CAP) ?? NO_SECRETS;
+    return havingSecrets(itemsUnder(forced, name), secretsUnder(name, texts));
+  }
+
+  const copy = keepingMark(forced, { ...forced });
+  LIST_UNDER.set(copy, name);
+  return copy;
+}
+
+/** A list with each item read under the list's name, and any other value as it is. */
+function itemsUnder(value: Value, name: string): Value {
+  const under = (item: Value): Value =>
+    item.kind === "deferred"
+      ? deferred(() => readAsSecret(item, name), name)
+      : readAsSecret(item, name);
+  if (value.kind === "sequence") {
+    const items = value.items.map((item) => ({
+      ...item,
+      value: under(item.value),
+    }));
+    return keepingMark(value, { ...value, items });
+  }
+
+  return value.kind === "unbounded"
+    ? keepingMark(value, unbounded(under(value.element)))
+    : value;
+}
+
+function havingSecrets(value: Value, secrets: readonly string[]): Value {
+  if (secrets.length === 0) {
+    return value;
+  }
+  const copy = keepingMark(value, { ...value });
+  SECRETS_IN.set(copy, [...new Set([...secretsIn(value), ...secrets])]);
+  return copy;
+}
+
+/** `to`, which nobody else has yet, with what is known of secrets in `from`, which it's a copy of. */
+export function withSecretsOf(from: Value, to: Value): Value {
+  const secrets = SECRETS_IN.get(from);
+  if (secrets !== undefined) {
+    SECRETS_IN.set(to, secrets);
+  }
+
+  const listName = LIST_UNDER.get(from);
+  if (listName !== undefined && to.kind === "ref") {
+    LIST_UNDER.set(to, listName);
+  }
+  return to;
+}
+
+/** A value computed from others, with what is known of them: an unread one that a default was taken over, and the secrets that are still in its text. */
+export function computedFrom(
+  result: Value,
+  sources: readonly (Value | null)[],
+): Value {
+  return keepingSecrets(overUnreadFrom(result, sources), sources);
+}
+
+/** `result` with the secrets of the values it's made from, as far as they're still in its text. */
+export function keepingSecrets(
+  result: Value,
+  sources: readonly (Value | null)[],
+): Value {
+  // Asking a source for its secrets computes it, so that's left for a result that can have one.
+  const forced = force(result);
+  if (forced.kind !== "string") {
+    return result;
+  }
+
+  const secrets = sources.flatMap((source) =>
+    source === null ? NO_SECRETS : secretsIn(source),
+  );
+  return secrets.length === 0
+    ? result
+    : havingSecrets(forced, secretsLeftIn(forced.pieces, secrets));
+}
+
+/** The secrets as the pieces write them, which a computation can have trimmed or written in another case. */
+function secretsLeftIn(
+  pieces: readonly Piece[],
+  secrets: readonly string[],
+): string[] {
+  const texts = pieces.flatMap((piece) =>
+    piece.kind === "text" ? piece.options : NO_SECRETS,
+  );
+  return secrets.flatMap((secret) => {
+    const sought = secret.trim().toLowerCase();
+    return texts.flatMap((text) => {
+      const at = text.toLowerCase().indexOf(sought);
+      return at === -1 ? NO_SECRETS : [text.slice(at, at + sought.length)];
+    });
+  });
 }
 
 /**
@@ -377,7 +497,7 @@ export function replaceable(value: Value): Value {
   if (takenOverUnread(forced) || MAY_BE_REPLACED.has(forced)) {
     return forced;
   }
-  const copy = { ...forced };
+  const copy = withSecretsOf(forced, { ...forced });
   MAY_BE_REPLACED.add(copy);
   copyOpenOnlyTo(forced, copy);
   return copy;
@@ -429,10 +549,15 @@ function copyOpenOnlyTo(from: Value, to: Value): void {
  * computed.
  */
 export function keepingMark(from: Value, to: Value): Value {
+  const listName = LIST_UNDER.get(force(from));
+  const read =
+    listName === undefined || to.kind === "ref"
+      ? withSecretsOf(force(from), to)
+      : itemsUnder(to, listName);
   if (takenOverUnread(from)) {
-    return overUnread(to, defaultTakenOver(from));
+    return overUnread(read, defaultTakenOver(from));
   }
-  const kept = openOnlyTo(to, namesOpenTo(from));
+  const kept = openOnlyTo(read, namesOpenTo(from));
   return mayBeReplaced(from) ? replaceable(kept) : kept;
 }
 
@@ -558,7 +683,7 @@ function writtenPieces(value: Value, written: ConstantText): readonly Piece[] {
 
 /** The values written one after another, with the language's text for each constant. */
 export function concat(values: readonly Value[], written: ConstantText): Value {
-  return overUnreadFrom(
+  return computedFrom(
     string(values.flatMap((value) => writtenPieces(value, written))),
     values,
   );
@@ -684,6 +809,22 @@ export function settledLiteralOf(
   value: Value,
 ): ReturnType<typeof writtenLiteralOf> {
   return takenOverUnread(value) ? undefined : writtenLiteralOf(value);
+}
+
+/** The one literal a value is, as a condition or a default in a summary writes it, or null for anything else. */
+export function writtenRefOf(value: Value): ValueRef | null {
+  const literal = writtenLiteralOf(value);
+  return literal === undefined
+    ? null
+    : withSecrets<ValueRef>(
+        { type: "literal", value: literal },
+        secretsIn(value),
+      );
+}
+
+/** The same for the literal a value settles on. */
+export function settledRefOf(value: Value): ValueRef | null {
+  return takenOverUnread(value) ? null : writtenRefOf(value);
 }
 
 /**

@@ -50,7 +50,7 @@ const KEYS = [
   "attrs",
   "equals",
   "path",
-  "constant",
+  "secrets",
   "conditions",
   "effects",
   "transitions",
@@ -77,7 +77,8 @@ class Values {
   private readonly kinds: ReadonlyArray<(depth: number) => unknown> = [
     () => ({ type: "literal", value: this.text(), raw: this.text() }),
     () => ({ kind: "string", value: this.text() }),
-    () => ({ kind: "string", value: this.text(), constant: this.text() }),
+    () => ({ kind: "string", value: this.text(), secrets: this.texts() }),
+    () => ({ type: "literal", value: this.text(), secrets: this.texts() }),
     () => ({ kind: "identifier", name: this.text() }),
     () => ({
       type: "dependency",

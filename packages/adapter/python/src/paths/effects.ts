@@ -9,12 +9,9 @@
  * its own.
  */
 
-import {
-  readFromConstant,
-  sharedGatingConditions,
-  sitesOfNodes,
-} from "@suss/extractor";
-import { settledLiteralOf } from "@suss/values";
+import { withSecrets } from "@suss/behavioral-ir";
+import { sharedGatingConditions, sitesOfNodes } from "@suss/extractor";
+import { secretsIn, settledLiteralOf } from "@suss/values";
 
 import {
   children,
@@ -56,9 +53,10 @@ function literalArgOf(
   if (node.type === "none") {
     return { kind: "null" };
   }
-  const literal = settledLiteralOf(evaluatedValue(node, facts));
+  const value = evaluatedValue(node, facts);
+  const literal = settledLiteralOf(value);
   if (typeof literal === "string") {
-    return readFromConstant({ kind: "string", value: literal }, node.text);
+    return withSecrets({ kind: "string", value: literal }, secretsIn(value));
   }
   if (typeof literal === "number") {
     return { kind: "number", value: literal };

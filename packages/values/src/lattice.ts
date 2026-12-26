@@ -17,6 +17,7 @@ import {
   holePiece,
   type Item,
   keepingMark,
+  keepingSecrets,
   mayBeReplaced,
   type Piece,
   type Range,
@@ -35,9 +36,9 @@ export function join(left: Value, right: Value): Value {
   const a = force(left);
   const b = force(right);
   if (sameValue(a, b)) {
-    return joinAlike(a, b);
+    return keepingSecrets(joinAlike(a, b), [a, b]);
   }
-  const joined = joinUnlike(a, b);
+  const joined = keepingSecrets(joinUnlike(a, b), [a, b]);
   return (mayBeReplaced(a) || mayBeReplaced(b)) && joined.kind !== "hole"
     ? replaceable(joined)
     : joined;

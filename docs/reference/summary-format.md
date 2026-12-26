@@ -375,7 +375,7 @@ suss hides a text for one of two reasons:
 
 | Reason | Examples |
 |---|---|
-| Its name | A field, a header, a setting, a constant or a column in an SQL statement called `password`, `apiKey`, `x-auth-token` or `DB_PASSWORD`, or a text compared with one |
+| Its name | A field, a header, a setting, a constant, a function or a column in an SQL statement called `password`, `apiKey`, `x-auth-token` or `DB_PASSWORD`, or a text compared with one |
 | Its form | A key with a prefix that a known service gives its keys, a JSON web token, a private key, the credential after `Bearer` or `Basic`, or the token in the path of a Slack or Discord webhook or a Telegram bot |
 
 What a hidden value turns into depends on where it was:
@@ -387,6 +387,7 @@ What a hidden value turns into depends on where it was:
 | A field of a body | `{ "type": "text" }`, a string without a known value |
 | A URL or a connection string | The same text with only the secret part replaced, as in `postgres://app:<hidden>@db.example/app` or `https://hooks.slack.com/services/T0EXAMPLE/B0EXAMPLE/<hidden>` |
 | A setting's default, or the value a deployment template gives it | `"<hidden>"` |
+| Part of a longer text, such as `"v1:" + API_TOKEN` | The text with that part replaced, `v1:<hidden>`. When the secret is short or a plain word, all of the text is hidden. |
 
 The checks treat a hidden value as one suss couldn't read. Two of them never count as the same value or as different ones. [`suss ask "how is <unit> used"`](/reference/cli/ask#helper-usage) puts the calls that pass one in a group called `<hidden>`.
 
@@ -400,7 +401,7 @@ Some texts stay readable even with such a name:
 - `next_page_token: "page-2"` and `max_tokens: "4096"`.
 - Numbers that aren't in quotes.
 
-suss can miss a value. It doesn't recognize a password under a name that doesn't say so, a password of two words, or a key in the path of a URL that isn't one of those above. A password that a call passes by position is missed too, unless a constant with a telling name has it. Read a summary file before you share it outside your team.
+suss can miss a value. It doesn't recognize a password under a name that doesn't say so, or a password of two words. A key in the path of a URL that isn't one of those above stays too, because suss pairs a client with a server by the path. A password that a call passes by position is missed too, unless a constant with a telling name has it. Read a summary file before you share it outside your team.
 
 Files that suss 0.42 and older wrote still have the values in them. Run `suss extract` again to replace one.
 

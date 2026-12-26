@@ -9,12 +9,14 @@
  * them reads a node, so nothing here knows a language.
  */
 
+import { withSecrets } from "@suss/behavioral-ir";
 import { answersFor, askResolution, declaredTypesOf } from "@suss/resolution";
 import {
   literalOf,
   normalizePieces,
   piecesOf,
   scalarOf,
+  secretsIn,
   string as stringValue,
   textPiece,
 } from "@suss/values";
@@ -202,7 +204,7 @@ export function codedBy(
 export function settledArg(value: Value): EffectArg | null {
   const text = literalOf(value);
   if (text !== null) {
-    return { kind: "string", value: text };
+    return withSecrets({ kind: "string", value: text }, secretsIn(value));
   }
   const scalar = scalarOf(value);
   if (typeof scalar === "number") {

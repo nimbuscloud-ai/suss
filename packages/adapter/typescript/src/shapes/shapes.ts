@@ -34,6 +34,7 @@ import {
 } from "ts-morph";
 
 import { passedFor } from "../helperArguments.js";
+import { readUnderName } from "../readUnderName.js";
 import { resolveNodeFromAst } from "../resolve/astResolve.js";
 import { recordTypeOrigins } from "../resolve/typeOrigins.js";
 import { propertyNameOf } from "../walk/propertyName.js";
@@ -73,7 +74,9 @@ function extractShapeWithin(node: Node): TypeShape | null {
   }
   extractShapeDepth += 1;
   try {
-    return readOnTheWay(node, () => extractShapeInner(node));
+    return readOnTheWay(node, () =>
+      readUnderName(peelSyntax(node), extractShapeInner(node)),
+    );
   } finally {
     extractShapeDepth -= 1;
   }

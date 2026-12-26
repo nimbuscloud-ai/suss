@@ -18,13 +18,7 @@ import {
   noteKeyRead,
   writtenValuesByKey,
 } from "@suss/resolution";
-import {
-  Evaluator,
-  force,
-  literalOf,
-  settledLiteralOf,
-  text,
-} from "@suss/values";
+import { Evaluator, force, literalOf, settledRefOf, text } from "@suss/values";
 
 import { children, enclosingDefinition, field, METHOD_TYPES } from "../ast.js";
 import { contains } from "../facts/locals.js";
@@ -467,7 +461,7 @@ export function parameterDefaults(
   for (const parameter of declaredParameters(fn)) {
     const written = parameter.default;
     if (written !== null) {
-      const literal = settledLiteralOf(evaluatedValue(written, db));
+      const literal = settledRefOf(evaluatedValue(written, db));
       found.set(parameter.name, writtenValueRef(literal, written.text));
     }
   }

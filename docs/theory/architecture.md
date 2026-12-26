@@ -104,11 +104,11 @@ The extractor never sees an AST node. It works on `RawCodeStructure`, which is p
     │     └─ @suss/checker-intent    intent ↔ code checker; also consumes
     │                                behavioral summaries.
     │
-    ├─ @suss/values          a bounded evaluator: what the source pins down
-    │                        about a value, with a hole for the rest
-    │
 @suss/behavioral-ir          zod schemas, types, parsers. Install this to
     │                        consume summaries.
+    │
+    ├─ @suss/values          a bounded evaluator: what the source pins down
+    │                        about a value, with a hole for the rest
     │
     ├─ @suss/extractor       assembly engine + PatternPack interface.
     │     │                  No AST access.

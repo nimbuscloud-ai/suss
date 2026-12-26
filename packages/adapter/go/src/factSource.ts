@@ -718,7 +718,7 @@ function effectArgOf(
   }
   const settled = settledArg(evaluate(node));
   if (settled !== null) {
-    return readFromConstant(settled, node.text);
+    return settled;
   }
 
   if (node.type === "call_expression") {

@@ -27,7 +27,7 @@ import {
 } from "@suss/extractor";
 import { factCallOps } from "@suss/recognize/ops";
 import { answersFor, askResolution } from "@suss/resolution";
-import { writtenLiteralOf } from "@suss/values";
+import { writtenRefOf } from "@suss/values";
 
 import { children, field, rangeOf, spanOf } from "./ast.js";
 import { callsUnder, claimedIn, claimsNamedAfter } from "./claims.js";
@@ -445,9 +445,9 @@ function requestGate(
   const read = new Map(guardInputs(operands, { facts, unit: method }));
   for (const operand of operands) {
     // Read without the facts, which a literal does not need.
-    const literal = writtenLiteralOf(evaluatedValue(operand));
-    if (!read.has(operand.id) && literal !== undefined) {
-      read.set(operand.id, { type: "literal", value: literal });
+    const literal = writtenRefOf(evaluatedValue(operand));
+    if (!read.has(operand.id) && literal !== null) {
+      read.set(operand.id, literal);
     }
   }
   return sharedGatingConditions(paths, placeOfTest, (condition) =>

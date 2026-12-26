@@ -8,6 +8,7 @@ import {
   hideSecrets,
   markCopy,
 } from "./hiddenSummaries.js";
+import { secretsUnder, withSecrets } from "./secretsRead.js";
 
 const MADE_UP = "Example-Value-1";
 const HIDDEN_ARGUMENT = { kind: "identifier", name: "<hidden>" };
@@ -149,14 +150,60 @@ describe("arguments", () => {
     },
   );
 
-  it("hides a constant by its name, and never writes the name on its own", () => {
-    const constant = (value: string) => ({
-      ...text(value),
-      constant: "API_TOKEN",
-    });
-    expect(hiddenArgs("login", constant(MADE_UP))).toEqual([HIDDEN_ARGUMENT]);
-    expect(hiddenArgs("login", constant("two words"))).toEqual([
+  it("hides what was read under the name of a secret, and never writes the list of it", () => {
+    const read = (value: string, name: string, ...secrets: string[]) =>
+      withSecrets(text(value), secretsUnder(name, secrets));
+    expect(
+      hiddenArgs(
+        "login",
+        read(MADE_UP, "API_TOKEN", MADE_UP),
+        read(`v1:${MADE_UP}`, "API_TOKEN", MADE_UP),
+        read("user:admin", "PASSWORD", "admin"),
+        read("two words", "API_TOKEN", "two words"),
+        read("bearer", "TOKEN_TYPE", "bearer"),
+        read("x-api-key", "API_KEY_HEADER", "x-api-key"),
+      ),
+    ).toEqual([
+      HIDDEN_ARGUMENT,
+      text("v1:<hidden>"),
+      HIDDEN_ARGUMENT,
       text("two words"),
+      text("bearer"),
+      text("x-api-key"),
+    ]);
+  });
+
+  it("hides such a text in a condition and in a body too", () => {
+    const literal = { type: "literal", value: MADE_UP };
+    const secret = withSecrets(literal, [MADE_UP]);
+    const caller = { type: "dependency", name: "headers", accessChain: ["x"] };
+    const comparison = (right: object) => ({
+      type: "comparison",
+      left: caller,
+      op: "eq",
+      right,
+    });
+    const body = (current: object) => ({
+      type: "record",
+      properties: { current },
+    });
+    expect(
+      hideSecrets([{ conditions: [comparison(secret)], body: body(secret) }]),
+    ).toEqual([
+      {
+        conditions: [
+          comparison({ type: "unresolved", sourceText: "<hidden>" }),
+        ],
+        body: body({ type: "text" }),
+      },
+    ]);
+  });
+
+  it("keeps a route and a value that only have the same text as a short secret", () => {
+    const read = { binding: { path: "/admin" }, role: text("admin") };
+    const login = withSecrets(text("admin"), ["admin"]);
+    expect(hideSecrets([{ ...read, login }])).toEqual([
+      { ...read, login: HIDDEN_ARGUMENT },
     ]);
   });
 

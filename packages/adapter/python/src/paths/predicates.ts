@@ -7,7 +7,7 @@
  * written as a named constant comes out as its number.
  */
 
-import { settledLiteralOf, takenOverUnread } from "@suss/values";
+import { settledLiteralOf, settledRefOf, takenOverUnread } from "@suss/values";
 
 import { allChildren, children, field } from "../ast.js";
 import {
@@ -56,9 +56,9 @@ function valueRefOf(
   facts: Database | undefined,
   inputs: GuardInputs | undefined,
 ): ValueRef {
-  const literal = settledLiteralOf(evaluatedValue(node, facts));
-  if (literal !== undefined) {
-    return { type: "literal", value: literal };
+  const written = settledRefOf(evaluatedValue(node, facts));
+  if (written !== null) {
+    return written;
   }
   const input = inputs?.get(node.id);
   if (input !== undefined) {
@@ -222,11 +222,9 @@ function membershipOf(
     return null;
   }
   const values = items.items.map((item) =>
-    item.presence === "optional" ? undefined : settledLiteralOf(item.value),
+    item.presence === "optional" ? null : settledRefOf(item.value),
   );
-  const settled = values.flatMap((value) =>
-    value === undefined ? [] : [value],
-  );
+  const settled = values.flatMap((value) => (value === null ? [] : [value]));
   return settled.length < values.length
     ? null
     : joined(
@@ -235,7 +233,7 @@ function membershipOf(
           type: "comparison",
           left: subject,
           op: "eq",
-          right: { type: "literal", value },
+          right: value,
         })),
       );
 }

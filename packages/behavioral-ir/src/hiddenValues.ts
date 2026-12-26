@@ -358,7 +358,7 @@ const PORT_NUMBER_PATTERN = /^\d{1,5}$/;
 /** A generated file can have a word of a megabyte. Reading that as a name would take minutes. */
 const LONGEST_NAME = 200;
 
-function splitWords(name: string): string[] {
+export function splitWords(name: string): string[] {
   const spaced = name
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
     .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2");
@@ -799,6 +799,13 @@ function isPageOrCount(text: string, words: readonly string[]): boolean {
     text.length <= LONGEST_PAGE_TOKEN;
   return isPage || (words.includes("tokens") && COUNT_PATTERN.test(text));
 }
+
+/**
+ * Whether a secret's text gives it away wherever it is. A plain word such
+ * as `development` can be a password in one place and a mode in another.
+ */
+export const isTelling = (secret: string): boolean =>
+  secret.length >= 8 && /[^a-z]/.test(secret) && !isSecretName(secret);
 
 /**
  * Whether `text` looks like a secret, either by its own form or by the

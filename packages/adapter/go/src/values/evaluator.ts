@@ -17,7 +17,7 @@ import {
   nodeOfKey,
   noteKeyRead,
 } from "@suss/resolution";
-import { Evaluator, force, literalOf } from "@suss/values";
+import { Evaluator, force, literalOf, withSecretsOf } from "@suss/values";
 
 import {
   enclosingFunction,
@@ -174,7 +174,8 @@ const SPELLED: {
 };
 
 function spelled(value: Value): Value {
-  return (SPELLED[value.kind] as (value: Value) => Value)(value);
+  const spell = SPELLED[value.kind] as (value: Value) => Value;
+  return withSecretsOf(value, spell(value));
 }
 
 /**

@@ -4,13 +4,10 @@
  * with preconditions as one that does not always run.
  */
 
-import {
-  readFromConstant,
-  sharedGatingConditions,
-  statementSites,
-} from "@suss/extractor";
+import { withSecrets } from "@suss/behavioral-ir";
+import { sharedGatingConditions, statementSites } from "@suss/extractor";
 import { classMemberName, hasMemberNamed } from "@suss/resolution";
-import { settledLiteralOf } from "@suss/values";
+import { secretsIn, settledLiteralOf } from "@suss/values";
 
 import {
   children,
@@ -67,9 +64,10 @@ function literalArgOf(
   if (node.type === "nil") {
     return { kind: "null" };
   }
-  const literal = settledLiteralOf(evaluatedValue(node, facts));
+  const value = evaluatedValue(node, facts);
+  const literal = settledLiteralOf(value);
   if (typeof literal === "string") {
-    return readFromConstant({ kind: "string", value: literal }, node.text);
+    return withSecrets({ kind: "string", value: literal }, secretsIn(value));
   }
   if (typeof literal === "number") {
     return { kind: "number", value: literal };
