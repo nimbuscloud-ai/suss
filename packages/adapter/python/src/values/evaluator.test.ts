@@ -394,9 +394,22 @@ describe("branches and choices", () => {
     ).toBe("/v2");
   });
 
-  it("names an environment read with no default after the variable", async () => {
-    expect(await route('import os\nsubject = os.getenv("PREFIX") + "/x"')).toBe(
-      "{PREFIX}/x",
+  it.each([
+    'import os\nsubject = os.getenv("PREFIX") + "/x"',
+    'import os\nsubject = os.environ["PREFIX"] + "/x"',
+    "import os\nsubject = f\"{os.environ['PREFIX']}/x\"",
+    'from os import environ\nsubject = environ["PREFIX"] + "/x"',
+    'from os import environ as env\nsubject = env["PREFIX"] + "/x"',
+  ])(
+    "names an environment read with no default after the variable: %s",
+    async (source) => {
+      expect(await route(source)).toBe("{PREFIX}/x");
+    },
+  );
+
+  it("gives an entry of any other mapping no such name", async () => {
+    expect(await route('subject = settings["PREFIX"] + "/x"')).toBe(
+      "{param}/x",
     );
   });
 
