@@ -1440,7 +1440,8 @@ today. With it:
   may be on, which `isOnRouter` and `mayBeSame` decide.
 - A wrapper covers a route when it runs on every way to it. `covers`
   says `always`, `sometimes` or `never` for two steps of the program,
-  and `sometimes` puts the call under `wrappersUnread`.
+  and `sometimes` puts the call under `wrappersUnread`, with what it
+  would put around the route as its `wrappers`.
 - A mount whose value doesn't come to one router leaves a gap with a
   `mount`, which has the call, the argument and the calls it came
   through, for the adapter to place. A root that `mayMount` allows there

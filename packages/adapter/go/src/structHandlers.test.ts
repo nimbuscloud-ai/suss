@@ -134,7 +134,7 @@ func main() {
 	r.Mount("/y", NewAPI(b))
 	http.ListenAndServe(":80", r)
 }`,
-      ["GET /x/a list [NewAPI?]", "GET /y/b show [NewAPI?]"],
+      ["GET /x/a list [NewAPI(...)?]", "GET /y/b show [NewAPI(...)?]"],
     ],
     [
       "gives no path when a constructor called twice sets the field after building",
@@ -265,7 +265,7 @@ describe("a router that may be the one a mount serves", () => {
 
   reads([
     [
-      "has middleware suss can't count when a loop wraps it",
+      "has middleware that may not run when a loop wraps it",
       "chi",
       `func main() {
 ${routes}
@@ -276,7 +276,7 @@ ${routes}
 	r.Mount("/api", h)
 	http.ListenAndServe(":80", r)
 }`,
-      ["GET /api/ping list [auth(...)?]"],
+      ["GET /api/ping list [maybe auth]"],
     ],
     [
       "has middleware suss can't list when a loop picks what wraps it",
@@ -292,7 +292,7 @@ ${routes}
 	r.Mount("/api", h)
 	http.ListenAndServe(":80", r)
 }`,
-      ["GET /api/ping list [r.Mount(...)? add(...)?]"],
+      ["GET /api/ping list [r.Mount(...)? maybe add?]"],
     ],
     [
       "has no path when a function assigns it to a server it was handed",

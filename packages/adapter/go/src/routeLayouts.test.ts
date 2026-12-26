@@ -364,7 +364,7 @@ func main() {
       ["GET /open/a list []", "GET /private/v1/b show []"],
     ],
     [
-      "leaves middleware unread around a route the helper makes on the same router through a field",
+      "has middleware that may not run around a route the helper makes on the same router through a field",
       "gin",
       `type server struct{ r *web.Engine }
 
@@ -380,7 +380,7 @@ func main() {
 	routes(r)
 	r.Run(":80")
 }`,
-      ["GET /a list [r.Use(...)?]"],
+      ["GET /a list [maybe auth]"],
     ],
     [
       "lists a helper's route once more when something suss can't see calls it too",
@@ -995,7 +995,7 @@ describe("middleware that only some ways to a route add", () => {
 	r.GET("/c", show)
 	r.Run(":80")
 }`,
-      ["GET /a list [auth]", "GET /b list []", "GET /c show [r.Use(...)?]"],
+      ["GET /a list [auth]", "GET /b list []", "GET /c show [maybe auth]"],
     ],
     [
       "isn't on the routes after a branch that returns",
@@ -1032,7 +1032,7 @@ func main() {
 	r.GET("/a", list)
 	r.Run(":80")
 }`,
-      ["GET /a list [r.Use(...)?]"],
+      ["GET /a list [maybe auth]"],
     ],
     [
       "is in doubt when a loop over a list from elsewhere adds it",
@@ -1045,7 +1045,7 @@ func main() {
 	r.GET("/a", list)
 	r.Run(":80")
 }`,
-      ["GET /a list [r.Use(...)?]"],
+      ["GET /a list [maybe auth]"],
     ],
     [
       "isn't on the routes before a deferred call adds it",

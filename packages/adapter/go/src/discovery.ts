@@ -30,7 +30,7 @@ import {
 import { mountedOn, tableMounts } from "./routerMounts.js";
 import { importedEntries, servedBesideOf } from "./servedBeside.js";
 import { sharedPlaces } from "./sharedPlaces.js";
-import { labelOf, routeWrappers } from "./wrappers.js";
+import { labelOf, onlySomeWaysRun, routeWrappers } from "./wrappers.js";
 
 import type {
   BehavioralSummary,
@@ -384,7 +384,6 @@ function foldNarrowed(built: readonly OutcomeUnits[]): OutcomeUnits[] {
     kept[same] = {
       ...merged,
       narrowedBy,
-      wrappers: [...seen.wrappers, ...one.wrappers],
       route: {
         ...merged.route,
         structure: {
@@ -405,34 +404,25 @@ function narrowedReason(names: readonly string[]): string {
   return `this route also matches on ${listed}, which suss doesn't compare`;
 }
 
-/** One route's unit from two places, with the middleware that runs in only one of them as a reference to no unit, since a request may not go through it. */
+/** One route's unit from two places. Middleware that runs in only one of them may not run, since a request may not go through it. */
 function sharingWrappers(one: OutcomeUnits, other: OutcomeUnits): OutcomeUnits {
   const spelled = ({ file, line, name }: WrapperReference): string =>
     `${file}:${line}:${name}`;
   const { wrappers: around = [], ...structure } = one.route.structure;
   const { wrappers: around2 = [] } = other.route.structure;
-  const [ours, others] = [around, around2].map(
-    (list) => new Set(list.map(spelled)),
-  );
-  const shared = around.filter((wrapper) => others?.has(spelled(wrapper)));
-  const some = [...around, ...around2].filter(
-    (wrapper) =>
-      !(ours?.has(spelled(wrapper)) && others?.has(spelled(wrapper))),
-  );
-  const { file, line } = one.route.registered;
-  const inDoubt = some.map(
-    ({ name }): WrapperReference => ({
-      file,
-      line,
-      name: name.endsWith(MAY_RUN) ? name : `${name}${MAY_RUN}`,
-    }),
-  );
-  const wrappers = [
-    ...shared,
-    ...new Map(inDoubt.map((each) => [spelled(each), each])).values(),
-  ];
+  const here = new Map(around.map((each) => [spelled(each), each]));
+  const there = new Map(around2.map((each) => [spelled(each), each]));
+  const added = around2.filter((each) => !here.has(spelled(each)));
+  const wrappers = [...around, ...added].map((each): WrapperReference => {
+    const copies = [here, there].map((side) => side.get(spelled(each)));
+    const mayNotRun =
+      copies.find((copy) => copy?.mayNotRun !== undefined)?.mayNotRun ??
+      (copies.includes(undefined) ? onlySomeWaysRun(each.name) : undefined);
+    return mayNotRun === undefined ? each : { ...each, mayNotRun };
+  });
   return {
     ...one,
+    wrappers: [...one.wrappers, ...other.wrappers],
     route: {
       ...one.route,
       structure: {
@@ -442,9 +432,6 @@ function sharingWrappers(one: OutcomeUnits, other: OutcomeUnits): OutcomeUnits {
     },
   };
 }
-
-/** What the name of middleware that only some ways to a route run ends in. */
-const MAY_RUN = "(...)";
 
 /** The structure bound to where the route is served, or to no path with the reason why. */
 function boundTo(

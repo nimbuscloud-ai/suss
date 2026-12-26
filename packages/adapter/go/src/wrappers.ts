@@ -92,31 +92,76 @@ function layerWrappers(layer: WrapperLayer): RouteWrappers {
   if (form === undefined) {
     return { references: [], units: [] };
   }
-  const read = [
-    ...listed.map((value) => ({
+  const functionsOf = WRAPPER_FUNCTIONS[form];
+  const listedAs = (value: ValueOps): LayerPiece => ({
+    written: callWritten({
+      fn: form === "takesNext" ? (value.function?.() ?? null) : null,
       written: value.source?.() ?? "",
-      site: value.site?.() ?? null,
-      found: WRAPPER_FUNCTIONS[form](value, reading),
-    })),
-    ...unread.map(({ call }) => ({
-      written: `${call.calleeText()}(...)`,
-      site: call.site?.() ?? null,
-      found: null,
-    })),
-    ...around.map(({ fn, written, site }) => ({
-      written,
-      site,
-      found: returnedHandlers(fn, null, reading, 0),
+    }),
+    site: value.site?.() ?? null,
+    found: functionsOf(value, reading),
+  });
+  const read: LayerPiece[] = [
+    ...listed.map(listedAs),
+    ...unread.flatMap(({ call, wrappers }): LayerPiece[] => {
+      const written = `${call.calleeText()}(...)`;
+      return wrappers === undefined
+        ? [{ written, site: call.site?.() ?? null, found: null }]
+        : wrappers.map((value) => ({
+            ...listedAs(value),
+            mayNotRun: `only some ways to this route call ${written}`,
+          }));
+    }),
+    ...around.map((one) => ({
+      written: callWritten(one),
+      site: one.site,
+      found: returnedHandlers(one.fn, null, reading, 0),
+      ...(one.isOnSomeWays ? { mayNotRun: onlySomeWaysRun(one.written) } : {}),
     })),
   ];
   return {
-    references: read.flatMap(({ written, site, found }) =>
-      found === null
-        ? [{ ...placeOf(site, reading.db, registered), name: written }]
-        : found.map(referenceTo),
-    ),
+    references: read.flatMap(({ written, site, found, mayNotRun }) => {
+      const doubt = mayNotRun === undefined ? {} : { mayNotRun };
+      return found === null
+        ? [
+            {
+              ...placeOf(site, reading.db, registered),
+              name: written,
+              ...doubt,
+            },
+          ]
+        : found.map((one) => ({ ...referenceTo(one), ...doubt }));
+    }),
     units: read.flatMap(({ found }) => found ?? []),
   };
+}
+
+/** Why middleware that is around only some ways to a route may not run. */
+export function onlySomeWaysRun(middleware: string): string {
+  return `only some ways to this route run ${middleware}`;
+}
+
+/**
+ * What to call the middleware `auth(next)` when suss can't read it. `fn`
+ * is `auth` when that is a function of the project. With its name alone,
+ * a reader would find the summary of `auth`, and what `auth` returns isn't
+ * what the middleware sends.
+ */
+function callWritten({
+  fn,
+  written,
+}: Pick<AroundHandler, "fn" | "written">): string {
+  return fn === null || written.endsWith(")") ? written : `${written}(...)`;
+}
+
+/** One piece of middleware in a layer. */
+interface LayerPiece {
+  readonly written: string;
+  readonly site: string | null;
+  /** The functions it runs, or null when suss can't read it. */
+  readonly found: readonly WrapperFunction[] | null;
+  /** Why it may not run for the route, when it may not. */
+  readonly mayNotRun?: string;
 }
 
 /** Where middleware suss can't read is written, or where the route was registered when that has no place. */

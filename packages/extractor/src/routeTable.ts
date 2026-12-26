@@ -835,6 +835,8 @@ export interface PathDoubt {
 export interface WrapperUnread {
   readonly call: CallOps;
   readonly reason: "spread" | "conditional" | "untraced";
+  /** For one that only some ways run, what it puts around the route when it runs, outermost first. Absent when that isn't known. */
+  readonly wrappers?: readonly ValueOps[];
 }
 
 /** What is around a route: what runs before its handler, and the way the walk came to its entry. */

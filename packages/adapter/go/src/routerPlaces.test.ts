@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 
 import { packProject, removePackProjects } from "./__fixtures__/packProject.js";
+import { middlewareSaid } from "./__fixtures__/routePacks.js";
 import { goRouteUnits } from "./discovery.js";
 import { PLACE_LIMIT } from "./routerPlaces.js";
 
@@ -102,7 +103,7 @@ function said({ routes }: GoRouteUnits): string[] {
       semantics?.name === "rest"
         ? `${semantics.method} ${semantics.path ?? "nowhere"}`
         : "?";
-    const around = (structure.wrappers ?? []).map((one) => one.name).join(" ");
+    const around = (structure.wrappers ?? []).map(middlewareSaid).join(" ");
     return [
       at,
       fn === null ? "?" : structure.identity.name,
@@ -262,7 +263,7 @@ func main() {
         `func run${at}(h http.Handler) http.Handler {\n${`	if os.Getenv("A") != "" {\n		return run${at + 1}(nil)\n	}\n`.repeat(12)}	return h\n}\n`,
       "func run7(h http.Handler) http.Handler { return h }",
       'http.ListenAndServe(":80", run0(mux))',
-      "run0",
+      "run0(...)",
     ],
   ])(
     "is read in bounded time, and listed as unread, through %s",
@@ -356,7 +357,7 @@ func main() {
 `);
 
     expect(said(units)).toEqual([
-      "GET /items list [http.ListenAndServe auth(...)]",
+      "GET /items list [http.ListenAndServe maybe auth]",
     ]);
   });
 
@@ -387,7 +388,7 @@ func main() {
     expect(said(units)).toEqual(["GET /items list [logged auth]"]);
   });
 
-  it("is what every server runs when the router is served twice, with what only one of them runs unread", async () => {
+  it("is what every server runs when the router is served twice, and what only one of them runs may not run", async () => {
     const units = await served(`func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /items", list)
@@ -396,7 +397,7 @@ func main() {
 }
 `);
 
-    expect(said(units)).toEqual(["GET /items list [logged auth(...)]"]);
+    expect(said(units)).toEqual(["GET /items list [maybe auth logged]"]);
   });
 });
 

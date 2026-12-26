@@ -1875,8 +1875,8 @@ when the function sets the parameter or takes its address, and when the
 function may call itself, also through others. The walk only follows the
 first turns of such functions, and `if n == 0` may come true on a later
 one. A route under `if debug` is left out everywhere when `debug` is a
-constant that is false. A `Use` whose condition is true for a caller is
-still unread middleware on that caller's routes.
+constant that is false. A `Use` whose condition is true for a caller
+still counts as one that may not run on that caller's routes.
 
 ### A router suss loses track of
 
@@ -1912,11 +1912,25 @@ follow. A router that never leaves the function that builds it isn't in
 doubt. A type that can't be the router's, such as another library's,
 rules it out as well.
 
-A `Use` that only some ways to a route run is unread middleware on that
-route. That covers one in an `if`, one after an early return, and one in
-a function that suss can't see every caller of. A `Use` in the other arm
-of the route's `if` isn't on the route at all. `defer secure(r)` runs
-when its function returns, so it covers what the caller registers next.
+A `Use` that only some ways to a route run is on that route with
+`mayNotRun`, so the route lists what the middleware sends at low
+confidence. Here `GET /items` lists the 302 and gives
+``only some ways to this route call g.Use(...)`` as the reason:
+
+```go
+if os.Getenv("HTTPS_ONLY") != "" {
+	g.Use(redirectToHTTPS)
+}
+g.GET("/items", listItems)
+```
+
+That covers one in an `if`, one after an early return, and middleware
+that runs on only one of two ways to the same route. A `Use` in a
+function that suss can't see every caller of is still unread middleware,
+because the route table doesn't read what that call registers. A `Use`
+in the other arm of the route's `if` isn't on the route at all.
+`defer secure(r)` runs when its function returns, so it covers what the
+caller registers next.
 
 A path built from a name with several values, as in a loop over
 `[]string{"v1", "v2"}`, gives a route for each value, up to 64. When one

@@ -3,6 +3,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { packProject, removePackProjects } from "./__fixtures__/packProject.js";
 import {
   MUX,
+  middlewareSaid,
   ROUTE_PACKS,
   routesSaid,
   unitsOver,
@@ -42,7 +43,7 @@ async function said(
         semantics?.name === "rest"
           ? `${semantics.method} ${semantics.path ?? "nowhere"}`
           : "?";
-      const around = (structure.wrappers ?? []).map((one) => one.name);
+      const around = (structure.wrappers ?? []).map(middlewareSaid);
       return [
         route,
         structure.identity.name,
@@ -240,7 +241,7 @@ func main() {
     "has middleware suss isn't sure of when another server %s",
     async (_how, server) => {
       expect(await besideServer(`${server}\n\t${WRAPPED}`)).toEqual([
-        "GET /items list [auth(...)]",
+        "GET /items list [maybe auth]",
       ]);
     },
   );
@@ -287,7 +288,7 @@ func main() {
 `,
         { "site.go": `package main\n\nimport "net/http"\n\n${declared}\n` },
       ),
-    ).toEqual(["GET /items list [auth(...)]"]);
+    ).toEqual(["GET /items list [maybe auth]"]);
   });
 
   it("has a path for the mount and one of its own when it is mounted and served bare", async () => {

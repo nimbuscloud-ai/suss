@@ -4642,12 +4642,23 @@ function coveredScope(
       one.unread.forEach(add);
     }
     if (coverage === "sometimes") {
-      for (const call of one.calls) {
-        add({ call, reason: "conditional" });
-      }
+      mayRegister(one).forEach(add);
     }
   }
   return { ...scope, wrappers, wrappersUnread: [...unread.values()] };
+}
+
+/** What an entry registers, for a route that only some ways run it on. The first of its calls has the wrappers of all of them. */
+function mayRegister({ calls, wrappers, unread }: Registered): WrapperUnread[] {
+  const known = new Set(unread.map(({ call }) => keyOf(call)));
+  const read = calls.filter((call) => !known.has(keyOf(call)));
+  const reason = "conditional";
+  const [first] = read;
+  const own =
+    first === undefined || wrappers.length === 0
+      ? read.map((call): WrapperUnread => ({ call, reason }))
+      : [{ call: first, reason, wrappers } satisfies WrapperUnread];
+  return [...own, ...unread];
 }
 
 /** Reads what another program makes on its own copy of the value. An entry an earlier program makes too only adds what it registers. */

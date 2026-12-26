@@ -678,7 +678,7 @@ function stepAt({ at, layer }: PlaceStep): LostAt {
   };
 }
 
-/** The calls around every handler a route may run, then each one around only some of them, which may not run and so has no function. */
+/** The calls around every handler a route may run, then each one around only some of them, which may not run. */
 function sharedAround(reads: readonly HandlerRead[]): AroundHandler[] {
   const [first, ...rest] = reads;
   const all = first?.around ?? [];
@@ -686,11 +686,14 @@ function sharedAround(reads: readonly HandlerRead[]): AroundHandler[] {
     rest.some((read) => read.around[at]?.site !== one.site),
   );
   const shared = differs < 0 ? all.length : differs;
-  const some = new Map(
+  const some = new Map<string, AroundHandler>(
     reads.flatMap((read) =>
       read.around
         .slice(shared)
-        .map((one) => [one.site ?? one.written, { ...one, fn: null }] as const),
+        .map((one) => [
+          one.site ?? one.written,
+          { ...one, isOnSomeWays: true },
+        ]),
     ),
   );
   return [...all.slice(0, shared), ...some.values()];

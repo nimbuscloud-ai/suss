@@ -194,9 +194,12 @@ func main() {
     });
     const { routes, wrappers } = goRouteUnits(at.files(), [ROUTER], at.db);
 
-    expect(wrappersSaid(routes)).toEqual(["stats [pick]", "stats [pick pick]"]);
+    expect(wrappersSaid(routes)).toEqual([
+      "stats [pick(...)]",
+      "stats [pick(...) pick(...)]",
+    ]);
     expect(routes[0]?.structure.wrappers).toEqual([
-      { name: "pick", file: "main.go", line: 27 },
+      { name: "pick(...)", file: "main.go", line: 27 },
     ]);
     expect(wrappers).toEqual([]);
   });
