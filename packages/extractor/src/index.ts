@@ -1978,6 +1978,7 @@ export {
 export {
   filesOfOneProject,
   isProjectSourcePath,
+  isTestPath,
   PROJECT_WALK_DEPTH,
   sourceOfBundle,
   TEST_DIRECTORIES,

@@ -185,6 +185,7 @@ import {
   type DependencySink,
   fileWithCallers,
   type HandedInTo,
+  listingOf,
   moduleSearchedFor,
   recordFileDependency,
   recordHandedIn,
@@ -276,7 +277,7 @@ import {
 } from "./moduleExports.js";
 import { moduleInitSummary, unreadModuleInitSummary } from "./moduleInit.js";
 import { moduleSurfacePack, settleTypeScriptModules } from "./moduleSurface.js";
-import { resolvePackageExportsCached } from "./packageExports.js";
+import { resolvePackageExportsForProject } from "./packageExports.js";
 import { enclosingParameterReads, parameterReads } from "./parameterReads.js";
 import {
   addressAtRoles,
@@ -4496,6 +4497,7 @@ function anythingWasHandedIn(
 
 function unreadOfWalk(
   {
+    project,
     frameworks,
     sourceFiles,
     projectFileSet,
@@ -4537,11 +4539,17 @@ function unreadOfWalk(
         root: runRoot,
       },
     ),
-    manifestsUnread: packageExportsUnread(frameworks, allFiles, sourceDir),
+    manifestsUnread: packageExportsUnread(
+      project,
+      frameworks,
+      allFiles,
+      sourceDir,
+    ),
   });
 }
 
 function packageExportsUnread(
+  project: Project,
   frameworks: readonly PatternPack[],
   files: readonly string[],
   sourceDir: string | undefined,
@@ -4565,7 +4573,7 @@ function packageExportsUnread(
       if (!inRun) {
         continue;
       }
-      const { unresolved } = resolvePackageExportsCached(manifest);
+      const { unresolved } = resolvePackageExportsForProject(project, manifest);
       for (const item of unresolved) {
         if (
           pattern.match.subPaths !== undefined &&
@@ -4649,7 +4657,8 @@ function dropWhatCallersChanged(
     changedIn.has(EVERY_FILE) ||
     changedIn.has(dependency) ||
     imported.has(fileWithCallers(dependency) ?? "") ||
-    importedNow(moduleSearchedFor(dependency));
+    importedNow(moduleSearchedFor(dependency)) ||
+    plan.changed.has(listingOf(dependency) ?? "");
   for (const rootPath of plan.validRoots) {
     const deps = plan.roots.get(rootPath)?.deps ?? [];
     if ([rootPath, ...deps].some(isChanged)) {
@@ -5173,9 +5182,16 @@ function buildCacheAttribution(args: {
   // A reused file's imports are taken from this run, since a file added
   // or removed elsewhere can change where they resolve.
   if (args.plan !== null) {
+    const reads = runReadsOf(args.project);
     for (const rootPath of args.validRoots) {
       const record = args.plan.roots.get(rootPath);
       if (record !== undefined) {
+        for (const dep of record.deps) {
+          const glob = listingOf(dep);
+          if (glob !== null && !reads.listings.has(glob)) {
+            reads.list(glob);
+          }
+        }
         // Empty unless this run walked the file's bodies again.
         const reached = reachedFrom(rootPath);
         roots.push({

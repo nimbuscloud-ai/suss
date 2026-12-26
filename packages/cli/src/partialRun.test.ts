@@ -746,6 +746,189 @@ shelf.get("/shelf/:id", (req, res) => {
     },
   },
   {
+    name: "a source file added or removed under a sibling package's pattern export",
+    packs: ["package-exports"],
+    files: {
+      "package.json": json({
+        name: "shop",
+        private: true,
+        workspaces: ["."],
+        exports: { ".": "./dist/index.js" },
+      }),
+      "src/index.ts": 'export { find } from "@shop/parcels/find";\n',
+      "src/orders.ts": null,
+      "src/app.ts": null,
+      "packages/parcels/package.json": json({
+        name: "@shop/parcels",
+        exports: {
+          "./*": { types: "./dist/*.d.ts", import: "./dist/*.js" },
+        },
+      }),
+      "packages/parcels/dist/find.d.ts":
+        "export declare function find(id: string): { id: string };\n",
+    },
+    before: { "packages/parcels/src/find.ts": null },
+    after: { "packages/parcels/src/find.ts": FIND_OR_THROW },
+  },
+  {
+    name: "outDir changed in a sibling package's tsconfig",
+    packs: ["package-exports"],
+    files: {
+      "package.json": json({
+        name: "shop",
+        private: true,
+        workspaces: ["."],
+        exports: { ".": "./dist/index.js" },
+      }),
+      "src/index.ts": 'export { find } from "@shop/parcels/find";\n',
+      "src/orders.ts": null,
+      "src/app.ts": null,
+      "packages/parcels/package.json": json({
+        name: "@shop/parcels",
+        exports: {
+          "./*": { types: "./lib/*.d.ts", import: "./lib/*.js" },
+        },
+      }),
+      "packages/parcels/lib/find.d.ts":
+        "export declare function find(id: string): { id: string };\n",
+      "packages/parcels/code/find.ts": FIND_OR_THROW,
+    },
+    before: {
+      "packages/parcels/tsconfig.json": json({
+        compilerOptions: {
+          ...compilerOptions,
+          outDir: "./other",
+          rootDir: "./code",
+        },
+        include: ["code"],
+      }),
+    },
+    after: {
+      "packages/parcels/tsconfig.json": json({
+        compilerOptions: {
+          ...compilerOptions,
+          outDir: "./lib",
+          rootDir: "./code",
+        },
+        include: ["code"],
+      }),
+    },
+  },
+  {
+    name: "a null privacy entry added to a sibling package's exports",
+    packs: ["package-exports"],
+    files: {
+      "package.json": json({
+        name: "shop",
+        private: true,
+        workspaces: ["."],
+        exports: { ".": "./dist/index.js" },
+      }),
+      "src/index.ts":
+        'export { find } from "@shop/parcels/internal/find";\nexport function keep() { return 1; }\n',
+      "src/orders.ts": null,
+      "src/app.ts": null,
+      "packages/parcels/dist/internal/find.d.ts":
+        "export declare function find(id: string): { id: string };\n",
+      "packages/parcels/src/internal/find.ts": FIND_OR_THROW,
+    },
+    before: {
+      "packages/parcels/package.json": json({
+        name: "@shop/parcels",
+        exports: {
+          "./*": { types: "./dist/*.d.ts", import: "./dist/*.js" },
+        },
+      }),
+    },
+    after: {
+      "packages/parcels/package.json": json({
+        name: "@shop/parcels",
+        exports: {
+          "./*": { types: "./dist/*.d.ts", import: "./dist/*.js" },
+          "./internal/*": null,
+        },
+      }),
+    },
+  },
+  {
+    name: "a source file added or removed under this package's pattern export",
+    packs: ["package-exports"],
+    files: {
+      "package.json": json({
+        name: "shop",
+        private: true,
+        workspaces: ["."],
+        exports: { "./*": "./dist/*.js" },
+      }),
+      "src/orders.ts": FIND_ALWAYS,
+      "src/app.ts": null,
+    },
+    before: { "src/extra.ts": null },
+    after: { "src/extra.ts": FIND_OR_THROW },
+  },
+  {
+    name: "outDir changed in a build tsconfig for package-exports",
+    packs: ["package-exports"],
+    files: {
+      "package.json": json({
+        name: "shop",
+        private: true,
+        workspaces: ["."],
+        scripts: { build: "tsc -p tsconfig.build.json" },
+        exports: { "./keep": "./src/keep.ts", "./*": "./lib/*.js" },
+      }),
+      "src/keep.ts": "export function keep() { return 1; }\n",
+      "src/orders.ts": FIND_OR_THROW,
+      "src/app.ts": null,
+    },
+    before: {
+      "tsconfig.build.json": json({
+        compilerOptions: {
+          ...compilerOptions,
+          outDir: "./other",
+          rootDir: "./src",
+        },
+        include: ["src"],
+      }),
+    },
+    after: {
+      "tsconfig.build.json": json({
+        compilerOptions: {
+          ...compilerOptions,
+          outDir: "./lib",
+          rootDir: "./src",
+        },
+        include: ["src"],
+      }),
+    },
+  },
+  {
+    name: "a null privacy entry added to this package's exports",
+    packs: ["package-exports"],
+    startsOver: "key-changed",
+    files: {
+      "src/internal/secret.ts": FIND_OR_THROW,
+      "src/orders.ts": FIND_ALWAYS,
+      "src/app.ts": null,
+    },
+    before: {
+      "package.json": json({
+        name: "shop",
+        private: true,
+        workspaces: ["."],
+        exports: { "./*": "./dist/*.js" },
+      }),
+    },
+    after: {
+      "package.json": json({
+        name: "shop",
+        private: true,
+        workspaces: ["."],
+        exports: { "./*": "./dist/*.js", "./internal/*": null },
+      }),
+    },
+  },
+  {
     name: "a package.json added to a folder that has an index file",
     files: {
       "src/orders.ts": ordersFinding("./parcels"),

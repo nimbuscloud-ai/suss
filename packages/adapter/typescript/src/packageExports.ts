@@ -1,30 +1,30 @@
 // packageExports.ts: resolve the reachable source files behind a
-// package's public API.
-//
-// Reads a package.json, walks its `exports` / `main` / `module` /
-// `types` fields, and maps each published entry to the original
-// TypeScript source file. The adapter feeds those source paths to
-// the `packageExports` discovery variant so a pack can scan one file
-// per sub-path without the pack author enumerating names by hand.
-//
-// v0 scope:
-//   - Honors `exports` with string values and conditional objects
-//     (prefers `types`, then `default`, then `import`).
-//   - Falls back to `types`, then `main`, then `module` when no
-//     `exports` field is set.
-//   - Replaces `dist/` → `src/` and tries each source extension to
-//     recover the pre-build source path, the uniform convention
-//     every `@suss/*` package follows. Packages that build
-//     elsewhere are expected to pass `srcRoot` explicitly.
-//   - Skips pattern exports (`./utils/*`), null-mapped exports
-//     (privacy), and the `development` / `require`-only
-//     conditionals. Each case is surfaced as a warning on the
-//     result so callers can decide how strict to be.
+// package's public API from package.json (`exports`, `types`, `main`,
+// `module`). Folder mapping and tsconfig lookup live in
+// `packageExportSources.ts`; pattern expansion lives in
+// `packageExportPatterns.ts`.
 
 import fs from "node:fs";
 import path from "node:path";
 
-import { SOURCE_SUFFIXES } from "./bootstrap/sourceFolders.js";
+import { RunReads } from "@suss/extractor";
+
+import {
+  buildPatternIndex,
+  createSourceListingCache,
+  expandPatternRule,
+} from "./packageExportPatterns.js";
+import {
+  CODE_EXTENSION,
+  createTsconfigLoader,
+  DECLARATION_EXTENSION,
+  isFile,
+  resolveSourceFile,
+} from "./packageExportSources.js";
+import { createProgramMemo } from "./programMemo.js";
+import { runReadsOf } from "./runReads.js";
+
+import type { Project } from "ts-morph";
 
 export interface ResolvedPackageExport {
   /** Name as written in package.json (e.g. `"@suss/behavioral-ir"`). */
@@ -37,16 +37,14 @@ export interface ResolvedPackageExport {
   subPath: string;
   /**
    * Segments prepended to every export name for bindings produced
-   * from this entry. `"."` → `[]`, `"./schemas"` → `["schemas"]`.
+   * from this entry. `"."` -> `[]`, `"./schemas"` -> `["schemas"]`.
    */
   exportPathPrefix: string[];
   /** Absolute path to the resolved source file. */
   sourceFile: string;
   /**
    * Absolute path to the file the manifest points at before the
-   * dist to src mapping, usually a built declaration file. A file
-   * that imports the package resolves to this one, so it is the key
-   * for asking which of this entry's exports a declaration is.
+   * output-to-source mapping, usually a built declaration file.
    */
   publishedFile: string;
 }
@@ -65,9 +63,13 @@ export interface ResolvePackageExportsResult {
   entries: ResolvedPackageExport[];
   unresolved: UnresolvedPackageExport[];
   warnings: string[];
+  /** Tsconfig files read or checked while resolving output mappings. */
+  configFiles: string[];
+  /** Listing globs scanned while expanding pattern exports. */
+  watchedGlobs: string[];
 }
 
-type ExportTarget =
+export type ExportTarget =
   | string
   | null
   | undefined
@@ -80,28 +82,41 @@ interface PackageJson {
   module?: string;
   types?: string;
   exports?: ExportTarget;
+  scripts?: Record<string, unknown>;
 }
 
 /**
  * Resolve a package's publicly reachable source files.
  *
  * Supply `srcRoot` when the package's source lives somewhere other
- * than `src/`: otherwise the resolver applies the repo-wide
- * convention (dist → src, .d.ts → .ts).
+ * than `src/`: otherwise the resolver tries `src/` first for `dist/`
+ * paths and falls back to tsconfig `outDir` / `declarationDir` / `rootDir`.
  */
 export function resolvePackageExports(
   packageJsonPath: string,
-  opts: { srcRoot?: string } = {},
+  opts: { srcRoot?: string; reads?: RunReads } = {},
 ): ResolvePackageExportsResult {
   const absPkgJson = path.resolve(packageJsonPath);
   const pkgDir = path.dirname(absPkgJson);
-  const raw = fs.readFileSync(absPkgJson, "utf8");
-  const pkg = JSON.parse(raw) as PackageJson;
+  const pkg = JSON.parse(fs.readFileSync(absPkgJson, "utf8")) as PackageJson;
 
   const packageName = pkg.name ?? path.basename(pkgDir);
   const warnings: string[] = [];
   const entries: ResolvedPackageExport[] = [];
   const unresolved: UnresolvedPackageExport[] = [];
+  const configFiles = new Set<string>();
+  const watchedGlobs = new Set<string>();
+  const reads = opts.reads;
+
+  reads?.file(absPkgJson);
+
+  const tsconfigLoader = createTsconfigLoader(
+    pkgDir,
+    pkg.scripts,
+    reads,
+    configFiles,
+  );
+  const listingCache = createSourceListingCache(reads, watchedGlobs);
 
   const pushEntry = (
     subPath: string,
@@ -113,12 +128,19 @@ export function resolvePackageExports(
       return;
     }
     const publishedCandidate =
-      codeCandidates.find((candidate) => /\.d\.[cm]?ts$/.test(candidate)) ??
+      codeCandidates.find((candidate) =>
+        DECLARATION_EXTENSION.test(candidate),
+      ) ??
       codeCandidates[0] ??
       "";
     const preferredPublished = path.resolve(pkgDir, publishedCandidate);
     for (const distPath of codeCandidates) {
-      const src = resolveSourceFor(pkgDir, distPath, opts.srcRoot);
+      const src = resolveSourceFile(
+        pkgDir,
+        distPath,
+        opts.srcRoot,
+        tsconfigLoader,
+      );
       if (src !== null) {
         entries.push({
           packageName,
@@ -157,25 +179,49 @@ export function resolvePackageExports(
     exportsField !== null &&
     typeof exportsField === "object"
   ) {
-    const keys = Object.keys(exportsField);
-    const hasSubpaths = keys.some((key) => key.startsWith("."));
-    if (hasSubpaths) {
-      for (const [key, value] of Object.entries(exportsField)) {
+    const exportsRecord = exportsField as Record<string, ExportTarget>;
+    const keys = Object.keys(exportsRecord);
+    if (keys.some((key) => key.startsWith("."))) {
+      const patternIndex = buildPatternIndex(exportsRecord);
+      for (const [key, value] of Object.entries(exportsRecord)) {
         if (value === null) {
           warnings.push(`export ${key} is null (privacy marker)`);
           continue;
         }
-        if (key.includes("*")) {
+        if (patternIndex.multiStarKeys.has(key)) {
           const targets: string[] = [];
           collectNestedConditions(value, targets);
           if (targets.length > 0 && !targets.some(isCodePath)) {
             continue;
           }
-          warnings.push(`pattern export ${key} not yet supported`);
+          warnings.push(`pattern export ${key} not supported`);
           unresolved.push({
             subPath: normalizeSubPath(key),
             entry: key,
-            reason: `suss doesn't read an entry with a pattern ("${key}")`,
+            reason: `suss doesn't read an entry with multiple wildcards ("${key}")`,
+          });
+          continue;
+        }
+        const rule = patternIndex.rulesByKey.get(key);
+        if (rule !== undefined) {
+          const candidates = collectConditions(
+            rule.value,
+            warnings,
+            unresolved,
+            rule.key,
+          );
+          expandPatternRule({
+            rule,
+            codeCandidates: candidates.filter(isCodePath),
+            pkgDir,
+            packageName,
+            srcRoot: opts.srcRoot,
+            patternIndex,
+            tsconfigLoader,
+            listingCache,
+            entries,
+            unresolved,
+            warnings,
           });
           continue;
         }
@@ -194,7 +240,6 @@ export function resolvePackageExports(
   } else if (typeof exportsField === "string") {
     pushEntry(".", ".", [exportsField]);
   } else {
-    // Fall back to top-level fields. Prefer `types`, then `main`, then `module`.
     const topLevel: Array<readonly [string, string]> = [];
     for (const field of ["types", "main", "module"] as const) {
       const value = pkg[field];
@@ -212,41 +257,118 @@ export function resolvePackageExports(
     }
   }
 
-  return { packageName, entries, unresolved, warnings };
+  return {
+    packageName,
+    entries,
+    unresolved,
+    warnings,
+    configFiles: [...configFiles].sort(),
+    watchedGlobs: [...watchedGlobs].sort(),
+  };
 }
 
-/**
- * A run asks for the same package.json many times over, once per
- * (sourceFile × pattern) pair in discovery and once per call the
- * closure places. The cache outlives a run, so the key includes what
- * the file looked like when read: a rewritten package.json in a
- * watching process gets a new key rather than the old entry.
- */
-const packageExportsCache = new Map<string, ResolvePackageExportsResult>();
+interface CachedPackageExports {
+  result: ResolvePackageExportsResult;
+  pkgStamp: string;
+  configStamps: ReadonlyArray<readonly [path: string, stamp: string]>;
+  globHashes: ReadonlyArray<readonly [glob: string, hash: string]>;
+}
 
-/** A path cannot contain the ASCII unit separator, so the halves stay apart. */
-const PATH_STAMP_SEPARATOR = "\u001f";
+const packageExportsCache = new Map<string, CachedPackageExports>();
+const exportsByProject = createProgramMemo<
+  Project,
+  Map<string, ResolvePackageExportsResult>
+>();
 
-function packageJsonStamp(packageJsonPath: string): string {
+function fileStamp(filePath: string): string {
   try {
-    const stat = fs.statSync(packageJsonPath);
+    const stat = fs.statSync(filePath);
     return `${stat.mtimeMs}:${stat.size}`;
   } catch {
     return "unreadable";
   }
 }
 
+function cachedStillValid(entry: CachedPackageExports): boolean {
+  for (const [cfgPath, stamp] of entry.configStamps) {
+    if (fileStamp(cfgPath) !== stamp) {
+      return false;
+    }
+  }
+  if (entry.globHashes.length > 0) {
+    const probe = new RunReads();
+    for (const [glob, expected] of entry.globHashes) {
+      probe.list(glob);
+      if (probe.listings.get(glob) !== expected) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 export function resolvePackageExportsCached(
   packageJsonPath: string,
+  reads?: RunReads,
 ): ResolvePackageExportsResult {
-  const stamp = packageJsonStamp(packageJsonPath);
-  const key = `${packageJsonPath}${PATH_STAMP_SEPARATOR}${stamp}`;
-  const cached = packageExportsCache.get(key);
-  if (cached !== undefined) {
-    return cached;
+  const absPkgJson = path.resolve(packageJsonPath);
+  const pkgStamp = fileStamp(absPkgJson);
+  const cached = packageExportsCache.get(absPkgJson);
+  if (
+    cached !== undefined &&
+    cached.pkgStamp === pkgStamp &&
+    cachedStillValid(cached)
+  ) {
+    if (reads !== undefined) {
+      reads.file(absPkgJson);
+      for (const cf of cached.result.configFiles) {
+        reads.file(cf);
+      }
+      for (const glob of cached.result.watchedGlobs) {
+        reads.list(glob);
+      }
+    }
+    return cached.result;
   }
-  const fresh = resolvePackageExports(packageJsonPath);
-  packageExportsCache.set(key, fresh);
+
+  const runReads = reads ?? new RunReads();
+  const fresh = resolvePackageExports(absPkgJson, { reads: runReads });
+  const configStamps = fresh.configFiles.map(
+    (cf) => [cf, fileStamp(cf)] as const,
+  );
+  const globHashes = fresh.watchedGlobs.flatMap((glob) => {
+    const hash = runReads.listings.get(glob);
+    return hash === undefined ? [] : ([[glob, hash]] as const);
+  });
+  packageExportsCache.set(absPkgJson, {
+    result: fresh,
+    pkgStamp,
+    configStamps,
+    globHashes,
+  });
+  return fresh;
+}
+
+/**
+ * Resolve once per `(project, package.json)` and register every read
+ * manifest, tsconfig, and pattern directory listing on `runReadsOf(project)`.
+ */
+export function resolvePackageExportsForProject(
+  project: Project,
+  packageJsonPath: string,
+): ResolvePackageExportsResult {
+  const absPkgJson = path.resolve(packageJsonPath);
+  let byPath = exportsByProject.get(project, project);
+  if (byPath === undefined) {
+    byPath = new Map();
+    exportsByProject.set(project, project, byPath);
+  }
+  const memoized = byPath.get(absPkgJson);
+  if (memoized !== undefined) {
+    return memoized;
+  }
+  const fresh = resolvePackageExportsCached(absPkgJson, runReadsOf(project));
+  byPath.set(absPkgJson, fresh);
   return fresh;
 }
 
@@ -330,10 +452,7 @@ function normalizeSubPath(key: string): string {
   if (key === ".") {
     return ".";
   }
-  if (key.startsWith("./")) {
-    return key.slice(2);
-  }
-  return key;
+  return key.startsWith("./") ? key.slice(2) : key;
 }
 
 function subPathToPrefix(subPath: string): string[] {
@@ -343,44 +462,7 @@ function subPathToPrefix(subPath: string): string[] {
   return subPath.split("/").filter((s) => s.length > 0);
 }
 
-const CODE_EXTENSION = /(\.d\.[cm]?ts|\.[cm]?[jt]sx?)$/;
-
 function isCodePath(filePath: string): boolean {
   const ext = path.extname(filePath);
   return ext === "" || CODE_EXTENSION.test(filePath);
-}
-
-function isFile(filePath: string): boolean {
-  try {
-    return fs.statSync(filePath).isFile();
-  } catch {
-    return false;
-  }
-}
-
-function resolveSourceFor(
-  pkgDir: string,
-  distPath: string,
-  srcRoot: string | undefined,
-): string | null {
-  // Normalise distPath: "./dist/index.d.ts" → "dist/index.d.ts"
-  const rel = distPath.replace(/^\.\//, "");
-  // dist/foo/bar.d.ts → src/foo/bar
-  const withoutDist = rel.replace(/^dist\//, `${srcRoot ?? "src"}/`);
-  const stem = withoutDist.replace(CODE_EXTENSION, "");
-  // A direct file (src/body.ts) wins over a folder index (src/body/index.ts),
-  // and TypeScript wins over JavaScript at each level.
-  for (const suffix of SOURCE_SUFFIXES) {
-    const abs = path.resolve(pkgDir, `${stem}${suffix}`);
-    if (isFile(abs)) {
-      return abs;
-    }
-  }
-  for (const suffix of SOURCE_SUFFIXES) {
-    const abs = path.resolve(pkgDir, stem, `index${suffix}`);
-    if (isFile(abs)) {
-      return abs;
-    }
-  }
-  return null;
 }
