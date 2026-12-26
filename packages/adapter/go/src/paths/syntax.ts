@@ -58,31 +58,32 @@ export function labelOf(jump: GoNode): string | null {
 }
 
 /**
- * Calls `visit` on every node under `root` that belongs to the same
- * function as `root`. A function literal's body belongs to the literal,
- * so the walk visits the literal and stops there.
+ * Every node of these types in `root`'s own function, in source order. A
+ * function literal is one of them, and what is in its body belongs to the
+ * literal.
  */
-function walkOwnBody(root: GoNode, visit: (node: GoNode) => void): void {
-  for (const child of root.children) {
-    visit(child);
-    if (!FUNCTION_TYPES.has(child.type)) {
-      walkOwnBody(child, visit);
-    }
-  }
-}
-
-/** Every node of these types in `root`'s own function, in source order. */
 export function ownNodesOfType(
   root: GoNode,
   types: ReadonlySet<string>,
 ): GoNode[] {
-  const found: GoNode[] = [];
-  walkOwnBody(root, (node) => {
-    if (types.has(node.type)) {
-      found.push(node);
+  const found = root.descendantsOfType(types);
+  const literals =
+    found.length === 0 ? [] : root.descendantsOfType(FUNCTION_TYPES);
+  if (literals.length === 0) {
+    return found;
+  }
+  let next = 0;
+  let lastInside = 0;
+  return found.filter((node) => {
+    for (; next < literals.length; next++) {
+      const literal = literals[next] as GoNode;
+      if (literal.id >= node.id) {
+        break;
+      }
+      lastInside = Math.max(lastInside, literal.lastId);
     }
+    return node.id > lastInside;
   });
-  return found;
 }
 
 /** The nearest node around `node` that `matches`, stopping at the function `node` is written in. */
