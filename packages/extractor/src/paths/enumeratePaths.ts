@@ -308,6 +308,7 @@ function childrenOf<Cond>(
   return [
     ...ownBlocksOf(stmt),
     ...(stmt.callbacks ?? []).flat(),
+    ...(stmt.stored ?? []).flat(),
     ...(stmt.later ?? []).flat(),
   ];
 }
@@ -496,6 +497,17 @@ function containsTerminal<Cond, Terminal>(
     return true;
   }
   return childrenOf(stmt).some((child) => containsTerminal(ctx, child));
+}
+
+/** Whether a path through the statement can pass one of the caller's marks. */
+function containsMark<Cond, Terminal>(
+  ctx: Ctx<Cond, Terminal>,
+  stmt: StructuredStatement<Cond>,
+): boolean {
+  return (
+    ctx.marksByStmt.has(stmt) ||
+    childrenOf(stmt).some((child) => containsMark(ctx, child))
+  );
 }
 
 /** Whether a throw in the statement may go into a handler, which then runs from that throw's path. */
@@ -1026,7 +1038,26 @@ function stepCallback<Cond, Terminal>(
 }
 
 /**
- * Walks a function that is given back. It has a path budget of its own, and
+ * Walks a function that is only stored. Its tests say nothing about the
+ * function around it, unless it passes a mark there. A middleware that stores
+ * `(err) => { if (err) return next(err); ... }` does go on through it.
+ */
+function stepStored<Cond, Terminal>(
+  ctx: Ctx<Cond, Terminal>,
+  body: StatementBlock<Cond>,
+  paths: PathCond<Cond>[][],
+): PathCond<Cond>[][] {
+  if (!body.some((stmt) => containsMark(ctx, stmt))) {
+    stepLater(ctx, body, paths);
+    return paths;
+  }
+  const through = paths.flatMap((path) => stepCallback(ctx, body, path));
+  limitOpenPaths(through);
+  return through;
+}
+
+/**
+ * Walks a function that runs later. It has a path budget of its own, and
  * when it can't be read, only its own terminals are given up. The function
  * around it doesn't depend on what this one does.
  */
@@ -1083,6 +1114,9 @@ function stepStatement<Cond, Terminal>(
   for (const body of stmt.callbacks ?? []) {
     paths = paths.flatMap((each) => stepCallback(ctx, body, each));
     limitOpenPaths(paths);
+  }
+  for (const body of stmt.stored ?? []) {
+    paths = stepStored(ctx, body, paths);
   }
   for (const body of stmt.later ?? []) {
     stepLater(ctx, body, paths);

@@ -77,6 +77,8 @@ export interface CaseGroup<Cond> {
 export interface LoweredStatementParts<Cond> {
   readonly exitKind: ExitKind;
   readonly callbacks?: readonly StatementBlock<Cond>[];
+  /** Functions the statement only stores, in a variable or a field. Nothing says when they run, so the unit can pass a mark in one, and its branches aren't the unit's. */
+  readonly stored?: readonly StatementBlock<Cond>[];
   /** Functions the statement gives back. They run once the unit is done, so their branches aren't the unit's. */
   readonly later?: readonly StatementBlock<Cond>[];
   /**
