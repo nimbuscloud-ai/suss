@@ -1206,6 +1206,31 @@ describe("a string built from a fallback's default over a value that did not rea
     ).toBe(true);
   });
 
+  it.each([
+    ["an unread object", 'const { AREA = "eu" } = process.env;'],
+    ["a renamed property", 'const { AREA: area = "eu" } = process.env;'],
+    ["a pattern in a pattern", 'const { env: { AREA = "eu" } } = process;'],
+  ])("keeps the mark for the default in a pattern: %s", (_, pattern) => {
+    const name = pattern.includes("area") ? "area" : "AREA";
+    const value = subjectOf(
+      `${pattern}\nexport function read() { return ${name}; }\nexport const subject = \`/\${read()}/orders\`;`,
+    );
+    expect([literalOf(value), takenOverUnread(value)]).toEqual([
+      "/eu/orders",
+      true,
+    ]);
+  });
+
+  it("has no mark when the object in a pattern leaves the property out", () => {
+    const value = subjectOf(
+      'const settings = { port: 80 };\nconst { area = "eu" } = settings;\nexport function read() { return area; }\nexport const subject = `/${read()}/orders`;',
+    );
+    expect([literalOf(value), takenOverUnread(value)]).toEqual([
+      "/eu/orders",
+      false,
+    ]);
+  });
+
   it("has no mark when every part of it reads", () => {
     expect(
       takenOverUnread(

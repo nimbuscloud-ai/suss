@@ -59,6 +59,7 @@ export {
   listsOfTry,
   type Origin,
   type Parameter,
+  type PatternDefault,
   parameter,
   type RewrittenParameter,
   type Row,

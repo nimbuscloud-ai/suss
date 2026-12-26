@@ -13,6 +13,7 @@
  * what it gives up to keep to that.
  */
 
+import { fieldValueOf } from "./fieldReading.js";
 import {
   type CallExpression,
   type Callee,
@@ -2113,13 +2114,30 @@ export class Evaluator<N extends object> {
     try {
       // Forced here so a chain of writes that comes back to this node
       // meets the guard while it is still set.
-      return this.named(
-        force(this.valueAt(written)),
-        this.lowering.holeNameOf(node),
+      return this.maybeADefault(
+        node,
+        this.named(
+          force(this.valueAt(written)),
+          this.lowering.holeNameOf(node),
+        ),
       );
     } finally {
       this.computing.delete(id);
     }
+  }
+
+  /** The value found for a name, marked when it may be the default for a field that suss couldn't read. */
+  private maybeADefault(node: N, value: Value): Value {
+    const taken = this.lowering.defaultBehind?.(node) ?? null;
+    if (taken === null) {
+      return value;
+    }
+    const { from, field } = taken;
+    const isUnread =
+      from === null ||
+      field === null ||
+      fieldValueOf(this.valueAt(from), field).kind === "unread";
+    return isUnread ? overUnread(value, field ?? undefined) : value;
   }
 
   /** The value a declared type allows, for a name or member read that nothing wrote. */

@@ -262,6 +262,14 @@ export interface RewrittenParameter<N> {
   readonly writes: readonly N[];
 }
 
+/** A name that a pattern gives a default, as `TENANT` in `const { TENANT = "sales" } = process.env`. */
+export interface PatternDefault<N> {
+  /** The object that the pattern takes apart, or null when it's part of a larger pattern. */
+  readonly from: N | null;
+  /** The property that the name takes, or null for one that the source computes. */
+  readonly field: string | null;
+}
+
 export interface Lowering<N> {
   expression(node: N): Expression<N>;
   statement(node: N): Statement<N>;
@@ -282,6 +290,13 @@ export interface Lowering<N> {
    * the first, and asks about the parameter. Null for any other name.
    */
   parameterWrittenAgain?(read: N): RewrittenParameter<N> | null;
+  /**
+   * The default behind a read, when its name comes out of a pattern.
+   * `writtenTo` gives the default whenever nothing else is found, so the
+   * engine looks at `from` to see whether the field could still be set.
+   * A language with no such patterns leaves this out.
+   */
+  defaultBehind?(node: N): PatternDefault<N> | null;
   /** The function a callee resolves to, through wrappers and barrels. */
   callable(node: N): N | null;
   /** Whether a function nested in `root` writes to, or calls a method on, `name`. */
