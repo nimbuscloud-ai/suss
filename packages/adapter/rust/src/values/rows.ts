@@ -219,7 +219,7 @@ function method<Kind extends On>(
 }
 
 /** The methods that give their receiver's value as it is, for a string, a number, a path or a status. */
-const KEEPING: readonly string[] = [
+export const KEEPING: readonly string[] = [
   "to_string",
   "to_owned",
   "into",

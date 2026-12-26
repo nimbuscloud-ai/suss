@@ -220,7 +220,26 @@ describe("the Rust fact source", () => {
         const written = at.source.writtenAs(key);
         return written === null ? null : at.source.textOf(written);
       }),
-    ).toEqual(["Client::builder().build()", null, null]);
+    ).toEqual(["Client::builder()", null, null]);
+  });
+
+  it("reads what a builder makes as the call the builder starts with", async () => {
+    const at = await packProject({
+      [MAIN]: lines(
+        "use lib::{Client, ClientBuilder};",
+        "fn main() {",
+        "    let kept = Client::builder().timeout(5).build().unwrap();",
+        "    take(kept, ClientBuilder::new(1).with(2).build(), Client::new().get(1), lib::start().build(), given.build());",
+        "}",
+      ),
+    });
+
+    expect(
+      argumentKeys(at, "take").map((key) => {
+        const written = at.source.writtenAs(key);
+        return written === null ? null : at.source.textOf(written);
+      }),
+    ).toEqual(["Client::builder()", "ClientBuilder::new(1)", null, null, null]);
   });
 
   it("follows a library's own wrapper and result method only when a pack declares it", async () => {

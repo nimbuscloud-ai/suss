@@ -347,6 +347,7 @@ export const PACK_SAMPLES: Readonly<Record<string, PackSample>> = {
     },
   },
   axum: { folders: ["rust-orders"] },
+  reqwest: { folders: ["rust-orders"] },
 };
 
 /**

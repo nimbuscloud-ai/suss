@@ -106,6 +106,7 @@ export const coveragePackages = [
   ["packages/client/httpx", "httpx"],
   ["packages/client/aiohttp", "aiohttp"],
   ["packages/client/faraday", "faraday"],
+  ["packages/client/reqwest", "reqwest"],
   ["packages/client/net-http", "net-http"],
   ["packages/client/go-http", "go-http"],
   // Runtimes

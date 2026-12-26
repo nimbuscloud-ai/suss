@@ -39,6 +39,7 @@ import {
   variantsOf,
   viewSeenBy,
 } from "./names.js";
+import { isWrappingVariant } from "./values.js";
 import { patternPositions, variantField, writtenVariant } from "./variants.js";
 
 import type { Database } from "@suss/datalog";
@@ -479,7 +480,7 @@ interface Matched {
 /**
  * What a part of a pattern is: a field or a position read off the value
  * the whole pattern matches. The path can be a struct or a variant, so
- * the part is read under both of the names it could have.
+ * the part is read under both names. `Ok`, `Err` and `Some` are variants.
  */
 function emitPart(
   ctx: RustFactContext,
@@ -492,7 +493,9 @@ function emitPart(
   if (pattern.type === "identifier" && binding === null) {
     return;
   }
-  ctx.db.add("readsProperty", [key, whole, part]);
+  if (type === null || !isWrappingVariant(type)) {
+    ctx.db.add("readsProperty", [key, whole, part]);
+  }
   const variant = writtenVariant(type);
   if (variant !== null) {
     ctx.db.add("readsProperty", [key, whole, variantField(variant, part)]);

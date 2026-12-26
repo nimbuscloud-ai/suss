@@ -16,7 +16,7 @@ description: The languages, project layouts and frameworks suss reads today, and
 | Python | Yes: `suss extract --lang python` |
 | Ruby | Yes: `suss extract --lang ruby` |
 | Go | Yes, with [limits](#go): `suss extract --lang go` |
-| Rust | The routes of axum servers, with [limits](#rust): `suss extract --lang rust` |
+| Rust | The routes of axum servers and the requests sent with reqwest, with [limits](#rust): `suss extract --lang rust` |
 | Anything else | No |
 
 The Python, Ruby, Go and Rust adapters parse with tree-sitter compiled to WASM. You don't need an interpreter, or the Go or Rust toolchain installed. A directory with a `pyproject.toml`, a `Gemfile.lock`, a `go.mod` or a `Cargo.toml` in it is recognized without the flag.
@@ -34,7 +34,7 @@ What each language has a pack for:
 | Routes | Express, Fastify, Hono, NestJS, Next.js, ts-rest, AWS Lambda behind API Gateway | FastAPI, flask-restx | Rails | net/http, Gin, chi, gorilla/mux | axum |
 | Handlers a deployment lists | AWS Lambda, Cloudflare Workers | AWS Lambda | AWS Lambda | | |
 | GraphQL | Apollo Server, NestJS GraphQL, Apollo Client | | graphql-ruby | | |
-| Outbound HTTP | fetch, axios, openapi-fetch, clients hey-api generates, ts-rest | requests, httpx, aiohttp | Faraday, Net::HTTP | net/http | |
+| Outbound HTTP | fetch, axios, openapi-fetch, clients hey-api generates, ts-rest | requests, httpx, aiohttp | Faraday, Net::HTTP | net/http | reqwest |
 | Databases and stores | Prisma, Drizzle, TypeORM, Mongoose, pg, Redis, DynamoDB, S3, GCS, BigQuery, SSM, Secrets Manager | SQLAlchemy, SQLModel, BigQuery | ActiveRecord, pg, BigQuery | database/sql | |
 | Queues and jobs | SQS, SNS, EventBridge, BullMQ, NestJS microservices | Celery | ActiveJob, ActionMailer, Sidekiq | | |
 | Tests | vitest | pytest | RSpec, Minitest, factory_bot, Fabrication | | |
@@ -72,17 +72,18 @@ One run reads every module under the folder. The summaries cover each route, eac
 
 ## Rust
 
-suss reads the routes of an [axum](/packs/catalog) server. Run `suss init` in the folder with the workspace's `Cargo.toml`, and it prints this command:
+suss reads the routes of an [axum](/packs/catalog) server and the requests a program sends with [reqwest](/packs/catalog). Run `suss init` in the folder with the workspace's `Cargo.toml`, and it prints the command. For a workspace with both, it looks like this:
 
 ```
-suss extract --lang rust -f axum -o summaries/code.json
+suss extract --lang rust -f axum -f reqwest -o summaries/code.json
 ```
 
-One run reads every crate under the folder. Each route has the statuses its handler can send, the fields of its responses, and what it takes from the request.
+One run reads every crate under the folder. Each route has the statuses its handler can send, the fields of its responses, and what it takes from the request. Each function that sends a request has the statuses it tests and the fields it reads from the response.
 
 | | What happens |
 |---|---|
-| What a handler calls | A summary covers the route and its handler. suss doesn't list the functions a handler calls, or its database queries and outgoing requests. |
+| What a handler calls | A summary covers one route and its handler, or one request and the function that sends it. suss doesn't list the functions either one calls, or its database queries. |
+| A request sent through a helper | When a helper takes the method or the path and sends the request, suss lists the helper as one client with no method or path. `check` doesn't compare what its callers request. |
 | Test code | suss leaves out the `tests`, `benches` and `examples` crates. The run counts their files, and `check` lists the count under `Not read`. |
 | Build scripts and generated code | suss doesn't run Cargo, so it never sees what a `build.rs` writes. A route a macro writes is only found when suss knows the macro. |
 | A route suss can't place | A route on a router that suss loses track of is listed without a path. The [axum pack](../../packages/framework/axum/README.md#what-it-cant-read) lists the routes it doesn't find at all. |

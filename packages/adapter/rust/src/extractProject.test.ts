@@ -6,6 +6,7 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import { bindingIs, readServedBesideMetadata } from "@suss/behavioral-ir";
 
+import { RELAY } from "./__fixtures__/relayClient.js";
 import { CARGO_TOML } from "./__fixtures__/rustProject.js";
 import { WEB_PACK } from "./__fixtures__/webWords.js";
 import { extractRustProject } from "./extractProject.js";
@@ -38,7 +39,7 @@ async function reading(
   roots.push(root);
   fs.writeFileSync(
     path.join(root, "Cargo.toml"),
-    `${CARGO_TOML}\n[dependencies]\naxum = "0.8"\n`,
+    `${CARGO_TOML}\n[dependencies]\naxum = "0.8"\nrelay = "1"\n`,
   );
   for (const [name, text] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
@@ -324,6 +325,28 @@ describe("a handler that calls a method through a trait", () => {
 });
 
 describe("a run over a Rust project", () => {
+  it("has a summary for a request beside the one for the route that sends it", async () => {
+    const { summaries } = await reading(
+      {
+        "src/main.rs": [
+          "async fn show(Path(id): Path<u32>) -> StatusCode {",
+          '    let sent = relay::get(format!("https://shop.example.com/orders/{id}")).await;',
+          "    match sent { Ok(_) => StatusCode::OK, Err(_) => StatusCode::BAD_GATEWAY }",
+          "}",
+          'fn app() -> Router { Router::new().route("/shown/{id}", get(show)) }',
+        ],
+      },
+      { packs: [WEB_PACK, RELAY] },
+    );
+
+    expect(
+      summaries.map((one) => [one.kind, routeOf(one), one.identity.name]),
+    ).toEqual([
+      ["handler", "GET /shown/{id}", "show"],
+      ["client", "GET /orders/{id}", "show"],
+    ]);
+  });
+
   it("reports the files it walked and its time, and lists a file it couldn't parse", async () => {
     let walked = 0;
     let stages: string[] = [];

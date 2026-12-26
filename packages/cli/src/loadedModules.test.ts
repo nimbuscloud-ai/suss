@@ -79,7 +79,7 @@ const PROJECTS: Record<Language, Project> = {
   rust: {
     fixture: "rust-orders",
     files: {},
-    packs: ["axum"],
+    packs: ["axum", "reqwest"],
     compiler: [],
   },
 };

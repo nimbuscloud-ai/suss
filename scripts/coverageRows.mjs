@@ -178,6 +178,7 @@ export const PACK_ROWS = {
   "react-router": { technology: "React Router and Remix", group: "frontend" },
   redis: { technology: "Redis and Valkey", group: "databases" },
   requests: { technology: "requests", group: "clients" },
+  reqwest: { technology: "reqwest", group: "clients" },
   rspec: { technology: "RSpec", group: "tests", languages: "Ruby" },
   sidekiq: { technology: "Sidekiq", group: "queues" },
   sqlalchemy: { technology: "SQLAlchemy", group: "databases" },

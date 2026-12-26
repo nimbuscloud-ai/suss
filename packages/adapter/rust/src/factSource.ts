@@ -91,8 +91,8 @@ export type RustFactSource = FactSource & {
   declaredTypeOf(key: string): RustNode | null;
   /** The key of a node of the project's files, or null for a node of any other tree. */
   keyOf(node: RustNode): string | null;
-  /** The JSON serde writes for a value of a written type. */
-  jsonShapeOf(type: RustNode): TypeShape;
+  /** The JSON serde writes for a value of a written type, or reads into one. */
+  jsonShapeOf(type: RustNode, direction?: ShapeDirection): TypeShape;
 };
 
 /** What the run's packs say their libraries' calls give back. */
@@ -100,6 +100,8 @@ export interface RustPackWords extends PackWords {
   /** The position in the returned tuple of what a method is called on, by the method's name. */
   readonly receiverInTuple?: Readonly<Record<string, number>>;
 }
+
+type ShapeDirection = "serialized" | "deserialized";
 
 /** The parsed files and the facts stated about them. */
 export interface RustBoundProject {
@@ -523,7 +525,8 @@ export function rustFactSource(db: Database): RustFactSource {
   const writtenOrInside = (key: string): string | null => {
     const written = writtenFor(key);
     const inside = callUnwrapped(db, written ?? key);
-    return inside === null ? written : (writtenFor(inside) ?? inside);
+    const found = inside === null ? written : (writtenFor(inside) ?? inside);
+    return builderStart(db, found ?? key, nodeAt) ?? found;
   };
   const writtenEach = (key: string): string[] => {
     askWritten([key]);
@@ -592,7 +595,7 @@ export function rustFactSource(db: Database): RustFactSource {
       const file = fileOf(node);
       return file === null ? null : nodeKey(file, node);
     },
-    jsonShapeOf: (type) => typeShape(shapes, type),
+    jsonShapeOf: (type, direction) => typeShape(shapes, type, direction),
     readsMembersAsCalls: true,
     read: () => undefined,
     writtenAs: writtenOrInside,
@@ -848,6 +851,34 @@ function callUnwrapped(db: Database, key: string): string | null {
   return null;
 }
 
+/**
+ * The call a builder starts with, `Client::builder()` in
+ * `Client::builder().timeout(t).build()`, or null for any other call.
+ */
+function builderStart(
+  db: Database,
+  made: string,
+  nodeAt: (key: string) => RustNode | null,
+): string | null {
+  let call = made;
+  let last: string | null = null;
+  for (;;) {
+    const callee = calleeKeyOf(db, call);
+    const [read] = callee === null ? [] : db.lookup("readsProperty", 0, callee);
+    if (callee === null || read === undefined) {
+      return null;
+    }
+
+    if (nodeAt(callee)?.type !== "field_expression") {
+      return last === "build" && constructedType(db, callee, nodeAt) !== null
+        ? call
+        : null;
+    }
+    last ??= String(read[2]);
+    call = String(read[1]);
+  }
+}
+
 /** The one value a name binds, or null for none and for several. */
 function onlyBinding(db: Database, key: string): string | null {
   const bound = new Set(
@@ -875,8 +906,8 @@ function spelledPathsOf(db: Database, key: string): string[] {
   );
 }
 
-/** `new`, `default`, and a name that starts with `new_` or `with_`, by which Rust types name the functions that make one. */
-const CONSTRUCTOR_NAME = /^(new|default)$|^(new|with)_/;
+/** `new`, `default`, `builder`, and a name that starts with `new_` or `with_`, by which Rust types name the functions that make one. */
+const CONSTRUCTOR_NAME = /^(new|default|builder)$|^(new|with)_/;
 
 /**
  * The type a path such as `Router::new` makes one of, by the name its
@@ -1215,15 +1246,19 @@ const COLLECTION_SHAPES: Record<
   },
 };
 
-/** The JSON serde writes for a written type, with each project type in it read from its item rather than left as its name. */
-function typeShape(reading: ShapeReading, type: RustNode): TypeShape {
+/** The JSON serde writes for a written type, or reads into it, with each project type in it read from its item rather than left as its name. */
+function typeShape(
+  reading: ShapeReading,
+  type: RustNode,
+  direction: ShapeDirection = "serialized",
+): TypeShape {
   const named = new Map<string, TypeShape>();
   for (const name of [type, ...type.descendantsOfType(TYPE_NAMES)]) {
     const item = TYPE_NAMES.includes(name.type)
       ? reading.itemOfType(name)
       : null;
     const shape =
-      item === null ? null : serdeShapes(item, reading.itemOfType)?.serialized;
+      item === null ? null : serdeShapes(item, reading.itemOfType)?.[direction];
     if (shape !== null && shape !== undefined) {
       named.set(lastSegment(name.text), shape);
     }

@@ -26,7 +26,7 @@ import {
 } from "../facts/values.js";
 import { identifierName } from "../modules.js";
 import { rustLetters } from "./constantText.js";
-import { isStatusType, statusNumber } from "./httpStatus.js";
+import { httpConstant } from "./httpStatus.js";
 import { listElements, textParts } from "./macros.js";
 import {
   derived,
@@ -110,12 +110,13 @@ export function originOf(path: RustNode, context: ReadContext): Origin | null {
   return context.originOf(path) ?? writtenOrigin(path);
 }
 
-/** `StatusCode::NOT_FOUND` as its number, or null for any other path. */
-function statusOf(path: RustNode, context: ReadContext): number | null {
+/** `StatusCode::NOT_FOUND` as its number and `Method::PUT` as its text, or null for any other path. */
+function httpConstantOf(
+  path: RustNode,
+  context: ReadContext,
+): string | number | null {
   const origin = originOf(path, context);
-  return origin !== null && isStatusType(origin.module)
-    ? statusNumber(origin.name)
-    : null;
+  return origin === null ? null : httpConstant(origin.module, origin.name);
 }
 
 function literal(value: string | number | boolean | null): Lowered {
@@ -409,9 +410,9 @@ function macroExpression(node: RustNode): Lowered {
 }
 
 function pathExpression(node: RustNode, context: ReadContext): Lowered {
-  const status = statusOf(node, context);
-  if (status !== null) {
-    return literal(status);
+  const constant = httpConstantOf(node, context);
+  if (constant !== null) {
+    return literal(constant);
   }
   return isNoneVariant(node)
     ? constructed(node, "variant", [])

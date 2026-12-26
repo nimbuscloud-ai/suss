@@ -12,9 +12,17 @@ import { onlyValueOf } from "../blockSteps.js";
 import { peeledValue } from "../facts/keys.js";
 import { valuesIn } from "../facts/values.js";
 import { bodyReadingIn, rustBodyPaths } from "../paths/bodyPaths.js";
-import { returnsValue } from "../paths/lowering.js";
 import { NO_NAMES } from "../paths/nameReading.js";
-import { bodyOf, firstLineOf, lastLineOf } from "../paths/syntax.js";
+import { conditionReader } from "../paths/predicates.js";
+import { bodyOf, lastLineOf } from "../paths/syntax.js";
+import {
+  branchOf,
+  conditionsRead,
+  linesOf,
+  panicAt,
+  pathsOffTheEnd,
+  terminalOf,
+} from "../paths/unitBranches.js";
 import { resultSidesOf } from "./types.js";
 
 import type {
@@ -124,53 +132,12 @@ function endingsAt(
   ];
 }
 
-function rawCondition({
-  sourceText,
-  polarity,
-  source,
-}: ConditionInfo<RustNode>): RawCondition {
-  return { sourceText, structured: null, polarity, source };
-}
-
 const untested = (sourceText: string): RawCondition => ({
   sourceText,
   structured: null,
   polarity: "positive",
   source: "explicit",
 });
-
-function terminalOf(
-  kind: RawTerminal["kind"],
-  location: { start: number; end: number },
-  parts: Partial<RawTerminal> = {},
-): RawTerminal {
-  return {
-    kind,
-    statusCode: null,
-    body: null,
-    exceptionType: null,
-    message: null,
-    component: null,
-    renderTree: null,
-    delegateTarget: null,
-    emitEvent: null,
-    location,
-    ...parts,
-  };
-}
-
-function branchOf(
-  terminal: RawTerminal,
-  conditions: readonly RawCondition[],
-): RawBranch {
-  return {
-    conditions: [...conditions],
-    terminal,
-    effects: [],
-    location: terminal.location,
-    isDefault: conditions.length === 0,
-  };
-}
 
 /** A branch for each status an ending can have. With several, suss can't tell which one a request gets. */
 function branchesFor(
@@ -207,7 +174,9 @@ function testedBy(
   { when }: Ending,
   conditions: readonly RawCondition[],
 ): RawCondition[] {
-  return [...conditions, ...(when === undefined ? [] : [untested(when)])];
+  const outcome: RawCondition[] =
+    when === undefined ? [] : [{ ...untested(when), readAndLeftOut: true }];
+  return [...conditions, ...outcome];
 }
 
 /**
@@ -262,13 +231,11 @@ export function rustResponseBranches(
     fn.childForFieldName("return_type") ??
     running.childForFieldName("return_type");
   const sides = declared === null ? null : resultSidesOf(declared, run.db);
-  const conditionsOf = (each: Conditions): RawCondition[] =>
-    each.map(rawCondition);
+  const predicateOf = conditionReader(run.db);
+  const conditionsOf = (path: Conditions): RawCondition[] =>
+    conditionsRead(path, predicateOf);
   const exits = paths.exits.map((at) => {
-    const location = {
-      start: firstLineOf(at.exit.node),
-      end: lastLineOf(at.exit.node),
-    };
+    const location = linesOf(at.exit.node);
     const endings =
       at.exit.kind === "panic" ? [] : endingsAt(at, { sent, declared, sides });
     const errors = endings.filter(isUnreadError).map(
@@ -283,10 +250,9 @@ export function rustResponseBranches(
   const unread = exits.flatMap(({ errors }) => errors);
   const ending = exits.flatMap(({ at, location, endings, errors }) => {
     if (at.exit.kind === "panic") {
-      const terminal = terminalOf("throw", location, {
-        exceptionType: "panic",
-      });
-      return at.paths.map((path) => branchOf(terminal, conditionsOf(path)));
+      return at.paths.map((path) =>
+        branchOf(panicAt(location), conditionsOf(path)),
+      );
     }
 
     const read = endings.filter((one) => !isUnreadError(one));
@@ -299,15 +265,12 @@ export function rustResponseBranches(
     ];
   });
   const line = lastLineOf(running);
-  const offTheEnd =
-    running.type === "function_item" && returnsValue(running)
-      ? []
-      : paths.fallthrough.flatMap((path) =>
-          branchesFor(
-            { statuses: sent.nothing, body: null, text: "()" },
-            conditionsOf(path),
-            { start: line, end: line },
-          ),
-        );
+  const offTheEnd = pathsOffTheEnd(running, paths).flatMap((path) =>
+    branchesFor(
+      { statuses: sent.nothing, body: null, text: "()" },
+      conditionsOf(path),
+      { start: line, end: line },
+    ),
+  );
   return [...ending, ...offTheEnd];
 }

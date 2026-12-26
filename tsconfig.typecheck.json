@@ -68,6 +68,9 @@
       "path": "packages/client/requests/tsconfig.typecheck.json"
     },
     {
+      "path": "packages/client/reqwest/tsconfig.typecheck.json"
+    },
+    {
       "path": "packages/client/web/tsconfig.typecheck.json"
     },
     {

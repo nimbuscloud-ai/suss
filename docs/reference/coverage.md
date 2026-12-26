@@ -94,6 +94,7 @@ Look up a language, framework, library, cloud service or tool to see whether sus
 | [Other generated OpenAPI clients](/packs/catalog#asking-for-a-pack) | TypeScript, Python, Ruby | Not yet | There is no pack for the clients openapi-generator or oazapfts write. |  |
 | [Relay](/packs/catalog#asking-for-a-pack) | TypeScript, JavaScript | Not yet | There is no pack for Relay queries or fragments. |  |
 | [requests](https://github.com/nimbuscloud-ai/suss/tree/main/packages/client/requests) | Python | Reads it | requests call sites (Python): the seven verb functions, `requests.request`, a `Session`, and a `Request` a session's `send` sends, each bound to the method and path the call states. | `requests` |
+| [reqwest](https://github.com/nimbuscloud-ai/suss/tree/main/packages/client/reqwest) | Rust | Reads it | reqwest call sites (Rust): `get`, `post`, `put`, `patch`, `delete`, `head` and `request` on a `Client`, a blocking one or one with middleware, read where `send` sends the request, and `reqwest::get`. | `reqwest` |
 | [urql](/packs/catalog#asking-for-a-pack) | TypeScript, JavaScript | Not yet | There is no pack for urql hooks or client calls. |  |
 
 ## Databases and ORMs

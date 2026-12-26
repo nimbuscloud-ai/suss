@@ -571,12 +571,12 @@ the constructor of `Router`, so a table lists the type.
 
 | Member | What Rust gives |
 |---|---|
-| `writtenAs`, `writtenAsEach` | What the rules follow a value to, and then the call behind a `?`, an `unwrap()` or a wrapper around one. |
+| `writtenAs`, `writtenAsEach` | What the rules follow a value to, and then the call behind a `?`, an `unwrap()` or a wrapper around one. What `Client::builder().timeout(t).build()` makes is the call the builder starts with. |
 | `nameOf` | What the evaluator settles the value to, or the path as written, `{self.table}`, when the ops ask for a reference. |
 | `argOf` | `None` and `()` as nothing, a settled string, number or bool, a call with its arguments, or the expression as written. |
 | `formOf`, `shapeOf` | `function` for a closure. A struct literal, `Ok(x)`, `Some(x)` and a JSON object are objects. An array, a tuple and `vec![..]` are lists. |
 | `memberName` | Null for a member a variant wraps, `Ok::0`. |
-| `constructedClass` | The type before `new`, `default`, `with_..` or another constructor's name, called what its crate exports it as. |
+| `constructedClass` | The type before `new`, `default`, `builder`, `with_..` or another constructor's name, called what its crate exports it as. |
 | `otherDeclarationsOf` | A type's impl blocks. |
 | `typedAs`, `valueTypedAs`, `declares` | The type a value is declared as, through a reference, `Arc`, `Rc` and `Box`. A parameter's own type is the answer whatever its callers pass. |
 | `spellsGlobal`, `callsGlobal` | The full path, `std::env::var`, and a macro with its bang, `println!`. |
@@ -721,6 +721,47 @@ request gets.
 
 The body of a branch is the JSON of what `Json(..)` is given, or of the
 `T` in a declared `Json<T>`. It is text for a string.
+
+### A unit for each request
+
+```rust
+async fn fetch(&self, id: u32) -> Result<Option<Order>, reqwest::Error> {
+    let resp = self.http.get(format!("{}/orders/{id}", self.base)).send().await?;
+    if resp.status() == StatusCode::NOT_FOUND {
+        return Ok(None);
+    }
+    Ok(Some(resp.error_for_status()?.json().await?))
+}
+```
+
+`rustClientUnits(file, packs, run)` hands each call in a function's own
+body to the packs' request hooks, and makes the function a client of
+every request they find. A function that sends two requests is two
+units. Code that only a test build has gives none.
+
+A closure and an `async` block are functions of their own, since the
+code in one runs apart from the code around it. Neither has a name, so
+its unit is numbered the way Rust's symbols are: the first in `sync` is
+`sync::{closure#0}`.
+
+The branches are the paths of `rustBodyPaths`, where a `?` that fails,
+an `Err` and a `None` end in a `throw`. A test is a condition the
+checker can compare when it asks about the status, however it is
+written:
+
+| Code | The condition |
+|---|---|
+| `resp.status() == StatusCode::NOT_FOUND` | the status is 404 |
+| `resp.status().is_success()` | the status is 200 to 299 |
+| `match resp.status()`, with `StatusCode::OK \| StatusCode::CREATED`, `200..=299` or `s if s.is_server_error()` | the statuses of the arm, and none of an arm before it |
+| `resp.error_for_status()?`, a `match` on it or an `is_ok()` | the statuses the pack says the check lets through |
+| A name one of these was kept in | the same |
+
+`responseReads.ts` finds the body a path reads, and the type it is read
+into: the call's own `json::<Order>()`, the type on the `let`, or the
+function's return type inside its `Ok` and `Some`. The fields are the
+ones serde takes for that type. A body that goes into a struct field or
+a function's argument has no type here, so its unit lists no fields.
 
 ### What a pack can't read yet
 

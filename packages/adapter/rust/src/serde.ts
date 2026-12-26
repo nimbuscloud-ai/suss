@@ -409,7 +409,7 @@ export function shapeOfType(
 }
 
 /** The type inside `Option<..>`, or null for any other type. */
-function optionInner(type: RustNode): RustNode | null {
+export function optionInner(type: RustNode): RustNode | null {
   const [value] = typeArgumentsOf(type);
   return type.type === "generic_type" &&
     standardName(genericPathOf(type)) === "Option" &&

@@ -18,7 +18,7 @@ import { lastSegmentOf } from "./nameReading.js";
 import type { RustNode } from "../parser.js";
 
 /** The literal patterns an arm tests with `==`. */
-const LITERAL_PATTERNS: ReadonlySet<string> = new Set([
+export const LITERAL_PATTERNS: ReadonlySet<string> = new Set([
   ...LITERAL_TYPES,
   "negative_literal",
 ]);
@@ -44,14 +44,14 @@ export function patternParts(arm: RustNode): {
 }
 
 /** The pattern inside a wrapper: `P` in `ref P`, `&P` and `name @ P`. */
-function unwrapped(pattern: RustNode): RustNode {
+export function unwrappedPattern(pattern: RustNode): RustNode {
   if (!WRAPPERS.has(pattern.type)) {
     return pattern;
   }
   const inner = valuesIn(pattern).at(-1);
   return inner === undefined || inner.id === pattern.id
     ? pattern
-    : unwrapped(inner);
+    : unwrappedPattern(inner);
 }
 
 /** Whether a name in a pattern binds the value: a lowercase name does, and a capitalized one is a constant or a unit variant. */
@@ -65,7 +65,7 @@ export function matchesAll(pattern: RustNode | null): boolean {
     // `_` is an anonymous token, so its match_pattern has no named child.
     return true;
   }
-  const inner = unwrapped(pattern);
+  const inner = unwrappedPattern(pattern);
   if (inner.type === "tuple_pattern") {
     return valuesIn(inner).every(matchesAll);
   }
@@ -124,8 +124,8 @@ export function overlaps(
   if (first === null || second === null) {
     return true;
   }
-  const left = unwrapped(first);
-  const right = unwrapped(second);
+  const left = unwrappedPattern(first);
+  const right = unwrappedPattern(second);
   if (left.type === "or_pattern") {
     return left.namedChildren.some((one) => overlaps(one, right));
   }

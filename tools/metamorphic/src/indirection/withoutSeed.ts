@@ -28,4 +28,5 @@ export const WITHOUT_SEED: Readonly<Record<string, string>> = {
   "factory-bot": READS_BUILDS,
   fabrication: READS_BUILDS,
   axum: NO_RUST_PROGRAMS,
+  reqwest: NO_RUST_PROGRAMS,
 };

@@ -40,6 +40,7 @@ Without a bound project, a node is read with what its own function writes, and e
 | `base.join("x")` on a string starting with a scheme, `Url::parse(u)` | A URL join by the URL rules, as an `Ok` |
 | `StatusCode::NOT_FOUND` from `http`, `axum::http`, `hyper`, `reqwest` or `actix_web::http` | Its number, 404 |
 | `StatusCode::from_u16(404)` | An `Ok` of 404, for a number from 100 to 999 |
+| `Method::PUT` from the same crates | Its text, `PUT` |
 | `if c { a } else { b }`, `match x { .. }` | Each arm's value, joined, and only the arm a settled test takes |
 | `#[cfg(a)] let x = 1; #[cfg(not(a))] let x = 2;` | 1 and 2, joined, and the same for a value a block or a function gives. One only a test build runs is left out |
 | `Ok(x)`, `Err(e)`, `Some(x)`, `None` | A value of that variant, with `x` as its field `0` |
