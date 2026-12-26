@@ -688,6 +688,10 @@ class FactCall implements CallOps {
     return names.size === 1 && one !== undefined ? one : null;
   }
 
+  calleeImportedFrom(): string | null {
+    return this.source.importSpecifierOf?.(this.calleeKey) ?? null;
+  }
+
   callsInCallee(): readonly CallOps[] {
     const adapters = this.source.callsInCallee;
     if (adapters !== undefined) {
@@ -708,6 +712,16 @@ class FactCall implements CallOps {
     }
     const func = functionBehind(this.calleeKey, this.source);
     return func === null ? null : factValueOps(func, this.source);
+  }
+
+  returnedCalls(): readonly CallOps[] {
+    if (this.receiver() !== null) {
+      return [];
+    }
+    const each = this.source.writtenAsEach?.(this.key) ?? [];
+    return each.length > 1
+      ? each.flatMap((key) => factCallOps(key, this.source) ?? [])
+      : [];
   }
 
   /** The one call `returnsValue` gives the callee's function, when its positional `callArg` rows are the function's parameters in order. */

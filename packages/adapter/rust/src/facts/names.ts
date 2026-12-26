@@ -429,6 +429,36 @@ export class PathResolver {
     return this.throughGlobs(reader, module, name, SEES_ALL).outside;
   }
 
+  /** The child modules `module`'s globs bring in under `name`, from this crate or another one of the project. */
+  globbedModules(
+    reader: Reader,
+    module: RustModule,
+    name: string,
+    visiting: ReadonlySet<UsePath> = new Set(),
+  ): RustModule[] {
+    const globs = module.uses.filter(
+      (use) =>
+        use.glob &&
+        !visiting.has(use) &&
+        canReach(reader, useReach(module, use)),
+    );
+    return globs.flatMap((glob) => {
+      const through = new Set([...visiting, glob]);
+      return this.resolve(useFrom(reader, glob), module).flatMap((target) => {
+        if (target.kind !== "module" || target.rest.length > 0) {
+          return [];
+        }
+
+        const children = (target.module.children.get(name) ?? []).filter(
+          (child) => canReach(reader, child),
+        );
+        return children.length > 0
+          ? children
+          : this.globbedModules(reader, target.module, name, through);
+      });
+    });
+  }
+
   /**
    * The declarations `module`'s globs bring in under `name`, worked out
    * once for each reader. Globs can lead into each other, and a glob met
@@ -1676,6 +1706,13 @@ function emitSegment(
             .flatMap((one) => emitSegment(ctx, reader, one, key))
         : [],
     );
+    const modules =
+      uses.length > 0 || more.length > 0
+        ? []
+        : ctx.paths.globbedModules(reader, target.module, name ?? "");
+    for (const module of modules) {
+      ctx.db.add("imports", [key, viewSeenBy(module, reader.testOnly), "*"]);
+    }
     return through.length > 0 ? through : [{ kind: "member" }];
   }
   const path = outsidePath(target);

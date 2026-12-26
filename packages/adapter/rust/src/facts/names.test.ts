@@ -284,6 +284,9 @@ describe("a module that re-exports another's names with a glob", () => {
     'mod jobs { pub mod sync { pub fn sync() -> &\'static str { "sync" } } }',
     "mod module { pub use crate::jobs::sync; pub use crate::jobs::sync::*; }",
     "mod typed { pub use crate::jobs::sync::*; pub trait sync {} }",
+    "mod opened { pub use crate::jobs::*; }",
+    "mod further { pub use crate::opened::*; pub use crate::further::*; }",
+    'mod beside { pub use crate::jobs::*; pub mod sync { pub fn sync() -> &\'static str { "beside" } } }',
     'mod gated { pub use crate::base::*; #[cfg(unix)] pub fn run() -> &\'static str { "unix" } }',
     'mod tested { pub use crate::base::*; #[cfg(test)] pub fn run() -> &\'static str { "test" } }',
   )}`;
@@ -319,6 +322,13 @@ describe("a module that re-exports another's names with a glob", () => {
       ["base", "unix"],
     ],
     ["the glob's when the module's own is a test's", "tested::run", ["base"]],
+    ["a function in a module the glob reads", "opened::sync::sync", ["sync"]],
+    ["the same through a glob of the glob", "further::sync::sync", ["sync"]],
+    [
+      "a function in the module's own child over the glob's",
+      "beside::sync::sync",
+      ["beside"],
+    ],
   ])("reads %s", async (_which, path, expected) => {
     expect(await runsAt(path)).toEqual(expected);
   });
