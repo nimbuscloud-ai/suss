@@ -17,8 +17,8 @@ import {
   Evaluator,
   force,
   literalOf,
+  settledLiteralOf,
   text,
-  writtenLiteralOf,
 } from "@suss/values";
 
 import { children, enclosingDefinition, field, METHOD_TYPES } from "../ast.js";
@@ -431,7 +431,7 @@ export function parameterDefaults(
   for (const parameter of declaredParameters(fn)) {
     const written = parameter.default;
     if (written !== null) {
-      const literal = writtenLiteralOf(evaluatedValue(written, db));
+      const literal = settledLiteralOf(evaluatedValue(written, db));
       found.set(parameter.name, writtenValueRef(literal, written.text));
     }
   }

@@ -2260,4 +2260,33 @@ describe("what a parameter takes when a caller passes nothing", () => {
       at: { type: "unresolved", sourceText: "Time.now" },
     });
   });
+
+  it("quotes a default that only falls back to a literal, written there or in a method", async () => {
+    const { parsed, db } = await projectValues({
+      "portal.rb": [
+        "class Portal",
+        "  def title(locale = default_locale, format = usual_format, theme = ENV['THEME'] || 'light')",
+        "  end",
+        "",
+        "  def default_locale",
+        "    config_value('locale').presence || 'en'",
+        "  end",
+        "",
+        "  def usual_format",
+        "    'html'",
+        "  end",
+        "end",
+      ].join("\n"),
+    });
+    const root = (parsed[0] as EvaluatedFile).root;
+    const title = [...methodDefinitionsIn("portal.rb", root).values()].find(
+      (one) => field(one, "name")?.text === "title",
+    ) as RbNode;
+
+    expect(Object.fromEntries(parameterDefaults(title, db))).toEqual({
+      locale: { type: "unresolved", sourceText: "default_locale" },
+      format: { type: "literal", value: "html" },
+      theme: { type: "unresolved", sourceText: "ENV['THEME'] || 'light'" },
+    });
+  });
 });
