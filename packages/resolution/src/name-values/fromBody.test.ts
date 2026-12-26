@@ -140,6 +140,14 @@ const functionIn = (
   writes: options.writes ?? [],
 });
 
+const giveBack = (from: MadeBody): Step => ({
+  kind: "return",
+  ...step(),
+  values: [text("done")],
+  results: [],
+  from,
+});
+
 /** The writes to `x` behind the read with the key `r`, in the order of their keys. */
 function writesAt(
   steps: (x: Variable, body: MadeBody) => Step[],
@@ -510,17 +518,19 @@ describe("a function in a body", () => {
   });
 
   it("runs once its scope is done when nothing there mentions its name", () => {
-    expect(
-      writesAt((x, body) => [
-        write(
-          body.declare("f"),
-          "f",
-          functionIn(body, { reads: [x] }, () => [run(read(x))]),
-        ),
-        write(x, "a"),
-        write(x, "b"),
-      ]),
-    ).toEqual(["b"]);
+    const steps = (x: Variable, body: MadeBody): Step[] => [
+      write(
+        body.declare("f"),
+        "f",
+        functionIn(body, { reads: [x] }, () => [run(read(x))]),
+      ),
+      write(x, "a"),
+      write(x, "b"),
+    ];
+    expect(writesAt(steps)).toEqual(["b"]);
+    expect(writesAt((x, body) => [...steps(x, body), giveBack(body)])).toEqual([
+      "b",
+    ]);
   });
 
   it("exists before a call of another function that mentions it", () => {
@@ -618,13 +628,7 @@ describe("a function in a body", () => {
           call(
             functionIn(body, { ...options, writes: [x] }, (inner) => [
               write(x, "b"),
-              {
-                kind: "return",
-                ...step(),
-                values: [text("done")],
-                results: [],
-                from: inner,
-              },
+              giveBack(inner),
             ]),
           ),
         ),

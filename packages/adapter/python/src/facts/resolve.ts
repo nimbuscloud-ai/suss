@@ -23,6 +23,7 @@ import {
   heldUsesOf,
   readUses,
   resolutionProgram,
+  settlingFacts,
   writtenValueOf as sharedWrittenValueOf,
   writtenValuesOf as sharedWrittenValuesOf,
   writtenValueUnder as sharedWrittenValueUnder,
@@ -35,6 +36,9 @@ import type { Database } from "@suss/datalog";
 import type { SourceLeaf, SourceQuestion } from "@suss/resolution";
 
 export { resolvedFunctions, settledFunction } from "@suss/resolution";
+
+/** The facts one of which a value needs before the rules can settle it. */
+export const PYTHON_SETTLING_FACTS = settlingFacts();
 
 /** Asks the rules to resolve these keys, and derives what follows. */
 export function resolveCalls(db: Database, callKeys: readonly string[]): void {

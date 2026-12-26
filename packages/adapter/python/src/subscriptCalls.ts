@@ -20,6 +20,7 @@ import {
 import { field } from "./ast.js";
 import { SUBSCRIPT_METHOD } from "./facts/languageWords.js";
 import {
+  PYTHON_SETTLING_FACTS,
   resolveCalls,
   settleWrittenValues,
   writtenValuesOf,
@@ -82,7 +83,7 @@ function objectRead(subscript: PyNode, facts: Database): string | null {
 /** Whether a fact says what this is: a value it's given, a type, or the module it's imported from. */
 function hasKnownSource(key: string, facts: Database): boolean {
   return (
-    couldBeSettled(facts, key) ||
+    couldBeSettled(facts, key, PYTHON_SETTLING_FACTS) ||
     facts.lookup("instanceOf", 0, key).length > 0 ||
     facts.lookup("imports", 0, key).length > 0
   );
