@@ -11,7 +11,7 @@ import { factCallOps, nodesUnder } from "@suss/recognize/ops";
 
 import { bindRustProject, factSourceOf } from "../factSource.js";
 import { fileStart, nodeKey } from "../facts/keys.js";
-import { rustModuleOps, rustReadSites } from "../pack.js";
+import { rustModuleOps, rustPackRows, rustReadSites } from "../pack.js";
 import { CARGO_TOML, rustFixture } from "./rustProject.js";
 
 import type { CallOps, ModuleOps } from "@suss/extractor";
@@ -19,7 +19,7 @@ import type { PackWords } from "@suss/resolution";
 import type { RustFactSource } from "../factSource.js";
 import type { RustFactOptions } from "../facts/modules.js";
 import type { MacroDeclaration } from "../macros/forms.js";
-import type { RustPackFile } from "../pack.js";
+import type { RustPack, RustPackFile } from "../pack.js";
 import type { RustNode } from "../parser.js";
 import type { RustFixture } from "./rustProject.js";
 
@@ -66,6 +66,7 @@ export async function packProject(
   files: Record<string, string>,
   options: RustFactOptions = {},
   words: PackWords = {},
+  packs: readonly RustPack[] = [],
 ): Promise<PackProject> {
   const fixture = await rustFixture(
     { "Cargo.toml": MANIFEST, ...files },
@@ -77,6 +78,7 @@ export async function packProject(
     files: fixture.read.files,
     facts: fixture.facts,
     words,
+    rows: rustPackRows(packs),
   });
   const source = factSourceOf(fixture.db);
   const parsed = (relative: string) =>

@@ -53,6 +53,12 @@ export type DerivedKind =
   | "construct"
   /** A constructor's argument at a position. */
   | "argument"
+  /**
+   * A call the source doesn't write, of the function at `node` on what
+   * `reads` gives: the `into_response` a library runs on what a handler
+   * returns, or the closure `map_err` runs on an error.
+   */
+  | "applied"
   /** An expression nothing can read. */
   | "unknown";
 

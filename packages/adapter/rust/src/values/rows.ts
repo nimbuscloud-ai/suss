@@ -28,6 +28,7 @@ import {
   operand,
   piecesOf,
   readableFallback,
+  readingMethods,
   record,
   takesLeftWhenFalse,
   text,
@@ -40,7 +41,7 @@ import { VARIANT_IS } from "./patterns.js";
 import { rustTruthiness, unsettled } from "./truthiness.js";
 import { fieldNames, INSIDE_FIELD, VARIANT_FIELD } from "./variants.js";
 
-import type { CallInput, CallOutput, Row, Value } from "@suss/values";
+import type { CallInput, CallOutput, Origin, Row, Value } from "@suss/values";
 
 function numberOf(value: Value): number | null {
   const found = constantOf(value);
@@ -389,21 +390,25 @@ const CALLEES: readonly Row[] = [
 
 export const rustRows: readonly Row[] = [...OPERATORS, ...METHODS, ...CALLEES];
 
-const READING_METHODS: ReadonlySet<string> = new Set(
-  METHODS.flatMap((row) => (row.kind === "method" ? [row.method] : [])),
-);
-
-/** Whether a method of this name is one the rows read, which only reads its receiver and arguments. */
-export function isReadingMethod(name: string): boolean {
-  return READING_METHODS.has(name);
+/** The calls some rows read, which leave their receiver and their arguments as they were. */
+export interface ReadingCalls {
+  readonly methods: ReadonlySet<string>;
+  /** Each callee's full path, `http::StatusCode::from_u16`. */
+  readonly callees: ReadonlySet<string>;
 }
 
-/** Whether a callee from this path is one the rows read. */
-export function isReadingCallee(module: string, name: string): boolean {
-  return CALLEES.some(
-    (row) =>
-      row.kind === "callee" &&
-      row.origin.module === module &&
-      row.origin.name === name,
-  );
+export function readingCallsOf(rows: readonly Row[]): ReadingCalls {
+  return {
+    methods: readingMethods(rows),
+    callees: new Set(
+      rows.flatMap((row) =>
+        row.kind === "callee" ? [pathOfOrigin(row.origin)] : [],
+      ),
+    ),
+  };
+}
+
+/** The full path of what a name comes from. */
+export function pathOfOrigin({ module, name }: Origin): string {
+  return `${module}::${name}`;
 }

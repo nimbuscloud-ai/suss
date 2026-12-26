@@ -40,6 +40,7 @@ export {
   rustDeclaredUnits,
   rustErrorReturnAt,
   rustModuleOps,
+  rustPackRows,
   rustPackWords,
   rustReadSites,
   rustRequestsAt,
@@ -66,6 +67,8 @@ export {
   discoverRustProject,
   isTestTarget,
 } from "./project.js";
+export { rustResponseBranches } from "./responses/branches.js";
+export { ResponsesSent } from "./responses/sent.js";
 export { serdeShapes, shapeOfType } from "./serde.js";
 export {
   calledDefinition,
@@ -157,3 +160,10 @@ export type {
   UnreadManifest,
 } from "./project.js";
 export type { FindType, SerdeShapes } from "./serde.js";
+export type {
+  LibraryPaths,
+  ResponseBuilder,
+  ResponseMaker,
+  RustResponseWords,
+  SentBody,
+} from "./values/responses.js";

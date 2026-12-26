@@ -27,9 +27,10 @@ import { fileTreeOf, nodeKey, peeledValue, valueKeyOf } from "../facts/keys.js";
 import { inTestOnlyItem } from "../facts/values.js";
 import { rustLowering, WITHOUT_FACTS } from "./lowering.js";
 import { nodeSpanning } from "./macros.js";
+import { derived } from "./nodes.js";
 
 import type { Database } from "@suss/datalog";
-import type { Origin, Value } from "@suss/values";
+import type { Origin, Row, Value } from "@suss/values";
 import type { RustParsedFile } from "../facts/names.js";
 import type { RustNode, RustTree } from "../parser.js";
 import type { EvaluationContext } from "./lowering.js";
@@ -37,18 +38,24 @@ import type { RustValueNode } from "./nodes.js";
 
 export interface RustEvaluatedProject {
   readonly files: readonly RustParsedFile[];
+  /** What the libraries' calls the run's packs describe give, beside the standard library's. */
+  readonly rows?: readonly Row[];
 }
 
 interface BoundProject {
   readonly context: EvaluationContext;
+  readonly rows: readonly Row[];
 }
 
 const projects = new WeakMap<Database, BoundProject>();
 const evaluators = new WeakMap<Database, Evaluator<RustValueNode>>();
 const withoutFacts = new WeakMap<object, Evaluator<RustValueNode>>();
 
-function evaluatorOver(context: EvaluationContext): Evaluator<RustValueNode> {
-  return new Evaluator(rustLowering(context));
+function evaluatorOver({
+  context,
+  rows,
+}: BoundProject): Evaluator<RustValueNode> {
+  return new Evaluator(rustLowering(context, rows));
 }
 
 /** Registers the parsed project, so reads through `db` can follow the facts back to nodes. */
@@ -56,16 +63,19 @@ export function bindRustEvaluator(
   db: Database,
   project: RustEvaluatedProject,
 ): void {
-  const bound = { context: contextOver(db, project) };
+  const bound = {
+    context: contextOver(db, project),
+    rows: project.rows ?? [],
+  };
   projects.set(db, bound);
-  evaluators.set(db, evaluatorOver(bound.context));
+  evaluators.set(db, evaluatorOver(bound));
 }
 
 /** Starts the evaluator over `db` again with nothing remembered. */
 export function forgetEvaluations(db: Database): void {
   const bound = projects.get(db);
   if (bound !== undefined) {
-    evaluators.set(db, evaluatorOver(bound.context));
+    evaluators.set(db, evaluatorOver(bound));
   }
 }
 
@@ -80,7 +90,7 @@ function evaluatorFor(
   const tree = fileTreeOf(node);
   let forTree = withoutFacts.get(tree);
   if (forTree === undefined) {
-    forTree = evaluatorOver(WITHOUT_FACTS);
+    forTree = evaluatorOver({ context: WITHOUT_FACTS, rows: [] });
     withoutFacts.set(tree, forTree);
   }
   return forTree;
@@ -96,6 +106,25 @@ export function evaluatedValue(
   return force(evaluator.evaluate(node, site === undefined ? {} : { site }));
 }
 
+/**
+ * What `fn` gives when a library calls it with `argument`, which no call
+ * in the source writes: the `into_response` axum runs on what a handler
+ * returns, or the closure `map_err` runs on an error. `fn` can be a
+ * closure, a function, or a tuple struct or variant used as a function.
+ */
+export function valueOfApplying(
+  fn: RustNode,
+  argument: Value,
+  db: Database,
+): Value {
+  const passed = derived("unknown", fn);
+  return force(
+    evaluatorFor(fn, db).evaluate(derived("applied", fn, { reads: passed }), {
+      given: new Map([[passed, argument]]),
+    }),
+  );
+}
+
 /** The one string `node` evaluates to, or null when it doesn't settle on one. */
 export function stringValueOf(node: RustNode, db?: Database): string | null {
   return literalOf(evaluatedValue(node, db));
@@ -108,6 +137,15 @@ export function writtenNodeOf(
 ): RustValueNode | null {
   const bound = db === undefined ? undefined : projects.get(db);
   return bound?.context.writtenTo(node) ?? null;
+}
+
+/** The project function or closure a value is, or the tuple struct or variant whose name is used as one. */
+export function functionValueOf(
+  node: RustNode,
+  db: Database | undefined,
+): RustNode | null {
+  const bound = db === undefined ? undefined : projects.get(db);
+  return bound?.context.functionOf(node) ?? null;
 }
 
 /** The project function a call runs, or the tuple struct or variant it constructs, as the facts settle it. */
@@ -210,20 +248,19 @@ function contextOver(
     return answer === null ? null : nodeAt(answer);
   };
 
-  const settledCall = (call: RustNode): RustNode | null => {
-    const callee = call.childForFieldName("function");
-    const file = fileOf(call);
-    if (callee === null || file === null) {
+  const functionOf = (value: RustNode): RustNode | null => {
+    const file = fileOf(value);
+    if (file === null) {
       return null;
     }
-    const key = valueKeyOf(file, callee);
+    const key = valueKeyOf(file, value);
     askResolution(db, [key], "wanted");
     const settled = settledFunction(db, key);
     const fn = settled === null ? null : nodeAt(settled);
     if (fn !== null) {
       return fn;
     }
-    const written = writtenTo(peeledValue(callee));
+    const written = writtenTo(peeledValue(value));
     return isConstructor(written) ? written : null;
   };
 
@@ -234,7 +271,8 @@ function contextOver(
     if (known !== undefined) {
       return known;
     }
-    const fn = settledCall(call);
+    const callee = call.childForFieldName("function");
+    const fn = callee === null ? null : functionOf(callee);
     called.set(call.id, fn);
     return fn;
   };
@@ -259,5 +297,5 @@ function contextOver(
     return { module, name };
   };
 
-  return { originOf, writtenTo, calledFunction };
+  return { originOf, writtenTo, functionOf, calledFunction };
 }
