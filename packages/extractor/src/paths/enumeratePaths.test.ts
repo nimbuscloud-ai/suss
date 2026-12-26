@@ -1400,6 +1400,37 @@ describe("enumerateStructuredPaths, callbacks a statement runs", () => {
     ]);
   });
 
+  describe("a function that the statement only stores", () => {
+    const [inA, notInA] = [opq(), opq()];
+    const statements: S[] = [
+      { ...opq(), stored: [[mkIf(cond("a"), [inA], [notInA])]] },
+    ];
+
+    it("says nothing about the function around it", () => {
+      const result = enumerateStructuredPaths({
+        statements,
+        terminalsByStmt: new Map([[inA, ["T0"]]]),
+      });
+      expect(result.fallthrough).toEqual([[]]);
+      expect(pathSigs(result.byTerminal.get("T0"))).toEqual([
+        "positive:explicit:a",
+      ]);
+    });
+
+    it("splits the paths when one of its arms passes a mark", () => {
+      const result = enumerateStructuredPaths({
+        statements,
+        terminalsByStmt: new Map(),
+        marksByStmt: new Map([[inA, ["M"]]]),
+      });
+      expect(result.fallthrough.map((path) => sig(path))).toEqual([
+        "positive:explicit:a",
+        "negative:explicit:a",
+      ]);
+      expect(result.fallthroughMarks).toEqual([["M"], []]);
+    });
+  });
+
   it("doesn't split the statement's own terminal on a function it gives back", () => {
     const [outer, first, second, last] = [ret(), ret(), ret(), ret()];
     const later = [

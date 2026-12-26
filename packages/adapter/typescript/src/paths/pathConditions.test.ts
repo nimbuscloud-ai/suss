@@ -1396,6 +1396,47 @@ describe("computePathConditions, branches written inside a callback", () => {
     expect(pathSigs(result.byTerminal.get(arrow))).toEqual(["<unconditional>"]);
   });
 
+  it("doesn't take the tests of a function that is only stored for the unit's", () => {
+    const fn = getFunction(`
+      export function mixin(Posts: any) {
+        Posts.create = async function (data: any) {
+          if (!data.uid) {
+            throw new Error("no user");
+          }
+          return save(data);
+        };
+        function save(data: any) {}
+      }
+    `);
+    const { fallthrough } = computePathConditions(fn, []);
+    expect(fallthrough.map(sig)).toEqual(["<unconditional>"]);
+  });
+
+  it("goes on through a stored function that calls next", () => {
+    const fn = getFunction(`
+      export function auth(req: any, res: any, next: any) {
+        const done = (err: any) => {
+          if (!err) {
+            next();
+          }
+        };
+        check(req, done);
+      }
+    `);
+    const next = fn
+      .getDescendantsOfKind(SyntaxKind.CallExpression)
+      .filter((call) => call.getExpression().getText() === "next");
+    const result = computePathConditions(
+      fn,
+      [],
+      undefined,
+      undefined,
+      undefined,
+      next,
+    );
+    expect(result.fallthroughMarks.map((marks) => marks.length)).toContain(1);
+  });
+
   it("a callback a pack claimed as a sub-unit contributes nothing to the parent", () => {
     const fn = getFunction(`
       export function register(app: any) {

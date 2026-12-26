@@ -930,6 +930,26 @@ describe("statementsOfPaths, functions passed to a call", () => {
     expect(resultsOf(body)).toEqual({ later: ["always", "a", "not a"] });
   });
 
+  it("tells a function that is only stored from one that a call gets", () => {
+    const testing = () => fn((self) => [when("a", [back(self)]), end(self)]);
+    const kept = { ...keep(testing()), isWritten: true };
+    const body = bodyOf((self) => [
+      kept,
+      run(call("later", testing())),
+      end(self),
+    ]);
+    const { statements } = statementsOfPaths(body, [], QUESTIONS);
+    expect(
+      statements.map(({ callbacks = [], stored = [] }) => ({
+        callbacks: callbacks.length,
+        stored: stored.length,
+      })),
+    ).toEqual([
+      { callbacks: 0, stored: 1 },
+      { callbacks: 1, stored: 0 },
+    ]);
+  });
+
   it("keeps the branches of a function that is given back out of the return", () => {
     const body = bodyOf((method) => [
       back(
