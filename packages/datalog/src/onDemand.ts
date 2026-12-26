@@ -102,6 +102,38 @@ export interface OnDemandRules {
   demands: Demand[];
 }
 
+const LOOKUP_PREFIX = "lookedUp:";
+
+/** The relation for the values a rule looks for in these columns of `relation`. See `notingLookups`. */
+export const lookupOn = (
+  relation: string,
+  columns: readonly boolean[],
+): string => `${LOOKUP_PREFIX}${relation}:${adornmentKey(columns)}`;
+
+/** Whether `lookupOn` made this relation's name. */
+export const isLookup = (relation: string): boolean =>
+  relation.startsWith(LOOKUP_PREFIX);
+
+/** A rewritten program with these rules added, whose rows go with a question's. */
+export function withRules(
+  program: OnDemandRules,
+  added: readonly Rule[],
+): OnDemandRules {
+  const rules = [...program.rules, ...added];
+  demandRewrites.add(rules);
+  const late = lateReads.get(program.rules);
+  if (late !== undefined) {
+    lateReads.set(rules, late);
+  }
+
+  const heads = added.map(({ head }) => head.relation);
+  return {
+    ...program,
+    rules,
+    demandDriven: [...new Set([...program.demandDriven, ...heads])],
+  };
+}
+
 interface LateReads {
   statedLate: ReadonlySet<string>;
   lookedFor: ReadonlyMap<string, LookedFor>;

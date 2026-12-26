@@ -10,6 +10,7 @@
  * on the demand's columns finds them. DESIGN.md has an example.
  */
 
+import { isLookup } from "./onDemand.js";
 import { bucketIn, combinedBucketIn } from "./relation.js";
 
 import type { FactKey } from "./factIndex.js";
@@ -96,7 +97,7 @@ export function planLeads(
   const heads = new Set(program.rules.map((one) => one.head.relation));
   const demands = new Set(program.demands.map((one) => one.demand));
   const filledIn = new Set(
-    program.demandDriven.filter((one) => !demands.has(one)),
+    program.demandDriven.filter((one) => !demands.has(one) && !isLookup(one)),
   );
   const unasked = derivedUnasked(program.rules, asking);
   // A negated literal matches because its row isn't there to start from.

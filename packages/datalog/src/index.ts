@@ -63,7 +63,13 @@ export {
   type LeadPlan,
   planLeads,
 } from "./leads.js";
-export { type Demand, deriveOnDemand, type OnDemandRules } from "./onDemand.js";
+export { notingLookups } from "./lookups.js";
+export {
+  type Demand,
+  deriveOnDemand,
+  isLookup,
+  type OnDemandRules,
+} from "./onDemand.js";
 export {
   type AbandonedQuestion,
   chargeAbandoned,

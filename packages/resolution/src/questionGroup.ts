@@ -17,6 +17,7 @@ import {
   type Lead,
   LeadNotes,
   type LeadPlan,
+  notingLookups,
   type OnDemandRules,
   planLeads,
   type RowBudget,
@@ -66,6 +67,8 @@ export interface Question {
 }
 
 export class QuestionGroup {
+  /** The program, which also writes down what it looked for when a ledger wants to know. */
+  private readonly running: OnDemandRules;
   private readonly notes: LeadNotes;
   private readonly cleared: ReadonlySet<string>;
   /** The relations among `cleared` that exist by now. */
@@ -79,7 +82,11 @@ export class QuestionGroup {
     readonly program: OnDemandRules,
     readonly ledger: DependencyLedger | undefined,
   ) {
-    const { leads, cleared } = planOf(program);
+    this.running =
+      ledger === undefined
+        ? program
+        : notingLookups(program, new Set(ASKING_RELATIONS));
+    const { leads, cleared } = planOf(this.running);
     this.cleared = cleared;
     this.notes = new LeadNotes(leads);
     db.leadNotes = this.notes;
@@ -105,7 +112,7 @@ export class QuestionGroup {
   /** Derive what the questions in the database lead to. */
   derive(budget?: RowBudget): void {
     this.derivedSinceCount = true;
-    evaluate(this.db, this.program.rules, undefined, budget);
+    evaluate(this.db, this.running.rules, undefined, budget);
   }
 
   /** How many rows go when the group closes. */
@@ -150,7 +157,7 @@ export class QuestionGroup {
 
   close(): void {
     this.ledger?.settleGroup();
-    clearRelations(this.db, this.program.rules, [...this.cleared]);
+    clearRelations(this.db, this.running.rules, [...this.cleared]);
     this.notes.forget();
     this.db.leadNotes = null;
   }
