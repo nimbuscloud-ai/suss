@@ -3380,6 +3380,10 @@ notes from the question's own row. The demand relations also contain
 what earlier questions waited for, and reading those files again would
 make an answer depend on what was asked before it.
 
+A note costs time on every row a rule derives, so a group makes them
+only when somebody follows them: the ledger in the next section, or a
+caller that called `keepNotes` before its first question.
+
 ## What a piece of work depended on
 
 A cache that keeps one file's results after another file changes has

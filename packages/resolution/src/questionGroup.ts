@@ -7,7 +7,8 @@
  *
  * A question may find what it needs already derived. What it depends on
  * is therefore found by following the notes from its own row, and the
- * group keeps those notes along with the rows.
+ * group keeps those notes along with the rows. It only makes them for a
+ * ledger, or for a caller that asked with `keepNotes`.
  */
 
 import {
@@ -66,10 +67,21 @@ export interface Question {
   readonly row: Tuple;
 }
 
+const withNotes = new WeakSet<Database>();
+
+/**
+ * Have every group of this database make notes, for a caller that
+ * follows them without a ledger. Say so before the first question.
+ */
+export function keepNotes(db: Database): void {
+  withNotes.add(db);
+}
+
 export class QuestionGroup {
   /** The program, which also writes down what it looked for when a ledger wants to know. */
   private readonly running: OnDemandRules;
-  private readonly notes: LeadNotes;
+  /** Null when nobody follows them. */
+  private readonly notes: LeadNotes | null;
   private readonly cleared: ReadonlySet<string>;
   /** The relations among `cleared` that exist by now. */
   private readonly counted: Relation[] = [];
@@ -91,7 +103,8 @@ export class QuestionGroup {
           });
     const { leads, cleared } = planOf(this.running);
     this.cleared = cleared;
-    this.notes = new LeadNotes(leads);
+    this.notes =
+      ledger !== undefined || withNotes.has(db) ? new LeadNotes(leads) : null;
     db.leadNotes = this.notes;
   }
 
@@ -109,7 +122,9 @@ export class QuestionGroup {
       this.db.add(asking, row);
     }
     this.derive(budget);
-    this.ledger?.asked(this, asking, questions, this.leadsOf(asking, rows));
+    if (this.ledger !== undefined) {
+      this.ledger.asked(this, asking, questions, this.leadsOf(asking, rows));
+    }
   }
 
   /** Derive what the questions in the database lead to. */
@@ -141,7 +156,18 @@ export class QuestionGroup {
   /** The note on each question's own row, which leads to every row it needed. */
   leadsOf(asking: string, questions: readonly Tuple[]): Lead[] {
     const relation = this.db.ensureRelation(asking);
-    return questions.map((question) => this.notes.leadOf(relation, question));
+    const notes = this.notesToFollow();
+    return questions.map((question) => notes.leadOf(relation, question));
+  }
+
+  private notesToFollow(): LeadNotes {
+    if (this.notes === null) {
+      throw new Error(
+        "This group made no notes. Call keepNotes before the first question.",
+      );
+    }
+
+    return this.notes;
   }
 
   /** Visit every row these questions led to, each once. Returns false when there are more than `most`. */
@@ -150,18 +176,18 @@ export class QuestionGroup {
     visit: (lead: Lead) => void,
     most?: number,
   ): boolean {
-    return this.notes.walk(leads, visit, most);
+    return this.notesToFollow().walk(leads, visit, most);
   }
 
   /** A row the walk visits, and the rows filled in for it when it is a demand. */
   rowsBehind(lead: Lead): readonly Tuple[] {
-    return this.notes.rowsBehind(this.db, lead);
+    return this.notesToFollow().rowsBehind(this.db, lead);
   }
 
   close(): void {
     this.ledger?.settleGroup();
     clearRelations(this.db, this.running.rules, [...this.cleared]);
-    this.notes.forget();
+    this.notes?.forget();
     this.db.leadNotes = null;
   }
 }
