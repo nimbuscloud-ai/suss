@@ -411,6 +411,7 @@ export type { LanguageAdapter } from "./languageAdapter.js";
 export type {
   CaughtThrow,
   KeepsArms,
+  PathEnd,
   StructuredPathConditionsInput,
   StructuredPathConditionsResult,
   TerminalPlacement,

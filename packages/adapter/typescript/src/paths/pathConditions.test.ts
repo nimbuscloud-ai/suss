@@ -761,7 +761,7 @@ describe("computePathConditions, jumps out of more than one statement", () => {
     ]);
   });
 
-  it("doesn't get past a loop without a test that only a return ends", () => {
+  it("stays in a loop without a test that only a return ends", () => {
     const fn = getFunction(`
       export function handler(next: () => string) {
         for (;;) {
@@ -771,9 +771,11 @@ describe("computePathConditions, jumps out of more than one statement", () => {
         }
       }
     `);
-    expect(computePathConditions(fn, returnTerminals(fn)).fallthrough).toEqual(
-      [],
-    );
+    const result = computePathConditions(fn, returnTerminals(fn));
+    expect(pathSigs(result.fallthrough)).toEqual([
+      "negative:earlyReturn:loop exited via return: for (;;)",
+    ]);
+    expect(result.fallthroughEnds).toEqual(["loopWithExits"]);
   });
 
   it.each(["for (;;)", "while (true)", "do"])(

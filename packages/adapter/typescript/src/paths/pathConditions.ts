@@ -19,6 +19,7 @@ import {
   enumerateStructuredPaths,
   type KeepsArms,
   PathBudgetExceeded,
+  type PathEnd,
   placeTerminals,
   type StructuredPathConditionsInput,
   type StructuredPathConditionsResult,
@@ -60,6 +61,8 @@ export interface PathConditionsResult {
    * the synthetic `functionFallthrough` terminal's branches.
    */
   fallthrough: TerminalPaths;
+  /** How each path in `fallthrough` ends, at the same index. */
+  fallthroughEnds: PathEnd[];
   /** The marks each path in `fallthrough` passed, in order, at the same index. */
   fallthroughMarks: Node[][];
   /** The throws a handler caught on each path, at the same place as the path. */
@@ -97,6 +100,7 @@ export function computePathConditions(
       byTerminal: new Map(),
       marks: new Map(),
       fallthrough: [],
+      fallthroughEnds: [],
       fallthroughMarks: [],
       placement: new Map(),
       conditionalMarks: NO_MARKS,
@@ -232,6 +236,7 @@ function withTestsInside(
     byTerminal,
     marks: result.marks,
     fallthrough: result.fallthrough,
+    fallthroughEnds: result.fallthroughEnds,
     fallthroughMarks: result.fallthroughMarks,
     caughtThrows: result.caughtThrows,
     fallthroughCaughtThrows: result.fallthroughCaughtThrows,
@@ -271,6 +276,7 @@ function degradedResult(
     byTerminal,
     marks: new Map(),
     fallthrough: [[unmodeledFlowCondition(reason)]],
+    fallthroughEnds: ["endOfBody"],
     fallthroughMarks: [[]],
     placement,
     conditionalMarks: NO_MARKS,

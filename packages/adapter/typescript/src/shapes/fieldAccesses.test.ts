@@ -856,4 +856,31 @@ describe("expectedInput on client transitions", () => {
       ]);
     },
   );
+
+  it("doesn't put the reads of a loop under the status that a `break` tests", async () => {
+    const project = createProject();
+    project.createSourceFile(
+      "consumer.ts",
+      `
+      declare function use(...values: unknown[]): void;
+      export async function list() {
+        while (true) {
+          const res = await fetch("/items");
+          if (res.status === 404) { break; }
+          const data = await res.json();
+          use(data.items);
+        }
+      }
+    `,
+    );
+    const adapter = createTypeScriptAdapter({ project, frameworks: [webPack] });
+    const [summary] = await adapter.extractAll();
+    expect(summary?.transitions).toMatchObject([
+      {
+        conditions: [],
+        isDefault: true,
+        expectedInput: record({ json: record({ items: unknown }) }),
+      },
+    ]);
+  });
 });

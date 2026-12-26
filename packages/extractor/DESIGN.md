@@ -207,6 +207,18 @@ Each effect comes with its site: the line the statement holding the call starts 
 
 When suss cannot tell whether an effect runs before a terminal, the effect stays on the branch, because leaving out an effect that can run is as false as listing one that cannot. A call into an unread function that may throw is the usual case: everything written in the `try` before that call stays on the `catch` branch. A Ruby block lowers to a loop, so a call later in a `transaction do` block also stays on a terminal earlier in it, though the block runs once. A callback is not a loop to the path engine, so a TypeScript `forEach` whose callback throws loses the calls after the throw on earlier elements.
 
+A loop like `while (true)` never gets to the code after it, but a worker does all its work in one:
+
+```ts
+while (true) {
+  const message = await receive();
+  if (message.bad) throw new Error("bad");
+  await save(message);
+}
+```
+
+The path engine gives this function a second path beside the throw, which stays in the loop. It ends with the paths that run off the end of the body, and it skips the lines after the loop. A `break` gets a path past the loop instead. Its test says nothing about the rounds before the last one, so that path doesn't have the test as a condition. A request handler doesn't send anything while it stays in a loop, so there the second path is left out when a return or a throw can end the loop. The path of that return has the loop's effects too.
+
 Where the loops and the tries are comes from the path engine. Each lowering gives a loop and a try the lines it is written on, and `placeTerminals` reads them off the lowered tree the engine already walks, for every terminal it was given. The Python and Ruby adapters ask it about the statements their calls are in, which is how a call in a cleanup body gets its try. The engine does not enumerate a cleanup body, so `enumerateCallStatements` places those statements without asking for their paths, so a call in `finally` does not make the engine give up on the rest of the body.
 
 The guard test and the line test are each needed, and ordinary code gets each one wrong on its own.
