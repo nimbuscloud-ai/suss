@@ -8,7 +8,9 @@
 
 import { Node } from "ts-morph";
 
+import { recordFileDependency } from "../depTracking.js";
 import { memberNameOf } from "../walk/propertyName.js";
+import { classChain } from "./classChain.js";
 import { importedNamesOf } from "./importScan.js";
 import { toFunctionRoot } from "./shared.js";
 
@@ -20,6 +22,7 @@ import type {
   SourceFile,
 } from "ts-morph";
 import type { FunctionRoot } from "../conditions.js";
+import type { ResolutionStore } from "../facts/store.js";
 
 /** A class member with one of the decorators asked about. */
 export interface DecoratedCallable {
@@ -91,6 +94,81 @@ export function decoratedCallablesOf(
         decorator,
       });
       break;
+    }
+  }
+  return callables;
+}
+
+export interface InheritedDecoratedCallable extends DecoratedCallable {
+  /** The framework's own name for the decorator, before any import alias. */
+  canonicalName: string;
+}
+
+/**
+ * The decorated callables `cls` serves, starting with its own members
+ * and then each project base class it extends. A nearer class's member
+ * under a name shadows any base member of that name.
+ */
+export function inheritedDecoratedCallablesOf(
+  cls: ClassDeclaration,
+  acceptedModules: readonly string[],
+  canonicalNames: readonly string[],
+  resolution: ResolutionStore | undefined,
+  localsByFile: Map<SourceFile, Map<string, string>> = new Map(),
+): InheritedDecoratedCallable[] {
+  const chain = resolution === undefined ? [cls] : classChain(cls, resolution);
+  const clsFile = cls.getSourceFile();
+  const seenNames = new Set<string>();
+  const callables: InheritedDecoratedCallable[] = [];
+
+  for (const owner of chain) {
+    const ownerFile = owner.getSourceFile();
+    if (ownerFile !== clsFile) {
+      recordFileDependency(ownerFile.getFilePath());
+    }
+    let locals = localsByFile.get(ownerFile);
+    if (locals === undefined) {
+      locals = importedDecoratorLocals(
+        ownerFile,
+        acceptedModules,
+        canonicalNames,
+      );
+      localsByFile.set(ownerFile, locals);
+    }
+
+    for (const member of owner.getMembers()) {
+      if (
+        !Node.isMethodDeclaration(member) &&
+        !Node.isPropertyDeclaration(member)
+      ) {
+        continue;
+      }
+      const name = memberNameOf(member);
+      if (seenNames.has(name)) {
+        continue;
+      }
+      seenNames.add(name);
+      if (locals.size === 0) {
+        continue;
+      }
+      const func = callableOf(member);
+      if (func === null) {
+        continue;
+      }
+      for (const [candidate, canonicalName] of locals) {
+        const decorator = member.getDecorator(candidate);
+        if (decorator === undefined) {
+          continue;
+        }
+        callables.push({
+          func,
+          name,
+          standsFor: candidate,
+          canonicalName,
+          decorator,
+        });
+        break;
+      }
     }
   }
   return callables;

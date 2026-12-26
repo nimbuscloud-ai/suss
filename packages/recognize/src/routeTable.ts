@@ -4710,13 +4710,29 @@ function servedBy(
     }));
   }
   const { members } = role.methods;
-  return (definition.asClass?.()?.members("instance") ?? [])
-    .filter((member) => members.includes(member.name))
-    .map((member) => ({
-      method: member.name.toUpperCase(),
-      handler: member.value,
-      owner: definition,
-    }));
+  const cls = definition.asClass?.();
+  if (cls === null || cls === undefined) {
+    return [];
+  }
+  const own = cls
+    .members("instance")
+    .filter((member) => members.includes(member.name));
+  const seen = new Set(own.map((member) => member.name));
+  const inherited: { name: string; value: ValueOps }[] = [];
+  for (const name of members) {
+    if (seen.has(name)) {
+      continue;
+    }
+    const method = cls.method?.(name, "instance") ?? null;
+    if (method !== null) {
+      inherited.push({ name, value: method });
+    }
+  }
+  return [...own, ...inherited].map((member) => ({
+    method: member.name.toUpperCase(),
+    handler: member.value,
+    owner: definition,
+  }));
 }
 
 /** The path an entry serves at, or why it claims none. */

@@ -69,7 +69,7 @@ export interface PrefixDoubt {
 export type DeclaredRoute = (
   | { kind: "served"; method: string; prefixes: readonly ServedPrefix[] }
   | { kind: "unread"; method: string; reason: string }
-) & { through?: string; router?: string };
+) & { through?: string; router?: string; handler?: string };
 
 export interface DeclaredRouteIndex {
   /** By the key of the decorator's call, what it declares for each method it serves, in the order the table gives them. */
@@ -384,9 +384,11 @@ function foldedRoute(
 ): DeclaredRoute {
   const made = outcomes[0]?.made?.site?.();
   const router = outcomes[0]?.on?.site?.();
+  const handler = outcomes[0]?.handler?.site?.();
   const through = {
     ...(made === undefined ? {} : { through: made }),
     ...(router === undefined ? {} : { router }),
+    ...(handler === undefined ? {} : { handler }),
   };
   const said = outcomes.flatMap((outcome) =>
     outcome.kind === "unread" && outcome.reason !== "pathUnread"

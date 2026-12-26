@@ -1,0 +1,2 @@
+class PensController < ItemsController
+end

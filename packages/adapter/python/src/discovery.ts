@@ -29,6 +29,7 @@ import {
   rangedHole,
 } from "@suss/ir-core";
 import { joinedTablePath, methodsReadBy } from "@suss/recognize";
+import { fileOfKey, noteKeyRead } from "@suss/resolution";
 import {
   constantOf,
   literalOf,
@@ -132,6 +133,7 @@ import type {
 } from "@suss/extractor";
 import type { HoleRange } from "@suss/ir-core";
 import type { AnnotationContext } from "./annotations.js";
+import type { BoundPythonFile } from "./boundFiles.js";
 import type { DecoratorClassification } from "./decorators.js";
 import type { ImportedDefinitionLookup } from "./importedDefinitions.js";
 import type { ResponseReading } from "./modelKeys.js";
@@ -183,6 +185,12 @@ export interface DiscoveryOptions {
   wrappers?: PythonWrapperIndex | undefined;
   /** Where a name another file defines is written, so an imported model or alias reads as the class or value behind it. Absent when a caller reads one file on its own. */
   importedDefinition?: ImportedDefinitionLookup | undefined;
+  /** Every file in the run by absolute path, so an inherited class method written in another file keeps its own scope and location. */
+  filesByPath?: ReadonlyMap<string, BoundPythonFile> | undefined;
+  /** Storage lookup for a file other than the one being discovered, when a class inherits a method from there. */
+  storageFor?:
+    | ((file: BoundPythonFile) => StorageLookup | undefined)
+    | undefined;
   /** Each pack's tally, which a hook that throws is charged to. */
   tallies?: ReadonlyMap<string, PackTally> | undefined;
 }
@@ -263,16 +271,27 @@ function routedFunctions(
 ): PyNode[] {
   return decorated.flatMap(({ stmt, decorators }) => {
     const { definition } = stripDecorators(stmt);
-    const routed = decorators.some(
-      (decorator) =>
-        declaredRoutesOf(decorator, definition, options).length > 0,
+    const routes = decorators.flatMap((decorator) =>
+      declaredRoutesOf(decorator, definition, options),
     );
-    if (!routed) {
+    if (routes.length === 0) {
       return [];
     }
-    return definition.type === "class_definition"
-      ? definition.descendantsOfType("function_definition")
-      : [definition];
+    if (definition.type !== "class_definition") {
+      return [definition];
+    }
+    const own = definition.descendantsOfType("function_definition");
+    const ownIds = new Set(own.map((node) => node.id));
+    const inherited = routes.flatMap((route) => {
+      const node =
+        route.handler === undefined
+          ? null
+          : nodeOfResolutionKey(route.handler, options.facts);
+      return node?.type === "function_definition" && !ownIds.has(node.id)
+        ? [node]
+        : [];
+    });
+    return [...own, ...inherited];
   });
 }
 
@@ -560,6 +579,49 @@ function classRouteUnits(
   }
 
   const units: RawCodeStructure[] = [];
+  const emitMethod = (
+    route: DeclaredRoute,
+    { methodName, ...written }: ClassMethod,
+  ): void => {
+    for (const entry of declaredRoutePaths(pattern, pathArgument, route)) {
+      units.push(
+        ...routeUnitOrAbstention(
+          {
+            ...written,
+            pack,
+            name: `${className}.${methodName}`,
+            exportPath: [className, methodName],
+            method: route.method,
+            ...entry,
+            requestBodyFromAnnotatedClass:
+              pattern.annotatedClassIsRequestBody === true,
+            pattern,
+            responseStatusCalls: pattern.responseStatusCalls ?? [],
+            facts: options.facts,
+            injectedCallees: new Set(pattern.injectedParameterCallees ?? []),
+            skipReceiverParam: true,
+            responseShape: absentReading,
+            statusCode: defaultedStatus(
+              absentReading,
+              pattern.defaultStatusCode,
+            ),
+            importedDefinition: options.importedDefinition,
+            wrappers: wrappersAround(
+              pattern,
+              pack,
+              classification,
+              written.definitionNode,
+              written.module,
+              options,
+            ),
+          },
+          options,
+        ),
+      );
+    }
+  };
+
+  const ownMethods = new Set<string>();
   for (const stmt of bodyStatements(bodyNode)) {
     const { definition: maybeMethod } = stripDecorators(stmt);
     if (maybeMethod.type !== "function_definition") {
@@ -573,48 +635,91 @@ function classRouteUnits(
     if (route === undefined || methodName === undefined) {
       continue;
     }
-    for (const entry of declaredRoutePaths(pattern, pathArgument, route)) {
-      units.push(
-        ...routeUnitOrAbstention(
-          {
-            pack,
-            name: `${className}.${methodName}`,
-            exportPath: [className, methodName],
-            method: route.method,
-            ...entry,
-            requestBodyFromAnnotatedClass:
-              pattern.annotatedClassIsRequestBody === true,
-            pattern,
-            responseStatusCalls: pattern.responseStatusCalls ?? [],
-            facts: options.facts,
-            injectedCallees: new Set(pattern.injectedParameterCallees ?? []),
-            definitionNode: maybeMethod,
-            enclosingScope: classScope,
-            module,
-            filePath: options.filePath,
-            skipReceiverParam: true,
-            responseShape: absentReading,
-            statusCode: defaultedStatus(
-              absentReading,
-              pattern.defaultStatusCode,
-            ),
-            storage: options.storage,
-            importedDefinition: options.importedDefinition,
-            wrappers: wrappersAround(
-              pattern,
-              pack,
-              classification,
-              maybeMethod,
-              module,
-              options,
-            ),
-          },
-          options,
-        ),
-      );
+    ownMethods.add(route.method);
+    emitMethod(route, {
+      methodName,
+      definitionNode: maybeMethod,
+      enclosingScope: classScope,
+      module,
+      filePath: options.filePath,
+      storage: options.storage,
+    });
+  }
+
+  for (const route of routes) {
+    if (ownMethods.has(route.method) || route.handler === undefined) {
+      continue;
+    }
+    const inherited = inheritedClassMethod(route.handler, module, options);
+    if (inherited !== null) {
+      emitMethod(route, inherited);
     }
   }
   return units;
+}
+
+/** A method a class serves, with the scope and the file it is written in. */
+interface ClassMethod {
+  readonly methodName: string;
+  readonly definitionNode: PyNode;
+  readonly enclosingScope: Scope;
+  readonly module: ModuleBinding;
+  readonly filePath: string;
+  readonly storage: StorageLookup | undefined;
+}
+
+/** The method a class inherits from a base class, which may be in another file. */
+function inheritedClassMethod(
+  handlerKey: string,
+  currentModule: ModuleBinding,
+  options: DiscoveryOptions,
+): ClassMethod | null {
+  const node = nodeOfResolutionKey(handlerKey, options.facts);
+  if (node?.type !== "function_definition") {
+    return null;
+  }
+  const methodName = field(node, "name")?.text;
+  if (methodName === undefined) {
+    return null;
+  }
+  const handlerFile = fileOfKey(handlerKey);
+  if (handlerFile === (options.absoluteFile ?? options.filePath)) {
+    return {
+      methodName,
+      definitionNode: node,
+      enclosingScope: scopeAroundMethod(node, currentModule),
+      module: currentModule,
+      filePath: options.filePath,
+      storage: options.storage,
+    };
+  }
+
+  const boundFile = options.filesByPath?.get(handlerFile);
+  if (boundFile === undefined) {
+    return null;
+  }
+
+  if (options.facts !== undefined) {
+    noteKeyRead(options.facts, boundFile.file);
+  }
+
+  return {
+    methodName,
+    definitionNode: node,
+    enclosingScope: scopeAroundMethod(node, boundFile.module),
+    module: boundFile.module,
+    filePath: boundFile.displayPath,
+    storage: options.storageFor?.(boundFile) ?? options.storage,
+  };
+}
+
+/** The scope of the class a method is written in. */
+function scopeAroundMethod(method: PyNode, module: ModuleBinding): Scope {
+  const owner = ownerClassOf(method);
+  return (
+    (owner === null ? undefined : module.scopeFor.get(owner.id)) ??
+    module.moduleScope
+  );
 }
 
 /** Where a route is served at one of its paths. */

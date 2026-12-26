@@ -11,8 +11,8 @@ import { AppliedDecorators } from "./appliedDecorators.js";
 import { boundValue } from "./boundExpression.js";
 import { declaredChannelOf } from "./declaredChannel.js";
 import {
-  decoratedCallablesOf,
   importedDecoratorLocals,
+  inheritedDecoratedCallablesOf,
 } from "./decoratedMembers.js";
 import { classDecoratorStandingFor } from "./decoratorComposition.js";
 import {
@@ -124,7 +124,7 @@ interface RouteStatuses {
   /** The decorator that sets a status, `@HttpCode(204)`, when the framework has one. */
   statusDecorator: string | undefined;
   redirect: RouteRedirect | undefined;
-  applied: AppliedDecorators;
+  appliedIn: (file: SourceFile) => AppliedDecorators;
   constants: LibraryStatusConstants;
   resolution: ResolutionStore | undefined;
 }
@@ -141,7 +141,9 @@ function statusDecoratedOn(
 ): RouteStatus {
   const member = routeDecorator.getParent();
   const { statusDecorator, redirect } = statuses;
-  const applied = Node.isDecoratable(member) ? statuses.applied.on(member) : [];
+  const applied = Node.isDecoratable(member)
+    ? statuses.appliedIn(member.getSourceFile()).on(member)
+    : [];
   const setBy = (name: string): AppliedDecorator[] =>
     applied.filter((one) => one.name === name);
 
@@ -189,8 +191,8 @@ function lastStatus(
 /** What every route in one file needs to read the statuses its decorators declare. */
 interface DeclaredStatuses {
   declared: DeclaredStatusDecorators;
-  /** The decorators this file imports, by local name, to the name the pack lists. */
-  locals: ReadonlyMap<string, string>;
+  /** The decorators a file imports, by local name, to the name the pack lists. */
+  localsIn: (file: SourceFile) => ReadonlyMap<string, string>;
   constants: LibraryStatusConstants;
   resolution: ResolutionStore | undefined;
 }
@@ -201,12 +203,20 @@ function declaredStatusesIn(
   constants: LibraryStatusConstants,
   resolution: ResolutionStore | undefined,
 ): DeclaredStatuses {
-  const locals = importedDecoratorLocals(
-    sourceFile,
-    [declared.importModule].flat(),
-    Object.keys(declared.decorators),
-  );
-  return { declared, locals, constants, resolution };
+  const modules = [declared.importModule].flat();
+  const names = Object.keys(declared.decorators);
+  const byFile = new Map<SourceFile, ReadonlyMap<string, string>>([
+    [sourceFile, importedDecoratorLocals(sourceFile, modules, names)],
+  ]);
+  const localsIn = (file: SourceFile): ReadonlyMap<string, string> => {
+    let locals = byFile.get(file);
+    if (locals === undefined) {
+      locals = importedDecoratorLocals(file, modules, names);
+      byFile.set(file, locals);
+    }
+    return locals;
+  };
+  return { declared, localsIn, constants, resolution };
 }
 
 /**
@@ -218,9 +228,6 @@ function routeDeclaredStatuses(
   cls: ClassDeclaration,
   routeDecorator: Node,
 ): number[] {
-  if (statuses.locals.size === 0) {
-    return [];
-  }
   const member = routeDecorator.getParent();
   const own =
     member !== undefined && Node.isMethodDeclaration(member)
@@ -233,8 +240,12 @@ function routeDeclaredStatuses(
 
 function statusesDecoratedOn(
   decorated: ClassDeclaration | MethodDeclaration,
-  { declared, locals, constants, resolution }: DeclaredStatuses,
+  { declared, localsIn, constants, resolution }: DeclaredStatuses,
 ): number[] {
+  const locals = localsIn(decorated.getSourceFile());
+  if (locals.size === 0) {
+    return [];
+  }
   const found: number[] = [];
   for (const decorator of decorated.getDecorators()) {
     const name = locals.get(decorator.getName());
@@ -280,8 +291,12 @@ export function discoverDecoratedRoutes(
   mountPrefixes?: MountPrefixIndex,
   libraryWrappers: readonly LibraryWrapper[] = [],
 ): DiscoveredUnit[] {
-  // Same gate as decoratedMethod: at least one method-route decorator
-  // must be imported from the framework module.
+  const classes = sourceFile.getClasses();
+  if (classes.length === 0) {
+    return [];
+  }
+  // A controller with no route decorators of its own can still inherit
+  // decorated handlers from a base class it extends.
   const acceptedModules = Array.isArray(match.importModule)
     ? match.importModule
     : [match.importModule];
@@ -291,24 +306,38 @@ export function discoverDecoratedRoutes(
     acceptedModules,
     routeDecoratorNames,
   );
-  if (localRouteDecorators.size === 0) {
+  const hasExtendedClass = classes.some(
+    (cls) => cls.getExtends() !== undefined,
+  );
+  if (localRouteDecorators.size === 0 && !hasExtendedClass) {
     return [];
   }
   const constants = {
     modules: acceptedModules,
     values: match.statusCodeConstants ?? {},
   };
+  const statusDecoratorNames = [
+    match.statusCodeDecorator,
+    match.redirect?.decorator,
+  ].filter((name) => name !== undefined);
+  const appliedByFile = new Map<SourceFile, AppliedDecorators>();
+  const appliedIn = (file: SourceFile): AppliedDecorators => {
+    let applied = appliedByFile.get(file);
+    if (applied === undefined) {
+      applied = new AppliedDecorators(
+        file,
+        statusDecoratorNames,
+        acceptedModules,
+        resolution,
+      );
+      appliedByFile.set(file, applied);
+    }
+    return applied;
+  };
   const statuses: RouteStatuses = {
     statusDecorator: match.statusCodeDecorator,
     redirect: match.redirect,
-    applied: new AppliedDecorators(
-      sourceFile,
-      [match.statusCodeDecorator, match.redirect?.decorator].filter(
-        (name) => name !== undefined,
-      ),
-      acceptedModules,
-      resolution,
-    ),
+    appliedIn,
     constants,
     resolution,
   };
@@ -344,8 +373,11 @@ export function discoverDecoratedRoutes(
       ? null
       : routeWrappersIn(sourceFile, wrapperReading, mountPrefixes);
 
+  const localsByFile = new Map<SourceFile, Map<string, string>>([
+    [sourceFile, localRouteDecorators],
+  ]);
   const results: DiscoveredUnit[] = [];
-  for (const cls of sourceFile.getClasses()) {
+  for (const cls of classes) {
     const marker = classDecoratorStandingFor(
       cls as ClassDeclaration,
       match.classDecorators,
@@ -359,9 +391,13 @@ export function discoverDecoratedRoutes(
       marker.args === null ? null : routePathOf(marker.args[0], resolution);
 
     const className = cls.getName() ?? "<anon-class>";
-    for (const handler of decoratedCallablesOf(cls, [
-      ...localRouteDecorators.keys(),
-    ])) {
+    for (const handler of inheritedDecoratedCallablesOf(
+      cls,
+      acceptedModules,
+      routeDecoratorNames,
+      resolution,
+      localsByFile,
+    )) {
       if (binding !== undefined) {
         // The pattern states the boundary outright, so the decorator
         // that selected the handler gives the channel rather than a
@@ -379,8 +415,7 @@ export function discoverDecoratedRoutes(
         continue;
       }
 
-      const verbDecorator =
-        localRouteDecorators.get(handler.standsFor) ?? handler.standsFor;
+      const verbDecorator = handler.canonicalName;
       const httpMethod = match.methodDecoratorRouteMap[verbDecorator];
       const pathSuffix = resolveRoutePathArg(handler.decorator, resolution);
       const verbStatus = match.defaultStatusCodes?.[verbDecorator];

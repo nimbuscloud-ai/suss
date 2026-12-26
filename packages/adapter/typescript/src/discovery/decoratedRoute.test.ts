@@ -89,4 +89,56 @@ describe("statuses a route's decorators declare", () => {
       `),
     ).toEqual({ "Invoices.list": [] });
   });
+
+  it("discovers inherited route handlers and declared statuses on an empty subclass", () => {
+    const project = createTestProject();
+    project.createSourceFile(
+      "/node_modules/@acme/web/index.d.ts",
+      `export const Controller: (...args: unknown[]) => ClassDecorator;
+       export const Get: (...args: unknown[]) => MethodDecorator;`,
+    );
+    project.createSourceFile(
+      "/node_modules/@acme/docs/index.d.ts",
+      `export const Responds: (options: { status: unknown }) => MethodDecorator & ClassDecorator;
+       export const RespondsMissing: () => MethodDecorator & ClassDecorator;`,
+    );
+    project.createSourceFile(
+      "/items.ts",
+      `import { Get } from "@acme/web";
+       import { RespondsMissing } from "@acme/docs";
+
+       export class ItemsController {
+         @RespondsMissing()
+         @Get()
+         index() { return []; }
+       }`,
+    );
+    const pens = project.createSourceFile(
+      "/pens.ts",
+      `import { Controller } from "@acme/web";
+       import { ItemsController } from "./items";
+
+       @Controller("pens")
+       export class PensController extends ItemsController {}`,
+    );
+    const units = discoverDecoratedRoutes(
+      pens,
+      MATCH,
+      "handler",
+      new ResolutionStore(),
+    );
+    expect(
+      units.map((unit) => ({
+        name: unit.name,
+        routeInfo: unit.routeInfo,
+        declaredStatuses: unit.declaredStatuses,
+      })),
+    ).toEqual([
+      {
+        name: "PensController.index",
+        routeInfo: { method: "GET", path: "/pens" },
+        declaredStatuses: [404],
+      },
+    ]);
+  });
 });

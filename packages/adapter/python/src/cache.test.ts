@@ -1107,6 +1107,57 @@ describe("a test run replayed from the cache", () => {
   });
 });
 
+describe("a cached run over a class with a route it inherits from another file", () => {
+  const view = (body: string): string => `class ItemsView:\n${body}`;
+  const get = (result: string): string =>
+    `    def get(self):\n        return ${result}\n`;
+  const post = "    def post(self):\n        return {}\n";
+
+  const run = (cacheDir?: null) =>
+    extractPythonProject({
+      files: findPythonFiles(tmpDir),
+      roots: [tmpDir],
+      packs: [
+        {
+          ...flaskRestxLike,
+          discovery: [
+            {
+              type: "decoratedClassRoute",
+              importModule: ["flask_restx"],
+              routes: flaskRestxTestRoutes(["flask_restx"]),
+            },
+          ],
+        },
+      ],
+      projectRoot: tmpDir,
+      ...(cacheDir === null ? { cacheDir } : {}),
+    });
+
+  it.each([
+    ["gives back something else", view(get('{"items": []}'))],
+    ["serves one more method", view(get("[]") + post)],
+    ["no longer serves the method", view("    pass\n")],
+  ])(
+    "gives what a run without the cache gives after the base class %s",
+    async (_change, edited) => {
+      write("app/base.py", view(get("[]")));
+      write(
+        "app/pens.py",
+        'from flask_restx import Namespace\nfrom app.base import ItemsView\n\nns = Namespace("store", path="/store")\n\n\n@ns.route("/pens")\nclass PensView(ItemsView):\n    pass\n',
+      );
+      const before = await run(null);
+      await run();
+
+      write("app/base.py", edited);
+      const replayed = await run();
+      const fresh = await run(null);
+
+      expect(fresh.summaries).not.toEqual(before.summaries);
+      expect(replayed.summaries).toEqual(fresh.summaries);
+    },
+  );
+});
+
 describe("a cached run over a route whose except lists a name from another file", () => {
   const raisingPack: PythonPack = {
     name: "fastapi-test",

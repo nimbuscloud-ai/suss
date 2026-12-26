@@ -50,4 +50,9 @@ class PathsClient
     response = Net::HTTP.get_response(URI("/by-key/#{ENV.fetch("REGION")}/stock"))
     JSON.parse(response.body)
   end
+
+  def pens
+    response = Net::HTTP.get_response(URI("/pens"))
+    JSON.parse(response.body)
+  end
 end

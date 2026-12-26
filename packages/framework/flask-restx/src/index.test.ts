@@ -592,4 +592,106 @@ describe("a response make_response builds", () => {
     );
     expect(statuses).toEqual({ GET: [404, 200], POST: [201], PUT: [202] });
   });
+
+  it("serves inherited verb methods on an empty resource subclass across files", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "flask-restx-inherit-"));
+    tempDirs.push(dir);
+    fs.writeFileSync(
+      path.join(dir, "base.py"),
+      [
+        "from flask_restx import Resource",
+        "",
+        "class ItemsView(Resource):",
+        "    def get(self):",
+        '        return {"items": []}, 200',
+        "",
+        "    def post(self):",
+        '        return {"created": True}, 201',
+        "",
+      ].join("\n"),
+    );
+    fs.writeFileSync(
+      path.join(dir, "app.py"),
+      [
+        "from flask import Flask",
+        "from flask_restx import Api, Namespace",
+        "from base import ItemsView",
+        "",
+        "app = Flask(__name__)",
+        "api = Api(app)",
+        'ns = Namespace("store", path="/store")',
+        "api.add_namespace(ns)",
+        "",
+        '@ns.route("/pens")',
+        "class PensView(ItemsView):",
+        "    pass",
+        "",
+        '@ns.route("/books")',
+        "class BooksView(ItemsView):",
+        "    def post(self):",
+        '        return {"created": "book"}, 202',
+        "",
+      ].join("\n"),
+    );
+    const { summaries } = await extractPythonProject({
+      files: findPythonFiles(dir),
+      roots: [dir],
+      packs: [flaskRestxFramework()],
+      workspaceRoot: dir,
+    });
+    const routes = summaries
+      .flatMap((summary) => {
+        const semantics = summary.identity.boundaryBinding?.semantics;
+        if (semantics?.name !== "rest") {
+          return [];
+        }
+        const statuses = summary.transitions.flatMap((t) =>
+          t.output.type === "response" &&
+          t.output.statusCode?.type === "literal"
+            ? [t.output.statusCode.value]
+            : [],
+        );
+        return [
+          {
+            name: summary.identity.name,
+            file: summary.location.file,
+            method: semantics.method,
+            path: semantics.path,
+            statuses,
+          },
+        ];
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+
+    expect(routes).toEqual([
+      {
+        name: "BooksView.get",
+        file: "base.py",
+        method: "GET",
+        path: "/store/books",
+        statuses: [200],
+      },
+      {
+        name: "BooksView.post",
+        file: "app.py",
+        method: "POST",
+        path: "/store/books",
+        statuses: [202],
+      },
+      {
+        name: "PensView.get",
+        file: "base.py",
+        method: "GET",
+        path: "/store/pens",
+        statuses: [200],
+      },
+      {
+        name: "PensView.post",
+        file: "base.py",
+        method: "POST",
+        path: "/store/pens",
+        statuses: [201],
+      },
+    ]);
+  });
 });
