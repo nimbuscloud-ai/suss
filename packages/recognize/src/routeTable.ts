@@ -1083,9 +1083,11 @@ function routerOf(call: CallOps, walk: Walk): CallOps {
   return readsChains(walk.table) ? chainStart(call) : call;
 }
 
-/** Each call that may have built the router a call is made on. */
-function routersOf(call: CallOps, walk: Walk): readonly CallOps[] {
-  return readsChains(walk.table) ? chainStarts(call, walk) : [call];
+/** Each call that may have built the router that `call` is made on. */
+function routersBefore(call: CallOps, walk: Walk): readonly CallOps[] {
+  return readsChains(walk.table)
+    ? linksBefore(call).flatMap((before) => chainStarts(before, walk))
+    : callsBefore(call);
 }
 
 function servedRoots(walk: Walk): ReadonlySet<string> {
@@ -1114,10 +1116,7 @@ function indexServed(walk: Walk): ReadonlySet<string> {
   const methods = new Set(rule.methods ?? []);
   for (const { module } of walk.sources.files) {
     for (const call of callsTo(module, methods)) {
-      addServed(
-        call,
-        callsBefore(call).flatMap((before) => routersOf(before, walk)),
-      );
+      addServed(call, routersBefore(call, walk));
     }
     for (const { call: origin, at } of rule.handedTo ?? []) {
       for (const call of callsFrom(module, origin)) {
@@ -1880,16 +1879,21 @@ function linksOn(call: CallOps, walk: Walk): CallOps[] {
   return [chained, ...kept.filter((one) => keyOf(one) !== keyOf(chained))];
 }
 
-/** The calls a call is made on: its receiver, or each call a name it is made on was written as or a function it calls first returns. */
+/** The calls a call is made on: its receiver, or each call a name it is made on was written as. */
 function callsBefore(call: CallOps): readonly CallOps[] {
   const receiver = call.receiver();
   if (receiver !== null) {
-    const returned = receiver.returnedCalls?.() ?? [];
-    return returned.length > 0 ? returned : [receiver];
+    return [receiver];
   }
   return (call.receiverCalls?.() ?? []).filter(
     (one) => keyOf(one) !== keyOf(call),
   );
+}
+
+/** The calls a link of a chain comes after. For a chain that starts at a call to a function with several returns, that's each call it returns. */
+function linksBefore(call: CallOps): readonly CallOps[] {
+  const returned = call.receiver()?.returnedCalls?.() ?? [];
+  return returned.length > 0 ? returned : callsBefore(call);
 }
 
 /**
@@ -1904,7 +1908,7 @@ function chainStart(
 ): CallOps {
   const here = new Set([...passed, keyOf(call)]);
   const starts = distinctCalls(
-    callsBefore(call)
+    linksBefore(call)
       .filter((before) => !here.has(keyOf(before)))
       .map((before) => chainStart(before, here)),
   );
@@ -1929,7 +1933,7 @@ function startsFrom(
     return { calls: known, isWhole: true };
   }
 
-  const before = callsBefore(call);
+  const before = linksBefore(call);
   if (before.length === 0) {
     return { calls: [call], isWhole: true };
   }
@@ -2003,7 +2007,7 @@ function indexChains(walk: Walk): ReadonlyMap<string, readonly CallOps[]> {
       return;
     }
     indexed.add(site);
-    for (const before of callsBefore(call)) {
+    for (const before of linksBefore(call)) {
       const key = before.site?.();
       if (key !== undefined) {
         pushTo(after, key, call);
@@ -6335,14 +6339,19 @@ function routerBuilt(value: ValueOps, walk: Walk): CallOps | null {
   return only !== undefined && built.length === 1 ? only : null;
 }
 
-/** Each call that may have built the router, several where a branch or a build chooses between them. */
+/**
+ * Each call that may have built the router, several where a branch or a
+ * build chooses between them. A table that doesn't read chains only gets
+ * a router the value always is, since `asCalls` also gives the values that
+ * another write replaces before the mount.
+ */
 function eachRouterBuilt(value: ValueOps, walk: Walk): readonly CallOps[] {
   const built = value.asCall?.({ follow: "writtenAs" }) ?? null;
-  const each = value.asCalls?.() ?? [];
   const one = built === null ? [] : [built];
   if (!readsChains(walk.table)) {
-    return one.length > 0 ? one : each;
+    return one;
   }
+  const each = value.asCalls?.() ?? [];
   return distinctCalls(
     (each.length > 0 ? each : one).flatMap((call) => chainStarts(call, walk)),
   );
@@ -6421,7 +6430,9 @@ function readValueMount(
   }
   const inPlace = prefix === "replaces" ? pathInPlace(read) : undefined;
   // `app = nest_under(app)` gives `app` the outer router as well, which can't nest itself.
-  const outside = calls.filter((value) => !isAround(value, scope));
+  const outside = readsChains(walk.table)
+    ? calls.filter((value) => !isAround(value, scope))
+    : calls;
   const walked = (outside.length > 0 ? outside : calls).map((value) =>
     walkMountedValue(
       value,
