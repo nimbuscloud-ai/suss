@@ -376,6 +376,29 @@ describe("resolving a value across files", () => {
     expect(resolvedFunctions(facts, String(call?.[1]))).toEqual([showApp]);
   });
 
+  it("follows a call off a module that another module imported", async () => {
+    const { facts, dir } = await factsFor({
+      "orders/__init__.py": "",
+      "orders/service.py": "def get():\n    return 1\n",
+      "orders/flows.py": "from orders import service as order_service\n",
+      "app.py": [
+        "from orders.flows import order_service",
+        "",
+        "order_service.get()",
+        "",
+      ].join("\n"),
+    });
+    const [call] = facts.facts("call");
+    const get = facts
+      .facts("func")
+      .map((row) => String(row[0]))
+      .find((key) => key.startsWith(path.join(dir, "orders/service.py")));
+
+    resolveCalls(facts, [String(call?.[1])]);
+    expect(get, "the function was not recorded").toBeDefined();
+    expect(resolvedFunctions(facts, String(call?.[1]))).toEqual([get]);
+  });
+
   it("keeps the local name when an import renames what it brings in", async () => {
     const { facts, dir } = await factsFor({
       "source.py": "value = 1\n",
