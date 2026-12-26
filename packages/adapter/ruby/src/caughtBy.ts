@@ -735,6 +735,7 @@ function raisedAgainIn(
     }),
     again,
     otherEnds,
+    goesOn: (end) => LOOP_EXITS.has(end.type),
     // After `e = wrap(e)`, a `raise e` may or may not raise what was rescued.
     unsure: (raise) =>
       rescuesAround(raise, (one) => one.id === clause.id).length > 0 ||

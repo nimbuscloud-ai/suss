@@ -1,8 +1,7 @@
 // descent.ts: language-structural rules for the unit-body walkers.
 //
 // A code unit's body is walked by several passes (recognizer dispatch,
-// invocation-effect capture, terminal discovery, control-flow
-// lowering). Each pass runs a
+// invocation-effect capture, terminal discovery). Each pass runs a
 // ts-morph `forEachDescendant` from the unit root and has to settle the
 // same question at every nested function it reaches: descend into it, or
 // treat it as a hard stop? They all ask it here, so a callback whose

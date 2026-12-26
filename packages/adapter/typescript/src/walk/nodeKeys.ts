@@ -21,10 +21,12 @@ import type { Node } from "ts-morph";
  * `unitKeyBySummary` is how another pass joins to them.
  */
 export function offsetKeyOf(node: Node): string {
-  return offsetKeyFor(node.getSourceFile().getFilePath(), {
-    start: node.getStart(),
-    end: node.getEnd(),
-  });
+  return offsetKeyFor(node.getSourceFile().getFilePath(), spanOf(node));
+}
+
+/** Where a node starts and ends in its file, by character offsets. */
+export function spanOf(node: Node): { start: number; end: number } {
+  return { start: node.getStart(), end: node.getEnd() };
 }
 
 /**

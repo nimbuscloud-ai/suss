@@ -211,6 +211,18 @@ Where the loops and the tries are comes from the path engine. Each lowering give
 
 The engine walks a cleanup body when it has a terminal in it or may leave: with a return or a throw, or with a `break` or `continue` of the loop around the try. A body that leaves replaces what the try was about to do, so an exit inside the try waits for it. The walk starts once for each way the try was left, and a path that gets through the cleanup ends the way it was going to. A path the cleanup ends itself has the cleanup's outcome alone. An adapter says through `isResult` what the function gives back or throws, which is all that such a body replaces. A response that Express or Rails has sent stays sent, whatever the `finally` returns, and a call in a returned expression has run. Through `sendsResponse` it says which exits have sent one, since a path that did has no other outcome.
 
+A loop like `while (true)` never gets to the code after it, but a worker does all its work in one:
+
+```ts
+while (true) {
+  const message = await receive();
+  if (message.bad) throw new Error("bad");
+  await save(message);
+}
+```
+
+The path engine gives this function a second path beside the throw, which stays in the loop. It ends with the paths that run off the end of the body, and it skips the lines after the loop. A `break` gets a path past the loop instead. Its test says nothing about the rounds before the last one, so that path doesn't have the test as a condition. A request handler doesn't send anything while it stays in a loop, so there the second path is left out when a return or a throw can end the loop. The path of that return has the loop's effects too.
+
 The guard test and the line test are each needed, and ordinary code gets each one wrong on its own.
 
 ```ts

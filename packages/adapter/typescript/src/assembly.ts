@@ -38,6 +38,7 @@ import { lineRangeOf, startLineOf } from "./lines.js";
 import {
   computePathConditions,
   type DoneWhereWritten,
+  type PathConditionsResult,
   type TerminalPaths,
 } from "./paths/pathConditions.js";
 import { recordProvenance } from "./provenance.js";
@@ -112,7 +113,7 @@ import type {
 } from "@suss/extractor";
 import type { FunctionRoot } from "./conditions.js";
 import type { ResolutionStore } from "./facts/store.js";
-import type { Endings } from "./paths/lowering.js";
+import type { Endings } from "./paths/bodyQuestions.js";
 import type {
   AnchorCallsOf,
   InvocationEffectLocation,
@@ -523,6 +524,31 @@ interface UnreadWays {
   caughtThrows: (readonly CaughtThrow<Node>[])[];
 }
 
+/**
+ * The ways off the end of a function, and into a loop that never ends. A
+ * request gets no response while its handler stays in a loop. So when a
+ * return or a throw can end the loop, only the path to that one is kept.
+ */
+function waysOffTheEnd(
+  {
+    fallthrough,
+    fallthroughEnds,
+    fallthroughCaughtThrows,
+  }: PathConditionsResult,
+  { kind }: RawTerminal,
+): UnreadWays {
+  const kept = fallthrough.flatMap((way, at) =>
+    kind === "response" && fallthroughEnds[at] === "loopWithExits"
+      ? []
+      : [{ way, caughtThrows: fallthroughCaughtThrows?.[at] ?? [] }],
+  );
+  return {
+    ways: kept.map(({ way }) => way),
+    texts: [],
+    caughtThrows: kept.map(({ caughtThrows }) => caughtThrows),
+  };
+}
+
 /** Which of the statuses a path writes a terminal sends, when it writes more than one. */
 type WriteKept = NonNullable<FoundTerminal["sendsWrittenStatus"]>;
 
@@ -679,7 +705,7 @@ export function extractRawBranches(
       .filter(({ terminal }) => endsPath.has(terminal.kind))
       .map(
         ({ node, terminal }) =>
-          [node, terminal.kind === "exit" ? "exit" : "return"] as const,
+          [node, terminal.kind === "exit" ? "quit" : "return"] as const,
       ),
     ...terminals
       .filter(isThrowingCall)
@@ -868,7 +894,8 @@ export function extractRawBranches(
   // Synthesise a fall-through terminal when (a) the pack opted in by
   // including `{ type: "functionFallthrough" }` in its terminals,
   // (b) no existing terminal covers the default-path exit, and
-  // (c) some path through the body runs off its end.
+  // (c) some path through the body runs off its end, or stays in an
+  // endless loop, as a worker's does.
   //
   // Fall-through is a JS language fact (every function implicitly
   // returns `undefined`) but whether it counts as a *terminal* is
@@ -881,7 +908,11 @@ export function extractRawBranches(
   // where the semantics are declared.
   const fallthroughPattern =
     terminalPatterns.find(coversFallthrough) ?? floor?.atEnd;
-  if (fallthroughPattern !== undefined && functionMayFallThrough(func)) {
+  if (
+    fallthroughPattern !== undefined &&
+    (functionMayFallThrough(func) ||
+      paths.fallthroughEnds.some((end) => end !== "endOfBody"))
+  ) {
     const hasDefaultTerminal = terminals.some(({ node }) =>
       (byTerminal.get(node) ?? []).some(isDefaultConditionList),
     );
@@ -889,30 +920,29 @@ export function extractRawBranches(
       const synthetic = makeFallthroughTerminal(func, fallthroughPattern);
       // The synthetic terminal anchors at the body itself; its
       // condition lists are the paths that fall through the body's end.
-      const unread = synthetic.terminal.unreadSend === true;
-      const pathResult = unread
-        ? nothingSentOn([synthetic.node])
-        : computePathConditions(
-            func,
-            [synthetic.node],
-            barriers,
-            endings,
-            keepsArms,
-          );
-      const caughtOffTheEnd = pathResult.fallthroughCaughtThrows ?? [];
-      const kept: UnreadWays = unread
-        ? unreadWays(
-            pathResult.fallthrough,
-            pathResult.fallthroughMarks,
-            caughtOffTheEnd,
-            unfollowedAt,
-            fallthroughPattern === floor?.atEnd,
-          )
-        : {
-            ways: pathResult.fallthrough,
-            texts: [],
-            caughtThrows: caughtOffTheEnd,
-          };
+      const unreadOffTheEnd = (): UnreadWays => {
+        const result = nothingSentOn([synthetic.node]);
+        return unreadWays(
+          result.fallthrough,
+          result.fallthroughMarks,
+          result.fallthroughCaughtThrows ?? [],
+          unfollowedAt,
+          fallthroughPattern === floor?.atEnd,
+        );
+      };
+      const kept =
+        synthetic.terminal.unreadSend === true
+          ? unreadOffTheEnd()
+          : waysOffTheEnd(
+              computePathConditions(
+                func,
+                [synthetic.node],
+                barriers,
+                endings,
+                keepsArms,
+              ),
+              synthetic.terminal,
+            );
       // An `if` whose arms both return is the last statement and isn't a
       // return, yet no path reaches the end of the body.
       if (kept.ways.length > 0) {

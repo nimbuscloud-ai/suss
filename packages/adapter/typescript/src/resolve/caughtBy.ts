@@ -28,7 +28,11 @@ import {
 
 import { recordFileDependency } from "../depTracking.js";
 import { isNotYetPlaceholder, writesToVariable } from "../facts/assignments.js";
-import { lowerFunctionBody } from "../paths/lowering.js";
+import {
+  type StatementsIn,
+  statementsOfClause,
+  statementsOfFunction,
+} from "../paths/statementsIn.js";
 import { receiverIsPromiseTyped, thenLikeCall } from "../promiseThen.js";
 import { readOnce } from "../readOnce.js";
 import { decidesPresence } from "../walk/defaulted.js";
@@ -40,7 +44,9 @@ import { isParameter } from "./readName.js";
 import type { CatchClause, CaughtBy } from "@suss/behavioral-ir";
 import type { CaughtTest } from "@suss/extractor";
 import type {
+  BreakStatement,
   CallExpression,
+  ContinueStatement,
   Identifier,
   NewExpression,
   Symbol as TsSymbol,
@@ -274,9 +280,9 @@ const MAYBE_AGAIN: CatchClause = {
 };
 
 /** A `finally` that leaves the function drops whatever was thrown, on the paths where it does. */
-function finallyClause(block: Block, func: Node): CatchClause {
+function finallyClause(block: Block): CatchClause {
   try {
-    const { statements } = lowerFunctionBody(block, exitsFrom(block), func);
+    const { statements } = statementsOfClause(block, []);
     return leavesOnEveryPath(statements) ? {} : MAYBE_AGAIN;
   } catch (error) {
     if (error instanceof UnmodeledFlow) {
@@ -367,19 +373,18 @@ function raisedAgainInBlock(
   if (again.length === 0 && kept === undefined) {
     return undefined;
   }
-  const otherEnds: Node[] = [
-    ...throws.filter((one) => !thrownAgain.includes(one)),
-    ...returns.filter((one) => !rejectedAgain.includes(one)),
-  ];
+  const otherEnds = exitsFrom(block).filter((one) => !again.includes(one));
   const unsure = new Set<Node>([
     ...handedOn,
     ...thrownAgain.filter((one) => held(one) === "sometimes"),
   ]);
   try {
     return raisesAgainOf<ConditionNode, Node>({
-      ...lowerFunctionBody(block, [...again, ...otherEnds], func),
+      ...statementsOfHandler(block, [...again, ...otherEnds]),
       again,
       otherEnds,
+      goesOn: (end) =>
+        Node.isBreakStatement(end) || Node.isContinueStatement(end),
       unsure: (end) => unsure.has(end) || caughtInside(end, block),
       testOf: (condition) => caughtTestOf(condition, name),
       kept,
@@ -390,6 +395,17 @@ function raisedAgainInBlock(
     }
     throw error;
   }
+}
+
+/** `block` belongs to a `catch`, or to a function that `.catch` or `.then` gets. */
+function statementsOfHandler(
+  block: Block,
+  terminals: readonly Node[],
+): StatementsIn {
+  const handler = block.getParentOrThrow();
+  return Node.isCatchClause(handler)
+    ? statementsOfClause(handler, terminals)
+    : statementsOfFunction(handler, terminals);
 }
 
 /** Whether an expression's value is what a clause caught: surely, sometimes among other values, or never. */
@@ -580,7 +596,7 @@ const EITHER_SIDE = new Set([
   SyntaxKind.QuestionQuestionToken,
 ]);
 
-/** Whether the throw surely runs once the clause has kept what it caught. Code the lowering can't model may skip it. */
+/** Whether the throw surely runs once the clause has kept what it caught. Code that the paths can't follow may skip it. */
 function raisesOnceKeptIn(
   raise: Node,
   throws: readonly Node[],
@@ -594,7 +610,7 @@ function raisesOnceKeptIn(
   const over = tried.getEnd();
   try {
     return raisesOnceKept<ConditionNode, Node>({
-      ...lowerFunctionBody(body, [raise, ...otherEnds], func),
+      ...statementsOfFunction(func, [raise, ...otherEnds]),
       raise,
       otherEnds,
       afterHandler: (condition) => condition.getStart() >= over,
@@ -808,7 +824,7 @@ function throwsIn(root: Node) {
   return ownDescendants(root, SyntaxKind.ThrowStatement);
 }
 
-/** The places a `finally` leaves the function from, or the loop around it. */
+/** The places a `catch` or a `finally` leaves the function from, or the loop around it. */
 function exitsFrom(block: Block): Node[] {
   return [
     ...ownDescendants(block, SyntaxKind.ReturnStatement),
@@ -816,19 +832,39 @@ function exitsFrom(block: Block): Node[] {
     ...[
       ...ownDescendants(block, SyntaxKind.BreakStatement),
       ...ownDescendants(block, SyntaxKind.ContinueStatement),
-    ].filter((jump) => !insideLoopWithin(jump, block)),
+    ].filter((jump) => !staysWithin(jump, block)),
   ];
 }
 
-function insideLoopWithin(jump: Node, block: Node): boolean {
-  let parent = jump.getParent();
+/** Whether what the jump goes to the end of is written in the block. */
+function staysWithin(
+  jump: BreakStatement | ContinueStatement,
+  block: Node,
+): boolean {
+  let parent: Node | undefined = jump.getParent();
   while (parent !== undefined && parent !== block) {
-    if (Node.isIterationStatement(parent) || Node.isSwitchStatement(parent)) {
+    if (isLeftBy(jump, parent)) {
       return true;
     }
     parent = parent.getParent();
   }
   return false;
+}
+
+function isLeftBy(
+  jump: BreakStatement | ContinueStatement,
+  around: Node,
+): boolean {
+  const label = jump.getLabel()?.getText();
+  if (label !== undefined) {
+    return (
+      Node.isLabeledStatement(around) && around.getLabel().getText() === label
+    );
+  }
+  return (
+    Node.isIterationStatement(around) ||
+    (Node.isBreakStatement(jump) && Node.isSwitchStatement(around))
+  );
 }
 
 /** The descendants of one kind, outside the functions written inside `root`. */
