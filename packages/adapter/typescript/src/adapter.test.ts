@@ -6368,6 +6368,9 @@ describe("wrapper expansion", () => {
           ...axiosLikePack,
           name: "fetch",
           requestRecognizers: fetchRequests(),
+          responseSemantics: [
+            { name: "json", access: "method", semantics: { type: "body" } },
+          ],
         },
       ],
     });

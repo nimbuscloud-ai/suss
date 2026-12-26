@@ -20,6 +20,7 @@ import {
 import { MAX_HELPER_PATHS } from "@suss/extractor";
 
 import { predicateOfCondition } from "./predicates.js";
+import { isBodyMember } from "./shapes/fieldAccesses.js";
 
 import type {
   BehavioralSummary,
@@ -29,7 +30,6 @@ import type {
   ValueRef,
 } from "@suss/behavioral-ir";
 import type {
-  ClientResponse,
   KeepsArms,
   PatternPack,
   RawBranch,
@@ -38,6 +38,7 @@ import type {
   ResponsePropertyMapping,
 } from "@suss/extractor";
 import type { ConditionNode, FunctionRoot } from "./conditions.js";
+import type { ClientCallSite } from "./discovery/shared.js";
 import type { ResponseMembers } from "./shapes/fieldAccesses.js";
 
 export type ClientResponseFields = Pick<
@@ -100,16 +101,17 @@ function setOutsideRange(mapping: ResponsePropertyMapping): boolean {
 
 /**
  * What a pack says about the response a caller reads fields off, for
- * `collectClientFieldAccesses`. `response` is what the pack says about
- * this one call, when a request hook found it.
+ * `collectClientFieldAccesses`. The call site's `response` is what the
+ * pack says about this one call, when a request hook found it.
  */
 export function responseMembersOf(
   pack: PatternPack,
-  response?: ClientResponse,
+  { response, placeInBody }: ClientCallSite,
 ): ResponseMembers {
   const body = response?.body ?? listedBodyMembers(pack);
   return {
     responseSemantics: pack.responseSemantics,
+    placeInBody,
     ...(body === undefined ? {} : { body: new Set(body) }),
     statusMembers: statusMembersOf(clientResponseFieldsOfPack(pack)),
   };
@@ -121,6 +123,44 @@ function listedBodyMembers(pack: PatternPack): readonly string[] | undefined {
     .filter((member) => member.semantics.type === "body")
     .map((member) => member.name);
   return listed.length === 0 ? undefined : listed;
+}
+
+/** What a helper's caller reads, as its made-up pack and call site say it. */
+interface HelperResult {
+  semantics: Pick<PatternPack, "responseSemantics">;
+  callSite: Pick<ClientCallSite, "response" | "placeInBody">;
+}
+
+/**
+ * What the caller of a helper gets, from `place`, where the value the
+ * helper returns is in the response of its request. A caller that gets
+ * the response reads it the way a call of the library is read.
+ */
+export function helperResultOf(
+  place: readonly string[] | null,
+  pack: PatternPack,
+  request: ClientCallSite,
+): HelperResult {
+  if (place?.length === 0) {
+    return {
+      semantics: { responseSemantics: pack.responseSemantics ?? [] },
+      callSite:
+        request.response === undefined ? {} : { response: request.response },
+    };
+  }
+  const members = responseMembersOf(pack, request);
+  const [member] = place ?? [];
+  const inBody =
+    place !== null && member !== undefined && isBodyMember(member, members);
+  // A call that resolves to the body itself has no member in front.
+  const skipped = members.body?.size === 0 ? 0 : 1;
+  return {
+    semantics: {},
+    callSite: {
+      response: { body: [] },
+      placeInBody: inBody ? place.slice(skipped) : null,
+    },
+  };
 }
 
 /**
@@ -140,12 +180,8 @@ export function keepsStatusArms(
 }
 
 /**
- * What still applies to a caller of a wrapper around the client. The
- * wrapper has already read the body, so its accessors do not carry over.
- * A redirect is followed inside the client either way. A failure reaches
- * the caller the same way only when the wrapper does not catch it, and a
- * wrapper that throws on every failure hands each one to its caller as an
- * exception, whatever its client does.
+ * How a wrapper's caller hears of a failure and a redirect, whether it
+ * gets the response or the body.
  */
 export function clientResponseFieldsThroughWrapper(
   wrapper: BehavioralSummary,

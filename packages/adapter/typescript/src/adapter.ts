@@ -174,6 +174,7 @@ import { compilerSettingsText } from "./bootstrap/tsconfigFile.js";
 import {
   clientResponseFieldsOfPack,
   clientResponseFieldsThroughWrapper,
+  helperResultOf,
   keepsStatusArms,
   responseMembersOf,
   wrapperStatusPaths,
@@ -232,6 +233,7 @@ import {
   parametersAsHoles,
   type ReadSink,
   type SinkReading,
+  type WrapperCaller,
 } from "./discovery/restWrapper.js";
 import {
   type WrapperAnswer,
@@ -328,7 +330,10 @@ import {
 } from "./servedBeside.js";
 import { addedDeclarationsIn, EVERY_FILE } from "./shapes/addedDeclarations.js";
 import { withDefinitions } from "./shapes/definitions.js";
-import { collectClientFieldAccesses } from "./shapes/fieldAccesses.js";
+import {
+  collectClientFieldAccesses,
+  placeOfHelperCall,
+} from "./shapes/fieldAccesses.js";
 import { stableTypeText } from "./shapes/typeText.js";
 import { createTsSubUnitContext } from "./subUnitContext.js";
 import {
@@ -1367,7 +1372,7 @@ function readCodeStructure(
             unit.callSite.callExpression,
             pack.responseSemantics,
           ),
-          members: responseMembersOf(pack, unit.callSite.response),
+          members: responseMembersOf(pack, unit.callSite),
           resolution,
           ...(unit.callSite.wrapperPaths === undefined
             ? {}
@@ -1439,7 +1444,7 @@ function readCodeStructure(
       unit.callSite.callExpression,
       func,
       branches,
-      responseMembersOf(pack, unit.callSite.response),
+      responseMembersOf(pack, unit.callSite),
       resolution,
     );
     for (let i = 0; i < branches.length; i++) {
@@ -2633,6 +2638,9 @@ interface CallerReading {
 /** The library call inside a wrapper, and how its pack reads a request off it. */
 interface WrapperSink {
   call: CallExpression;
+  callSite: ClientCallSite;
+  /** Every library call in the wrapper, such as a second one that tries again. */
+  requests: ReadonlySet<Node>;
   extraction: BindingExtraction;
   /** What the wrapper's own binding says, for a pack that reads a contract. */
   statedMethod: string | null;
@@ -2806,7 +2814,8 @@ function sinkIn(
   summary: BehavioralSummary,
   reading: CallerReading,
 ): WrapperSink | null {
-  for (const unit of libraryCallsIn(func.getSourceFile(), pack, reading)) {
+  const units = libraryCallsIn(func.getSourceFile(), pack, reading);
+  for (const unit of units) {
     const pattern =
       unit.pattern ?? pack.discovery.find((d) => d.kind === unit.kind);
     const read = unit.callSite?.request?.read;
@@ -2827,6 +2836,14 @@ function sinkIn(
     const semantics = summary.identity.boundaryBinding?.semantics;
     return {
       call: unit.callSite.callExpression,
+      callSite: unit.callSite,
+      requests: new Set(
+        units.flatMap(({ func: from, callSite }) =>
+          from === func && callSite !== undefined
+            ? [callSite.callExpression, ...(callSite.sentAgain ?? [])]
+            : [],
+        ),
+      ),
       extraction,
       statedMethod: semantics?.name === "rest" ? semantics.method : null,
       base: read?.base,
@@ -3069,14 +3086,14 @@ function synthesizeCallerSummaries(
     resolution,
   );
 
-  for (const { caller, call, reading } of callers) {
-    const key = nodeId(call);
+  for (const caller of callers) {
+    const key = nodeId(caller.call);
     if (seen.has(key)) {
       continue;
     }
     seen.add(key);
     out.push(
-      buildCallerSummary(wrapper, caller, call, reading, readBody, options),
+      buildCallerSummary(wrapper, caller, resolution, readBody, options),
     );
   }
 
@@ -3085,13 +3102,20 @@ function synthesizeCallerSummaries(
 
 function buildCallerSummary(
   wrapper: WrapperInfo,
-  callerFunc: FunctionRoot,
-  callExpr: CallExpression,
-  reading: SinkReading,
+  { caller: callerFunc, call: callExpr, reading }: WrapperCaller,
+  resolution: ResolutionStore,
   readBody: ReadBody,
   options?: ExtractorOptions,
 ): BehavioralSummary {
   const wrapperBinding = wrapper.summary.identity.boundaryBinding;
+  const { callSite: request, requests } = wrapper.sink;
+  const place = placeOfHelperCall(
+    callExpr,
+    requests,
+    responseMembersOf(wrapper.pack, request),
+    resolution,
+  );
+  const result = helperResultOf(place, wrapper.pack, request);
 
   const syntheticPack: PatternPack = {
     name: wrapperBinding?.recognition ?? "unknown",
@@ -3104,6 +3128,7 @@ function buildCallerSummary(
       { kind: "throw", match: { type: "throwExpression" }, extraction: {} },
     ],
     inputMapping: { type: "positionalParams", params: [] },
+    ...result.semantics,
   };
 
   const wrapperPaths = wrapperStatusPaths(wrapper.summary);
@@ -3114,9 +3139,7 @@ function buildCallerSummary(
     callSite: {
       callExpression: callExpr,
       methodName: wrapper.summary.identity.name,
-      // The wrapper already unwrapped the response, so every property a
-      // caller reads is a body field, `status` included.
-      response: { body: [] },
+      ...result.callSite,
       ...(wrapperPaths === null ? {} : { wrapperPaths }),
     },
   };

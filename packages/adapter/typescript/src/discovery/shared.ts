@@ -41,12 +41,16 @@ import type { RouterCalls } from "./routerCalls.js";
 
 export interface ClientCallSite {
   callExpression: CallExpression;
+  /** Later calls in the function that send the same request, such as one that tries again. */
+  sentAgain?: readonly CallExpression[];
   /** Method name on the client object (e.g. "getUser"), null for bare calls like fetch() */
   methodName: string | null;
   /** The request a pack's request hook read at the call, which the unit's binding is. */
   request?: RequestClaim;
   /** What the hook's chain says the call resolves to, set with `request`. */
   response?: ClientResponse;
+  /** For a call of a project helper, where in the body the value it returns is. Null when suss can't tell what the helper returns. */
+  placeInBody?: readonly string[] | null;
   /** The paths of the project wrapper the call runs, as its caller takes them, when the wrapper tests the status. */
   wrapperPaths?: readonly RawBranch[];
 }

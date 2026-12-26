@@ -525,8 +525,8 @@
     {
       "case": "helper-makes-its-own-object",
       "language": "typescript",
-      "verdict": "wrong",
-      "detail": "extra fields [data, status] on orders GET /orders; extra fields [data, status] on users GET /users"
+      "verdict": "in doubt",
+      "detail": "orders GET /orders fields unread; orders GET /orders is low confidence; users GET /users fields unread; users GET /users is low confidence"
     },
     {
       "case": "helper-makes-its-own-object",
@@ -543,8 +543,8 @@
     {
       "case": "helper-with-a-result-union",
       "language": "typescript",
-      "verdict": "wrong",
-      "detail": "extra fields [error, ok, response] on orders GET /orders; extra fields [error, ok, response] on users GET /users"
+      "verdict": "in doubt",
+      "detail": "orders GET /orders fields unread; orders GET /orders is low confidence; users GET /users fields unread; users GET /users is low confidence"
     },
     {
       "case": "helper-with-a-result-union",

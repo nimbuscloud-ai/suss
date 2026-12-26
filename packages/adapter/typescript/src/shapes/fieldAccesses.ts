@@ -34,6 +34,7 @@ import type {
   ResponseReading,
   WhenMissing,
 } from "@suss/extractor";
+import type { SourceQuestion } from "@suss/resolution";
 import type { ParameterDeclaration } from "ts-morph";
 import type { ResolutionStore } from "../facts/store.js";
 
@@ -109,17 +110,19 @@ export function findResponseVariable(callExpr: CallExpression): string | null {
  * node is the response: the request call, or the parameter a helper was
  * handed it in. A call of one of the pack's body methods is the body of
  * the value it is called on, and a `.then` callback's parameter is what
- * the promise it is chained on resolves to.
+ * the promise it is chained on resolves to. `question` says whether the
+ * walk goes on into the functions a value is returned by.
  */
 function responseReading(
   isResponse: (node: Node) => boolean,
   bodyMethods: ReadonlySet<string>,
   resolution: ResolutionStore,
+  question: SourceQuestion = "wantedInputRead",
 ): ResponseReading<Node> {
   return {
     idOf: (node) => nodeId(factKeyOf(node)),
     stopsOf: (values, endsAt) => {
-      const found = resolution.sourcesOf(values, "wantedInputRead", endsAt);
+      const found = resolution.sourcesOf(values, question, endsAt);
       const stops = new Map<string, ReadStop<Node>[]>();
       for (const value of values) {
         const defaulted = hasDefaultInPattern(value);
@@ -480,8 +483,35 @@ export interface ResponseMembers {
    * the body itself. Absent when the pack doesn't say which ones do.
    */
   body?: ReadonlySet<string>;
+  /**
+   * Where in the body the call's value is, when the call runs a project
+   * helper. Null when suss can't tell what the helper returns, and then
+   * no read counts.
+   */
+  placeInBody?: readonly string[] | null | undefined;
   /** The members a test on which decides which response a branch sees. */
   statusMembers: StatusMembers;
+}
+
+/**
+ * What a call of a project helper gives, as the place in the response of
+ * the requests the helper makes: `[]` for the response itself, `["json"]`
+ * for the parsed body. Null when the helper returns something else, or a
+ * different place on another path.
+ */
+export function placeOfHelperCall(
+  call: CallExpression,
+  requests: ReadonlySet<Node>,
+  members: ResponseMembers,
+  resolution: ResolutionStore,
+): readonly string[] | null {
+  const reading = responseReading(
+    (node) => requests.has(node),
+    bodyMethodsOf(members.responseSemantics),
+    resolution,
+    "wantedSource",
+  );
+  return placesInResponse([call], reading)(call);
 }
 
 /**
@@ -553,6 +583,10 @@ function readsPerBranch(
   branches: readonly BranchEnding[],
   members: ResponseMembers,
 ): (TypeShape | null)[] {
+  if (members.placeInBody === null) {
+    return branches.map(() => null);
+  }
+  const start = [...(members.placeInBody ?? []), ...prefix];
   // Off the parsed body, every name is a field of it. A read of the whole
   // response stays, because a default made from it isn't a fixed value.
   const bodyReads = reads.filter(
@@ -568,9 +602,9 @@ function readsPerBranch(
         .filter(({ site }) => readsOn(site, branch, decides))
         .map(({ read }) => ({
           ...read,
-          path: [...prefix, ...read.path],
+          path: [...start, ...read.path],
           nullSafeAt: new Set(
-            [...(read.nullSafeAt ?? [])].map((step) => prefix.length + step),
+            [...(read.nullSafeAt ?? [])].map((step) => start.length + step),
           ),
         })),
     ),
@@ -585,7 +619,7 @@ const NOT_BODY = new Set(["status", "statusCode", "ok", "headers"]);
  * members to their response, such as fetch's `statusText`, so one the
  * pack doesn't list as the body's isn't a field of the body.
  */
-function isBodyMember(
+export function isBodyMember(
   member: string,
   { body, responseSemantics = [] }: ResponseMembers,
 ): boolean {
