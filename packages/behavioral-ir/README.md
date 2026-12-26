@@ -22,6 +22,42 @@ Stable. The IR types and `diffSummaries` are the public API. The format is also 
 
 `src/unread/` defines the parts of a run that weren't read, such as a read that ran out of memory, a pack left out because an option it needs wasn't given, or a folder of Vue files. Each part says where the code is and which sides of a boundary it could be. `unreadPartsOfNote` gives the parts of a note, whichever version of suss wrote it. `unreadLine` gives the words for a part as a list item, and `unreadClause` gives them as the start of a sentence.
 
+## Hidden values
+
+`hideSecrets` writes `<hidden>` in place of texts that look like a password, a token or a key. It goes through everything a summary has, so a new field needs no change here. `hiddenValues.ts` decides by a text's name or its form, `hiddenText.ts` finds the values inside quoted source and URLs, `sqlText.ts` does that for SQL statements, and `hiddenSummaries.ts` walks a summary and knows which name belongs to which value.
+
+Every run does this for all its summaries, and almost none of what's in them can be a secret. So `hiddenHints.ts` first searches a summary for each key and text that could be a reason to hide something, and the walk goes only into the objects that lead to one. The search is one short loop that tries every way to read a name on every text, so it can find too much and never too little. `hiddenRules.ts` has the rules for both. The walk can only use a name that was read there, and a random test compares its results with and without the search.
+
+Before the rules look at a text, `mayHaveSecret` checks that it has a word such as `token` or the start of a known kind of key in it. Most texts have neither. The words come from the list that decides about names, so a new word there needs no change in the check. A new kind of key needs its start in `mayHaveSecret.ts` too. A test reads thousands of texts with the checks switched on and off, cut off in the middle and in other alphabets among them, and fails if a check rules out something the rules find.
+
+It runs in three places:
+
+- `composeUnits` runs it before it composes, because a cache has the summaries from before that step. A first run and a run from the cache then compose the same thing.
+- The extraction cache runs it on everything it writes, the adapters' records too.
+- `summaryFilePieces` runs it on every summaries file, which covers contracts.
+
+None of them changes what it was given. An object with a secret in it is replaced by a new one, so when two summaries share a type definition, both get the same hidden definition and the original stays as it was. The cache gets the hidden one too, and a later run never sees the original.
+
+In one run, only the first of these goes through everything. It remembers the lists of transitions, the type definitions and the metadata objects it gave back, and the later ones skip those. Code that runs after the first one can give a summary new fields or a new list of transitions. It must not put a value from the source into an old list, because suss doesn't look at that list again.
+
+The cache keeps a copy of each summary from before the later steps change it. `markCopy` says which original a copy was made from, and when the original had nothing to hide, nobody searches the copy. When it had something, the copy is searched like any other summary.
+
+Summaries from the cache are marked as hidden with `alreadyHidden`. That stays right when the rules change, because the name of a cache entry includes a hash of this package's build.
+
+A summary that has a secret under one name can have the same text under another, such as the default of `API_KEY` returned as `fallback`. So when a name gives a text away, the summary's other copies of it are hidden too. A plain word such as `development` isn't, because it can be a password in one place and a mode in another.
+
+An adapter puts the value of a constant where the source has only its name. For a constant named like a secret, `readFromConstant` in `@suss/extractor` leaves the name on the argument, and `hideSecrets` takes it off again.
+
+Some maps have a name beside a text that isn't its value. `envVarSources` says that `DB_PASSWORD` comes from the `platform`, and `containerByConstruction` says which table a class in `src/token.py` has. `hiddenRules.ts` lists them as `unnamed`. Without that a reader would drop the whole map, because `<hidden>` isn't one of the words its schema allows. `hiddenSchemas.test.ts` fills every field of every schema and checks that it still fits after the hiding. It fails for a new map from names to texts until somebody has said which kind it is.
+
+`suss corroborate` runs a handler with the value that a condition asks for. It reads the project itself, so `beforeHiding` can give it the condition as it was. What it writes and prints goes through the hiding again.
+
+suss follows the original texts while it reads code, so hiding them doesn't change a table's name or a pair. The path of a webhook's URL has a secret in it. Both sides of a pair get the same shorter path, so they still match.
+
+A text with a space in it stays readable, also under a name such as `password`. Almost all of these are messages and headings, such as `Password changed` and `Reset your password`, and no list of words tells them apart from a passphrase of several words.
+
+The rules also read whole source files that somebody else wrote. So the time they take has to grow with the length of a text and not with its square. A test gives them a megabyte each of the texts that are slowest to read.
+
 ## Minimal usage
 
 ```ts

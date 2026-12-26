@@ -213,6 +213,20 @@ export {
   stableJson,
 } from "./effectIdentity.js";
 export { helperTesting, ownConditions } from "./helperTests.js";
+export {
+  alreadyHidden,
+  beforeHiding,
+  hideSecrets,
+  markCopy,
+} from "./hiddenSummaries.js";
+export { hideSecretsInText, nameAtEndOf } from "./hiddenText.js";
+export {
+  HIDDEN_VALUE,
+  hideConnectionSecrets,
+  hideUrlSecrets,
+  isSecretName,
+  looksLikeSecret,
+} from "./hiddenValues.js";
 export { normalizeLegacySummary, SUMMARY_SCHEMA_VERSION } from "./legacy.js";
 export {
   type CodeScopeMetadata,
