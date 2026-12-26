@@ -38,6 +38,7 @@ import type {
   RouteOutcome,
   ValueOps,
 } from "@suss/extractor";
+import type { RoutesRun } from "@suss/recognize";
 import type { GoRouteDiscoveryPattern, GoRoutePack } from "./discovery.js";
 import type {
   AroundHandler,
@@ -88,6 +89,8 @@ export interface RouteContext {
   /** The run's files, by the path their keys start with. */
   readonly byPath: ReadonlyMap<string, GoPackFile>;
   readonly types: GoHandlerTypes;
+  /** Which routes run, by what the functions that register them are passed. */
+  readonly routesRun: RoutesRun<GoNode>;
   /** The calls that build a router some route is registered on. */
   readonly routers: ReadonlySet<string>;
   readonly elsewhere: ValuesElsewhere;
@@ -390,12 +393,22 @@ export function placeRoutes(
   const reached = new Set<PlaceStep>();
   const unreadMounts = new Map<string, PlacedRoutes["unreadMounts"][number]>();
   const placed = routes.map((route) => {
-    const at = placesServed(
-      route,
+    const places =
       route.router === null
         ? [{ steps: [], inTests: false }]
-        : routersOf(route).flatMap(placesOf),
+        : routersOf(route).flatMap(placesOf);
+    const having = places.filter(
+      ({ steps: [step] }) =>
+        step?.mount === undefined ||
+        !route.context.routesRun.isLeftOutAt(route.outcome, step.mount),
     );
+    if (having.length === 0 && places.length > 0) {
+      for (const step of places.flatMap(({ steps }) => steps)) {
+        reached.add(step);
+      }
+      return { route, shown: [] };
+    }
+    const at = placesServed(route, having);
     for (const { place } of at.reached) {
       for (const step of place.steps) {
         reached.add(step);

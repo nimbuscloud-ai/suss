@@ -53,11 +53,12 @@ export interface NameSet<N> {
   readonly path: readonly string[];
 }
 
-/** A condition that has to come out this way for the program to get somewhere. */
-export interface ConditionFor<N> {
-  readonly condition: N;
-  readonly comesOut: boolean;
-}
+/** What has to hold for the program to get somewhere. */
+export type ConditionFor<N> =
+  /** A condition that comes out this way. */
+  | { readonly condition: N; readonly comesOut: boolean }
+  /** At least one of these doesn't hold, as for what comes after `if (a) { if (b) return; }`. */
+  | { readonly notAll: readonly ConditionFor<N>[] };
 
 /** What a language says about the loops and the functions around a place. */
 export interface ScopesOf<N> {
@@ -211,11 +212,23 @@ export class TimesRun<N> {
     const conditions = this.scopes.conditionsBefore(node, scope);
     // A condition suss can't read leaves the time in, since the node may run then.
     return this.bodyOf(scope, round).filter((time) =>
-      conditions.every(
-        ({ condition, comesOut }) =>
-          this.truthiness(this.valueAt(condition, time, round)) !== !comesOut,
-      ),
+      conditions.every((one) => this.holds(one, time, round) !== false),
     );
+  }
+
+  /** Whether a condition holds in one time, or null when suss can't tell. */
+  private holds(
+    one: ConditionFor<N>,
+    time: GivenValues<N>,
+    round: Round<N>,
+  ): boolean | null {
+    if ("notAll" in one) {
+      const each = one.notAll.map((inner) => this.holds(inner, time, round));
+      return each.includes(false) || (each.includes(null) ? null : false);
+    }
+
+    const isTrue = this.truthiness(this.valueAt(one.condition, time, round));
+    return isTrue === null ? null : isTrue === one.comesOut;
   }
 
   private bodyOf(scope: N, round: Round<N>): Times<N> {
@@ -414,7 +427,7 @@ function partOf(value: Value, path: readonly string[]): Value {
         : whole.kind === "sequence"
           ? whole.items[Number(key)]
           : undefined;
-    part = item?.value ?? unread;
+    part = item?.presence === "one" ? item.value : unread;
   }
   return part;
 }

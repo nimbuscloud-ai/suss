@@ -11,6 +11,7 @@
  */
 
 import {
+  booleanRow,
   concat,
   constant,
   constantOf,
@@ -101,7 +102,7 @@ function soundPlus(a: Value, b: Value): Value {
 }
 
 /** `a == b`, where `nil` is never equal to a value known to be present. */
-function goEquals(a: Value, b: Value): Value {
+export function goEquals(a: Value, b: Value): Value {
   const left = force(a);
   const right = force(b);
   const leftNil = constantOf(left) === null;
@@ -209,13 +210,24 @@ function resultRows(): Row[] {
   return [...building, reading];
 }
 
-function logicRows(): Row[] {
+function logicRows(isSound: boolean): Row[] {
   return [
     negationRow("!", goTruthiness),
-    fallbackRow("&&", takesLeftWhenFalse(goTruthiness)),
-    fallbackRow("||", goTruthiness),
+    ...(isSound ? SOUND_LOGIC : PLAIN_LOGIC),
   ];
 }
+
+/** To a plain reader, `*license.Cloud` is false when the only write it sees is. That can't settle `known && *license.Cloud`. */
+const PLAIN_LOGIC: readonly Row[] = [
+  fallbackRow("&&", takesLeftWhenFalse(goTruthiness)),
+  fallbackRow("||", goTruthiness),
+];
+
+/** A false from the sound reader is false in every run, so `open && false` is too, whatever `open` is. */
+const SOUND_LOGIC: readonly Row[] = [
+  booleanRow("&&", goTruthiness, false),
+  booleanRow("||", goTruthiness, true),
+];
 
 function numberOf(value: Value): number | null {
   const settled = constantOf(force(value));
@@ -447,7 +459,7 @@ export const goRows: readonly Row[] = [
   plusRow(goPlus),
   ...minusRows(),
   ...comparisonRows(),
-  ...logicRows(),
+  ...logicRows(false),
   ...resultRows(),
   ...libraryRows(false),
 ];
@@ -462,7 +474,7 @@ export const goSoundRows: readonly Row[] = [
   plusRow(soundPlus),
   ...minusRows(),
   ...comparisonRows(),
-  ...logicRows(),
+  ...logicRows(true),
   ...resultRows(),
   ...libraryRows(true),
 ];

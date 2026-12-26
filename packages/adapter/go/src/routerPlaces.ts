@@ -40,6 +40,8 @@ export interface MountedAt {
 /** One step out from a router: the registration it is mounted by, if any, the prefixes taken off, and the middleware around it. */
 export interface PlaceStep {
   readonly at: MountedAt | null;
+  /** The call that mounts the router, for a step that is one. */
+  readonly mount?: string;
   /** The path a mount puts in front of the router's own, as chi's does. */
   readonly front?: string;
   readonly stripped: readonly ValueOps[];

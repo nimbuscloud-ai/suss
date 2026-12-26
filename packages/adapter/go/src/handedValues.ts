@@ -5,9 +5,7 @@
  * `auth` returns and pass over the call, so `mux` and `auth` are both
  * lost. Here `h` is each argument a caller writes for it.
  *
- * Only production code hands a value on to production code. A function
- * passed around as a value has callers this can't list, and so has a
- * method called through an interface, so those give nothing.
+ * Only production code hands a value on to production code.
  */
 
 import { factValueOps } from "@suss/recognize/ops";
@@ -16,9 +14,7 @@ import { fileOfKey } from "@suss/resolution";
 import { factSourceOf, goNodeAt } from "./factSource.js";
 import { parametersWritten } from "./handlerTypes.js";
 import { variableValues } from "./namesSetAgain.js";
-import { nameCalled } from "./nameUses.js";
-import { goModuleOps } from "./pack.js";
-import { argumentNodeAt } from "./spreadArguments.js";
+import { argumentNodeAt, withSpreadRead } from "./spreadArguments.js";
 import { peelParens } from "./values/nodes.js";
 
 import type { Database } from "@suss/datalog";
@@ -42,14 +38,6 @@ export function handedValues(
   db: Database,
   variables: () => PackageVariables,
 ): HandedValues {
-  const production = files.filter((file) => file.parsed.testCode === null);
-  let calls: Map<string, CallOps[]> | null = null;
-
-  const callsNamed = (name: string): readonly CallOps[] => {
-    calls ??= callsByName(production, db);
-    return calls.get(name) ?? [];
-  };
-
   const argumentsFor = (key: string): ReadAt[] => {
     const split = key.lastIndexOf("#");
     const scope = split < 0 ? "" : key.slice(0, split);
@@ -60,23 +48,11 @@ export function handedValues(
     const at = parametersWritten(fn).findIndex(
       ({ name, variadic }) => name === key.slice(split + 1) && !variadic,
     );
-    const name = nameCalled(fn);
-    return at < 0 || name === null
+    return at < 0
       ? []
-      : callersOf(scope, name).flatMap(
+      : callersOf(scope, db).flatMap(
           (call) => writtenArgument(call, at, db) ?? [],
         );
-  };
-
-  const callers = new Map<string, readonly CallOps[]>();
-  const callersOf = (fn: string, name: string): readonly CallOps[] => {
-    const found =
-      callers.get(fn) ??
-      callsNamed(name).filter(
-        (call) => functionCalled(call, db)?.site?.() === fn,
-      );
-    callers.set(fn, found);
-    return found;
   };
 
   const fieldValues = (key: string): ReadAt[] => {
@@ -152,24 +128,20 @@ export function writtenArgument(
     : { value, node: node === null ? null : peelParens(node) };
 }
 
-/** The calls the files write, by the last name in the callee, `Run` for `srv.Run(h)`. */
-function callsByName(
-  files: readonly GoPackFile[],
-  db: Database,
-): Map<string, CallOps[]> {
-  const found = new Map<string, CallOps[]>();
-  for (const { parsed } of files) {
-    for (const call of goModuleOps(parsed, db).calls("file")) {
-      const name = call.calleeText().split(".").pop() ?? "";
-      const named = found.get(name);
-      if (named === undefined) {
-        found.set(name, [call]);
-      } else {
-        named.push(call);
-      }
-    }
-  }
-  return found;
+/** The calls in production code that run a function, in the order they are written. None when one of them passes its arguments in other positions. */
+function callersOf(fn: string, db: Database): readonly CallOps[] {
+  const calls = factValueOps(fn, factSourceOf(db)).callers?.() ?? [];
+  return calls
+    .flatMap((ops) => {
+      const site = ops.site?.() ?? "";
+      const node = goNodeAt(db, site);
+      return node === null ? [] : [{ ops, node, file: fileOfKey(site) }];
+    })
+    .sort(
+      (a, b) =>
+        a.file.localeCompare(b.file) || a.node.startIndex - b.node.startIndex,
+    )
+    .map(({ ops, node, file }) => withSpreadRead(ops, node, file, db));
 }
 
 /** The struct a value is one of, by where its type is written, or null when nothing declares its type. */

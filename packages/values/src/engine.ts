@@ -477,8 +477,10 @@ export class Evaluator<N extends object> {
 
   private runWithGiven(node: N, options: EvaluateOptions<N>): Value {
     if (this.sound) {
-      return this.withinBudget(() =>
-        forcedThrough(this.evaluateUnderSite(node, options)),
+      return this.withGiven(options.given, () =>
+        this.withinBudget(() =>
+          forcedThrough(this.evaluateUnderSite(node, options)),
+        ),
       );
     }
     if (options.given === undefined) {

@@ -16,6 +16,7 @@ import {
   nameCalled,
 } from "./nameUses.js";
 import { functionRun } from "./routerTypes.js";
+import { usesOf } from "./structPassed.js";
 import { argumentsOf } from "./values/expressions.js";
 import { peelParens } from "./values/nodes.js";
 import { declaredValueOf } from "./values/writes.js";
@@ -121,7 +122,14 @@ export function calledUnseen(
     const isCallee =
       call?.type === "call_expression" &&
       call.childForFieldName("function")?.id === node.id;
-    return !isCallee || functionRun(nodeKey(file.path, call), db) === null;
+    if (isCallee) {
+      return functionRun(nodeKey(file.path, call), db) === null;
+    }
+
+    const name = localGiven(node);
+    return (
+      name === null || usesOf(name).some((use) => isUnseen({ node: use, file }))
+    );
   };
   /** Each `x.With` that isn't a library's `With`. */
   const methodUses = (name: string): Written[] =>
@@ -149,6 +157,18 @@ export function calledUnseen(
     known.set(keyOf(fn), found);
     return found;
   };
+}
+
+/** `add` for the `With` in `add := With`, or null for a value that no new local name is given. */
+function localGiven(value: GoNode): GoNode | null {
+  const statement = value.parent?.parent;
+  const names =
+    statement?.type === "short_var_declaration"
+      ? (statement.childForFieldName("left")?.namedChildren ?? [])
+      : [];
+  const name = names.find((one) => declaredValueOf(one)?.id === value.id);
+  // `add, ok := With, true` may set an `add` from before.
+  return name !== undefined && localDeclarationOf(name) === null ? name : null;
 }
 
 /** Where a function's name is written, in its package or after a package's name. */

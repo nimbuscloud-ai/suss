@@ -106,7 +106,8 @@ function changedThrough(access: GoNode): boolean {
   return STEPS.has(parent.type) || takesAddress(parent) || isLeftSide(parent);
 }
 
-function useOf(identifier: GoNode): Use {
+/** What the code does with a variable where it writes its name. */
+export function useOf(identifier: GoNode): Use {
   const parent = identifier.parent;
   if (parent === null) {
     return "read";

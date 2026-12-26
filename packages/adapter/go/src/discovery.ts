@@ -14,7 +14,9 @@
 
 import { patternHole, rangedHole, restBinding } from "@suss/behavioral-ir";
 import { assembleSummary } from "@suss/extractor";
+import { RoutesRun } from "@suss/recognize";
 
+import { goRouteFunctions } from "./callerConditions.js";
 import { functionAt, onlyRead, sharedFunction } from "./handlerReads.js";
 import { goHandlerTypes, parametersWritten } from "./handlerTypes.js";
 import { goRouteSets, programReaders } from "./pack.js";
@@ -133,15 +135,27 @@ export function goRouteUnits(
   // implementation is followed before any route table reads it.
   const byPath = new Map(files.map((file) => [file.parsed.path, file]));
   const readers = programReaders(files, packs, db);
+  const routesRun = new RoutesRun(
+    goRouteFunctions({ db, byPath, variables: readers.variables }),
+  );
   const sets = new Map(
     goRouteSets(files, packs, db, readers).map((one) => [one.pattern, one]),
   );
   const tables = packs.flatMap((pack) =>
     (pack.routes ?? []).flatMap((pattern) => {
       const read = sets.get(pattern);
-      return read === undefined
-        ? []
-        : [{ pack, pattern, set: read.set, flow: read.routerFlow }];
+      if (read === undefined) {
+        return [];
+      }
+      const outcomes = routesRun.of(read.set.outcomes);
+      return [
+        {
+          pack,
+          pattern,
+          set: { ...read.set, outcomes },
+          flow: read.routerFlow,
+        },
+      ];
     }),
   );
   const outcomes = tables.flatMap(({ set }) => set.outcomes);
@@ -167,6 +181,7 @@ export function goRouteUnits(
       pattern,
       db,
       byPath,
+      routesRun,
       types: goHandlerTypes(files, db, pattern.handlerType),
       routers,
       elsewhere: {

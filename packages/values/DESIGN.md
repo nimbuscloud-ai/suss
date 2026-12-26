@@ -361,7 +361,12 @@ below then work the same in every language.
 
 A time is left out when one of its conditions is false. It stays when suss
 can't read the condition. A list suss can't read gives one time with an
-unread element.
+unread element. After `if (a) { if (b) return; }`, the language says that
+`a` and `b` may not both hold, which is `notAll`.
+
+`@suss/recognize` asks the same about a route that only some callers of a
+function get. It passes one call for each function, the one on the way to
+that route, and leaves the route out when no time is left.
 
 A run with `given` values remembers nothing, since its answers are for one
 time through the loop. That matters for a function the loop calls:

@@ -783,7 +783,8 @@ hole, since `path.Clean` could change the text around the hole.
 The engine's sound reader reads only locals. A name declared outside
 every function is a hole to it, a `const` included, and so is any field
 or element. A route path built from a package constant is settled by
-`evaluatedValue` and not by `soundValueOf`.
+`evaluatedValue` and not by `soundValueOf`. A caller that knows what an
+expression is, such as a parameter at one call, can pass its value in.
 
 ### What the values leave out
 
@@ -1841,6 +1842,42 @@ A call that gives back what it is passed is read with that call's own
 arguments, as `keep(b).R` and `from(deps{h: a})` are. `throughCalls.ts`
 does that.
 
+### Routes only some callers get
+
+```go
+func resource(r chi.Router, path string, writable bool) {
+    r.Get(path, list)
+    if writable {
+        r.Post(path, create)
+    }
+}
+
+resource(r, "/tags", false)  // GET /tags
+resource(r, "/albums", true) // GET /albums, POST /albums
+```
+
+A route is left out for a caller when a condition on the way to it can
+only go the other way, and so is a `Use`. `@suss/recognize` decides that
+for each way to a route, and `callerConditions.ts` tells it which
+conditions there are and what each call passes. That works for:
+
+- `if`, `else`, a `switch` on a value or without one, and an `if` before
+  the route that returns;
+- what a function passes on to a second one;
+- a field of a struct, a `nil` handler, a package's constant, and a field
+  of the value a method is called on;
+- a function that builds a router, as in
+  `r.Mount("/tags", resource(false))`.
+
+The conditions go through `soundValueOf`, since a wrong value here would
+lose a route. The route stays when the condition may still go both ways,
+when the function sets the parameter or takes its address, and when the
+function may call itself, also through others. The walk only follows the
+first turns of such functions, and `if n == 0` may come true on a later
+one. A route under `if debug` is left out everywhere when `debug` is a
+constant that is false. A `Use` whose condition is true for a caller is
+still unread middleware on that caller's routes.
+
 ### A router suss loses track of
 
 ```go
@@ -1889,8 +1926,9 @@ of the values doesn't read, the route has no path.
 
 These give a wrong route or leave one out:
 
-- suss doesn't compare conditions, so a branch that can't be taken still
-  counts. Here it lists `/b/items` as well as `/a/items`:
+- suss doesn't compare one condition with another, so a branch that can't
+  be taken after the one around it still counts. Here it lists `/b/items` as
+  well as `/a/items`:
 
   ```go
   if os.Getenv("A") != "" {

@@ -118,6 +118,22 @@ describe("a sound evaluator", () => {
     expect(soundly(test)).toEqual(constant(false));
   });
 
+  it("takes the values a caller gives for a parameter's reads", () => {
+    const read = name("readOnly");
+    const writable = name("writable");
+    module([
+      fn(["readOnly"], [declare({ writable: op("!", read) }), expr(writable)]),
+    ]);
+    const evaluator = new Evaluator(testLowering, { sound: true });
+    const given = new Map([[read, constant(true)]]);
+
+    expect(force(evaluator.evaluate(writable)).kind).toBe("hole");
+    expect(force(evaluator.evaluate(writable, { given }))).toEqual(
+      constant(false),
+    );
+    expect(force(evaluator.evaluate(writable)).kind).toBe("hole");
+  });
+
   it("joins two objects nothing else refers to in a plain run too", () => {
     const { load, toOrder } = orderHelpers();
     const target = call(null, "loadOrder", [lit("1")], { calls: load });

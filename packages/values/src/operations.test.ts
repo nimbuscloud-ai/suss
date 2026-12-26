@@ -5,6 +5,7 @@ import { type Row, readingMethods } from "./language.js";
 import { join } from "./lattice.js";
 import {
   appended,
+  booleanRow,
   caseRows,
   changedInPlaceRows,
   environmentRead,
@@ -327,6 +328,19 @@ describe("the rows for a language's logic operators", () => {
     expect(applied(and, [constant(1), text("b")])).toEqual(text("b"));
     expect(applied(or, [constant(0), text("b")])).toEqual(text("b"));
     expect(applied(and, [hole("x"), text("b")])).toEqual(hole("x"));
+  });
+
+  it("lets either side settle an operator over booleans", () => {
+    const and = booleanRow("&&", testTruthiness, false);
+    const or = booleanRow("||", testTruthiness, true);
+    const [yes, no, unread] = [constant(true), constant(false), hole("x")];
+    expect(applied(and, [unread, no])).toEqual(no);
+    expect(applied(and, [no, unread])).toEqual(no);
+    expect(applied(and, [unread, yes])).toEqual(hole("value"));
+    expect(applied(and, [yes, yes])).toEqual(yes);
+    expect(applied(or, [unread, yes])).toEqual(yes);
+    expect(applied(or, [unread, no])).toEqual(hole("value"));
+    expect(applied(or, [no, no])).toEqual(no);
   });
 });
 

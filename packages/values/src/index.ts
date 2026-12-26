@@ -82,6 +82,7 @@ export {
 } from "./lattice.js";
 export {
   appended,
+  booleanRow,
   caseRows,
   changedInPlaceRows,
   type EnvironmentSpellings,

@@ -115,7 +115,7 @@ export function optionsPassed(
       ({ given: value, file: at }): FieldPassed =>
         typeof value === "string" ? value : readAt(value, at, db),
     );
-    // `add := With` calls it with a struct that `handed` doesn't have.
+    // `register(With)` may call it with a struct that `handed` doesn't have.
     if (mayBeCalledUnseen(functionOf(operand))) {
       return [...given, "unseen"];
     }

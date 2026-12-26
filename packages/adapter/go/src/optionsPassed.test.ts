@@ -380,10 +380,19 @@ describe("options that calls fill in different ways", () => {
       ["? unread list []", "? unread list []", "GET unread list []"],
     ],
     [
-      "gives no path when only a variable calls the function",
+      "serves the route when only a variable calls the function",
       "chi",
       program(BASE_ONLY, "add := With; add(Options{Router: root})"),
-      ["? unread list []"],
+      ["GET /items list []"],
+    ],
+    [
+      "gives no path when the variable goes to a call suss can't follow",
+      "chi",
+      program(
+        BASE_ONLY,
+        "add := With; add(Options{Router: root}); log.Println(add)",
+      ),
+      ["? unread list []", "GET unread list []"],
     ],
     [
       "gives no path when a variable's call has its base set later",

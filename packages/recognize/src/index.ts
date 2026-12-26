@@ -52,6 +52,7 @@ export {
   subUnitsOf,
 } from "./pack.js";
 export { renderedProps } from "./renderedProps.js";
+export { RoutesRun } from "./routesRun.js";
 export {
   composeAppRoutes,
   composeRoutes,
@@ -292,6 +293,7 @@ export type {
 } from "./ops.js";
 export type { Match, PackSpec } from "./pack.js";
 export type { ClaimSpec, RenderedProps } from "./renderedProps.js";
+export type { RouteFunctions } from "./routesRun.js";
 export type {
   BaseRole,
   BuildsLink,

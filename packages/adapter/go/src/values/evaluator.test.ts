@@ -639,6 +639,27 @@ func second() { allows(open) }
 });
 
 describe("the sound reader", () => {
+  it("settles an operator over booleans by either side, which the plain one can't", async () => {
+    const at = await project({
+      "app/check.go": `package app
+
+func use(values ...any) {}
+
+func Check(open bool) {
+	on, off := true, false
+	use(open && off, open || on)
+}
+`,
+    });
+
+    const read = (text: string) =>
+      [valueAt, soundAt].map((reader) =>
+        reader(at, "app/check.go", text, "binary_expression"),
+      );
+    expect(read("open && off")).toEqual(["{open}", "false"]);
+    expect(read("open || on")).toEqual(["{open}", "true"]);
+  });
+
   it("keeps a slice settled when a callee appends to its own copy", async () => {
     const at = await project({
       "app/check.go": `package app
