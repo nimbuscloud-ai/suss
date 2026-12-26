@@ -380,6 +380,7 @@ interface EngineState<Cond, Terminal> {
   /** The throws a handler caught on each path in `byTerminal`, at the same index. */
   caughtThrows: Map<Terminal, (readonly CaughtThrow<Terminal>[])[]>;
   fallthrough: ConditionInfo<Cond>[][];
+  unread: Map<Terminal, string>;
   pathCount: number;
   /** The callback bodies, try bodies, loops and blocks being walked, innermost last. */
   open: OpenBody<Cond, Terminal>[];
@@ -1024,6 +1025,52 @@ function stepCallback<Cond, Terminal>(
   return out.length === 0 ? [path] : out;
 }
 
+/**
+ * Walks a function that is given back. It has a path budget of its own, and
+ * when it can't be read, only its own terminals are given up. The function
+ * around it doesn't depend on what this one does.
+ */
+function stepLater<Cond, Terminal>(
+  ctx: Ctx<Cond, Terminal>,
+  body: StatementBlock<Cond>,
+  paths: PathCond<Cond>[][],
+): void {
+  const { state } = ctx;
+  const { pathCount } = state;
+  state.pathCount = 0;
+  try {
+    for (const path of paths) {
+      stepCallback(ctx, body, path);
+    }
+  } catch (error) {
+    const reason = reasonToDegrade(error);
+    if (reason === null) {
+      throw error;
+    }
+    giveUpOn(ctx, body, reason);
+  } finally {
+    state.pathCount = pathCount;
+  }
+}
+
+/** Leaves each terminal in these statements with one path, under the opaque condition. */
+function giveUpOn<Cond, Terminal>(
+  ctx: Ctx<Cond, Terminal>,
+  stmts: StatementBlock<Cond>,
+  reason: string,
+): void {
+  const { state } = ctx;
+  for (const stmt of stmts) {
+    for (const terminal of ctx.terminalsByStmt.get(stmt) ?? []) {
+      state.byTerminal.set(terminal, [[unmodeledFlowCondition(reason)]]);
+      state.marks.set(terminal, [[]]);
+      state.caughtThrows.set(terminal, [[]]);
+      state.unread.set(terminal, reason);
+    }
+    giveUpOn(ctx, childrenOf(stmt), reason);
+  }
+}
+
 function stepStatement<Cond, Terminal>(
   ctx: Ctx<Cond, Terminal>,
   stmt: StructuredStatement<Cond>,
@@ -1038,9 +1085,7 @@ function stepStatement<Cond, Terminal>(
     limitOpenPaths(paths);
   }
   for (const body of stmt.later ?? []) {
-    for (const each of paths) {
-      stepCallback(ctx, body, each);
-    }
+    stepLater(ctx, body, paths);
   }
   // A terminal in the same statement counts as written after its marks.
   const marks = (ctx.marksByStmt.get(stmt) ?? []).map((mark) =>
@@ -1480,6 +1525,12 @@ export interface StructuredPathConditionsResult<Cond, Terminal> {
   fallthroughCaughtThrows: (readonly CaughtThrow<Terminal>[])[];
   /** Where each terminal is written, for the terminals inside a loop or a cleanup body. */
   placement: Map<Terminal, TerminalPlacement>;
+  /**
+   * The terminals in a function that is given back and that the engine gave
+   * up on, with the reason. Each has the opaque condition as its only path,
+   * and a caller that can find the conditions around it should add those.
+   */
+  unread: Map<Terminal, string>;
 }
 
 /** A throw that one of a try's handlers caught, and so went into that handler with its path. */
@@ -1644,6 +1695,7 @@ export function enumerateStructuredPaths<Cond, Terminal>(
     marks: new Map(),
     caughtThrows: new Map(),
     fallthrough: [],
+    unread: new Map(),
     pathCount: 0,
     open: [],
   };
@@ -1676,6 +1728,7 @@ export function enumerateStructuredPaths<Cond, Terminal>(
     fallthroughMarks,
     fallthroughCaughtThrows,
     placement: placeTerminals(input, parentOf),
+    unread: state.unread,
   };
 }
 
@@ -1732,6 +1785,7 @@ export function enumerateOrDegrade<Cond, Terminal>(
       fallthroughMarks: [[]],
       fallthroughCaughtThrows: [[]],
       placement: placeTerminals(input),
+      unread: new Map([...terminals].map((one) => [one, reason])),
       degraded: reason,
     };
   }

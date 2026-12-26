@@ -217,6 +217,11 @@ function withTestsInside(
 ): Omit<PathConditionsResult, "conditionalMarks"> {
   const byTerminal = new Map<Node, TerminalPaths>();
   for (const [terminal, paths] of result.byTerminal) {
+    const reason = result.unread.get(terminal);
+    if (reason !== undefined) {
+      byTerminal.set(terminal, [conditionsAround(terminal, func, reason)]);
+      continue;
+    }
     const inside = testsInside(terminal, homes.get(terminal) ?? func, func);
     byTerminal.set(
       terminal,
@@ -239,27 +244,33 @@ function withTestsInside(
  * `a` whatever the rest of the function does, so the conditions around it
  * are right. One more condition says that there may be others.
  */
+const conditionsAround = (
+  terminal: Node,
+  func: FunctionRoot,
+  reason: string,
+): ConditionInfo[] => [
+  ...collectAncestorConditionInfosBelow(terminal, func),
+  unmodeledFlowCondition(reason),
+];
+
 function degradedResult(
   func: FunctionRoot,
   terminalNodes: readonly Node[],
   reason: string,
   placement: Map<Node, TerminalPlacement> = new Map(),
 ): PathConditionsResult {
-  const marker: ConditionInfo = unmodeledFlowCondition(reason);
   const body = func.getBody();
   const byTerminal = new Map<Node, TerminalPaths>();
   for (const terminal of terminalNodes) {
     if (body !== undefined && terminal === body) {
       continue; // synthetic fallthrough terminal
     }
-    byTerminal.set(terminal, [
-      [...collectAncestorConditionInfosBelow(terminal, func), marker],
-    ]);
+    byTerminal.set(terminal, [conditionsAround(terminal, func, reason)]);
   }
   return {
     byTerminal,
     marks: new Map(),
-    fallthrough: [[marker]],
+    fallthrough: [[unmodeledFlowCondition(reason)]],
     fallthroughMarks: [[]],
     placement,
     conditionalMarks: NO_MARKS,
