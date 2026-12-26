@@ -1986,6 +1986,7 @@ export {
   withoutFailedFiles,
 } from "./skippedFiles.js";
 export { isSkippedDirectory, SKIP_DIRECTORIES } from "./skippedFolders.js";
+export { copyOfSummary } from "./summaryCopy.js";
 export { isGone, isRefusal, machineRanOut } from "./systemErrors.js";
 export { createTimer, noopTimer } from "./timing.js";
 

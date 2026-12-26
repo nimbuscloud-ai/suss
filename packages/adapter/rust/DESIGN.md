@@ -459,7 +459,7 @@ impl around it is for, or the trait around it. A qualified path such as
 | `struct S { a: A }` | S is an object with the property `a`, and `a` is an `A` |
 | `struct P(u8, A)` | P has the properties `0` and `1` |
 | `enum E { V(A), W { b: B } }` | E has each variant, each variant extends E and has its fields by position or name |
-| `trait T: U { fn m(&self) {..} }` | T has `m` and extends `U` |
+| `trait T: U { fn m(&self) {..} }` | T is an `interfaceType`, has `m` and extends `U` |
 | `impl S { fn m(&self) }`, in any file of the crate | S has `m` |
 | `impl T for S` | S extends T, and `extendsNamed` records `T` as written |
 | `impl<X> S<X>` | the same, for S |
@@ -474,7 +474,9 @@ impl around it is for, or the trait around it. A qualified path such as
 A written type loses `&`, `Box`, `Arc` and `Rc`, and `impl T` and
 `dyn T` are the trait. A method in an impl only tests compile is left
 off a type that has a method of the same name in other code. Every
-function and closure in test code is `functionInTests`.
+function and closure in test code is `functionInTests`, and every
+struct, enum and union is `typeInTests`, so the shared rules never
+count an impl for a test type as a trait's implementation.
 
 A local's writes are settled once its file is walked. One `let` with a
 value is the value. Assignments too go through `valueLeftByWrites` in
@@ -522,8 +524,8 @@ of the whole value.
   tree parsed from them, and a read there looks names up from the code
   around the macro.
 - A call's result gets no type.
-- `T::f()` on a type parameter, and a method on a trait object, are left
-  open.
+- `T::f()` on a type parameter is left open. So is a method on a trait
+  object when two types outside the tests have an impl for the trait.
 - A glob `use` inside a function body, such as `use Mode::*;`, brings in
   nothing.
 - A member read off an alias of an outside type, such as `Json::String`
@@ -629,6 +631,39 @@ same name wins over a glob and `#[macro_use]`, whichever crate of the
 workspace defines it. The path conditions in `rustBodyPaths` don't ask
 `rustErrorReturnAt` yet, so they read both macros as ordinary calls.
 
+### A unit for each route
+
+`rustRouteUnits(files, packs, run)` makes a unit for each route the
+tables find. `extractRustProject` turns those into summaries.
+
+| The route | Its unit |
+|---|---|
+| The handler is a function, a method or a closure | On that function, where it is written. A closure has the route as its label. |
+| The handler is anything else, `get(make(1))` or a tower service | Announced where the route is registered, with nothing read from its body. |
+| A path isn't one string, or no code that suss read serves the router | On the handler, without a path, and it says why. |
+| A link of the router isn't in the table, `.plugged(x)` | Announced at the link, without a method or a path, since the link may serve routes of its own. |
+
+An unread link, and a `nest` of something that isn't a router, are also
+listed on every route of the pack as what may serve other paths. A
+link in the pack's `fallbacks` is only listed there.
+
+The first piece of a path can be a base path the deployment sets,
+`format!("{base}/orders")`, and stays in it as a hole.
+
+### What a handler takes from the request
+
+A pack's `extractors` are the types a library fills from the request
+when a handler has one as a parameter. `Path((shop, id))` is two
+parameters, and each takes a hole of the route's path by its position.
+
+Some of them can fail before the handler runs, and the unit then has a
+branch with the status the library sends: a `Path<u32>` for a path with
+text in it, or a `Json<NewOrder>` for a body that isn't one. An
+extractor in an `Option` or a `Result` hands the failure to the handler.
+A type of the project that implements `FromRequestParts` has the role of
+no extractor, and what it sends when it fails is left out. So is what a
+layer around the router sends.
+
 ### What a handler sends
 
 ```rust
@@ -679,8 +714,8 @@ The body of a branch is the JSON of what `Json(..)` is given, or of the
   depends on an `if` isn't read once for each arm. A router that depends
   on one, or on a `cfg`, isn't found where it is mounted. The facts give
   each router it can be, and the shared route table takes only one.
-- A router a trait's method returns isn't found, since the call doesn't
-  say which type's method runs.
+- A router a trait's method returns isn't found when two types have an
+  impl for the trait, since the call doesn't say which one's method runs.
 - A call has no type, so a client a project function returns out of a
   `OnceLock` isn't read as a client.
 - The key and fallback a helper is called with (`keysSupplied`,

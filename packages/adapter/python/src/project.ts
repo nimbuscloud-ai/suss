@@ -33,6 +33,7 @@ import {
   argumentsLeftAloneBy,
   assembleSummary,
   composeUnits,
+  copyOfSummary,
   createCacheLayer,
   createTimer,
   effectToIR,
@@ -932,7 +933,7 @@ async function runPython(
     const record = reuse === null ? undefined : reuse.discoveryOf(file);
     if (record !== undefined && discoveries.get(file) === record) {
       for (const unit of record.units) {
-        const summary = structuredClone(unit.summary);
+        const summary = copyOfSummary(unit.summary);
         summariesReused += 1;
         summaries.push(summary);
         tallyUnit(tallies, unit.recognition);
@@ -1045,7 +1046,7 @@ async function runPython(
   if (ledger !== null) {
     for (const drafts of unitDrafts.values()) {
       for (const one of drafts) {
-        one.draft.summary = structuredClone(one.summary);
+        one.draft.summary = copyOfSummary(one.summary);
       }
     }
   }
@@ -1064,7 +1065,7 @@ async function runPython(
       const stored = record?.module.summary ?? null;
       if (stored !== null) {
         summariesReused += 1;
-        summaries.push(structuredClone(stored));
+        summaries.push(copyOfSummary(stored));
       }
       continue;
     }
@@ -1099,7 +1100,7 @@ async function runPython(
     summaries.push(summary);
     modules.set(boundFile.file, {
       seedKey: key,
-      summary: ledger === null ? summary : structuredClone(summary),
+      summary: ledger === null ? summary : copyOfSummary(summary),
     });
   }
 

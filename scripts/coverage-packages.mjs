@@ -37,6 +37,9 @@ export const coveragePackages = [
   ["packages/framework/react-query", "react-query"],
   ["packages/framework/express", "express"],
   ["packages/framework/gcs", "gcs"],
+  ["packages/framework/chi", "chi"],
+  ["packages/framework/gin", "gin"],
+  ["packages/framework/go-net-http", "go-net-http"],
   ["packages/framework/bigquery", "bigquery"],
   ["packages/framework/pg", "pg"],
   ["packages/framework/fastify", "fastify"],
@@ -71,6 +74,7 @@ export const coveragePackages = [
   ["packages/framework/cloudflare-workers", "cloudflare-workers"],
   ["packages/framework/flask-restx", "flask-restx"],
   ["packages/framework/fastapi", "fastapi"],
+  ["packages/framework/axum", "axum"],
   ["packages/framework/sqlalchemy", "sqlalchemy"],
   ["packages/framework/sqlmodel", "sqlmodel"],
   ["packages/framework/bigquery-python", "bigquery-python"],
@@ -80,6 +84,7 @@ export const coveragePackages = [
   ["packages/framework/rails", "rails"],
   ["packages/framework/bigquery-ruby", "bigquery-ruby"],
   ["packages/framework/pg-ruby", "pg-ruby"],
+  ["packages/framework/database-sql", "database-sql"],
   ["packages/framework/rspec", "rspec"],
   ["packages/framework/factory-bot", "factory-bot"],
   ["packages/framework/activejob", "activejob"],
@@ -90,6 +95,7 @@ export const coveragePackages = [
   ["packages/framework/connect", "connect"],
   ["packages/framework/grpcio", "grpcio"],
   ["packages/framework/grpc-ruby", "grpc-ruby"],
+  ["packages/framework/gorilla-mux", "gorilla-mux"],
   // Clients
   ["packages/client/web", "web"],
   ["packages/client/axios", "axios"],
@@ -101,6 +107,7 @@ export const coveragePackages = [
   ["packages/client/aiohttp", "aiohttp"],
   ["packages/client/faraday", "faraday"],
   ["packages/client/net-http", "net-http"],
+  ["packages/client/go-http", "go-http"],
   // Runtimes
   ["packages/runtime/node", "runtime-node"],
   // Contract sources

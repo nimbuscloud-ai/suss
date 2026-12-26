@@ -617,25 +617,7 @@ function renderLeaf(
  */
 function renderEffect(effect: Effect, ctx: PerSummaryRenderCtx): string | null {
   if (effect.type === "invocation") {
-    const callee = onOneLine(effect.callee);
-    const spawned = consumeSpawnedSubUnit(ctx, callee);
-    if (spawned !== null) {
-      return `+ ${spawned} →`;
-    }
-    if (effect.possibleSummaries !== undefined) {
-      return `+ ${callee}${mayRun(effect.possibleSummaries, ctx)}`;
-    }
-    // `effect.summary` is the one summary the extractor resolved the call
-    // to, while the callee text can match several. Only a call with no
-    // recorded id falls back to matching by name.
-    const target =
-      effect.summary !== undefined
-        ? resolveFollowTargetById(effect.summary, callee, ctx)
-        : resolveFollowTargetByName(callee, ctx);
-    if (target !== null) {
-      return `+ ${target} →`;
-    }
-    return `+ ${callee}`;
+    return renderCall(effect, ctx);
   }
   if (effect.type === "mutation") {
     return `+ mutate ${effect.target} (${effect.operation})`;
@@ -654,6 +636,48 @@ function renderEffect(effect: Effect, ctx: PerSummaryRenderCtx): string | null {
     return label === null ? null : `+ ${label}`;
   }
   return null;
+}
+
+type Call = Extract<Effect, { type: "invocation" }>;
+
+function renderCall(effect: Call, ctx: PerSummaryRenderCtx): string {
+  const callee = onOneLine(effect.callee);
+  const spawned = consumeSpawnedSubUnit(ctx, callee);
+  if (spawned !== null) {
+    return `+ ${spawned} →`;
+  }
+
+  const target = followTarget(effect, callee, ctx);
+  const called = target === null ? callee : `${target} →`;
+  const possible = mayRun(effect.possibleSummaries ?? [], ctx);
+  return `+ ${called}${possible}${callNotes(effect)}`;
+}
+
+/**
+ * The one unit a call surely runs, or null. The extractor may have
+ * recorded it, while the callee text can match several, so only a call
+ * with nothing recorded falls back to matching by name.
+ */
+function followTarget(
+  { summary, possibleSummaries }: Call,
+  callee: string,
+  ctx: PerSummaryRenderCtx,
+): string | null {
+  if (summary !== undefined) {
+    return resolveFollowTargetById(summary, callee, ctx);
+  }
+  return possibleSummaries === undefined
+    ? resolveFollowTargetByName(callee, ctx)
+    : null;
+}
+
+/** `(one of 2 types, runs in the background)`, or nothing for a plain call. */
+function callNotes({ receiverTypes, startsTask }: Call): string {
+  const notes = [
+    ...(receiverTypes === undefined ? [] : [`one of ${receiverTypes} types`]),
+    ...(startsTask === true ? ["runs in the background"] : []),
+  ];
+  return notes.length === 0 ? "" : ` (${notes.join(", ")})`;
 }
 
 /** How many functions a call may run are listed before the rest are counted. */

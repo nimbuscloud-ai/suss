@@ -66,6 +66,8 @@ A Ruby class extending one of graphql-ruby's or rails' own root classes directly
 
 A Python package can draft one file per imported module. `-o` is only valid when there is exactly one.
 
+suss can't draft a stub for a Go project yet. The command prints a message about it and exits `1`.
+
 ## `suss infer intent`
 
 ```

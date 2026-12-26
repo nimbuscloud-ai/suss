@@ -32,10 +32,10 @@
 //
 // Scope: the enumeration models if/else, switch (trailing-break
 // bodies), loops (opaque-quantified), try/catch (opaque catch entry,
-// pure-cleanup finally), break/continue (path enders), and
+// a finally that may leave), break/continue (path enders), and
 // expression-bodied arrows. Shapes it declines, labeled statements,
-// `finally` blocks with exits or terminals, switch fallthrough into a
-// non-empty clause, non-trailing switch breaks, and the path-count
+// switch fallthrough into a non-empty clause, a break before the end of
+// a switch clause, and the path-count
 // budget, degrade instead of falling back to the unsound legacy
 // collectors: every terminal gets its enclosure conditions (ancestor
 // branches are true gating facts regardless of flow shape) plus one
@@ -117,6 +117,13 @@ export interface PathConditionsResult {
 
 const NO_MARKS: ReadonlyMap<Node, readonly ConditionInfo[]> = new Map();
 
+/**
+ * The terminals a `finally` that returns can't take back: a call that has
+ * run by then, and one that has responded. What a function returns or
+ * throws isn't here, since the `finally` replaces it.
+ */
+export type DoneWhereWritten = ReadonlyMap<Node, "ran" | "responded">;
+
 // ---------------------------------------------------------------------------
 // Bail scan: constructs the enumeration doesn't model at the statement-flow level
 // ---------------------------------------------------------------------------
@@ -186,6 +193,7 @@ function loweredExpressionBody(
  * back as the degraded result, enclosure conditions plus an opaque
  * "unmodeled control flow" conjunct, never as an absence. `marks` are
  * nodes each path remembers passing, and the result says which ones.
+ * `done` says which terminals a `finally` that returns can't take back.
  */
 export function computePathConditions(
   func: FunctionRoot,
@@ -194,6 +202,7 @@ export function computePathConditions(
   endings: Endings = NO_ENDINGS,
   keepsArms?: KeepsArms<ConditionNode>,
   marks: readonly Node[] = [],
+  done: DoneWhereWritten = new Map(),
 ): PathConditionsResult {
   const body = func.getBody();
   if (body === undefined) {
@@ -222,6 +231,8 @@ export function computePathConditions(
       statements: lowered.statements,
       terminalsByStmt: split.terminalsByStmt,
       marksByStmt: split.marksByStmt,
+      isResult: (node) => !done.has(node),
+      sendsResponse: (node) => done.get(node) === "responded",
       ...(keepsArms === undefined ? {} : { keepsArms }),
     });
     const homes = lowered.terminalHomeRaw;

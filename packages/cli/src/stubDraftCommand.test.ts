@@ -131,6 +131,16 @@ describe("stubDraft", () => {
       1,
     );
   });
+
+  it("says suss can't draft a stub for a Go project", async () => {
+    const root = projectWith({
+      "go.mod": "module example.com/shop\n",
+      "main.go": "package main\n",
+    });
+    await expect(
+      stubDraft({ package: "github.com/acme/ledger", dir: root }),
+    ).rejects.toThrow("suss can't draft a stub for a Go project yet.");
+  });
 });
 
 describe("draftPythonYaml", () => {

@@ -10,7 +10,8 @@ import { BLOCK_TYPES, children, field, rangeOf } from "./ast.js";
 import type { CaughtIn, HandlersAround, JumpSyntax } from "@suss/extractor";
 import type { RbNode } from "./parser.js";
 
-const RESCUING_BODIES = new Set(["begin", "body_statement"]);
+/** The bodies that may have a `rescue` and an `ensure` of their own. */
+export const RESCUING_BODIES = new Set(["begin", "body_statement"]);
 
 /** The parts of a rescuing body that its own `rescue` clauses do not cover. */
 const AFTER_CATCH = new Set(["rescue", "else", "ensure"]);

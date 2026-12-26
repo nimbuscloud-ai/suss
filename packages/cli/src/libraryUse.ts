@@ -52,6 +52,12 @@ const IMPORT_OF: Record<Language, (library: string) => RegExp> = {
       `\\brequire\\s*\\(?\\s*["']${required}(?:/[^"']*)?["']|\\b${constant}(?:::|\\.)`,
     );
   },
+  // Each line of an import block has the path alone, or a name before it.
+  go: (library) =>
+    new RegExp(
+      `^\\s*(?:import\\s+)?(?:[\\w.]+\\s+)?["\`]${inPattern(library)}(?:/[^"\`]*)?["\`]\\s*(?:$|;|//)`,
+      "m",
+    ),
 };
 
 /** The names of the packs whose library one of `files` uses. */

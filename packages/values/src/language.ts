@@ -112,6 +112,12 @@ export type Statement<N> =
    */
   | { readonly kind: "throw" }
   | { readonly kind: "block"; readonly body: readonly N[] }
+  | {
+      readonly kind: "try";
+      readonly steps: readonly N[];
+      /** Runs however the steps ended. A `return` in it wins over an earlier one. */
+      readonly cleanup: readonly N[];
+    }
   | { readonly kind: "opaque" };
 
 /** A function's parameters and body, ready to inline or to walk. */

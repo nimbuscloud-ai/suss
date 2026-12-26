@@ -167,9 +167,7 @@ export function directCalls(
     const provides = providesKeyOf(caller);
     const at = `${caller.location.file}:${caller.location.range.start}${provides === undefined ? "" : `, provides ${provides}`}`;
     const possibly =
-      call.possible === true
-        ? `, which may run ${label} or another function it picks at run time`
-        : "";
+      call.possible === true ? whichMayRun(facts, call, label) : "";
     return {
       text: `${summaryIdentifier(caller)} (${at}) calls ${call.callee}${possibly}`,
       data: {
@@ -183,6 +181,25 @@ export function directCalls(
     };
   });
   return { items, callers, calls };
+}
+
+/** What else a call may run than the subject: a method of another type, or a function out of a table. */
+function whichMayRun(
+  facts: CallFacts,
+  { caller, callee }: DirectCall,
+  label: string,
+): string {
+  const [types] = (facts.units.get(caller) ?? [])
+    .flatMap((unit) => unit.transitions)
+    .flatMap((transition) => transition.effects)
+    .flatMap((effect) =>
+      effect.type === "invocation" && effect.callee === callee
+        ? (effect.receiverTypes ?? [])
+        : [],
+    );
+  return types === undefined
+    ? `, which may run ${label} or another function it picks at run time`
+    : `, which may run ${label}, one of ${types} types that implement it`;
 }
 
 /**

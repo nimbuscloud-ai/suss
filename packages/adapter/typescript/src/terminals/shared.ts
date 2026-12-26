@@ -50,6 +50,11 @@ export interface FoundTerminal {
   raised?: RaisedClass;
   /** Set when `whenAlso` failed, so this isn't what the function does when none of its tests matched. */
   notDefault?: true;
+  /**
+   * The response went out, or the process ended, when the call ran, so a
+   * `finally` that returns something else doesn't take it back.
+   */
+  done?: true;
 }
 
 /**

@@ -1,0 +1,40 @@
+{
+  "packages": { "github.com/go-chi/chi/v5": "v5.1.0" },
+  "routes": [
+    { "method": "GET", "path": "/account", "statuses": [200, 401] },
+    { "method": "PUT", "path": "/account/settings", "statuses": [202, 401] },
+    { "method": "GET", "path": "/admin", "statuses": [200, 403] },
+    {
+      "method": "GET",
+      "path": "/admin/orders/{}",
+      "statuses": [200, 403, 404]
+    },
+    { "method": "GET", "path": "/after-group", "statuses": [200] },
+    { "method": "*", "path": "/any", "statuses": [200] },
+    { "method": "GET", "path": "/articles", "statuses": [200] },
+    { "method": "DELETE", "path": "/articles/{}", "statuses": [204, 401] },
+    { "method": "GET", "path": "/articles/{}/comments", "statuses": [200] },
+    {
+      "method": "POST",
+      "path": "/articles/{}/comments",
+      "statuses": [201, 401, 403]
+    },
+    { "method": "GET", "path": "/factory", "statuses": [418] },
+    { "method": "GET", "path": "/flushes", "statuses": [200] },
+    { "method": "GET", "path": "/header-twice", "statuses": [201] },
+    { "method": "*", "path": "/health", "statuses": [204] },
+    { "method": "GET", "path": "/literal", "statuses": [203] },
+    { "method": "PATCH", "path": "/method", "statuses": [202] },
+    { "method": "PUT", "path": "/method", "statuses": [201] },
+    { "method": "GET", "path": "/no-content", "statuses": [204] },
+    { "method": "GET", "path": "/nothing", "statuses": [200] },
+    { "method": "GET", "path": "/orders", "statuses": [200] },
+    { "method": "POST", "path": "/orders", "statuses": [201, 400] },
+    { "method": "DELETE", "path": "/orders/{}", "statuses": [204] },
+    { "method": "GET", "path": "/orders/{}", "statuses": [200, 404] },
+    { "method": "GET", "path": "/plain-text", "statuses": [200] },
+    { "method": "GET", "path": "/redirect", "statuses": [303] },
+    { "method": "POST", "path": "/rendered", "statuses": [201, 422] },
+    { "method": "GET", "path": "/status-too-late", "statuses": [202] }
+  ]
+}

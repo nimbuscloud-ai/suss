@@ -61,8 +61,9 @@ export const EVERY_PACK_SIDE: readonly PackSide[] =
   Object.values(SIDES_OF_KIND).flat();
 
 /**
- * The sides an adapter reads itself, whichever packs run. The Python and
- * Ruby adapters read the environment, and in TypeScript a pack does.
+ * The sides an adapter reads itself, whichever packs run. The Python,
+ * Ruby and Go adapters read the environment, and in TypeScript a pack
+ * does.
  */
 export const ADAPTER_SIDES: Readonly<
   Record<PackLanguage, readonly PackSide[]>
@@ -71,5 +72,5 @@ export const ADAPTER_SIDES: Readonly<
   python: [{ semantics: "runtime-config", role: "consumer" }],
   ruby: [{ semantics: "runtime-config", role: "consumer" }],
   rust: [],
-  go: [],
+  go: [{ semantics: "runtime-config", role: "consumer" }],
 };

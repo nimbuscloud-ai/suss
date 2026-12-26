@@ -1964,7 +1964,9 @@
     python:
       "def return if elif else for while in not and or is None True False class import from as with try except finally raise lambda yield await async pass",
     js: "function return if else for while const let var new this null undefined true false class import from export await async try catch finally throw typeof of in",
+    go: "func return if else for range switch case default select go defer chan map struct interface type var const package import nil true false break continue fallthrough goto",
   };
+  const COMMENT_MARK = { ruby: "#", python: "#", js: "//", go: "//" };
   const KEYWORD_SETS = Object.fromEntries(
     Object.entries(KEYWORDS).map(([lang, words]) => [
       lang,
@@ -1976,9 +1978,7 @@
 
   function tokenClass(m, lang, words) {
     if (m[1]) {
-      return (lang === "js" ? m[1].startsWith("//") : m[1].startsWith("#"))
-        ? "tk-com"
-        : null;
+      return m[1].startsWith(COMMENT_MARK[lang] ?? "//") ? "tk-com" : null;
     }
     if (m[2]) {
       return "tk-str";

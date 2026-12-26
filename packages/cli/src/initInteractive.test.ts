@@ -420,6 +420,35 @@ describe("suss init, guided", () => {
       expect(text).toContain("suss extract --lang typescript -f fetch");
     });
 
+    it("reads Go from the folder with the go.mod, and only the client below it as its own project", async () => {
+      write(
+        "go.mod",
+        "module example.com/shop\n\ngo 1.24\n\nrequire (\n\tgithub.com/labstack/echo/v4 v4.12.0\n\tgorm.io/gorm v1.25.0 // indirect\n)\n",
+      );
+      write(
+        "main.go",
+        'package main\n\nimport "net/http"\n\nfunc main() {\n\tmux := http.NewServeMux()\n\thttp.ListenAndServe(":8080", mux)\n}\n',
+      );
+      write("plugins/mail/go.mod", "module example.com/shop/mail\n");
+      write(
+        "plugins/mail/mail.go",
+        'package mail\n\nimport "net/http"\n\nvar mux = http.NewServeMux()\n',
+      );
+      project("web", "web", ["axios"]);
+      write(
+        "web/embed.go",
+        'package web\n\nimport "net/http"\n\nvar mux = http.NewServeMux()\n',
+      );
+
+      const text = await printedBy(() => initInteractive({ dir, plain: true }));
+
+      expect(text).toMatch(/^ {3}suss extract --lang go .*-f go-net-http/m);
+      expect(text.match(/--lang go/g)).toHaveLength(1);
+      expect(text).toContain("suss extract --dir web -f axios");
+      expect(text).toContain("Echo");
+      expect(text).not.toMatch(/gorm/i);
+    });
+
     it("sets up no project for a build script that calls fetch", async () => {
       project("dashboard", "dashboard", []);
       write(

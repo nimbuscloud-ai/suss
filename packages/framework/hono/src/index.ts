@@ -192,6 +192,7 @@ export function honoFramework(_options: HonoPackOptions = {}): PatternPack {
           parameterPosition: 0,
           methodChain: ["json"],
         },
+        sentOnceReturned: true,
         extraction: {
           statusCode: { from: "argument", position: 1 },
           body: { from: "argument", position: 0 },
@@ -207,6 +208,7 @@ export function honoFramework(_options: HonoPackOptions = {}): PatternPack {
           parameterPosition: 0,
           methodChain: ["text"],
         },
+        sentOnceReturned: true,
         extraction: {
           statusCode: { from: "argument", position: 1 },
           body: { from: "argument", position: 0 },
@@ -222,6 +224,7 @@ export function honoFramework(_options: HonoPackOptions = {}): PatternPack {
           parameterPosition: 0,
           methodChain: ["body"],
         },
+        sentOnceReturned: true,
         extraction: {
           statusCode: { from: "argument", position: 1 },
           body: { from: "argument", position: 0 },
@@ -237,6 +240,7 @@ export function honoFramework(_options: HonoPackOptions = {}): PatternPack {
           parameterPosition: 0,
           methodChain: ["redirect"],
         },
+        sentOnceReturned: true,
         extraction: {
           statusCode: { from: "argument", position: 1 },
           defaultStatusCode: 302,
@@ -250,6 +254,7 @@ export function honoFramework(_options: HonoPackOptions = {}): PatternPack {
           parameterPosition: 0,
           methodChain: ["notFound"],
         },
+        sentOnceReturned: true,
         extraction: { defaultStatusCode: 404 },
       },
       {

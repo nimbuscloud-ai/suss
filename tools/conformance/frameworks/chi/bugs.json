@@ -1,0 +1,29 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "route", "path": "/factory" },
+      "instead": { "statuses": ["unread"] },
+      "bug": "respondsWith(418) returns the handler, which sends the status that respondsWith was given. suss says that it couldn't read the status."
+    },
+    {
+      "row": { "kind": "route", "path": "/flushes" },
+      "adds": { "statuses": [202] },
+      "bug": "The handler flushes when the ResponseWriter can, and that sends 200, so the 202 after it comes too late. chi's ResponseWriter always can. suss gives both statuses."
+    },
+    {
+      "row": { "kind": "call", "method": "DELETE" },
+      "missing": true,
+      "bug": "The client passes the method and the path to its send helper, which builds the request. suss doesn't list the calls that go through the helper."
+    },
+    {
+      "row": { "kind": "call", "method": "PATCH" },
+      "missing": true,
+      "bug": "The client passes the method and the path to its send helper, which builds the request. suss doesn't list the calls that go through the helper."
+    },
+    {
+      "row": { "kind": "call", "method": "PUT" },
+      "missing": true,
+      "bug": "The client passes the method and the path to its send helper, which builds the request. suss doesn't list the calls that go through the helper."
+    }
+  ]
+}

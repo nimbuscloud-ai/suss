@@ -14,6 +14,7 @@ This document describes how `suss init` reads a project's dependency manifests, 
 | `setup.py` | This file is a program. If it writes a list out literally, the reader can use it the same as a manifest. Anything else only exists once Python has run. A single non-string element in the list means the part the reader can see is not the whole list. |
 | `Pipfile` | TOML. The reader reads both the `packages` and `dev-packages` tables, each keyed by library name. |
 | `Gemfile.lock` | A Gemfile is Ruby, and its gem list can come out of a loop or a call into another file, so the reader reads the lock file that bundler writes instead. Only the `DEPENDENCIES` section counts. The `GEM` section below it lists everything those gems pulled in transitively, and suggesting a pack for a library the project never asked for would be worse than suggesting none. If there is no lock file, the reader reports that. |
+| `go.mod` | The Go adapter reads it, along with the `go.mod` of every module below, since one run reads them all. A requirement marked `// indirect` is left out, because only another library imports it. So is every requirement of a module that only has test code. |
 
 Python names are normalized per PEP 503, so `Flask-RESTX`, `flask_restx`, and `flask.restx` count as one library.
 

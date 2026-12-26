@@ -86,6 +86,7 @@ const SOURCE_LABELS: Record<Language, readonly string[]> = {
   typescript: ["TypeScript", "JavaScript"],
   python: ["Python"],
   ruby: ["Ruby"],
+  go: ["Go"],
 };
 
 /**

@@ -386,6 +386,64 @@ describe("suss ask", () => {
     );
   });
 
+  describe("when the read left out a project's Go tests", () => {
+    const leftOut =
+      "suss didn't read 3 test files in the project root, because suss doesn't read Go tests yet.";
+
+    beforeEach(() => {
+      fs.writeFileSync(
+        path.join(dir, "app.incomplete.json"),
+        JSON.stringify({
+          read: { directory: "." },
+          unread: [
+            {
+              kind: "testFilesNotRead",
+              directory: ".",
+              language: "go",
+              sides: [],
+              count: 3,
+            },
+          ],
+        }),
+      );
+      fs.writeFileSync(
+        path.join(dir, "go.json"),
+        JSON.stringify([
+          {
+            ...dao,
+            location: { ...dao.location, file: "store/editions.go" },
+            identity: {
+              ...dao.identity,
+              name: "loadEdition",
+              exportPath: ["loadEdition"],
+              id: "store/editions.go::loadEdition",
+            },
+          },
+        ]),
+      );
+    });
+
+    it.each([
+      ["what calls store/editions.go", "store/editions.go"],
+      ["how is store/editions.go used", "store/editions.go"],
+      ["what reads aws.dynamodb:editions", "aws.dynamodb:editions"],
+    ])("says a test isn't listed under %s", (question, subject) => {
+      expect(answer(question).output).toContain(
+        `${leftOut} A test that uses ${subject} isn't listed here.`,
+      );
+    });
+
+    it.each([
+      ["a function in another language", "what calls src/editions/dao.ts"],
+      [
+        "a question about what code reaches",
+        "what does src/editions/dao.ts reach",
+      ],
+    ])("doesn't say so for %s", (_what, question) => {
+      expect(answer(question).output).not.toContain(leftOut);
+    });
+  });
+
   it("answers about the route written out, and not a longer one sharing its words", () => {
     const { output } = answer("what can I project from GET /editions");
 
@@ -1128,6 +1186,39 @@ describe("suss ask why", () => {
     expect(code).toBe(0);
     expect(output).toContain("getOrder -> readRow -> client.send");
     expect(output).toContain("without their resolution steps");
+  });
+
+  it("says suss can't explain a name in Go code yet, and what to ask instead", () => {
+    fs.writeFileSync(
+      path.join(projectDir, "main.go"),
+      "package main\n\nfunc main() {\n\tserve()\n}\n",
+    );
+    const { output, code } = answerWhy(
+      "why does serve at main.go:4 resolve to serve",
+    );
+
+    expect(code).toBe(1);
+    expect(output).toContain(
+      "suss can't explain serve at main.go:4 yet, because it doesn't explain Go code.",
+    );
+    expect(output).toContain("`what calls <unit>`");
+  });
+
+  it("prints the chain through Go code, and says the steps are missing", () => {
+    fs.writeFileSync(
+      path.join(summariesDir, "code.json"),
+      JSON.stringify([caller, helper]).replaceAll(".ts", ".go"),
+    );
+    const { output, code } = answerWhy(
+      "why does getOrder reach aws.dynamodb:orders",
+    );
+
+    expect(code).toBe(0);
+    expect(output).toContain("getOrder -> readRow -> client.send");
+    expect(output).toContain(
+      "suss doesn't explain Go code yet, so the calls written in it are shown without the steps that say what each one runs.",
+    );
+    expect(output).not.toContain("does not line up with these summaries");
   });
 });
 
@@ -2064,6 +2155,24 @@ describe("suss ask what reaches, over a chain", () => {
     );
   });
 
+  it("says how many types a call may be on, when that decides what it runs", () => {
+    const possibleSummaries = ["repo::src/writeOrder.ts::writeOrder"];
+    const job = like("runJob", null, [
+      calls("store.write", { possibleSummaries, receiverTypes: 2 }),
+      calls("JOBS[kind]", { possibleSummaries }),
+    ]);
+    const app = JSON.parse(fs.readFileSync(path.join(dir, "app.json"), "utf8"));
+    fs.writeFileSync(path.join(dir, "app.json"), JSON.stringify([...app, job]));
+
+    const { output } = answer("what calls writeOrder");
+    expect(output).toMatch(
+      /calls store\.write, which may run \S*writeOrder, one of 2 types that implement it\n/,
+    );
+    expect(output).toMatch(
+      /calls JOBS\[kind\], which may run \S*writeOrder or another function it picks at run time\n/,
+    );
+  });
+
   it("answers a why question about a file from the function that surely gets there", () => {
     const inJobs = (name: string, effects: unknown[], line: number) => {
       const made = like(name, null, effects);
@@ -2903,9 +3012,10 @@ describe("suss ask over a call passed by name to a parameter", () => {
   function answer(
     question: string,
     json = false,
+    read = summaries,
   ): { output: string; code: number } {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-ask-passed-"));
-    fs.writeFileSync(path.join(dir, "code.json"), JSON.stringify(summaries));
+    fs.writeFileSync(path.join(dir, "code.json"), JSON.stringify(read));
     const chunks: string[] = [];
     const original = process.stdout.write.bind(process.stdout);
     process.stdout.write = ((chunk: string) => {
@@ -2958,6 +3068,34 @@ describe("suss ask over a call passed by name to a parameter", () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("says a call runs in the background, whether it is written there or passed on", () => {
+    const starting: BehavioralSummary = {
+      ...collectMounts,
+      transitions: collectMounts.transitions.map((transition) => ({
+        ...transition,
+        effects: transition.effects.map((effect) =>
+          effect.type === "invocation"
+            ? { ...effect, startsTask: true as const }
+            : effect,
+        ),
+      })),
+    };
+    const read = [recordMountStatement, walkStatements, starting];
+
+    expect(
+      answer("why does collectMounts reach walkStatements", false, read).output,
+    ).toContain(
+      "starts walkStatements, which runs walkStatements (src/routers.ts:1) in the background:",
+    );
+    const passed = "why does collectMounts reach recordMountStatement";
+    expect(answer(passed, false, read).output).toContain(
+      "passes recordMountStatement to walkStatements, which calls it as visit, and it runs in the background:",
+    );
+    expect(JSON.parse(answer(passed, true, read).output).hops[0]).toMatchObject(
+      { recorded: "passed", inBackground: true },
+    );
   });
 
   it("leaves an argument passed into an unresolved callee harmless", () => {

@@ -50,6 +50,8 @@ function returned(overrides: Partial<ReadReturned>): ReadReturned {
     folderLeftOut: null,
     unread: NOTHING_UNREAD,
     unreadManifests: [],
+    unreadFiles: [],
+    testFilesLeftOut: 0,
     missingSubmodules: [],
     formats: [],
     packSides: (pack) => SIDES_OF_PACK[pack] ?? [],
@@ -316,6 +318,40 @@ describe("the parts of one read", () => {
         ...PLACE,
         packs: ["gadgets", "ledger"],
         reason,
+      },
+    ]);
+  });
+
+  it("covers the read's sides with a source file it couldn't read, and nothing with the tests it left out", () => {
+    const parts = unreadPartsOfRun(
+      returned({
+        unreadFiles: [
+          {
+            path: path.join(scratch, "store", "orders.go"),
+            reason: "permission denied",
+          },
+        ],
+        testFilesLeftOut: 4,
+      }),
+      { directory: ".", language: "go", sides: PLACE.sides },
+      { read: scratch, run: scratch },
+    );
+
+    expect(parts).toEqual([
+      {
+        kind: "sourceNotRead",
+        directory: ".",
+        language: "go",
+        files: ["store/orders.go"],
+        sides: PLACE.sides,
+        reason: "permission denied",
+      },
+      {
+        kind: "testFilesNotRead",
+        directory: ".",
+        language: "go",
+        sides: [],
+        count: 4,
       },
     ]);
   });

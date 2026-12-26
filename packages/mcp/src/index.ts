@@ -220,7 +220,7 @@ export function createServer(options: ServerOptions): {
         language: z
           .string()
           .optional()
-          .describe('"typescript", "python" or "ruby".'),
+          .describe('"typescript", "python", "ruby" or "go".'),
         what: z
           .string()
           .optional()

@@ -11,7 +11,7 @@ Every command exits `0` or `1`, except `check`. It also exits `3` when it didn't
 
 | Code | What happened | Under `run` in the JSON |
 |---|---|---|
-| `0` | Every finding stayed below `--fail-on`. A bare `check` in a repository without any TypeScript, JavaScript, Python or Ruby source prints one line saying suss doesn't cover it and exits `0` too. | nothing, or `notCovered` |
+| `0` | Every finding stayed below `--fail-on`. A bare `check` in a repository without any TypeScript, JavaScript, Python, Ruby or Go source prints one line saying suss doesn't cover it and exits `0` too. | nothing, or `notCovered` |
 | `1` | A finding reached `--fail-on`, or `--fail-on-unreadable` or `--fail-on-unpaired` fired, or the command line was wrong. This is the code CI already fails on. | nothing, `unreadableInput` or `mostlyUnpaired` |
 | `3` | suss didn't compare anything. It didn't find a boundary with both sides, or it didn't read any summaries. `--allow-empty` turns this into `0`. | `nothingPaired` |
 | `4` | A bare `check` found source but couldn't find a pack that recognized any of it. `--allow-empty` doesn't change this, because a read never ran. | `noPackMatched` |

@@ -287,12 +287,12 @@ When the tsconfig includes no file and leaves out JavaScript, the finding says t
 
 ### `notCovered`
 
-**Severity:** info. Emitted by a bare `suss check`, and by the MCP `suss_check` tool, when the packs didn't match anything and the project has no TypeScript, JavaScript, Python or Ruby source at all.
+**Severity:** info. Emitted by a bare `suss check`, and by the MCP `suss_check` tool, when the packs didn't match anything and the project has no TypeScript, JavaScript, Python, Ruby or Go source at all.
 
 suss doesn't cover the repository. The run exits `0`, and the text report is this one line:
 
 ```
-suss does not cover /work/warehouse. It has no TypeScript, JavaScript, Python or Ruby source, so there is nothing to compare.
+suss does not cover /work/warehouse. It has no TypeScript, JavaScript, Python, Ruby or Go source, so there is nothing to compare.
 ```
 
 **Legitimate when:** the repository is in a language suss doesn't read, such as a dbt project of SQL and YAML.

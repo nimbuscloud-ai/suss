@@ -470,15 +470,13 @@ const STATEMENT_TYPES: Record<string, (node: PyNode) => Statement<PyNode>> = {
   raise_statement: (node) =>
     caughtInSameFunction(node) ? OPAQUE : { kind: "throw" },
   try_statement: (node) => ({
-    kind: "block",
-    body: [
-      ...blockStatements(field(node, "body")),
-      ...children(node).flatMap((clause) =>
-        clause.type === "finally_clause"
-          ? blockStatements(children(clause)[0] ?? null)
-          : [],
-      ),
-    ],
+    kind: "try",
+    steps: blockStatements(field(node, "body")),
+    cleanup: children(node).flatMap((clause) =>
+      clause.type === "finally_clause"
+        ? blockStatements(children(clause)[0] ?? null)
+        : [],
+    ),
   }),
   with_statement: (node) => ({
     kind: "block",

@@ -584,6 +584,7 @@ type Effect = ({ count?: number; location?: { start: number; end: number } }) & 
       argsSummary?: Record<string, string>;
       possibleDeclaredAt?: DeclarationPlace[];
       possibleSummaries?: string[];
+      receiverTypes?: number; startsTask?: true;
       calleeParameter?: number;
       receiverClass?: { file: string; name: string };
       receiverConstructions?: string[]; onOwnReceiver?: true;
@@ -635,7 +636,9 @@ An `invocation` says which summary the call reaches, when suss could tell:
 | Field | What it is |
 |---|---|
 | `summary` | The summary this call reaches, the one whose unit is declared where the type checker resolved `callee`. |
-| `possibleSummaries` | The summaries a call may reach when it takes its function out of a table, picks a member by a name it works out at run time, or is made on a value with a union type. |
+| `possibleSummaries` | The summaries a call may reach when it takes its function out of a table, picks a member by a name it works out at run time, or calls a method of a value that may be any of several types. |
+| `receiverTypes` | How many types that value may be. Two or more, and absent for every other call. |
+| `startsTask` | `true` when what the call runs is a task beside this unit, as in Go's `go refresh()`. |
 | `argsSummary` | The summary each function passed as an argument reaches, keyed by the argument's position. |
 | `calleeParameter` | Set when the callee is one of this unit's own parameters, and gives its index among them. |
 | `receiverClass` | The file and qualified name of the class the call was sent to: the receiver's class, or the class itself for a class method. |
@@ -646,6 +649,10 @@ An `invocation` says which summary the call reaches, when suss could tell:
 `declaredAt` and `argsDeclaredAt` are the raw declaration places an adapter sets while extracting. Naming turns them into `summary` and `argsSummary` and removes them. You see them only in the extraction cache. `possibleDeclaredAt` is the raw form of `possibleSummaries`, with the same lifecycle as `declaredAt`.
 
 `possibleSummaries` covers a call such as `COMMANDS[name](args)`, Ruby's `send(kind)`, or `account.close()` in TypeScript where `account` is a `Gold | Plain`. One of them runs, and the source doesn't say which. When suss can't read one of the methods, the unit has a gap for it. The call has no `summary`. A call the source narrows to one entry gets `summary` instead.
+
+In Go, `possibleSummaries` also covers `store.Save(item)` when `store` is an interface that several types implement, and `receiverTypes` says how many. Two types can share a method, so the list may be shorter than that number. A Go call that hands a function to a library lists that function in `possibleSummaries` too.
+
+A unit may return or respond before the task of a `startsTask` call has done anything, and an error in the task doesn't become the unit's.
 
 With `calleeParameter` set, a caller that passes a function into that parameter reaches this call through it.
 

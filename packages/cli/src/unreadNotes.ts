@@ -112,8 +112,12 @@ export interface ReadReturned {
   /** Set when the tsconfig doesn't include any file in the read's folder. */
   folderLeftOut: { packs: string[]; reason: string } | null;
   unread: RunUnread;
-  /** Python manifests read in part, relative to the read's folder. */
+  /** Manifests read in part, relative to the read's folder. */
   unreadManifests: ReadonlyArray<{ where: string; reason: string }>;
+  /** Source files that couldn't be opened or parsed, with absolute paths. */
+  unreadFiles: ReadonlyArray<{ path: string; reason: string }>;
+  /** How many test files the read left out, because suss doesn't read tests in the language yet. */
+  testFilesLeftOut: number;
   /** Absolute. */
   missingSubmodules: readonly string[];
   /** Relative to the read's folder. */
@@ -272,6 +276,26 @@ export function unreadPartsOfRun(
         reason: manifest.reason,
       }),
     ),
+    ...returned.unreadFiles.map(
+      (file): UnreadPart => ({
+        kind: "sourceNotRead",
+        ...at,
+        files: [inSummaries(file.path)],
+        sides: [...place.sides],
+        reason: file.reason,
+      }),
+    ),
+    // A test is neither side of a boundary, so it covers none.
+    ...(returned.testFilesLeftOut === 0
+      ? []
+      : [
+          {
+            kind: "testFilesNotRead" as const,
+            ...at,
+            sides: [],
+            count: returned.testFilesLeftOut,
+          },
+        ]),
     ...returned.formats.map((one) => formatNotReadPart(one, place.workspace)),
   ];
 }

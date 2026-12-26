@@ -1181,6 +1181,43 @@ describe("test code", () => {
     expect(app.rows("functionInTests", twice)).toEqual([""]);
     expect(app.rows("functionInTests", run)).toEqual([]);
   });
+
+  it("states a trait as an interface type, and each struct, enum and union only tests compile as a test type", async () => {
+    const app = await project({
+      "src/main.rs": lines(
+        "trait Store { fn get(&self) -> u8; }",
+        "struct PgStore;",
+        "impl Store for PgStore { fn get(&self) -> u8 { 1 } }",
+        "fn main() {}",
+        "#[cfg(test)]",
+        "mod tests {",
+        "    struct FakeStore;",
+        "    enum Mode { On }",
+        "    union Bits { a: u8 }",
+        "}",
+      ),
+    });
+    const key = (text: string, type: string): string =>
+      app.key("src/main.rs", text, type);
+    expect(app.rows("interfaceType", key("trait Store", "trait_item"))).toEqual(
+      [""],
+    );
+    expect(
+      app.rows("interfaceType", key("struct PgStore", "struct_item")),
+    ).toEqual([]);
+    expect(
+      app.rows("typeInTests", key("struct FakeStore", "struct_item")),
+    ).toEqual([""]);
+    expect(app.rows("typeInTests", key("enum Mode", "enum_item"))).toEqual([
+      "",
+    ]);
+    expect(app.rows("typeInTests", key("union Bits", "union_item"))).toEqual([
+      "",
+    ]);
+    expect(
+      app.rows("typeInTests", key("struct PgStore", "struct_item")),
+    ).toEqual([]);
+  });
 });
 
 describe("cfg", () => {

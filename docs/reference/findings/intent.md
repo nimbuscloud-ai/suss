@@ -275,6 +275,8 @@ suss doesn't report it as this finding. It goes under `unchecked` as `unfollowed
 
 A test that reaches its subject only through a call that takes its function from a table, or picks a method by a name it computes, goes under `unchecked` as `possibleCall` for the same reason: that call may run another function instead.
 
+A test that reaches its subject only through a call that runs in the background, such as Go's `go refresh()`, goes under `unchecked` as `backgroundCall`, because the test may end before that call has run.
+
 ### `coveringTestSkipped`
 
 **Severity:** warning.

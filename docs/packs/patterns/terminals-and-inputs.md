@@ -21,6 +21,7 @@ interface TerminalPattern {
   thrownStatusFields?: string[];
   thrownStatusFallback?: number;
   whenFrameworkResponds?: boolean;
+  sentOnceReturned?: true;
   versions?: { library: string; versions: string };
 }
 ```
@@ -35,6 +36,7 @@ interface TerminalPattern {
 | `thrownStatusFields` | On a throw terminal, the fields of the thrown value the framework sends as the status when no handler of the app responds, tried in order. See [`throwExpression`](#throwexpression). | unset |
 | `thrownStatusFallback` | On a throw terminal, the status the framework sends when the thrown value sets none of `thrownStatusFields`. | unset |
 | `whenFrameworkResponds` | The framework sends this response. In a handler that sends its own, a path that ends here gets a response suss didn't read. See [`decoratedParams`](#decoratedparams). | unset |
+| `sentOnceReturned` | On a call to a method of a parameter, says the call makes the response and the framework sends the one the handler returns, as with Hono's `return c.json(body)`. A `finally` that returns something else then replaces it. Without it, the call sends the response as it runs. | unset |
 | `versions` | The versions of the library the terminal is right for, such as `{ library: "next", versions: ">=13.4.3 <17.0.0" }`. State it when another version sends a different status for the same call. suss doesn't compare it with the version a project uses. | unset |
 
 ### `returnShape`

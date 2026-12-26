@@ -403,6 +403,57 @@ describe("inspect output snapshots", () => {
     expect(render(["src/gone.ts::missing"])).toContain("+ LOADERS[kind]\n");
   });
 
+  it("notes the types a call may be on, and the calls that start a task", () => {
+    const unit = (name: string): BehavioralSummary => ({
+      ...loaderSummary,
+      location: { ...loaderSummary.location, exportName: name },
+      identity: { ...loaderSummary.identity, name, id: name },
+    });
+    const call = (callee: string, rest: object): Effect => ({
+      type: "invocation",
+      callee,
+      args: [],
+      async: false,
+      ...rest,
+    });
+    const caller: BehavioralSummary = {
+      ...handlerSummary,
+      transitions: [
+        {
+          ...(handlerSummary.transitions[2] as Transition),
+          effects: [
+            call("store.save", {
+              possibleSummaries: ["Mem.save", "Pg.save"],
+              receiverTypes: 2,
+            }),
+            call("refresh", { summary: "refresh", startsTask: true }),
+            call("store.flush", {
+              possibleSummaries: ["Mem.save", "Pg.save"],
+              receiverTypes: 2,
+              startsTask: true,
+            }),
+            call("runAll", {
+              summary: "runAll",
+              possibleSummaries: ["refresh"],
+            }),
+          ],
+        },
+      ],
+    };
+    const units = ["Mem.save", "Pg.save", "refresh", "runAll"].map(unit);
+    const file = writeTempJson([caller, ...units]);
+
+    const output = captureStdout(() => inspect({ file }));
+    for (const line of [
+      "+ store.save, which may run Mem.save or Pg.save (one of 2 types)",
+      "refresh → (runs in the background)",
+      "+ store.flush, which may run Mem.save or Pg.save (one of 2 types, runs in the background)",
+      "runAll →, which may run refresh",
+    ]) {
+      expect(output).toContain(`${line}\n`);
+    }
+  });
+
   it("renders unfollowed calls beside what the unit reaches", () => {
     const withStop: BehavioralSummary = {
       ...handlerSummary,

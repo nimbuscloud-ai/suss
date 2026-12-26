@@ -440,6 +440,7 @@ interface Ctx<Cond, Terminal> {
   >;
   /** Null when the caller doesn't say. See `StructuredPathConditionsInput`. */
   readonly isResult: ((terminal: Terminal) => boolean) | null;
+  readonly sendsResponse: (terminal: Terminal) => boolean;
   readonly state: EngineState<Cond, Terminal>;
   readonly isAncestorOrSelf: (
     a: StructuredStatement<Cond>,
@@ -778,11 +779,18 @@ function stepCleanup<Cond, Terminal>(
   leaving: readonly WayOut<Cond, Terminal>[],
   ctx: Ctx<Cond, Terminal>,
 ): PathCond<Cond>[][] {
+  // A path that sent a response has its outcome, whatever is returned later.
+  const responded = withoutResults(ctx);
+  const ctxFor = (exit: ExitStatement<Cond>) =>
+    hasResponded(ctx, exit) ? responded : ctx;
+
   if (leavesOnEveryPath(cleanup)) {
-    return enumerateFrom(ctx, cleanup, [
-      ...ran,
-      ...leaving.map(({ path }) => path),
-    ]);
+    const pathsIn = (one: Ctx<Cond, Terminal>) =>
+      leaving
+        .filter(({ exit }) => ctxFor(exit) === one)
+        .map(({ path }) => path);
+    enumerateFrom(responded, cleanup, pathsIn(responded));
+    return enumerateFrom(ctx, cleanup, [...ran, ...pathsIn(ctx)]);
   }
 
   const byExit = new Map<ExitStatement<Cond>, WayOut<Cond, Terminal>[]>();
@@ -793,11 +801,33 @@ function stepCleanup<Cond, Terminal>(
   for (const [exit, ways] of byExit) {
     const starts = ways.map(({ path }) => path);
     const results = ways[0]?.results ?? [];
-    for (const path of enumerateFrom(ctx, cleanup, starts)) {
+    for (const path of enumerateFrom(ctxFor(exit), cleanup, starts)) {
       goOut({ exit, path, results }, ctx);
     }
   }
   return enumerateFrom(ctx, cleanup, ran);
+}
+
+function hasResponded<Cond, Terminal>(
+  ctx: Ctx<Cond, Terminal>,
+  exit: ExitStatement<Cond>,
+): boolean {
+  return (ctx.terminalsByStmt.get(exit) ?? []).some(ctx.sendsResponse);
+}
+
+/** Records what runs on a path and none of the results it ends with. */
+function withoutResults<Cond, Terminal>(
+  ctx: Ctx<Cond, Terminal>,
+): Ctx<Cond, Terminal> {
+  return {
+    ...ctx,
+    terminalsByStmt: new Map(
+      [...ctx.terminalsByStmt].map(([stmt, terminals]) => [
+        stmt,
+        terminals.filter((terminal) => ctx.isResult?.(terminal) !== true),
+      ]),
+    ),
+  };
 }
 
 /** Walks something with one more body open around it. */
@@ -1454,6 +1484,12 @@ export interface StructuredPathConditionsInput<Cond, Terminal> {
    * this, a body is given up when a path ends before a cleanup that does so.
    */
   isResult?: (terminal: Terminal) => boolean;
+  /**
+   * Whether a terminal sends the response where it's written, as in
+   * `return res.json(order)`. What a `finally` returns after it isn't an
+   * outcome of that path. Left out, no terminal does.
+   */
+  sendsResponse?: (terminal: Terminal) => boolean;
 }
 
 /** Whether the arms of the test written as this condition go on as separate paths. */
@@ -1654,6 +1690,7 @@ export function enumerateStructuredPaths<Cond, Terminal>(
     markSteps: new Map(),
     caughtThrowSteps: new Map(),
     isResult: input.isResult ?? null,
+    sendsResponse: input.sendsResponse ?? (() => false),
     state,
     isAncestorOrSelf,
   };
@@ -1740,9 +1777,8 @@ export function enumerateOrDegrade<Cond, Terminal>(
 /**
  * The paths to the statements an adapter's calls are written in, each
  * statement standing in as a terminal, with where each one is written.
- * A statement in a cleanup body runs on the way out of its try, which
- * the engine does not enumerate, so it gets its placement and no paths.
- * Asking for its paths would make the engine give up on the whole body.
+ * A statement in a cleanup body runs whichever way a path left the try,
+ * so it gets its placement and no paths.
  */
 export function enumerateCallStatements<Cond, Terminal>(
   input: StructuredPathConditionsInput<Cond, Terminal>,
@@ -1758,8 +1794,13 @@ export function enumerateCallStatements<Cond, Terminal>(
       ),
     ),
   );
+  // The call in `return save(order)` has run before a cleanup starts.
+  const isResult = (): boolean => false;
   return {
-    ...enumerateOrDegrade({ ...input, terminalsByStmt: enumerable }, terminals),
+    ...enumerateOrDegrade(
+      { ...input, terminalsByStmt: enumerable, isResult },
+      terminals,
+    ),
     placement,
   };
 }

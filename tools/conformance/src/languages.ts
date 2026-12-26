@@ -3,8 +3,8 @@
  * read. A copy is extracted with the packs `suss init` picks for it, so
  * the suite reads it the way a person setting the project up would.
  *
- * Rust and Go are listed before their adapters exist, and `pending.json`
- * has an entry for each until its adapter lands. Their packs are the
+ * Rust is listed before its adapter exists. `pending.json` has an entry
+ * for each app without a copy in Rust or Go. Their packs are the
  * ones the adapter design plans, and the PR that adds a copy corrects
  * the list to the packs it ships.
  */

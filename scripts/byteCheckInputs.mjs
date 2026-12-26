@@ -401,6 +401,11 @@ export const FIXTURE_INPUTS = [
   ]),
   fixture("fastify", [...dir("fixtures/fastify"), ...packs("fastify")]),
   fixture("fetch", [...dir("fixtures/fetch"), ...packs("fetch")]),
+  fixture("go-orders", [
+    ...lang("go"),
+    ...dir("fixtures/go-orders"),
+    ...packs("go-net-http", "go-http", withConfig("database-sql", POSTGRES)),
+  ]),
   contract(
     "graphql-documents",
     "graphql-documents",

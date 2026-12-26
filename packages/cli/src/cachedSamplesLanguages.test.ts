@@ -48,7 +48,8 @@ interface LanguageRun {
   readonly unrelated: { file: string; text: string };
 }
 
-const LANGUAGES: Record<Language, LanguageRun> = {
+/** Null for a language suss reads without a cache. */
+const LANGUAGES: Record<Language, LanguageRun | null> = {
   typescript: {
     run: async ({ root, specs, ...cache }) =>
       createTypeScriptAdapter({
@@ -93,7 +94,16 @@ const LANGUAGES: Record<Language, LanguageRun> = {
       text: "def unrelated\n  1\nend\n",
     },
   },
+  go: null,
 };
+
+function languageRunOf(pack: string): LanguageRun | null {
+  const language = parseLanguage(languageOfPack(pack));
+  if (language === null) {
+    throw new Error(`The CLI doesn't run ${pack}`);
+  }
+  return LANGUAGES[language];
+}
 
 const TSCONFIG = JSON.stringify({
   compilerOptions: {
@@ -115,6 +125,9 @@ const samples = [
   ...Object.entries(PACK_SAMPLES).map(([pack, sample]) => ({ pack, sample })),
   ...Object.values(ADAPTER_SAMPLES),
 ].flatMap(({ pack, sample }) => {
+  if (languageRunOf(pack) === null) {
+    return [];
+  }
   const { folders = [], ...written } = sample;
   return [
     ...folders.map((folder) => ({
@@ -158,23 +171,21 @@ describe("a cached run after a file nothing uses is removed", () => {
   it.each(samples)(
     "reads no other file again: $name",
     async ({ pack, sample, folder }) => {
-      const language = parseLanguage(languageOfPack(pack));
+      const language = languageRunOf(pack);
       if (language === null) {
-        throw new Error(`The CLI doesn't run ${pack}`);
+        throw new Error(`suss reads ${pack}'s language without a cache`);
       }
 
       await inTemporaryDirectory(async (root) => {
         if (folder !== null) {
           fs.cpSync(path.join(FIXTURES, folder), root, { recursive: true });
         }
-        if (language === "typescript") {
+        if (language === LANGUAGES.typescript) {
           fs.writeFileSync(path.join(root, "tsconfig.json"), TSCONFIG);
         }
         writeSample(root, sample);
 
-        expect(await readAgain(LANGUAGES[language], pack, sample, root)).toBe(
-          0,
-        );
+        expect(await readAgain(language, pack, sample, root)).toBe(0);
       });
     },
   );

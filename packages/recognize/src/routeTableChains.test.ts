@@ -337,6 +337,37 @@ describe("an axum router written as a chain of calls", () => {
     expect(said(axum())).toEqual(["GET /v1/a a", "GET /v1/b/x x"]);
   });
 
+  it("serves the path / of a nested router at the prefix, and writes one slash after a prefix that ends in one", () => {
+    const servedUnder = (prefix: string, ...paths: string[]): string[] => {
+      writtenIn.clear();
+      const inner = paths.reduce<CallOps>(
+        (on, each) =>
+          link(on, "route", [path(each), methods(USERS, ["get", "h"])], USERS),
+        call({ name: "Router", file: USERS }),
+      );
+      link(call({ name: "Router" }), "nest", [
+        path(prefix),
+        built(inner, "inner()"),
+      ]);
+      return said(
+        composeAppRoutes(
+          { ...AXUM_ROUTES, joins: "nested" },
+          [MAIN, USERS].map((file) => module(file, AXUM_NAMES)),
+        ),
+      );
+    };
+
+    expect(servedUnder("/orders", "/", "/open", "/open/")).toEqual([
+      "GET /orders h",
+      "GET /orders/open h",
+      "GET /orders/open/ h",
+    ]);
+    expect(servedUnder("/orders/", "/", "/open")).toEqual([
+      "GET /orders/ h",
+      "GET /orders/open h",
+    ]);
+  });
+
   it("walks a nested router at the top level as well when the program serves it", () => {
     const adminRoot = call({ name: "Router", file: USERS });
     const adminEnd = link(

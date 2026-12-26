@@ -32,7 +32,7 @@ import { responseRows } from "./values/responses.js";
 
 import type { Effect } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
-import type { CallScope, ModuleOps } from "@suss/extractor";
+import type { CallScope, ModuleOps, OtherMethods } from "@suss/extractor";
 import type {
   DeclaredPack,
   DeclaredRoutePattern,
@@ -47,6 +47,7 @@ import type { Row } from "@suss/values";
 import type { RustParsedFile } from "./facts/names.js";
 import type { MacroDeclaration, MacroReading } from "./macros/forms.js";
 import type { RustNode } from "./parser.js";
+import type { RustExtractor } from "./routes/extractors.js";
 import type { RustResponseWords } from "./values/responses.js";
 
 export interface RustPack extends DeclaredPack {
@@ -60,6 +61,12 @@ export interface RustPack extends DeclaredPack {
   readonly errorReturns?: readonly ErrorReturningMacro[];
   /** What the library sends as a response, for a web framework. */
   readonly responses?: RustResponseWords;
+  /** The library's types that a handler's parameters take from the request. */
+  readonly extractors?: readonly RustExtractor[];
+  /** The links of a router whose handler gets every request no route takes, as axum's `fallback` does. */
+  readonly fallbacks?: readonly string[];
+  /** The methods a route serves beside its own, such as HEAD for GET. */
+  readonly otherMethods?: OtherMethods;
 }
 
 /** A macro that returns an `Err` early. */

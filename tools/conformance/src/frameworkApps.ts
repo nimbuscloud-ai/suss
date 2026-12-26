@@ -36,7 +36,7 @@ export interface AppConfig extends LanguageRunner {
   readonly redis?: boolean;
   /** Any part of the framework's runtime behavior the recording harness does not cover. */
   readonly note?: string;
-  readonly install: "npm" | "pip" | "bundler";
+  readonly install: "npm" | "pip" | "bundler" | "go";
   /** The command that starts the app on the port in `PORT`. */
   readonly start: readonly string[];
   readonly env?: Readonly<Record<string, string>>;

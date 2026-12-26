@@ -24,6 +24,7 @@ import {
   relativizeRenderTargets,
   relativizeSummaryPaths,
   resolveFramework,
+  resolveGoPack,
   resolvePythonPack,
   resolveRubyPack,
   resolveSource,
@@ -111,6 +112,7 @@ async function loadAnyPack(name: string): Promise<{ name: string }> {
       typescript: resolveFramework,
       python: resolvePythonPack,
       ruby: resolveRubyPack,
+      go: resolveGoPack,
     };
   return await resolve[language](spec);
 }

@@ -18,6 +18,18 @@ import type { RawCodeStructure } from "@suss/extractor";
 import type { DiscoveryOptions } from "./discovery.js";
 import type { PythonPack } from "./pack.js";
 
+/** Six choices of three that raise on any other value, which is more ways through than the path engine lists. */
+const morePathsThanAreRead = ["a", "b", "c", "d", "e", "f"].flatMap((name) => [
+  `if ${name} == 1:`,
+  "    first()",
+  `elif ${name} == 2:`,
+  "    second()",
+  `elif ${name} == 3:`,
+  "    third()",
+  "else:",
+  "    raise ValueError()",
+]);
+
 /** Every gap description on a unit's summary, joined into one string to match against. */
 function unreadTextOf(unit: RawCodeStructure | undefined): string {
   return unit === undefined
@@ -2372,12 +2384,7 @@ describe("a handler whose control flow the path engine declines", () => {
     '@route("/todos")',
     "class TodoList:",
     "    def get(self):",
-    "        try:",
-    "            if urgent:",
-    "                return [], 200",
-    "        finally:",
-    "            if failed:",
-    "                return [], 500",
+    ...morePathsThanAreRead.map((line) => `        ${line}`),
     "        return [], 204",
     "",
   ].join("\n");
@@ -2596,17 +2603,19 @@ describe("a status set on a response object before the route returns", () => {
   });
 
   describe("in a body whose paths suss can't read", () => {
-    /** A `finally` that returns is control flow the path engine doesn't follow. */
     const unreadPaths = (returned: string, ...before: string[]) => [
       ...before,
-      "try:",
+      ...morePathsThanAreRead,
+      "if other:",
       `    return ${returned}`,
-      "finally:",
-      "    if other:",
-      `        return ${returned}`,
+      "if not other:",
+      `    return ${returned}`,
     ];
+    /** The statuses of the returns and of the end, without the errors raised on the way. */
     const statusesOf = async (body: string[]) =>
-      (await createOutcomes(body))?.map(([status]) => status);
+      (await createOutcomes(body))
+        ?.map(([status]) => status)
+        .filter((status) => status !== "throw");
 
     it("keeps the status of each return, and gives none to the end the run may not get to", async () => {
       expect(

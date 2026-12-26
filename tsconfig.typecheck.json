@@ -50,6 +50,9 @@
       "path": "packages/client/faraday/tsconfig.typecheck.json"
     },
     {
+      "path": "packages/client/go-http/tsconfig.typecheck.json"
+    },
+    {
       "path": "packages/client/hey-api/tsconfig.typecheck.json"
     },
     {
@@ -134,6 +137,9 @@
       "path": "packages/framework/aws-ssm/tsconfig.typecheck.json"
     },
     {
+      "path": "packages/framework/axum/tsconfig.typecheck.json"
+    },
+    {
       "path": "packages/framework/bigquery/tsconfig.typecheck.json"
     },
     {
@@ -146,6 +152,9 @@
       "path": "packages/framework/celery/tsconfig.typecheck.json"
     },
     {
+      "path": "packages/framework/chi/tsconfig.typecheck.json"
+    },
+    {
       "path": "packages/framework/aws-sqs/tsconfig.typecheck.json"
     },
     {
@@ -153,6 +162,9 @@
     },
     {
       "path": "packages/framework/cloudflare-workers/tsconfig.typecheck.json"
+    },
+    {
+      "path": "packages/framework/database-sql/tsconfig.typecheck.json"
     },
     {
       "path": "packages/framework/drizzle/tsconfig.typecheck.json"
@@ -171,6 +183,15 @@
     },
     {
       "path": "packages/framework/gcs/tsconfig.typecheck.json"
+    },
+    {
+      "path": "packages/framework/gin/tsconfig.typecheck.json"
+    },
+    {
+      "path": "packages/framework/go-net-http/tsconfig.typecheck.json"
+    },
+    {
+      "path": "packages/framework/gorilla-mux/tsconfig.typecheck.json"
     },
     {
       "path": "packages/framework/connect/tsconfig.typecheck.json"

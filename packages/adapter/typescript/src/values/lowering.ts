@@ -621,11 +621,9 @@ export function statementOf(node: Node): Statement<Node> {
   }
   if (Node.isTryStatement(node)) {
     return {
-      kind: "block",
-      body: [
-        ...node.getTryBlock().getStatements(),
-        ...(node.getFinallyBlock()?.getStatements() ?? []),
-      ],
+      kind: "try",
+      steps: node.getTryBlock().getStatements(),
+      cleanup: node.getFinallyBlock()?.getStatements() ?? [],
     };
   }
   return { kind: "opaque" };

@@ -1,0 +1,24 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "route", "path": "/not-found-handler" },
+      "removes": { "statuses": [404] },
+      "bug": "http.NotFoundHandler() makes the handler. suss doesn't know what that handler sends."
+    },
+    {
+      "row": { "kind": "route", "path": "/redirect-handler" },
+      "removes": { "statuses": [301] },
+      "bug": "http.RedirectHandler() makes the handler, and takes the status. suss doesn't know what that handler sends."
+    },
+    {
+      "row": { "kind": "route", "path": "/sets-first" },
+      "adds": { "statuses": [303] },
+      "bug": "The middleware sends 202 before it calls the handler, so the handler's redirect comes too late. suss gives both statuses."
+    },
+    {
+      "row": { "kind": "route", "path": "/brewed" },
+      "instead": { "statuses": [204] },
+      "bug": "The middleware hands on a ResponseWriter of its own, whose WriteHeader sends 418 for every status. suss gives the status that the handler wrote."
+    }
+  ]
+}

@@ -4,15 +4,6 @@
       "row": {
         "kind": "route",
         "method": "GET",
-        "path": "/cleanup-returns/override"
-      },
-      "adds": { "statuses": [200, "unread"] },
-      "bug": "cleanup_override returns 200 in try and 202 in finally, so FastAPI sends 202 alone. suss keeps 200 and adds unread alongside 202."
-    },
-    {
-      "row": {
-        "kind": "route",
-        "method": "GET",
         "path": "/error-becomes-another/cause"
       },
       "adds": { "statuses": [409, "unread"] },

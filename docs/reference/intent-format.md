@@ -493,6 +493,8 @@ A test that doesn't reach its subject through the calls suss followed, and makes
 
 A test that reaches its subject only through a call that picks its function at run time, from a table or by a computed name, goes under `unchecked` as `possibleCall`, since that call may run something else.
 
+A test that reaches its subject only through a call that runs in the background, such as Go's `go refresh()`, goes under `unchecked` as `backgroundCall`. The test may end before that call has run.
+
 #### Test subjects
 
 What a test has to reach is `about` when the scenario gives it. Without `about`, it's any of the boundaries the PRD's linked scenarios link to. A test that reaches one of them covers every scenario in that PRD that leaves `about` out.

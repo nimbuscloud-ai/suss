@@ -35,6 +35,7 @@ export const LANGUAGES = [
   "typescript",
   "python",
   "ruby",
+  "go",
 ] as const satisfies readonly PackLanguage[];
 
 export type Language = (typeof LANGUAGES)[number];
@@ -49,6 +50,7 @@ const ECOSYSTEM_OF: Record<Language, Ecosystem> = {
   typescript: "npm",
   python: "pypi",
   ruby: "rubygems",
+  go: "go",
 };
 
 /** The language that uses a registry's libraries, or null when the CLI doesn't run an adapter for it yet. */
@@ -96,6 +98,10 @@ const MARKERS: Record<Language, LanguageMarkers> = {
     // so config/application.rb marks it instead.
     projectFiles: ["Gemfile", "Gemfile.lock", "config/application.rb"],
     sourceSuffixes: [".rb"],
+  },
+  go: {
+    projectFiles: ["go.mod", "go.work"],
+    sourceSuffixes: [".go"],
   },
 };
 

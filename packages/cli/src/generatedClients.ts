@@ -38,6 +38,7 @@ const CODE_EXTENSIONS = new Set([
   ".js",
   ".mjs",
   ".cjs",
+  ".go",
 ]);
 /** What Bundler installs under `vendor`, as opposed to a gem checked in there. */
 const VENDOR_INSTALLS = new Set(["bundle", "cache"]);

@@ -146,7 +146,7 @@ A folder without `.json` files, or without any that read as summaries, fails wit
 
 ### Projects without a matching pack
 
-When the packs don't match anything in the project, a bare `check` has nothing to read. If the project has TypeScript, JavaScript, Python or Ruby source, the run gets a `noPackMatched` run finding and exits `4`.
+When the packs don't match anything in the project, a bare `check` has nothing to read. If the project has TypeScript, JavaScript, Python, Ruby or Go source, the run gets a `noPackMatched` run finding and exits `4`.
 
 If it doesn't, as in a dbt project of SQL and YAML, `check` prints one line saying suss doesn't cover the project and exits `0`. `--json` writes a `notCovered` run finding.
 

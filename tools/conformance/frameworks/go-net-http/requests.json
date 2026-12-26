@@ -1,0 +1,68 @@
+{
+  "requests": [
+    { "route": "GET /orders", "url": "/orders" },
+    { "route": "POST /orders", "url": "/orders" },
+    { "route": "POST /orders", "url": "/orders", "body": {} },
+    { "route": "POST /orders", "url": "/orders", "body": { "title": "rug" } },
+    { "route": "GET /orders/{}", "url": "/orders/1" },
+    { "route": "GET /orders/{}", "url": "/orders/2" },
+    { "route": "GET /exact", "url": "/exact/" },
+    { "route": "* /any", "method": "GET", "url": "/any" },
+    { "route": "* /any", "method": "DELETE", "url": "/any" },
+    { "route": "* /by-method", "method": "GET", "url": "/by-method" },
+    { "route": "* /by-method", "method": "POST", "url": "/by-method" },
+    { "route": "* /by-method", "method": "PUT", "url": "/by-method" },
+    { "route": "GET /health", "url": "/health" },
+    { "route": "GET /health-pointer", "url": "/health-pointer" },
+    { "route": "GET /literal", "url": "/literal" },
+    { "route": "GET /error-no-return", "url": "/error-no-return" },
+    { "route": "GET /error-no-return", "url": "/error-no-return?bad=1" },
+    { "route": "GET /header-twice", "url": "/header-twice" },
+    { "route": "GET /write-then-header", "url": "/write-then-header" },
+    { "route": "GET /error-then-header", "url": "/error-then-header" },
+    { "route": "GET /header-then-error", "url": "/header-then-error" },
+    { "route": "GET /informational", "url": "/informational" },
+    { "route": "GET /nothing", "url": "/nothing" },
+    { "route": "GET /header-only", "url": "/header-only" },
+    { "route": "GET /flushes", "url": "/flushes" },
+    { "route": "GET /redirect", "url": "/redirect" },
+    { "route": "GET /not-found", "url": "/not-found" },
+    { "route": "GET /deferred", "url": "/deferred" },
+    { "route": "GET /recovers", "url": "/recovers" },
+    { "route": "POST /limited", "url": "/limited" },
+    {
+      "route": "POST /limited",
+      "url": "/limited",
+      "body": { "note": "more than four bytes" }
+    },
+    { "route": "GET /not-found-handler", "url": "/not-found-handler" },
+    { "route": "GET /redirect-handler", "url": "/redirect-handler" },
+    { "route": "GET /timeout", "url": "/timeout" },
+    { "route": "GET /logged", "url": "/logged" },
+    { "route": "GET /keyed", "url": "/keyed" },
+    { "route": "GET /keyed", "url": "/keyed", "headers": { "x-key": "1" } },
+    { "route": "GET /logged-keyed", "url": "/logged-keyed" },
+    {
+      "route": "GET /logged-keyed",
+      "url": "/logged-keyed",
+      "headers": { "x-key": "1" }
+    },
+    { "route": "GET /forgets-return", "url": "/forgets-return" },
+    {
+      "route": "GET /forgets-return",
+      "url": "/forgets-return",
+      "headers": { "x-key": "1" }
+    },
+    { "route": "GET /sets-first", "url": "/sets-first" },
+    { "route": "GET /brewed", "url": "/brewed" },
+    { "route": "GET /api/items", "url": "/api/items" },
+    { "route": "GET /api/items/{}", "url": "/api/items/1" },
+    { "route": "GET /api/items/{}", "url": "/api/items/2" },
+    { "route": "GET /admin/users", "url": "/admin/users" },
+    {
+      "route": "GET /admin/users",
+      "url": "/admin/users",
+      "headers": { "x-key": "1" }
+    }
+  ]
+}

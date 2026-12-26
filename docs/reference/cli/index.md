@@ -16,7 +16,7 @@ npm install --save-dev @suss/cli
 | Command | Reads | Writes |
 |---|---|---|
 | [`init`](/reference/cli/init) | `package.json`, schemas and deploy templates on disk | The commands to run, and `suss.json` if you accept it or pass `--write` |
-| [`extract`](/reference/cli/extract) | TypeScript, Python or Ruby source, through the packs you name | Summary JSON |
+| [`extract`](/reference/cli/extract) | TypeScript, Python, Ruby or Go source, through the packs you name | Summary JSON |
 | [`contract`](/reference/cli/contract) | One of ten declared sources: an OpenAPI document, a deploy template, a database schema, and so on | Summary JSON, the same structure `extract` writes |
 | [`check`](/reference/cli/check) | Summary files, and optionally a folder of intent docs | Findings, as text or JSON |
 | [`inspect`](/reference/cli/inspect) | A summary file, a folder of them, or two of them | Text for a person, or JSON under `--diff` and `--flow` |
@@ -39,7 +39,7 @@ Two commands compute an answer that isn't in any file. [`inspect --flow`](/refer
 
 ```
 suss init [<directory>] [--plain | --json | --write [--overwrite]]
-suss extract [-p <tsconfig> | --dir <directory>] [--lang typescript|python|ruby] [-f <pack>[=<config.json>] ...] [-o <output.json>] [--files <f1> <f2> ...] [--gaps strict|permissive|silent]
+suss extract [-p <tsconfig> | --dir <directory>] [--lang typescript|python|ruby|go] [-f <pack>[=<config.json>] ...] [-o <output.json>] [--files <f1> <f2> ...] [--gaps strict|permissive|silent]
 suss extract --out-dir <directory> [--dir <project>]
 suss inspect [<summaries.json> | --dir <directory>]
 suss inspect --diff <before.json | directory> <after.json | directory>

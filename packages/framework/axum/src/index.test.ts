@@ -1,0 +1,273 @@
+/**
+ * The pack over axum programs. The routes and statuses in the first two
+ * tests are what running axum 0.6, 0.7 and 0.8 sent for the same
+ * routers, and one test covers the way 0.6 and 0.7 write a parameter.
+ */
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+import { afterAll, describe, expect, it } from "vitest";
+
+import { discoverRustProject, extractRustProject } from "@suss/adapter-rust";
+import { bindingIs, readServedBesideMetadata } from "@suss/behavioral-ir";
+
+import { axumFramework } from "./index.js";
+
+import type { BehavioralSummary } from "@suss/behavioral-ir";
+
+const roots: string[] = [];
+
+afterAll(() => {
+  for (const root of roots) {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+const MANIFEST = [
+  "[package]",
+  'name = "app"',
+  'version = "0.1.0"',
+  'edition = "2021"',
+  "[dependencies]",
+  'axum = "0.8"',
+  'serde = "1"',
+  'serde_json = "1"',
+  'sqlx = "0.8"',
+  'tower-http = "0.6"',
+  "",
+].join("\n");
+
+const USES = [
+  "use axum::{Json, Router, extract::{Form, Path, Query, State}, http::StatusCode};",
+  "use axum::response::{IntoResponse, Response};",
+  "use axum::routing::{any, delete, get, post};",
+];
+
+async function summariesOf(
+  ...files: readonly (readonly string[])[]
+): Promise<BehavioralSummary[]> {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "suss-axum-"));
+  roots.push(root);
+  fs.mkdirSync(path.join(root, "src"));
+  fs.writeFileSync(path.join(root, "Cargo.toml"), MANIFEST);
+  files.forEach((lines, at) => {
+    fs.writeFileSync(
+      path.join(root, "src", at === 0 ? "main.rs" : `part${at}.rs`),
+      [...USES, ...lines, ""].join("\n"),
+    );
+  });
+  const { summaries } = await extractRustProject({
+    project: discoverRustProject(root),
+    packs: [axumFramework()],
+  });
+  return summaries;
+}
+
+/** A route as its method and path, with a `?` for one that has none. */
+function routeOf({ identity }: BehavioralSummary): string {
+  const binding = identity.boundaryBinding;
+  return binding !== null && bindingIs(binding, "rest")
+    ? `${binding.semantics.method ?? "?"} ${binding.semantics.path ?? "?"}`
+    : "no route";
+}
+
+/** Each route with the function that serves it. */
+function routes(summaries: readonly BehavioralSummary[]): string[] {
+  return summaries.map((one) => `${routeOf(one)} ${one.identity.name}`);
+}
+
+/** The statuses of a route, each once, in the order its branches send them. */
+function statuses({ transitions }: BehavioralSummary): (number | string)[] {
+  const sent = transitions.flatMap(({ output }) =>
+    output.type === "response"
+      ? [
+          output.statusCode?.type === "literal"
+            ? Number(output.statusCode.value)
+            : "?",
+        ]
+      : [],
+  );
+  return [...new Set(sent)];
+}
+
+function sentBy(
+  summaries: readonly BehavioralSummary[],
+): Record<string, (number | string)[]> {
+  return Object.fromEntries(
+    summaries.map((one) => [routeOf(one), statuses(one)]),
+  );
+}
+
+const HANDLERS = ["at", "list", "show", "create", "remove"].map(
+  (name) => `async fn ${name}() {}`,
+);
+
+describe("the routes of an axum router", () => {
+  it("are at the paths axum serves them, through nest and merge", async () => {
+    const found = await summariesOf([
+      ...HANDLERS,
+      "fn orders() -> Router {",
+      "    Router::new()",
+      '        .route("/", get(list).post(create))',
+      '        .route("/open/", get(list))',
+      '        .route("/{id}", get(show).delete(remove))',
+      "}",
+      "fn slashed() -> Router {",
+      '    Router::new().route("/", get(list)).route("/open", get(show))',
+      "}",
+      "fn app() -> Router {",
+      '    let inner = Router::new().route("/", get(at)).route("/c", get(at));',
+      "    Router::new()",
+      '        .route("/any", any(at))',
+      '        .route("/files/{*rest}", get(at))',
+      '        .nest("/orders", orders())',
+      '        .nest("/late/", slashed())',
+      '        .nest("/teams/{team}", Router::new().route("/open", get(at)))',
+      '        .nest("/a", Router::new().nest("/b", inner))',
+      '        .merge(Router::new().route("/y", post(at)))',
+      "}",
+    ]);
+
+    expect(routes(found).sort()).toEqual([
+      "* /any at",
+      "DELETE /orders/{id} remove",
+      "GET /a/b at",
+      "GET /a/b/c at",
+      "GET /files/{rest+} at",
+      "GET /late/ list",
+      "GET /late/open show",
+      "GET /orders list",
+      "GET /orders/open/ list",
+      "GET /orders/{id} show",
+      "GET /teams/{team}/open at",
+      "POST /orders create",
+      "POST /y at",
+    ]);
+  });
+
+  it("include the ones added to a router another function returns, or is given", async () => {
+    const found = await summariesOf([
+      ...HANDLERS,
+      'fn base() -> Router { Router::new().route("/health", get(at)) }',
+      "fn with_orders(router: Router) -> Router {",
+      '    router.route("/orders", get(list))',
+      "}",
+      "fn app() -> Router {",
+      '    let app = with_orders(base().route("/any", any(at)));',
+      '    app.route("/late", get(show))',
+      "}",
+    ]);
+
+    expect(routes(found).sort()).toEqual([
+      "* /any at",
+      "GET /health at",
+      "GET /late show",
+      "GET /orders list",
+    ]);
+  });
+
+  it("have a parameter for a path as axum 0.6 and 0.7 write it", async () => {
+    const found = await summariesOf([
+      ...HANDLERS,
+      "fn app() -> Router {",
+      '    Router::new().route("/orders/:id", get(show)).route("/files/*rest", get(at))',
+      "}",
+    ]);
+
+    expect(routes(found)).toEqual([
+      "GET /orders/{id} show",
+      "GET /files/{rest+} at",
+    ]);
+  });
+
+  it("start with the base path the deployment sets, and have no path when any other part of it isn't known", async () => {
+    const found = await summariesOf([
+      ...HANDLERS,
+      "fn app(base: String, shop: String) -> Router {",
+      "    Router::new()",
+      '        .route(&format!("{base}/list"), get(list))',
+      '        .route(&format!("/shops/{shop}"), get(show))',
+      "}",
+    ]);
+
+    expect(routes(found)).toEqual(["GET {base}/list list", "GET ? show"]);
+    expect(found[1]?.gaps.map(({ description }) => description)).toEqual([
+      "the path of the route, or of a router it is nested under, isn't a string suss could read, so the binding has no path and doesn't pair with anything",
+    ]);
+  });
+
+  it("say which call this pack doesn't know, and what else may serve a path", async () => {
+    const found = await summariesOf([
+      ...HANDLERS,
+      "fn app() -> Router {",
+      "    Router::new()",
+      '        .route("/x", get(at))',
+      "        .plugged(create)",
+      "        .fallback(show)",
+      "}",
+    ]);
+
+    expect(routes(found)).toEqual(["GET /x at", "? ? plugged"]);
+    expect(found[1]?.gaps[0]?.description).toBe(
+      "suss doesn't read `plugged`, which may serve routes of its own, so the binding has no path and doesn't pair with anything",
+    );
+    expect(
+      found[0] && readServedBesideMetadata(found[0])?.entries,
+    ).toMatchObject([
+      { by: "unread", file: "src/main.rs", line: 12, written: "plugged" },
+      { by: "unread", file: "src/main.rs", line: 13, written: "fallback" },
+    ]);
+  });
+});
+
+describe("what a route sends", () => {
+  it("is the handler's statuses, after what axum sends when a parameter doesn't match", async () => {
+    const found = await summariesOf([
+      "#[derive(serde::Deserialize)] struct NewOrder { note: String }",
+      "#[derive(serde::Serialize)] struct Order { id: u32 }",
+      "enum AppError { Missing, Db(sqlx::Error) }",
+      "impl IntoResponse for AppError {",
+      "    fn into_response(self) -> Response {",
+      "        match self {",
+      "            AppError::Missing => StatusCode::NOT_FOUND.into_response(),",
+      '            AppError::Db(_) => (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({ "error": "db" }))).into_response(),',
+      "        }",
+      "    }",
+      "}",
+      "impl From<sqlx::Error> for AppError { fn from(e: sqlx::Error) -> Self { AppError::Db(e) } }",
+      "async fn find(id: u32) -> Result<Option<Order>, sqlx::Error> { sqlx::query_as(id).await }",
+      "async fn show(Path(id): Path<u32>) -> Result<Json<Order>, AppError> {",
+      "    let order = find(id).await?.ok_or(AppError::Missing)?;",
+      "    Ok(Json(order))",
+      "}",
+      "async fn create(Json(new): Json<NewOrder>) -> (StatusCode, Json<Order>) {",
+      "    (StatusCode::CREATED, Json(Order { id: 1 }))",
+      "}",
+      "async fn named(Path(name): Path<String>, new: Option<Json<NewOrder>>) -> StatusCode { StatusCode::NO_CONTENT }",
+      'async fn search(Query(q): Query<NewOrder>) -> &\'static str { "x" }',
+      "async fn form(Form(q): Form<NewOrder>) {}",
+      "fn app() -> Router {",
+      "    Router::new()",
+      '        .route("/orders/{id}", get(show))',
+      '        .route("/orders", post(create))',
+      '        .route("/named/{name}", post(named))',
+      '        .route("/search", get(search))',
+      '        .route("/form", get(form).post(form))',
+      "}",
+    ]);
+
+    expect(sentBy(found)).toEqual({
+      "GET /orders/{id}": [400, 500, 404, 200],
+      "POST /orders": [422, 201],
+      "POST /named/{name}": [204],
+      "GET /search": [400, 200],
+      "GET /form": [400, 200],
+      "POST /form": [422, 200],
+    });
+    expect(found[0]?.inputs).toMatchObject([
+      { name: "id", role: "pathParams", field: "id" },
+    ]);
+  });
+});

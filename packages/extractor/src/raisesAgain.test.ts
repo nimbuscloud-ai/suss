@@ -81,6 +81,20 @@ describe("raisesAgainOf", () => {
     expect(raisesAgainOf(body([opaque(), again], [again]))).toBe(true);
   });
 
+  it("says nothing when a finally around the raise returns", () => {
+    const again = raise();
+    const done = ret();
+    const tried: S = {
+      kind: "try",
+      tryBody: [again],
+      handlers: [],
+      elseBody: null,
+      finallyBody: [done],
+      exitKind: "return",
+    };
+    expect(raisesAgainOf(body([tried], [again], [done]))).toBeUndefined();
+  });
+
   it("gives the class test a path raising again is under", () => {
     const again = raise();
     const done = ret();

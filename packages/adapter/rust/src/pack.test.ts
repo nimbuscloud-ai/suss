@@ -11,6 +11,7 @@ import {
 
 import { packProject, removePackProjects } from "./__fixtures__/packProject.js";
 import { lines } from "./__fixtures__/rustProject.js";
+import { WEB_ROUTER } from "./__fixtures__/webWords.js";
 import { bindRustProject } from "./factSource.js";
 import { emitRustFacts } from "./facts/modules.js";
 import {
@@ -22,53 +23,16 @@ import {
 } from "./pack.js";
 import { discoverRustProject } from "./project.js";
 
-import type { RouteTableDeclaration, ServesRole } from "@suss/recognize";
 import type { PackProject } from "./__fixtures__/packProject.js";
 import type { RustPack } from "./pack.js";
 import type { RustNode } from "./parser.js";
 
 afterAll(removePackProjects);
 
-const serves = (method: string): ServesRole => ({
-  role: "serves",
-  methods: [method],
-  path: { fixed: "scope" },
-  handler: { value: [{ at: 0 }] },
-});
-
-/** axum's router: its type, its method functions, and how one router goes onto another. */
-const ROUTER: RouteTableDeclaration = {
-  roots: {
-    kinds: { Router: 0 },
-    children: { in: "chain", passes: ["layer", "with_state"] },
-    in: "file",
-  },
-  from: ["axum", "axum::routing"],
-  joins: "asWritten",
-  loops: [],
-  roles: {
-    route: {
-      role: "scopes",
-      path: [{ at: 0 }],
-      noValue: "unreadable",
-      children: { in: "chain", at: 1, passes: ["layer"] },
-    },
-    get: serves("GET"),
-    post: serves("POST"),
-    nest: {
-      role: "mount",
-      table: [{ at: 1 }],
-      at: [{ at: 0 }],
-      prefix: "inFront",
-    },
-    merge: { role: "mount", table: [{ at: 0 }], at: [], prefix: "inFront" },
-  },
-};
-
 const ROUTES: RustPack = {
   name: "routes",
   protocol: "http",
-  routes: [{ table: ROUTER }],
+  routes: [{ table: WEB_ROUTER }],
 };
 
 const REQWEST = ["reqwest"];

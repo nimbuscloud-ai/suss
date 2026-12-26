@@ -1,0 +1,8 @@
+{
+  "Do": "net/http: Client.Do, the method that sends a built request",
+  "DefaultClient": "net/http: the client the package's own functions send with",
+  "Client": "net/http: the client type",
+  "StatusCode": "net/http: Response.StatusCode, the status as a number",
+  "Body": "language: Go's standard library spells http.Request.Body the same way, and the adapter reads it in a handler. net/http: Response.Body, the stream a client reads the body from",
+  "Header": "net/http: Response.Header, the headers the server sent"
+}

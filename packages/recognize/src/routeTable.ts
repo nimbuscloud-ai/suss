@@ -3679,6 +3679,7 @@ const STRING_JOINS: Readonly<
   asWritten: (prefix, segment) => `${prefix}${segment}`,
   merged: (prefix, segment) => `${prefix}${segment}`.replace(/\/{2,}/g, "/"),
   cleaned: joinCleaned,
+  nested: joinNested,
 };
 
 /** A path joined the way Go's `path.Join` does, except that an empty segment adds nothing and a slash at its end stays. */
@@ -3696,6 +3697,14 @@ function joinCleaned(prefix: string, segment: string): string {
   }
   const ends = kept.length > 0 && segment.endsWith("/") ? "/" : "";
   return `/${kept.join("/")}${ends}`;
+}
+
+/** `/orders` and `/` make `/orders`, and `/orders/` and `/open` make `/orders/open`, as axum joins the two. */
+function joinNested(prefix: string, segment: string): string {
+  if (prefix.endsWith("/")) {
+    return `${prefix}${segment.replace(/^\/+/, "")}`;
+  }
+  return prefix !== "" && segment === "/" ? prefix : `${prefix}${segment}`;
 }
 
 function joinTablePath(walk: Walk, prefix: string, segment: string): string {

@@ -289,7 +289,7 @@ error: noPackMatched
   Run `suss init` to see what suss looked for, name a pack yourself with `suss extract -f`, or pass a summaries file.
 ```
 
-A bare `suss check` found TypeScript, JavaScript, Python or Ruby source, but the project's dependencies and files didn't tell it which pack reads that source. It exits `4`. Run `init` to see what it looked for, then name the pack with `-f`:
+A bare `suss check` found TypeScript, JavaScript, Python, Ruby or Go source, but the project's dependencies and files didn't tell it which pack reads that source. It exits `4`. Run `init` to see what it looked for, then name the pack with `-f`:
 
 ```bash
 npx @suss/cli init --plain
@@ -299,7 +299,7 @@ npx @suss/cli extract -f express -o summaries/code.json
 ## Unsupported language
 
 ```
-suss does not cover /work/warehouse. It has no TypeScript, JavaScript, Python or Ruby source, so there is nothing to compare.
+suss does not cover /work/warehouse. It has no TypeScript, JavaScript, Python, Ruby or Go source, so there is nothing to compare.
 ```
 
 The repository has no source in a language suss reads. A dbt project of SQL and YAML is the usual case, and a `package.json` that's only there for a formatter doesn't change it.

@@ -1,12 +1,13 @@
 /**
- * Reads the libraries a Python or Ruby project declares, and reports the
- * manifests it could not read.
+ * Reads the libraries a Python, Ruby or Go project declares, and reports
+ * the manifests it could not read.
  *
- * For package.json this is one call to JSON.parse. Python and Ruby are
- * harder. Requirements files have a whole grammar, pyproject writes the
- * same list three ways depending on which tool wrote it, and setup.py and
- * a Gemfile are programs that compute their dependencies. The package's
- * DESIGN.md has a table of what each format takes to read.
+ * For package.json this is one call to JSON.parse, and the Go adapter
+ * reads go.mod. Python and Ruby are harder. Requirements files have a
+ * whole grammar, pyproject writes the same list three ways depending on
+ * which tool wrote it, and setup.py and a Gemfile are programs that
+ * compute their dependencies. The package's DESIGN.md has a table of
+ * what each format takes to read.
  *
  * Each reader returns the names it read and the files it could not read.
  * Without the second list, a project whose manifest suss failed to read
@@ -18,6 +19,7 @@ import path from "node:path";
 
 import { parsePipRequirementsLine } from "pip-requirements-js";
 
+import { discoverGoProject } from "@suss/adapter-go/project-files";
 import { readTomlFile, tableAt } from "@suss/adapter-python/project-files";
 import { readGemfileLock } from "@suss/adapter-ruby/project-files";
 import {
@@ -25,6 +27,8 @@ import {
   unreadableReading,
   writtenReading,
 } from "@suss/extractor";
+
+import { hasManifest } from "./projectsBelow.js";
 
 import type { Reading } from "@suss/extractor";
 import type { Requirement } from "pip-requirements-js";
@@ -596,6 +600,40 @@ export function readRubyDependencies(root: string): DeclaredDependencies {
   }
 
   return empty();
+}
+
+/**
+ * Reads the go.mod of every module under a folder with a go.mod or a
+ * go.work, because suss reads them all in one run. A requirement marked
+ * `// indirect` is left out, since only another library imports it, and
+ * so is a module that only has test code.
+ */
+export function readGoDependencies(root: string): DeclaredDependencies {
+  if (!hasManifest(root, "go")) {
+    return empty();
+  }
+
+  const project = discoverGoProject(root);
+  const shipped = new Set(
+    project.files
+      .filter((file) => file.testCode === null)
+      .map((file) => file.module),
+  );
+  return {
+    named: project.modules
+      .filter((module) => shipped.has(module))
+      .flatMap((module) => {
+        const manifest = path.join(module.root, "go.mod");
+        const where = path.relative(project.root, manifest);
+        return [...module.requires.keys()]
+          .filter((name) => !module.indirect.has(name))
+          .map((name) => ({ name, where }));
+      }),
+    unread: project.unread.map(({ where, reason }) => ({
+      where,
+      reason: `suss couldn't read all of it, because ${reason}.`,
+    })),
+  };
 }
 
 /**

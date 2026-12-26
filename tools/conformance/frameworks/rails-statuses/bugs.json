@@ -83,15 +83,6 @@
       "row": {
         "kind": "route",
         "method": "GET",
-        "path": "/ensure-return/{}"
-      },
-      "adds": { "statuses": [200] },
-      "bug": "head 404 has sent the response before the ensure runs, so its return doesn't change the status. suss lists a 200 as well."
-    },
-    {
-      "row": {
-        "kind": "route",
-        "method": "GET",
         "path": "/if-value-return/{}"
       },
       "adds": { "statuses": ["unread"] },

@@ -37,6 +37,7 @@ import {
 import { lineRangeOf, startLineOf } from "./lines.js";
 import {
   computePathConditions,
+  type DoneWhereWritten,
   type TerminalPaths,
 } from "./paths/pathConditions.js";
 import { recordProvenance } from "./provenance.js";
@@ -64,6 +65,7 @@ import {
   type FoundTerminal,
   findTerminals,
   functionMayFallThrough,
+  isDoneWhereWritten,
   makeFallthroughTerminal,
 } from "./terminals/index.js";
 import { isOnParameter, parameterNameAt } from "./terminals/shared.js";
@@ -675,7 +677,10 @@ export function extractRawBranches(
   const endings: Endings = new Map([
     ...terminals
       .filter(({ terminal }) => endsPath.has(terminal.kind))
-      .map(({ node }) => [node, "return"] as const),
+      .map(
+        ({ node, terminal }) =>
+          [node, terminal.kind === "exit" ? "exit" : "return"] as const,
+      ),
     ...terminals
       .filter(isThrowingCall)
       .map(({ node }) => [node, "throw"] as const),
@@ -718,14 +723,24 @@ export function extractRawBranches(
     },
     siteOf: invocationSite,
   });
-  const handOffs = inOrderRun([
-    ...(handOff === undefined
+  const throughWrapper =
+    handOff === undefined
       ? []
       : [
           ...wrapperHandOff(invocations, handOff),
           ...handOffSites(invocations, matched, handOff, reading),
-        ]),
-    ...helperCalls.handOffs,
+        ];
+  const handOffs = inOrderRun([...throughWrapper, ...helperCalls.handOffs]);
+  // What a `finally` that returns can't undo. A helper that was given the
+  // response object sends it, unless the pack's calls only make a response.
+  const done: DoneWhereWritten = new Map([
+    ...throughWrapper.map(({ call }) => [call, "ran"] as const),
+    ...(terminalPatterns.some(isDoneWhereWritten)
+      ? helperCalls.handOffs.map(({ call }) => [call, "responded"] as const)
+      : []),
+    ...terminals
+      .filter((found) => found.done)
+      .map(({ node }) => [node, "responded"] as const),
   ]);
   const unfollowed = [...helperCalls.unfollowed, ...elsewhere.marks];
   // A helper read for a caller lists the calls it can't follow, and its
@@ -751,6 +766,7 @@ export function extractRawBranches(
     endings,
     keepsArms,
     writes.map(({ node }) => node),
+    done,
   );
   const { byTerminal, placement, marks, conditionalMarks } = paths;
   const caughtOn = paths.caughtThrows ?? new Map<Node, CaughtThrow<Node>[][]>();
@@ -772,6 +788,7 @@ export function extractRawBranches(
           endings,
           keepsArms,
           marks,
+          done,
         ),
       func,
     );

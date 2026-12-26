@@ -290,6 +290,23 @@ A transition lists each effect once, however many sites on that path produced it
 
 The folded effect keeps the first site's `location`. `callee` is the source text with its whitespace collapsed. A chain broken across lines and the same chain written on one line are one effect.
 
+### What a call runs
+
+An `invocation` lists the summary it reaches in `summary`. When the call may run one of several functions, they are in `possibleSummaries` instead:
+
+```json
+{
+  "type": "invocation",
+  "callee": "s.store.Save",
+  "possibleSummaries": ["store.go::Mem.Save", "store.go::Pg.Save"],
+  "receiverTypes": 2
+}
+```
+
+`receiverTypes` appears when the function depends on the type of a value, and says how many types suss found. If suss couldn't follow all of them, the unit also has an `unfollowedCall` gap.
+
+A call with `"startsTask": true` starts work beside the unit, as Go's `go refresh()` does. Don't count what the task does as done before the unit responds. [IR types](/reference/ir#invocation-targets) has the other fields that link a call.
+
 ### Listed effects
 
 A transition lists only the effects that can run before it ends. A route that returns 404 when the read doesn't find a row leaves the write it makes after that check off the 404.

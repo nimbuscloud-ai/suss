@@ -29,6 +29,7 @@ import { Database, evaluate, lit, rule, variable as v } from "@suss/datalog";
 import {
   askedAhead,
   assembleSummary,
+  copyOfSummary,
   SKIP_CHILDREN,
   walkDescendants,
 } from "@suss/extractor";
@@ -409,7 +410,7 @@ export function reachedFunctions(
     const kept = replay?.summaryOf(key);
     if (kept !== undefined) {
       beforeGaps.set(key, kept);
-      const summary = structuredClone(kept);
+      const summary = copyOfSummary(kept);
       summariesByKey.set(key, [summary]);
       summaries.push(summary);
       continue;
@@ -448,7 +449,7 @@ export function reachedFunctions(
     }
 
     if (ledger !== undefined) {
-      beforeGaps.set(key, structuredClone(summary));
+      beforeGaps.set(key, copyOfSummary(summary));
     }
     summariesByKey.set(key, [summary]);
     summaries.push(summary);

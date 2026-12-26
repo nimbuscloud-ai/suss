@@ -4,7 +4,11 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { formatProjectsBelow, projectsBelow } from "./projectsBelow.js";
+import {
+  formatProjectsBelow,
+  manifestsBelow,
+  projectsBelow,
+} from "./projectsBelow.js";
 
 const tempDirs: string[] = [];
 
@@ -70,6 +74,34 @@ describe("the projects under a directory", () => {
     const root = projectTree({ "api/Gemfile": "source 'x'\n" });
     expect(projectsBelow(root, "ruby")).toEqual(["api/Gemfile"]);
   });
+
+  it("doesn't warn about Go modules, which one read takes in together", () => {
+    const root = projectTree({
+      "api/go.mod": "module example.com/api\n",
+      "jobs/go.mod": "module example.com/jobs\n",
+    });
+    expect(projectsBelow(root, "go")).toEqual([]);
+  });
+
+  it("gives init each Go module below a folder that has none of its own", () => {
+    const root = projectTree({
+      "api/go.mod": "module example.com/api\n",
+      "api/plugin/go.mod": "module example.com/api/plugin\n",
+      "jobs/go.work": "go 1.24\n",
+    });
+    expect(manifestsBelow(root, "go")).toEqual(["api/go.mod", "jobs/go.work"]);
+  });
+
+  it.each(["go.mod", "go.work"])(
+    "leaves the modules below a %s to the read of the folder it is in",
+    (manifest) => {
+      const root = projectTree({
+        [manifest]: "go 1.24\n",
+        "plugin/go.mod": "module example.com/plugin\n",
+      });
+      expect(manifestsBelow(root, "go")).toEqual([]);
+    },
+  );
 
   it("stops at a project rather than listing the ones nested in it", () => {
     const root = projectTree({

@@ -35,8 +35,9 @@ interface LeftOut {
 const ON_PURPOSE: readonly LeftOut[] = [
   {
     part: "when the code is Python or Ruby",
-    missing: ["typescript"],
-    because: "a stub for a TypeScript project is drafted through its tsconfig",
+    missing: ["typescript", "go"],
+    because:
+      "a stub for a TypeScript project is drafted through its tsconfig, and suss doesn't draft one for Go",
   },
 ];
 
@@ -65,7 +66,7 @@ describe("a list of the languages suss reads", () => {
   it.each(ON_PURPOSE)("is reported when $part leaves out more", (one) => {
     const listing: PartialListing = {
       at: "run.ts:1",
-      missing: [...one.missing, "go"],
+      missing: [...one.missing, "rust"],
       text: one.part,
     };
     expect(excuses(one, listing)).toBe(false);
