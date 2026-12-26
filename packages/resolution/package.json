@@ -2,7 +2,7 @@
   "name": "@suss/resolution",
   "version": "0.42.6",
   "type": "module",
-  "description": "The rules suss uses to follow a name in TypeScript, Python or Ruby to the function it comes down to.",
+  "description": "The rules suss uses to follow a name in TypeScript, Python, Ruby or Go to the function it comes down to.",
   "keywords": [
     "suss",
     "static-analysis",
