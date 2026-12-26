@@ -110,7 +110,7 @@ import type {
 } from "@suss/extractor";
 import type { FunctionRoot } from "./conditions.js";
 import type { ResolutionStore } from "./facts/store.js";
-import type { Endings } from "./paths/lowering.js";
+import type { Endings } from "./paths/bodyQuestions.js";
 import type {
   AnchorCallsOf,
   InvocationEffectLocation,
@@ -675,7 +675,10 @@ export function extractRawBranches(
   const endings: Endings = new Map([
     ...terminals
       .filter(({ terminal }) => endsPath.has(terminal.kind))
-      .map(({ node }) => [node, "return"] as const),
+      .map(
+        ({ node, terminal }) =>
+          [node, terminal.kind === "exit" ? "quit" : "return"] as const,
+      ),
     ...terminals
       .filter(isThrowingCall)
       .map(({ node }) => [node, "throw"] as const),

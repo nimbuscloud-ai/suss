@@ -293,7 +293,10 @@ describe("computePathConditions: shapes the legacy collectors got wrong", () => 
 
 describe("computePathConditions: sound degradation on declined shapes", () => {
   const declinedSources = [
-    ["labeled", "outer: for (const k of a) { }\nreturn { status: 200 };"],
+    [
+      "a default that isn't last",
+      "switch (a) { default: return { status: 400 }; case 1: f(); }",
+    ],
     [
       "finally with a return after a try that can return",
       "try { if (a) { return { status: 404 }; } f(); } finally { return { status: 200 }; }",
@@ -571,7 +574,7 @@ describe("computePathConditions: switch lowering", () => {
     );
   });
 
-  it("degrades on a non-trailing break", () => {
+  it("goes on after the switch from a break in the middle of a clause", () => {
     const fn = getFunction(`
       export function handler(kind: string, x: boolean) {
         switch (kind) {
@@ -586,10 +589,13 @@ describe("computePathConditions: switch lowering", () => {
     `);
     const terminals = returnTerminals(fn);
     const result = computePathConditions(fn, terminals);
-    const [only] = result.byTerminal.get(terminals[1]) ?? [];
-    expect(only?.[only.length - 1]?.sourceText).toContain(
-      "unmodeled control flow",
-    );
+    expect(pathSigs(result.byTerminal.get(terminals[0]))).toEqual([
+      'positive:explicit:kind === "a" ∧ negative:explicit:x',
+    ]);
+    expect(pathSigs(result.byTerminal.get(terminals[1]))).toEqual([
+      'negative:earlyReturn:kind === "a"',
+      'positive:explicit:kind === "a" ∧ positive:explicit:x',
+    ]);
   });
 
   it("models loop breaks as path enders: the after-loop terminal stays clean", () => {
@@ -662,6 +668,97 @@ describe("computePathConditions: switch lowering", () => {
     const result = computePathConditions(fn, terminals);
     expect(pathSigs(result?.byTerminal.get(terminals[1]))).toEqual([
       'negative:earlyReturn:kind === "a"',
+    ]);
+  });
+});
+
+describe("computePathConditions, jumps out of more than one statement", () => {
+  it("skips the rest of an outer round at a labelled continue", () => {
+    const fn = getFunction(`
+      export function handler(rows: string[][]) {
+        outer: for (const row of rows) {
+          for (const cell of row) {
+            if (cell === "skip") {
+              continue outer;
+            }
+          }
+          return { status: 400 };
+        }
+        return { status: 200 };
+      }
+    `);
+    const terminals = returnTerminals(fn);
+    const result = computePathConditions(fn, terminals);
+    expect(pathSigs(result.byTerminal.get(terminals[0]))).toEqual([
+      "positive:explicit:some iteration of: for (const row of rows) ∧ negative:explicit:loop exited via break: for (const cell of row)",
+    ]);
+    expect(pathSigs(result.byTerminal.get(terminals[1]))).toEqual([
+      "negative:earlyReturn:loop exited via return: for (const row of rows)",
+    ]);
+  });
+
+  it("goes on after a labelled block that something breaks out of", () => {
+    const fn = getFunction(`
+      export function handler(a: boolean) {
+        found: {
+          if (a) {
+            break found;
+          }
+          return { status: 404 };
+        }
+        return { status: 200 };
+      }
+    `);
+    const terminals = returnTerminals(fn);
+    const result = computePathConditions(fn, terminals);
+    expect(pathSigs(result.byTerminal.get(terminals[0]))).toEqual([
+      "negative:explicit:a",
+    ]);
+    expect(pathSigs(result.byTerminal.get(terminals[1]))).toEqual([
+      "positive:explicit:a",
+    ]);
+  });
+
+  it("doesn't get past a loop without a test that only a return ends", () => {
+    const fn = getFunction(`
+      export function handler(next: () => string) {
+        for (;;) {
+          if (next() === "stop") {
+            return { status: 200 };
+          }
+        }
+      }
+    `);
+    expect(computePathConditions(fn, returnTerminals(fn)).fallthrough).toEqual(
+      [],
+    );
+  });
+});
+
+describe("computePathConditions, a call that ends the path inside an expression", () => {
+  it("makes a branch of the operator in front of it", () => {
+    const fn = getFunction(`
+      export function handler(user: string | null) {
+        const found = user ?? notFound();
+        return { status: 200, found };
+      }
+    `);
+    const [call] = fn.getDescendantsOfKind(SyntaxKind.CallExpression);
+    const [last] = returnTerminals(fn);
+    if (call === undefined || last === undefined) {
+      throw new Error("no call or no return");
+    }
+    const result = computePathConditions(
+      fn,
+      [call, last],
+      undefined,
+      new Map([[call, "throw"]]),
+    );
+    expect(pathSigs(result.byTerminal.get(call))).toEqual([
+      "positive:explicit:user == null",
+    ]);
+    expect(pathSigs(result.byTerminal.get(last))).toEqual([
+      "negative:earlyThrow:user == null",
     ]);
   });
 });
@@ -804,13 +901,13 @@ describe("computePathConditions, no body to read", () => {
 
   it("a degraded result skips the synthetic fallthrough terminal, same as a sound one", () => {
     const fn = getFunction(`
-      export function handler(a: boolean) {
-        outer: for (const x of [a]) {
-          if (x) {
-            break outer;
-          }
+      export function handler(kind: string, log: (m: string) => void) {
+        switch (kind) {
+          case "a":
+            log("a");
+          default:
+            log("other");
         }
-        return { status: 200 };
       }
     `);
     const body = fn.getBody();
@@ -930,7 +1027,7 @@ describe("computePathConditions, a braced case body splices into the clause", ()
     ]);
   });
 
-  it("still degrades on a break behind an if inside the braces", () => {
+  it("still degrades on a clause that falls into the next one unless it breaks", () => {
     const fn = getFunction(`
       export function handler(req: { query: { kind: string }; x: boolean }, res: any) {
         switch (req.query.kind) {
@@ -953,12 +1050,12 @@ describe("computePathConditions, a braced case body splices into the clause", ()
     for (const terminal of terminals) {
       const [only] = result.byTerminal.get(terminal) ?? [];
       expect(only?.[only.length - 1]?.sourceText).toContain(
-        "unmodeled control flow (non-trailing break in switch clause)",
+        "unmodeled control flow (fallthrough into a non-empty switch clause)",
       );
     }
   });
 
-  it("still degrades on a mid-clause break, however many blocks wrap it", () => {
+  it("ends the clause at a break in the middle, however many blocks wrap it", () => {
     const fn = getFunction(`
       export function handler(req: { query: { kind: string } }, res: any) {
         switch (req.query.kind) {
@@ -982,14 +1079,16 @@ describe("computePathConditions, a braced case body splices into the clause", ()
       }
     `);
     const terminals = returnTerminals(fn);
-    expect(terminals).toHaveLength(3);
     const result = computePathConditions(fn, terminals);
-    for (const terminal of terminals) {
-      const [only] = result.byTerminal.get(terminal) ?? [];
-      expect(only?.[only.length - 1]?.sourceText).toContain(
-        "unmodeled control flow (non-trailing break in switch clause)",
-      );
-    }
+    expect(pathSigs(result.byTerminal.get(terminals[0]))).toEqual([
+      'positive:explicit:req.query.kind === "a"',
+    ]);
+    expect(pathSigs(result.byTerminal.get(terminals[1]))).toEqual([
+      'negative:earlyReturn:req.query.kind === "a" ∧ negative:explicit:req.query.kind === "b"',
+    ]);
+    expect(pathSigs(result.byTerminal.get(terminals[2]))).toEqual([
+      'positive:explicit:req.query.kind === "b"',
+    ]);
   });
 
   it("lets a braced continue end its clause inside a loop", () => {
@@ -1192,6 +1291,18 @@ describe("computePathConditions, branches written inside a callback", () => {
       "negative:explicit:res.error",
       "positive:explicit:res.error",
     ]);
+  });
+
+  it("an arrow without braces is a terminal for what it returns", () => {
+    const file = createTestProject().createSourceFile(
+      "expr.ts",
+      "export const load = async (id: string) => read(await fetch(id));",
+    );
+    const arrow = file.getFirstDescendantByKindOrThrow(
+      SyntaxKind.ArrowFunction,
+    );
+    const result = computePathConditions(arrow, [arrow]);
+    expect(pathSigs(result.byTerminal.get(arrow))).toEqual(["<unconditional>"]);
   });
 
   it("a callback a pack claimed as a sub-unit contributes nothing to the parent", () => {

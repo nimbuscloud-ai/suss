@@ -1,56 +1,18 @@
-// paths/pathConditions.ts, CFG-semantics path conditions.
-//
-// This file used to contain the whole enumeration engine, written
-// directly against ts-morph nodes. It now has only what is
-// TypeScript-specific: the
-// function-body special cases (an ambient declaration, an
-// expression-bodied arrow), the labeled-statement bail, and the
-// degrade-on-catch wrapper. The enumeration itself (entry-to-terminal
-// path walking, case-group lowering, loop opacification, the
-// unmodeled-shape degradation) is `enumerateStructuredPaths` in
-// @suss/extractor, operating on the StructuredStatement `lowering.ts`
-// produces from this function's ts-morph AST. See
-// design/roadmap-second-language.md, "Path engine: abstract it
-// once".
-//
-// Replaces the legacy `collectEarlyReturns` + `collectAncestorBranches`
-// pair with per-path enumeration: every entry-to-terminal control-flow
-// path contributes its own condition conjunction, so a terminal reached
-// along several paths becomes several RawBranches instead of one
-// branch with a fabricated (or missing) conjunction. This is
-// correctness principle #1, "every path maps to exactly one branch",
-// implemented literally, and it closes the documented nested-guard and
-// loop-return soundness gaps by construction:
-//
-//   - a guard nested one block deep contributes its own per-path
-//     conditions (`if (a) { if (b) return; } T` sends T down the two
-//     paths `[¬a]` and `[a, ¬b]`, never `[]` or `[¬a ∧ ¬b]`);
-//   - paths that cross a loop whose body can exit the function get an
-//     explicit opaque condition. Quantified-over-iterations facts are
-//     not statically decidable, so the engine under-specifies rather
-//     than fabricating one.
-//
-// Scope: the enumeration models if/else, switch (trailing-break
-// bodies), loops (opaque-quantified), try/catch (opaque catch entry,
-// pure-cleanup finally), break/continue (path enders), and
-// expression-bodied arrows. Shapes it declines, labeled statements,
-// `finally` blocks with exits or terminals, switch fallthrough into a
-// non-empty clause, non-trailing switch breaks, and the path-count
-// budget, degrade instead of falling back to the unsound legacy
-// collectors: every terminal gets its enclosure conditions (ancestor
-// branches are true gating facts regardless of flow shape) plus one
-// opaque "unmodeled control flow" conjunct, so the transition abstains
-// rather than over- or under-claiming. Under-specify freely; never
-// fabricate.
-//
-// Expression-level branching below a statement (ternaries, `&&`/`||`,
-// case clauses inside nested callbacks) still comes from the scoped
-// ancestor walker, appended after the statement-level path conditions,
-// the same composition order as the legacy pipeline, so condition
-// lists (and therefore transition IDs) are byte-identical on shapes
-// the legacy pipeline handled soundly.
+/**
+ * The conditions on each path from the start of a function to each of its
+ * terminals, and off its end.
+ *
+ * The shared path engine walks the statements made from the function's
+ * body. A test inside an expression, as in `return found ? json(found) :
+ * none()`, isn't one of its branches, so it's added here from the syntax
+ * around the terminal.
+ *
+ * Nothing is guessed where the engine can't follow the code, as for a
+ * `finally` that returns. Every terminal then has the conditions it's
+ * written under, and one more that says why the rest is unknown.
+ */
 
-import { Node, SyntaxKind } from "ts-morph";
+import { Node } from "ts-morph";
 
 import {
   type CaughtThrow,
@@ -72,20 +34,14 @@ import {
   collectAncestorConditionInfosBelow,
   type FunctionRoot,
 } from "../conditions.js";
+import { type DescentBarriers, NO_BARRIERS } from "../walk/descent.js";
 import {
-  type DescentBarriers,
-  isDescentStop,
-  NO_BARRIERS,
-  withDescentStops,
-} from "../walk/descent.js";
-import { forEachDescendantWhere } from "../walk/rawDescent.js";
-import {
-  type Endings,
-  type LoweredFunctionBody,
-  lowerExpressionBodyCallbacks,
-  lowerFunctionBody,
   NO_ENDINGS,
-} from "./lowering.js";
+  type StatementsIn,
+  statementsOfFunction,
+} from "./statementsIn.js";
+
+import type { Endings } from "./bodyQuestions.js";
 
 /** Paths for one terminal: each entry is one path's condition list. */
 export type TerminalPaths = ConditionInfo[][];
@@ -117,75 +73,10 @@ export interface PathConditionsResult {
 
 const NO_MARKS: ReadonlyMap<Node, readonly ConditionInfo[]> = new Map();
 
-// ---------------------------------------------------------------------------
-// Bail scan: constructs the enumeration doesn't model at the statement-flow level
-// ---------------------------------------------------------------------------
-
 /**
- * True when the unit-level statement flow contains a construct the
- * enumeration doesn't model. Labeled statements are TypeScript/
- * JavaScript syntax with no analogue this engine's other constructs
- * cover, so they stay a blanket bail here rather than a shape
- * `lowering.ts` has to represent. Nested function bodies don't count,
- * their control flow is not the unit's statement flow.
- */
-function containsUnmodeledFlow(
-  body: Node,
-  func: Node,
-  barriers: DescentBarriers,
-): boolean {
-  let found = false;
-  forEachDescendantWhere(
-    body,
-    (raw) => !found && LABELS_AND_STOPS.has(raw.kind),
-    (node) => {
-      if (isDescentStop(node, func, barriers)) {
-        return true;
-      }
-      found = Node.isLabeledStatement(node);
-      return found;
-    },
-  );
-  return found;
-}
-
-const LABELS_AND_STOPS = withDescentStops(SyntaxKind.LabeledStatement);
-
-/**
- * An arrow written without braces has no statement flow, so its whole
- * body is one statement and every terminal in it lives there. The
- * callbacks written in the expression branch that statement the way they
- * would anywhere else, which is what a `.then` chain in this position
- * needs.
- */
-function loweredExpressionBody(
-  body: Node,
-  terminalNodes: readonly Node[],
-  func: Node,
-  barriers: DescentBarriers,
-): LoweredFunctionBody {
-  const statement: StructuredStatement<ConditionNode> = {
-    kind: "opaque",
-    exitKind: null,
-    callbacks: lowerExpressionBodyCallbacks(body, func, barriers),
-  };
-  return {
-    statements: [statement],
-    terminalsByStmt: new Map([[statement, terminalNodes]]),
-    terminalHomeRaw: new Map(),
-  };
-}
-
-// ---------------------------------------------------------------------------
-// Entry point
-// ---------------------------------------------------------------------------
-
-/**
- * Compute per-path conditions for every terminal in `terminalNodes`.
- * Total: shapes the enumeration declines (and budget blowouts) come
- * back as the degraded result, enclosure conditions plus an opaque
- * "unmodeled control flow" conjunct, never as an absence. `marks` are
- * nodes each path remembers passing, and the result says which ones.
+ * The paths to every terminal in `terminalNodes`, whatever the function
+ * looks like. `marks` are nodes each path remembers passing, and the
+ * result says which ones.
  */
 export function computePathConditions(
   func: FunctionRoot,
@@ -207,26 +98,25 @@ export function computePathConditions(
       conditionalMarks: NO_MARKS,
     };
   }
-  if (containsUnmodeledFlow(body, func, barriers)) {
-    return degradedResult(func, terminalNodes, "labeled statement");
-  }
 
-  let lowered: LoweredFunctionBody | undefined;
+  // A caller passes the body itself to ask about the end of the function.
+  // The body of an arrow without braces is a terminal like any other.
+  const placed = [...terminalNodes, ...marks].filter(
+    (node) => node !== body || !Node.isBlock(body),
+  );
+  let read: StatementsIn | undefined;
   try {
-    const placed = [...terminalNodes, ...marks];
-    lowered = Node.isBlock(body)
-      ? lowerFunctionBody(body, placed, func, barriers, endings)
-      : loweredExpressionBody(body, placed, func, barriers);
-    const split = withMarksApart(lowered, marks);
+    read = statementsOfFunction(func, placed, { barriers, endings });
+    const split = withMarksApart(read, marks);
     const result = enumerateStructuredPaths({
-      statements: lowered.statements,
+      statements: read.statements,
       terminalsByStmt: split.terminalsByStmt,
       marksByStmt: split.marksByStmt,
       ...(keepsArms === undefined ? {} : { keepsArms }),
     });
-    const homes = lowered.terminalHomeRaw;
+    const { homes } = read;
     return {
-      ...composeExpressionLevel(func, result, homes),
+      ...withTestsInside(func, result, homes),
       conditionalMarks: new Map(
         marks.flatMap((mark) => {
           const tests = collectAncestorConditionInfosBelow(
@@ -238,8 +128,7 @@ export function computePathConditions(
       ),
     };
   } catch (error) {
-    const placement =
-      lowered === undefined ? new Map() : placeTerminals(lowered);
+    const placement = read === undefined ? new Map() : placeTerminals(read);
     if (error instanceof PathBudgetExceeded) {
       return degradedResult(
         func,
@@ -255,9 +144,9 @@ export function computePathConditions(
   }
 }
 
-/** The lowering's terminals with the marks taken out into a map of their own. */
+/** The terminals with the marks taken out into a map of their own. */
 function withMarksApart(
-  lowered: LoweredFunctionBody,
+  read: StatementsIn,
   marks: readonly Node[],
 ): Required<
   Pick<
@@ -266,7 +155,7 @@ function withMarksApart(
   >
 > {
   if (marks.length === 0) {
-    return { terminalsByStmt: lowered.terminalsByStmt, marksByStmt: new Map() };
+    return { terminalsByStmt: read.terminalsByStmt, marksByStmt: new Map() };
   }
   const isMark = new Set(marks);
   const terminalsByStmt = new Map<
@@ -277,7 +166,7 @@ function withMarksApart(
     StructuredStatement<ConditionNode>,
     readonly Node[]
   >();
-  for (const [statement, found] of lowered.terminalsByStmt) {
+  for (const [statement, found] of read.terminalsByStmt) {
     const own = found.filter((node) => !isMark.has(node));
     const passed = found.filter((node) => isMark.has(node));
     if (own.length > 0) {
@@ -290,25 +179,21 @@ function withMarksApart(
   return { terminalsByStmt, marksByStmt };
 }
 
-/**
- * Append the expression-level walk (ternaries, &&/||, case clauses
- * inside nested callbacks) after the generic engine's statement-level
- * conditions for each terminal, the same composition order as the
- * legacy pipeline. `terminalHomeRaw` is the raw statement `lowering.ts`
- * found enclosing each terminal, the boundary the walk stops at.
- */
-function composeExpressionLevel(
+/** Adds the tests between a terminal and its statement after the ones on the path. */
+function withTestsInside(
   func: FunctionRoot,
   result: StructuredPathConditionsResult<ConditionNode, Node>,
-  terminalHomeRaw: ReadonlyMap<Node, Node>,
+  homes: ReadonlyMap<Node, Node>,
 ): Omit<PathConditionsResult, "conditionalMarks"> {
   const byTerminal = new Map<Node, TerminalPaths>();
   for (const [terminal, paths] of result.byTerminal) {
-    const home = terminalHomeRaw.get(terminal) ?? func;
-    const expressionLevel = collectAncestorConditionInfosBelow(terminal, home);
+    const inside = collectAncestorConditionInfosBelow(
+      terminal,
+      homes.get(terminal) ?? func,
+    );
     byTerminal.set(
       terminal,
-      paths.map((statementLevel) => [...statementLevel, ...expressionLevel]),
+      paths.map((onPath) => [...onPath, ...inside]),
     );
   }
   return {
@@ -323,17 +208,9 @@ function composeExpressionLevel(
 }
 
 /**
- * Sound degradation for shapes the enumeration declines. Enclosure
- * conditions (the ancestor walk: if-arms, catch clauses, ternary and
- * logical operands, case clauses) are true gating facts no matter how
- * unusual the surrounding flow is, a terminal inside `if (a)` is gated
- * on `a` regardless. What the walk cannot see (guards passed on the
- * way, labeled jumps, budget-truncated paths) is covered by one
- * opaque conjunct, so the transition abstains instead of claiming a
- * complete condition set. This replaced the legacy collectors as the
- * decline behavior: they produced claims on these shapes (missing or
- * over-conjoined guard negations); degradation trades that
- * unsoundness for a stated, sound under-specification.
+ * For a function the engine can't follow. A terminal inside `if (a)` needs
+ * `a` whatever the rest of the function does, so the conditions around it
+ * are right. One more condition says that there may be others.
  */
 function degradedResult(
   func: FunctionRoot,
