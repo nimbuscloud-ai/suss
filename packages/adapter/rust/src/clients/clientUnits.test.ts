@@ -211,6 +211,32 @@ describe("the paths of a client", () => {
     });
   });
 
+  it("read the status through a `?`, and leave out an arm after one for every value", async () => {
+    const units = await unitsOf(
+      "async fn tried() -> Result<u8, relay::Error> {",
+      '    let sent = relay::get("https://shop.example.com/tried").await;',
+      "    if sent?.status().is_success() { return Ok(1); }",
+      "    Ok(2)",
+      "}",
+      "async fn late() -> u8 {",
+      '    let resp = relay::get("https://shop.example.com/late").await.unwrap();',
+      "    match resp.status().as_u16() {",
+      "        _ => 1,",
+      "        404 => 2,",
+      "    }",
+      "}",
+    );
+
+    expect(pathsBy(units)).toEqual({
+      tried: [
+        "throw Err | (sent failed)",
+        "return | not (sent failed) | sent().status >= 200 && sent().status <= 299",
+        "return | not (sent failed) | not (sent().status >= 200 && sent().status <= 299)",
+      ],
+      late: ["return"],
+    });
+  });
+
   it("say when an Option has a value, whichever way the code asks", async () => {
     const units = await unitsOf(
       "async fn asks(old: Option<u8>, stale: Option<u8>) -> u8 {",
@@ -350,6 +376,37 @@ describe("the body fields a client reads", () => {
       unseen: [],
       text: [],
       other: [],
+    });
+  });
+
+  it("are those of the return type only when the function returns what it read", async () => {
+    const units = await unitsOf(
+      "async fn named() -> Result<Order, relay::Error> {",
+      '    let order = relay::get("https://shop.example.com/named").await?.json().await?;',
+      "    Ok(order)",
+      "}",
+      "async fn another(old: Order) -> Result<Order, relay::Error> {",
+      '    let seen = relay::get("https://shop.example.com/another").await?.json().await?;',
+      "    log(seen);",
+      "    Ok(old)",
+      "}",
+      "async fn built() -> Result<Order, relay::Error> {",
+      '    let id = relay::get("https://shop.example.com/built").await?.json().await?;',
+      "    Ok(Order { id, total: 1.0, note: None })",
+      "}",
+    );
+
+    expect(
+      Object.fromEntries(
+        units.map((unit) => [
+          unit.identity.name,
+          unit.branches.map(readOn).at(-1),
+        ]),
+      ),
+    ).toEqual({
+      named: ["json.id", "json.total", "json.note?"],
+      another: [],
+      built: [],
     });
   });
 

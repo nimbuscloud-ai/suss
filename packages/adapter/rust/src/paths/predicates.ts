@@ -373,15 +373,11 @@ function rangeTest(
 /** What a pattern tests about the value it is matched against. */
 function patternTest(
   subject: RustNode,
-  written: RustNode | null,
+  written: RustNode,
   reading: Reading,
 ): Predicate {
-  const pattern = written === null ? null : unwrappedPattern(written);
-  const unread = opaque(`${subject.text} matches ${written?.text ?? "_"}`);
-  if (pattern === null) {
-    return unread;
-  }
-
+  const pattern = unwrappedPattern(written);
+  const unread = opaque(`${subject.text} matches ${written.text}`);
   if (pattern.type === "or_pattern") {
     return joined(
       "or",
@@ -423,20 +419,28 @@ function armTest(
 ): Predicate {
   const { pattern, guard } = patternParts(arm);
   const tests = guard === null ? [] : [read(guard, reading)];
+  // `_` has no pattern node. Without a guard it's the default arm, which nothing asks about.
+  const guardAlone =
+    pattern === null || (guard !== null && matchesAll(pattern));
   return joined(
     "and",
-    guard !== null && matchesAll(pattern)
-      ? tests
-      : [patternTest(subject, pattern, reading), ...tests],
+    guardAlone ? tests : [patternTest(subject, pattern, reading), ...tests],
   );
 }
 
 /** An arm runs when its own test is true and no earlier arm that could match the same value did. */
 function armOf(arm: RustNode, reading: Reading): Predicate {
   const subject = arm.parent?.parent?.childForFieldName("value") ?? null;
-  if (subject === null) {
-    return opaque(arm.text);
-  }
+  return subject === null
+    ? opaque(arm.text)
+    : armTestedOn(subject, arm, reading);
+}
+
+function armTestedOn(
+  subject: RustNode,
+  arm: RustNode,
+  reading: Reading,
+): Predicate {
   const { pattern } = patternParts(arm);
   const arms = (arm.parent?.namedChildren ?? []).filter(
     (child) => child.type === "match_arm",
@@ -456,9 +460,10 @@ function armOf(arm: RustNode, reading: Reading): Predicate {
 /** `let P = v`, as a condition or before an `else`. */
 function letOf(node: RustNode, reading: Reading): Predicate {
   const value = node.childForFieldName("value");
-  return value === null
+  const pattern = node.childForFieldName("pattern");
+  return value === null || pattern === null
     ? opaque(node.text)
-    : patternTest(value, node.childForFieldName("pattern"), reading);
+    : patternTest(value, pattern, reading);
 }
 
 type Reader = (node: RustNode, reading: Reading) => Predicate;
