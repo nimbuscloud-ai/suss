@@ -35,6 +35,7 @@ type Served = Extract<RouteOutcome, { kind: "route" }>;
 type Abstained = Extract<RouteOutcome, { handler: ValueOps; kind: "unread" }>;
 type Unlisted = Extract<RouteOutcome, { at: unknown }>;
 type LinkUnread = Extract<RouteOutcome, { link: unknown }>;
+type HandlerSpread = Extract<RouteOutcome, { reason: "handlerSpread" }>;
 
 function unitOf(
   outcome: RouteOutcome,
@@ -49,6 +50,9 @@ function unitOf(
   }
   if ("link" in outcome) {
     return linkUnit(outcome, kind);
+  }
+  if (outcome.reason === "handlerSpread") {
+    return spreadUnit(outcome, kind);
   }
   return unlistedUnit(outcome, match, kind);
 }
@@ -65,6 +69,20 @@ function linkUnit(unread: LinkUnread, kind: string): DeclaredUnit {
     kind,
     name: unread.link.method() ?? unread.link.calleeText(),
     nameKind: "label",
+    foundAt: null,
+  };
+}
+
+/** A route whose handler is in a list spread into its arguments, labelled by its path. */
+function spreadUnit(spread: HandlerSpread, kind: string): DeclaredUnit {
+  const { method, path } = spread;
+  return {
+    func: null,
+    announcedAt: nodeOf(entryPlace(spread.entry)),
+    kind,
+    name: path ?? "declaration",
+    nameKind: "label",
+    ...(path === null ? {} : { routeInfo: { method, path } }),
     foundAt: null,
   };
 }

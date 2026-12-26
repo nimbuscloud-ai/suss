@@ -1153,6 +1153,41 @@ describe("the ops a route table reads a mounted value, a wrapper and a dropped a
     );
   });
 
+  it("follows a value through names alone when asked to, and not a name with several values", () => {
+    const facts = mounting();
+    for (const [name, value] of [
+      ["server", "other"],
+      ["other", "routerCall"],
+      ["either", "routerCall"],
+      ["either", "include1"],
+      ["round", "round"],
+    ] as const) {
+      (facts.db as Database).add("binds", [name, value]);
+    }
+    const behind = (key: string) =>
+      factValueOps(key, facts).asCall?.({ follow: "names" })?.site?.() ?? null;
+
+    expect(behind("server")).toBe("routerCall");
+    expect(behind("either")).toBeNull();
+    expect(behind("round")).toBeNull();
+    expect(behind("users.router")).toBeNull();
+  });
+
+  it("says which method a value is the receiver of, and which function is a constructor", () => {
+    const facts = mounting();
+    const db = facts.db as Database;
+    db.add("selfReceiver", ["plain", "plain#self"]);
+    db.add("initializes", ["Server", "plain"]);
+    const self = factValueOps("plain#self", facts);
+
+    expect(self.isReceiverOf?.(factValueOps("plain", facts))).toBe(true);
+    expect(self.isReceiverOf?.(factValueOps("swap", facts))).toBe(false);
+    expect(self.isReceiverOf?.({} as ValueOps)).toBe(false);
+    expect(factValueOps("plain", facts).isConstructor?.()).toBe(true);
+    expect(factValueOps("swap", facts).isConstructor?.()).toBe(false);
+    expect(self.isConstructor?.()).toBe(false);
+  });
+
   it("reads the literal for no value where the adapter says it is written", () => {
     const facts = mounting({ writesNothing: (key) => key === "none" });
 
@@ -2707,6 +2742,42 @@ describe("the JSX a function writes and the parameter a value is, over the facts
     ).toBeNull();
     const unread = { text: () => null } as unknown as ValueOps;
     expect(factValueOps("verbName", facts).parameterNamed?.(unread)).toBeNull();
+  });
+
+  it("reads a kept value as a callback's parameter, when that is all it may be", () => {
+    const stated = rendered();
+    const db = stated.db as Database;
+    db.add("paramOf", ["callback", "0", "group"]);
+    db.add("call", ["grouping", "groupCallee"]);
+    db.add("callArg", ["grouping", "0", "callback"]);
+    db.add("paramOf", ["named", "0", "given"]);
+    db.add("paramOf", ["one", "0", "shared"]);
+    db.add("paramOf", ["another", "0", "shared"]);
+    const behind: Record<string, string[]> = {
+      kept: ["group"],
+      keptShared: ["shared"],
+      keptTwice: ["group", "given"],
+      keptOrBuilt: ["group"],
+      keptByName: ["given"],
+    };
+    const facts: FactSource = {
+      ...stated,
+      parametersBehind: (key) => behind[key] ?? [],
+      writtenAsEach: (key) => (key === "keptOrBuilt" ? ["grouping"] : []),
+    };
+    const read = (key: string) =>
+      factValueOps(key, facts).callbackParameter?.() ?? null;
+
+    expect(read("kept")?.at).toBe(0);
+    expect(read("kept")?.fn.site?.()).toBe("callback");
+    expect(read("keptShared")).toBeNull();
+    expect(read("keptTwice")).toBeNull();
+    expect(read("keptOrBuilt")).toBeNull();
+    expect(read("keptByName")).toBeNull();
+    expect(read("local")).toBeNull();
+    expect(
+      factValueOps("kept", stated).callbackParameter?.() ?? null,
+    ).toBeNull();
   });
 
   it("gives no elements where the adapter states no JSX", () => {

@@ -1599,7 +1599,10 @@ describe("a table that keeps the path below a prefix that did not read", () => {
       ],
       KEPT,
     );
-    expect(gaps).toEqual([{ kind: "unread", file: MAIN, name: "include" }]);
+    expect(gaps).toMatchObject([
+      { kind: "unread", file: MAIN, name: "include" },
+    ]);
+    expect(gaps[0]).not.toHaveProperty("at");
   });
 });
 

@@ -238,7 +238,7 @@ export function goRouteSets(
   return patterns.map(({ pack, pattern }) => ({
     pack,
     pattern,
-    set: composeAppRoutes(pattern.table, sources, inTestCode),
+    set: composeAppRoutes(pattern.table, sources, { inTestCode }),
   }));
 }
 

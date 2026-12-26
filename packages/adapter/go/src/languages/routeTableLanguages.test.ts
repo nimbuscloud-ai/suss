@@ -125,10 +125,6 @@ const OBJECT_ROUTES = [
   "notAnEntry make()",
 ];
 
-/** Why a struct literal's fields do not read yet. */
-const STRUCT_FIELDS_UNSTATED =
-  "waits for writtenEntryAt rows on a struct literal's fields in src/facts/values.ts, which ValueOps.property reads";
-
 /** Why a callback's own statements do not read yet. */
 const BODY_CALLS_UNSTATED =
   "waits for bodyCallAt rows in src/facts, which ValueOps.bodyCalls reads";
@@ -176,9 +172,12 @@ function outcomes(set: RouteSet): string[] {
     if ("link" in outcome) {
       return `${outcome.reason} ${outcome.link.method()}`;
     }
-    return "handler" in outcome
-      ? `${outcome.reason} ${outcome.handler.source?.()}`
-      : `${outcome.reason} ${outcome.value.source?.()}`;
+    if ("handler" in outcome) {
+      return `${outcome.reason} ${outcome.handler.source?.()}`;
+    }
+    return "value" in outcome
+      ? `${outcome.reason} ${outcome.value.source?.()}`
+      : outcome.reason;
   });
 }
 
@@ -200,14 +199,9 @@ describe("one route table written in Go", () => {
 });
 
 describe("one table of objects written in Go", () => {
-  it.todo(
-    `gives the routes the other languages give from struct literals, and says the same entries did not read (${STRUCT_FIELDS_UNSTATED})`,
-    async () => {
-      expect(outcomes(await compose(OBJECTS_GO, OBJECTS))).toEqual(
-        OBJECT_ROUTES,
-      );
-    },
-  );
+  it("gives the routes the other languages give from struct literals, and says the same entries did not read", async () => {
+    expect(outcomes(await compose(OBJECTS_GO, OBJECTS))).toEqual(OBJECT_ROUTES);
+  });
 
   it("gives the same routes from map literals", async () => {
     expect(outcomes(await compose(MAPS_GO, OBJECTS))).toEqual(OBJECT_ROUTES);

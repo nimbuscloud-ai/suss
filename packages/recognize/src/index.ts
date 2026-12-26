@@ -293,6 +293,8 @@ export type { Match, PackSpec } from "./pack.js";
 export type { ClaimSpec, RenderedProps } from "./renderedProps.js";
 export type {
   BaseRole,
+  BuildsLink,
+  BuildsRole,
   CarrierRule,
   ChildrenIn,
   DefaultsRole,
@@ -317,6 +319,7 @@ export type {
   ServesRole,
   TableOwner,
   TableRoute,
+  WrapsRole,
 } from "./routeTable.js";
 export type {
   ReadMeaning,

@@ -13,15 +13,29 @@
  */
 
 import { patternHole } from "@suss/behavioral-ir";
-import { bySourceOrder, joinMountedPath } from "@suss/resolution";
+import { bySourceOrder, joinMountedPath, spanOfKey } from "@suss/resolution";
 
+import { constructions, isAmong } from "./constructions.js";
+import { coverageBetween, coverageByReturn, runsInside } from "./coverage.js";
+import { madeAgain } from "./madeAgain.js";
 import { constructedFrom } from "./ops.js";
+import {
+  bodyRunIn,
+  byEnd,
+  calledByName,
+  encloses,
+  NO_STARTS,
+  runOrder,
+} from "./runOrder.js";
 
 import type {
   BaseRole,
+  BuildsLink,
+  BuildsRole,
   CallOps,
   CarrierRule,
   ChildrenIn,
+  Coverage,
   DefaultsRole,
   EntryPick,
   EntrySource,
@@ -33,15 +47,20 @@ import type {
   ModuleOps,
   MountHop,
   MountRole,
+  NameInPath,
   NoValue,
   PairArg,
+  PathAt,
   PathDoubt,
   ReceiverUnread,
   ReplayRole,
   RootPath,
+  RouteAround,
   RouteGap,
   RouteOutcome,
   RouteRole,
+  RouterFlow,
+  RouterWritten,
   RouteSet,
   RouteSources,
   RouteTableDeclaration,
@@ -49,12 +68,19 @@ import type {
   ServesRole,
   TableOwner,
   TableRoute,
+  UnreadMount,
   UrlTarget,
   ValueOps,
+  WrapperUnread,
+  WrapsRole,
 } from "@suss/extractor";
+import type { CallInto, Construction, Constructions } from "./constructions.js";
+import type { Ran, RanAt, RunOrder } from "./runOrder.js";
 
 export type {
   BaseRole,
+  BuildsLink,
+  BuildsRole,
   CarrierRule,
   ChildrenIn,
   DefaultsRole,
@@ -82,6 +108,7 @@ export type {
   ServesRole,
   TableOwner,
   TableRoute,
+  WrapsRole,
 } from "@suss/extractor";
 
 /**
@@ -114,9 +141,19 @@ interface ReceiverEntry {
   readonly bare?: true;
 }
 
-interface ReceiverItem {
+interface ReceiverItem extends Doubtful {
   readonly form: "receiver";
   readonly entry: ReceiverEntry;
+}
+
+/** What says whether an item covers another, for a table whose adapter gives a `routerFlow`. */
+interface Doubtful {
+  /** Where the item runs. */
+  readonly at?: RanAt;
+  /** For an item on a name that may be one of several routers, those routers, so two items on the one name are known to be on the same one. */
+  readonly amongst?: string;
+  /** The objects whose router the item is on, when one call builds a router for each of several and they can be told apart. */
+  readonly only?: readonly Construction[];
 }
 
 /**
@@ -132,15 +169,30 @@ interface HelperCall {
   readonly at: number;
   /** The `parameterKey` the callee's entries on that parameter are found by. */
   readonly key: string;
+  /** Set when the call hands no router, since the callee reaches one another way: that router, as the callee writes it. */
+  readonly reaches?: RouterWritten;
 }
 
-interface HelperItem {
+/** The position in a call that hands no router. */
+const NOT_HANDED = -1;
+
+interface HelperItem extends Doubtful {
   readonly form: "helper";
   readonly helper: HelperCall;
 }
 
 /** An entry made on a value or on a parameter: a call a role reads, or a call that hands it to a project function. */
 type Made = ReceiverItem | HelperItem;
+
+/**
+ * What another program makes on the value, which it builds for itself by
+ * calling the same function, such as a test beside the server. Its
+ * entries start from the value's own scope.
+ */
+interface RebuiltItem {
+  readonly form: "rebuilt";
+  readonly made: readonly Ran<Made>[];
+}
 
 /** A link of a chain, read by the role its name has. */
 interface LinkItem {
@@ -152,7 +204,7 @@ interface LinkItem {
   readonly passes: readonly string[];
 }
 
-type Walked = EntrySource | UnreadItem | Made | LinkItem;
+type Walked = EntrySource | UnreadItem | Made | RebuiltItem | LinkItem;
 
 type ChainRule = Extract<ChildrenIn, { in: "chain" }>;
 
@@ -169,16 +221,41 @@ interface Children {
   readonly list: string | null;
 }
 
+/** Entries on one router the table can't trace, in the order they run, with the router as the source writes it. */
+interface Untraced {
+  readonly on: RouterWritten;
+  readonly items: readonly Made[];
+  /** Set when the router is one of several that one call builds. */
+  readonly isOneOfSeveral?: true;
+}
+
+/** A call that registers wrappers, with the router it is on. */
+interface Registering {
+  readonly call: CallOps;
+  readonly on: RouterWritten;
+  /** The objects whose router it is on, when they can be told apart. */
+  readonly only?: readonly Construction[];
+}
+
 /** The entries made on each value in the files read, found the first time a table asks for them. */
 interface Receivers {
-  /** By the site of the call that built the value, in the order the files are read and then the source order. */
-  readonly byValue: ReadonlyMap<string, readonly Made[]>;
+  /**
+   * By the site of the call that built the value, in the order the files
+   * are read and then the source order. A table with a `wraps` role has
+   * them in the order they run.
+   */
+  readonly byValue: ReadonlyMap<string, readonly (Made | RebuiltItem)[]>;
+  readonly returnedRouters: RoutersReturned;
+  /** Whether any entry is on the router of only some of the objects one call builds a router for. */
+  readonly hasApart: boolean;
   /**
    * The entries made on a function's parameter, where the receiver comes
    * to no one call, by `parameterKey`, in the same order. A callback's are
    * read where it is handed, and a project function's at each call to it.
    */
   readonly byParameter: ReadonlyMap<string, readonly Made[]>;
+  /** The entries on routers the table can't trace, which only a table with a `routerFlow` keeps. */
+  readonly untraced: readonly Untraced[];
   /** Each entry whose handler is decorated, so the ones no walk reads are said to be unreached. */
   readonly decorated: readonly ReceiverEntry[];
   /** Each mount written in a loop the table cannot list. */
@@ -206,6 +283,7 @@ interface UnreadWhy {
   readonly loops?: readonly CallOps[];
   readonly router?: CallOps;
   readonly shared?: true;
+  readonly unreadLink?: string;
 }
 
 /**
@@ -214,6 +292,10 @@ interface UnreadWhy {
  */
 interface ScopeUnread extends UnreadWhy {
   readonly reason: Exclude<UnreadWhy["reason"], "pathUnread" | "unlistedLoop">;
+  /** Set under a router the table can't trace. The path below it is still kept. */
+  readonly untraced?: true;
+  /** Set with `untraced` when the router is one of several that one call builds. */
+  readonly isOneOfSeveral?: true;
 }
 
 /**
@@ -246,6 +328,9 @@ const KEEPS_PATH: Readonly<Record<ScopeUnread["reason"], boolean>> = {
   rivalledMount: false,
   unreached: false,
   cycle: false,
+  methodUnread: false,
+  routeLinkUnread: false,
+  conditionalRoute: false,
 };
 
 function keepsPath(reason: ScopeUnread["reason"], walk: Walk): boolean {
@@ -288,6 +373,14 @@ interface Scope {
   readonly defaults: Readonly<Record<string, ValueOps>>;
   /** The loop variables an enclosing literal loop binds, each to one element. */
   readonly bindings: ReadonlyMap<string, string>;
+  /** What the names an enclosing entry's path was written from are at this one of its paths, by where each is declared. */
+  readonly names: ReadonlyMap<string, PathAt>;
+  /** What the arguments written from those names are, by the value's site. */
+  readonly words: ReadonlyMap<string, string>;
+  /** The base and the text after it, for each of those arguments that starts with one, and null for one that doesn't read and isn't a base. */
+  readonly bases: ReadonlyMap<string, BaseRead | null>;
+  /** Set where an entry's path takes several values that can't be listed, so it is no deployment's base. */
+  readonly severalPaths?: true;
   /** Whether a shallow expansion encloses this scope. */
   readonly shallow: boolean;
   /** Where a shallow expansion's member routes start: the mount's prefix and each scope that starts the shallow path. */
@@ -300,8 +393,18 @@ interface Scope {
   readonly mounts: readonly MountHop[];
   /** What the scopes around run around every route under them, outermost first. */
   readonly wrappers: readonly ValueOps[];
+  /** The registrations that may put something around that the table can't say. */
+  readonly wrappersUnread: readonly WrapperUnread[];
+  /** The call that built the root, then each mount with the call that built what it mounts, and each call to a project function the walk went through, outermost first. */
+  readonly through: readonly CallOps[];
   /** The call to a project function the walk is inside, whose arguments its parameters read as. */
   readonly frame: Frame | null;
+  /** The object whose router the walk is inside, when the mount says which. */
+  readonly construction: Construction | null;
+  /** The link names that narrow which requests reach this scope, inherited by every route under it. */
+  readonly narrowedBy: readonly string[];
+  /** The HTTP methods an enclosing `builds` scope restricts its routes to, or `"unread"` when unsettled. */
+  readonly scopeMethods?: readonly string[] | "unread";
 }
 
 /** A call to a project function the walk went into, and the scope the call is written in. */
@@ -370,10 +473,22 @@ interface Walk {
   readonly rootScopes: Map<string, Scope>;
   /** The calls made on each value a chain goes through, once a chain asks. */
   chains: ReadonlyMap<string, readonly CallOps[]> | null;
+  /** The link names of any `builds` role that open a child router, worked out once for the walk. */
+  readonly buildsScopeMethods: ReadonlySet<string>;
+  /** The calls made on each value in a file, once a `builds` role asks for the links of its route builders. */
+  buildsAfter: ReadonlyMap<string, readonly CallOps[]> | null;
   /** The sites of the roots a program serves as the app, once a root a mount reaches asks. */
   served: ReadonlySet<string> | null;
   /** The sites of the roots a walk went into, as the app or through a mount. */
   readonly entered: Set<string>;
+  /** The registrations on routers the table can't trace, once asked. */
+  doubted: readonly Registering[] | null;
+  /** What tells the objects a router is built for apart, once asked. */
+  constructions: Constructions | null;
+  /** The entries on only some objects' routers that a walk of one of those read. */
+  readonly placed: Set<string | CallOps>;
+  /** The ones a walk left out because it couldn't tell whose router it was in. */
+  readonly undecided: Set<string | CallOps>;
 }
 
 interface Root {
@@ -391,13 +506,20 @@ const EMPTY_SCOPE: Scope = {
   namespace: "",
   defaults: {},
   bindings: new Map(),
+  names: new Map(),
+  words: new Map(),
+  bases: new Map(),
   shallow: false,
   shallowPath: "",
   unread: null,
   doubt: null,
   mounts: [],
   wrappers: [],
+  wrappersUnread: [],
+  through: [],
   frame: null,
+  construction: null,
+  narrowedBy: [],
 };
 
 const NO_KEYS = (): undefined => undefined;
@@ -410,14 +532,21 @@ const NO_KEYS = (): undefined => undefined;
 export function composeAppRoutes(
   table: RouteTableDeclaration,
   files: RouteSources["files"],
-  inTestCode?: RouteSources["inTestCode"],
+  hooks: Pick<
+    RouteSources,
+    | "inTestCode"
+    | "readingCallees"
+    | "programStarts"
+    | "routerFlow"
+    | "constructions"
+  > = {},
 ): RouteSet {
   return composeRoutes(table, {
     files,
     ownerOf: () => ({ table: "app" }),
     include: () => null,
     naming: { singular: (word) => word, plural: (word) => word },
-    ...(inTestCode === undefined ? {} : { inTestCode }),
+    ...hooks,
   });
 }
 
@@ -451,15 +580,23 @@ export function composeRoutes(
     kept: new Map(),
     rootScopes: new Map(),
     chains: null,
+    buildsScopeMethods: buildsScopeMethodsOf(table),
+    buildsAfter: null,
     served: null,
     entered: new Set(),
+    doubted: null,
+    constructions: null,
+    placed: new Set(),
+    undecided: new Set(),
   };
   const appRoots: Root[] = [];
+  let isImported = false;
   for (const { module, displayPath } of sources.files) {
     const names = namesImported(module, table);
     if (names === null) {
       continue;
     }
+    isImported = true;
     walk.names = names;
     for (const { owner, root } of rootsIn(module, displayPath, walk)) {
       collectRoot(walk, appRoots, sources.ownerOf(owner), root);
@@ -467,6 +604,10 @@ export function composeRoutes(
     if (table.roots.elements === true) {
       appRoots.push(elementRoot(module, displayPath, names));
     }
+  }
+  // Asking which routers entries may be on reads every call in the program.
+  if (sources.routerFlow !== undefined && !isImported) {
+    return routeSetOf(walk);
   }
   const mounted = rootsMounted(walk);
   const ordered = appRoots
@@ -490,8 +631,13 @@ export function composeRoutes(
       );
     });
   }
+  walkUntraced(walk);
   walkUnreachedRoots(appRoots, mounted, walk);
   sayUnreached(walk);
+  return routeSetOf(walk);
+}
+
+function routeSetOf(walk: Walk): RouteSet {
   return {
     routesFor: (controllerKey, action) =>
       walk.routes.get(controllerKey)?.get(action) ?? [],
@@ -607,7 +753,35 @@ function isApp(
   if (root.call === null || !mounted.has(siteOf(root.call))) {
     return true;
   }
-  return servedRoots(walk).has(siteOf(root.call));
+  return (
+    servedRoots(walk).has(siteOf(root.call)) || mayMountUnread(root.call, walk)
+  );
+}
+
+/** Whether a mount whose router the table couldn't read may mount this root, which is then walked on its own as well for the adapter to place. */
+function mayMountUnread(root: CallOps, walk: Walk): boolean {
+  const { routerFlow } = walk.sources;
+  if (routerFlow === undefined) {
+    return false;
+  }
+  const { mounts, unlisted } = receiversOf(walk);
+  const unread = mounts
+    .filter(
+      ({ values }) =>
+        values.length === 0 || values.some((value) => !isRoot(value, walk)),
+    )
+    .map(({ entry }) => entry);
+  return [...unread, ...unlisted].some(({ call, name }) => {
+    const at = mountedAt(walk.table.roles[name]);
+    return at !== null && routerFlow.mayMount(call, at, root);
+  });
+}
+
+/** The position of the argument a mount's value is written at, or null when it is written some other way. */
+function mountedAt(role: RouteRole | undefined): number | null {
+  const picks = role?.role === "mount" ? role.table : [];
+  const [at = null] = picks.flatMap((pick) => ("at" in pick ? [pick.at] : []));
+  return at;
 }
 
 /**
@@ -645,6 +819,147 @@ function walkUnreachedRoots(
       );
     });
   }
+}
+
+/**
+ * The entries on routers the table can't trace, walked with no path
+ * claimed, so each route on one is listed with its handler and the part
+ * of its path that reads, and a router mounted there is served somewhere
+ * the table can't say. Any registration that may be on the same router is
+ * unread around them.
+ */
+function walkUntraced(walk: Walk): void {
+  if (walk.sources.routerFlow === undefined) {
+    return;
+  }
+  const { untraced, names } = receiversOf(walk);
+  const shown = new Map(
+    walk.sources.files.map(({ module, displayPath }) => [
+      module.path(),
+      displayPath,
+    ]),
+  );
+  const registering = [
+    ...doubtedRegistrations(walk),
+    ...tracedRegistrations(walk),
+  ];
+  for (const { on, items: every, isOneOfSeveral } of untraced) {
+    const items = every.flatMap((item): Made[] => {
+      const { only: _, ...anywhere } = item;
+      return isPlaced(item, walk) ? [] : [anywhere];
+    });
+    const [first] = items;
+    if (first === undefined) {
+      continue;
+    }
+    const file = callOfMade(first).file?.() ?? "";
+    walk.names = names.get(file) ?? new Map();
+    const scope: Scope = {
+      ...EMPTY_SCOPE,
+      unread: {
+        reason: "unreached",
+        untraced: true,
+        ...(isOneOfSeveral === true ? { isOneOfSeveral } : {}),
+      },
+    };
+    inFile(walk, shown.get(file) ?? file, () => {
+      walkEntries(items, doubting(scope, on, registering, walk), walk);
+    });
+  }
+}
+
+/** Whether every walk that may have reached an entry's router read it, or knew it wasn't there. */
+function isPlaced(item: Made, walk: Walk): boolean {
+  const key = placeKey(item);
+  return walk.placed.has(key) && !walk.undecided.has(key);
+}
+
+/** An entry's key among the ones placed. One call may lead to entries on its parameter and to others the function reaches another way. */
+function placeKey(item: Made): string | CallOps {
+  const key = keyOf(callOfMade(item));
+  return item.form === "helper" && typeof key === "string"
+    ? `${key}>${item.helper.key}`
+    : key;
+}
+
+/** The scope with each registration on a router the table can't trace, which may be this one, as unread around it. */
+function withDoubts(scope: Scope, router: RouterWritten, walk: Walk): Scope {
+  return walk.sources.routerFlow === undefined
+    ? scope
+    : doubting(scope, router, doubtedRegistrations(walk), walk);
+}
+
+function doubting(
+  scope: Scope,
+  router: RouterWritten,
+  registering: readonly Registering[],
+  walk: Walk,
+): Scope {
+  const flow = walk.sources.routerFlow;
+  const known = new Set(scope.wrappersUnread.map(({ call }) => keyOf(call)));
+  const found = registering.filter(
+    ({ call, on, only }) =>
+      !known.has(keyOf(call)) &&
+      // The walk of this object's router reads its own, and none of another's.
+      isOnConstruction(only, scope) === null &&
+      flow?.mayBeSame(router, on) === true,
+  );
+  return found.length === 0
+    ? scope
+    : {
+        ...scope,
+        wrappersUnread: [
+          ...scope.wrappersUnread,
+          ...found.map(
+            ({ call }): WrapperUnread => ({ call, reason: "untraced" }),
+          ),
+        ],
+      };
+}
+
+function doubtedRegistrations(walk: Walk): readonly Registering[] {
+  walk.doubted ??= receiversOf(walk).untraced.flatMap(({ on, items }) =>
+    items.flatMap((item) =>
+      registeredBy(item, walk).map((call) => ({
+        call,
+        on,
+        ...(item.only === undefined ? {} : { only: item.only }),
+      })),
+    ),
+  );
+  return walk.doubted;
+}
+
+/** The registrations on routers the table does trace. */
+function tracedRegistrations(walk: Walk): Registering[] {
+  return [...receiversOf(walk).byValue.values()].flatMap((items) =>
+    items.flatMap((item) => {
+      const made = item.form === "rebuilt" ? null : item;
+      const built = made?.form === "receiver" ? made.entry.value : null;
+      return made === null || built === null
+        ? []
+        : registeredBy(made, walk).map((call) => ({ call, on: { built } }));
+    }),
+  );
+}
+
+/** The calls an item registers wrappers with on the router it is made on: its own, or those in the function it hands the router to. */
+function registeredBy(
+  item: Made,
+  walk: Walk,
+  passed: ReadonlySet<string> = new Set(),
+): CallOps[] {
+  if (item.form === "receiver") {
+    return walk.table.roles[item.entry.name]?.role === "wraps"
+      ? [item.entry.call]
+      : [];
+  }
+  const { key } = item.helper;
+  return passed.has(key)
+    ? []
+    : (receiversOf(walk).byParameter.get(key) ?? []).flatMap((inner) =>
+        registeredBy(inner, walk, new Set([...passed, key])),
+      );
 }
 
 /**
@@ -917,7 +1232,11 @@ function rootScope(root: CallOps, walk: Walk): Scope {
   if (known !== undefined) {
     return known;
   }
-  const scope = scopeOfRoot(root, walk);
+  const scope = withDoubts(
+    { ...scopeOfRoot(root, walk), through: [root] },
+    { built: root },
+    walk,
+  );
   walk.rootScopes.set(site, scope);
   return scope;
 }
@@ -1322,12 +1641,14 @@ const CHILDREN_READERS: {
   chain: (source, rule, _args, walk) =>
     source.form === "call" ? chainOf(source.call, rule, walk) : null,
   receiver: (source, _rule, _args, walk) => {
-    const value = source.form === "call" ? source.call.site?.() : undefined;
-    if (value === undefined) {
+    const site = source.form === "call" ? source.call.site?.() : undefined;
+    if (site === undefined) {
       return null;
     }
+    const { byValue, returnedRouters } = receiversOf(walk);
+    const value = returnedRouters.entryAt(site)?.value?.site?.() ?? site;
     return {
-      entries: receiversOf(walk).byValue.get(value) ?? [],
+      entries: byValue.get(value) ?? [],
       list: value,
     };
   },
@@ -1349,9 +1670,13 @@ function callbackEntries(handed: ValueOps, walk: Walk): Children {
     .filter((call) => !madeKeys.has(keyOf(call)))
     .map((call): BareCall => ({ form: "call", call }));
   const entries: (BareCall | Made)[] = [...bare, ...made];
+  if (walk.sources.routerFlow !== undefined) {
+    return { entries, list: null };
+  }
+  const inOrder = wrapsAsItGoes(walk.table) ? byEnd : bySourceOrder;
   return {
     entries: entries.sort((a, b) =>
-      bySourceOrder(siteOf(callOfItem(a)), siteOf(callOfItem(b))),
+      inOrder(siteOf(callOfItem(a)), siteOf(callOfItem(b))),
     ),
     list: null,
   };
@@ -1627,9 +1952,11 @@ function indexReceivers(walk: Walk): Receivers {
   const onParameter = readsParameters(walk.table);
   const onParameters: OnParameters = {
     byParameter: new Map(),
+    inFunction: new Map(),
     functions: new Map(),
     madeIn: new Map(),
   };
+  const entries: ReceiverEntry[] = [];
   const decorated: ReceiverEntry[] = [];
   const unlisted: ReceiverEntry[] = [];
   const mountedBy = new Map<string, ReceiverEntry[]>();
@@ -1638,6 +1965,7 @@ function indexReceivers(walk: Walk): Receivers {
   const handed = new Map<string, CallOps[]>();
   const registered = new Map<string, CallOps[]>();
   const modules = new Map<string, ModuleOps>();
+  const lost: Lost[] = [];
   for (const { module } of walk.sources.files) {
     modules.set(module.path(), module);
     const imported = namesImported(module, walk.table);
@@ -1653,23 +1981,13 @@ function indexReceivers(walk: Walk): Receivers {
     const called = callsTo(module, new Set([...calledRoles, ...carrier]));
     const inFile = [
       ...decoratedInFile,
-      ...calledEntries(called, calledRoles),
+      ...calledEntries(called, calledRoles, walk.table),
     ].sort((a, b) =>
       bySourceOrder(a.call.site?.() ?? "", b.call.site?.() ?? ""),
     );
     indexCarrierCalls(called, walk, { handed, registered });
+    entries.push(...inFile);
     for (const entry of inFile) {
-      const parameter = onParameter ? parameterOf(entry) : null;
-      const value = entry.value?.site?.();
-      if (parameter !== null) {
-        madeOnParameter(onParameters, parameter, {
-          form: "receiver",
-          entry,
-        });
-      }
-      if (parameter === null && value !== undefined) {
-        pushTo(byValue, value, { form: "receiver", entry });
-      }
       if (entry.decorated !== null) {
         decorated.push(entry);
       }
@@ -1688,10 +2006,84 @@ function indexReceivers(walk: Walk): Receivers {
       }
     }
   }
-  indexHelperCalls(walk, calledRoles, byValue, onParameters);
-  return {
+  const returnedRouters = routersReturned(entries, walk.table);
+  for (const entry of entries) {
+    const on = returnedRouters.entryOn(entry);
+    const parameter = onParameter ? parameterOf(on, walk) : null;
+    const value = on.value?.site?.();
+    // On a parameter, the calls that hand it the router say when it is lost.
+    const isUnplaced = parameter === null && on.value !== null;
+    if (isUnplaced && !isTablesCall(on.value, names, walk)) {
+      lost.push({
+        item: { form: "receiver", entry },
+        on: { on: on.call },
+        among: [],
+      });
+    }
+    if (parameter !== null) {
+      madeOnParameter(onParameters, parameter, { form: "receiver", entry });
+    }
+    if (parameter === null && value !== undefined) {
+      pushTo(byValue, value, { form: "receiver", entry });
+    }
+    if (parameter === null && on.value === null) {
+      const receiver = on.call.receiverValue?.() ?? null;
+      const looped = routersLooped(receiver, returnedRouters, walk);
+      for (const one of looped) {
+        pushTo(byValue, siteOf(one), { form: "receiver", entry });
+      }
+      if (looped.length === 0) {
+        lost.push({
+          item: { form: "receiver", entry },
+          on: { on: on.call },
+          among: on.shared,
+        });
+      }
+    }
+  }
+  const callees = calleesRead(walk, calledRoles);
+  indexHelperCalls(
+    walk,
+    callees,
     byValue,
-    byParameter: onParameters.byParameter,
+    onParameters,
+    returnedRouters,
+    lost,
+    names,
+  );
+  const builders = indexPerCaller(walk, byValue, onParameters);
+  const untraced = placeLost(lost, names, byValue, walk);
+  const { byParameter } = onParameters;
+  const order = runOrder(
+    walk.sources.files,
+    callees.every,
+    walk.sources.programStarts,
+    walk.sources.routerFlow?.isDeferred,
+  );
+  const onOneOfSeveral = takeFromSeveral(
+    byValue,
+    byParameter,
+    names,
+    builders,
+    order,
+    walk,
+  );
+  tellApart(byValue, walk);
+  const hasApart = [...byValue.values()].some((made) =>
+    made.some(({ only }) => only !== undefined),
+  );
+  const ordered = wrapsAsItGoes(walk.table)
+    ? inRunOrder(byValue, onParameters, order, builders)
+    : { byValue, byParameter };
+  return {
+    ...ordered,
+    hasApart,
+    untraced: [
+      ...untraced,
+      ...onOneOfSeveral,
+      ...runUnseen(ordered.byParameter, onParameters, walk),
+    ],
+    returnedRouters,
     decorated,
     unlisted,
     mountedBy,
@@ -1703,10 +2095,588 @@ function indexReceivers(walk: Walk): Receivers {
   };
 }
 
+/** An entry whose router comes to no one call. */
+interface Lost {
+  readonly item: Made;
+  readonly on: RouterWritten;
+  /** Each call the router may be, when the source says which. */
+  readonly among: readonly CallOps[];
+}
+
+/**
+ * Puts each entry on a name that may be one of several routers among the
+ * entries of each, and gives back the ones on a router the table can't
+ * trace. Only an adapter that says where routers go has either, and only
+ * outside test code.
+ */
+function placeLost(
+  lost: readonly Lost[],
+  names: ReadonlyMap<string, ReadonlyMap<string, string>>,
+  byValue: Map<string, Made[]>,
+  walk: Walk,
+): Untraced[] {
+  const flow = walk.sources.routerFlow;
+  if (flow === undefined) {
+    return [];
+  }
+  return lost.flatMap(({ item, on, among }) => {
+    const isSettled = among.every((one) => isTablesCall(one, names, walk));
+    if (among.length > 0 && isSettled) {
+      const amongst = among.map(siteOf).sort().join(" ");
+      for (const site of new Set(among.map(siteOf))) {
+        pushTo(byValue, site, {
+          ...item,
+          ...(among.length > 1 ? { amongst } : {}),
+        });
+      }
+      return [];
+    }
+    const call = callOfMade(item);
+    const isTest = walk.sources.programStarts?.isTest(call.file?.() ?? "");
+    return isTest !== true && flow.isOnRouter(on)
+      ? [{ on, items: [item] }]
+      : [];
+  });
+}
+
+/** Whether an entry on the router of only some objects is on the one the walk is inside, or null when that can't be told. */
+function isOnConstruction(
+  only: readonly Construction[] | undefined,
+  { construction }: Scope,
+): boolean | null {
+  return only === undefined || construction === null
+    ? null
+    : isAmong(only, construction);
+}
+
+/** The items under a scope, without the ones on another object's router. */
+function onConstruction(
+  items: readonly Walked[],
+  scope: Scope,
+  walk: Walk,
+): readonly Walked[] {
+  if (!walk.receivers?.hasApart) {
+    return items;
+  }
+  const isOn = (item: Made): boolean => {
+    if (item.only === undefined) {
+      return true;
+    }
+    const known = isOnConstruction(item.only, scope);
+    if (known !== null) {
+      if (known) {
+        walk.placed.add(placeKey(item));
+      }
+      return known;
+    }
+    walk.undecided.add(placeKey(item));
+    // With a flow, `untraced` lists an entry some walk couldn't decide on.
+    return walk.sources.routerFlow === undefined;
+  };
+  return items.flatMap((item): Walked[] => {
+    if (item.form === "rebuilt") {
+      const made = item.made.filter((one) => isOn(one.item));
+      return [{ ...item, made }];
+    }
+    const isMade = item.form === "receiver" || item.form === "helper";
+    return isMade && !isOn(item) ? [] : [item];
+  });
+}
+
+function constructionsOf(walk: Walk): Constructions | null {
+  const { constructions: asked, routerFlow, programStarts } = walk.sources;
+  if (asked === undefined) {
+    return null;
+  }
+  let callers: ReadonlyMap<string, CallOps[]> | null = null;
+  walk.constructions ??= constructions({
+    loopAround: asked.loopAround,
+    callersOf: (fn) => {
+      if (routerFlow?.mayRunUnseen(fn) === true) {
+        return null;
+      }
+      callers ??= callersOfProject(walk, () => true);
+      return (callers.get(fn) ?? []).filter(
+        (call) => programStarts?.isTest(call.file?.() ?? "") !== true,
+      );
+    },
+  });
+  return walk.constructions;
+}
+
+/** An entry with the objects whose router it is on, when each of them has one router built at the call. */
+function withConstructions(item: Made, built: CallOps, walk: Walk): Made {
+  const reads = constructionsOf(walk);
+  const found = reads === null ? null : constructionsOn(item, reads);
+  return reads !== null && found !== null && reads.hasOneEach(built, found)
+    ? { ...item, only: found }
+    : item;
+}
+
+function constructionsOn(
+  item: Made,
+  reads: Constructions,
+): readonly Construction[] | null {
+  if (item.form === "receiver") {
+    const { call } = item.entry;
+    return reads.of(call.receiverValue?.() ?? null, call);
+  }
+  const { call, callee, at, reaches } = item.helper;
+  if (reaches === undefined) {
+    return reads.of(call.valueAt(at), call);
+  }
+  const { on = null } = "on" in reaches ? reaches : {};
+  const { passedTo = null } = "passedTo" in reaches ? reaches : {};
+  const inner = on ?? passedTo;
+  const router =
+    "at" in reaches
+      ? reaches.passedTo.valueAt(reaches.at)
+      : (on?.receiverValue?.() ?? null);
+  return inner === null
+    ? null
+    : reads.reachedFrom(router, inner, { callee, call });
+}
+
+/** Marks each entry on a router that one call builds for several objects, for a table with no `routerFlow` to say which entries are in doubt. */
+function tellApart(byValue: Map<string, Made[]>, walk: Walk): void {
+  if (
+    walk.sources.constructions === undefined ||
+    walk.sources.routerFlow !== undefined
+  ) {
+    return;
+  }
+  for (const [router, made] of byValue) {
+    const built = builderOf(made, router, walk);
+    if (built !== undefined && bodyRunIn(built) !== null) {
+      byValue.set(
+        router,
+        made.map((item) => withConstructions(item, built, walk)),
+      );
+    }
+  }
+}
+
+/** The object whose router a mount mounts, or null when the source doesn't say which one of several it is. */
+function constructionMounted(
+  value: ValueOps | undefined,
+  mount: CallOps | null,
+  router: CallOps,
+  scope: Scope,
+  walk: Walk,
+): Construction | null {
+  if (mount === null || !receiversOf(walk).hasApart) {
+    return null;
+  }
+  const reads = constructionsOf(walk);
+  const found = reads?.of(value ?? null, mount, callsAround(scope.frame)) ?? [];
+  const within =
+    found.length > 1
+      ? found.filter((one) => isOnConstruction([one], scope) === true)
+      : found;
+  const [only, ...others] = within;
+  return only !== undefined &&
+    others.length === 0 &&
+    reads?.hasOneEach(router, [only]) === true
+    ? only
+    : null;
+}
+
+/** The scope inside a call that makes one, as the scope made by the calls the walk came through. A function that returns a group makes another at each call. */
+function insideScope(made: CallOps, scope: Scope, walk: Walk): Scope {
+  if (scope.frame === null || !receiversOf(walk).hasApart) {
+    return scope;
+  }
+  const construction = constructionsOf(walk)?.madeIn(
+    made,
+    callsAround(scope.frame),
+  );
+  return construction == null ? scope : { ...scope, construction };
+}
+
+function callsAround(frame: Frame | null): CallInto | null {
+  return frame === null
+    ? null
+    : {
+        callee: frame.callee,
+        call: frame.call,
+        outer: callsAround(frame.outer.frame),
+      };
+}
+
+/**
+ * Takes out of each router's entries the ones that may be on another
+ * router the same call builds, as `a.Get(...)` is after `a := build()`
+ * and `b := build()`, and gives them back as entries the table can't
+ * trace. A scope made twice on one router at one path serves the same
+ * paths each time, so only what it registers around its routes is taken.
+ */
+function takeFromSeveral(
+  byValue: Map<string, Made[]>,
+  byParameter: ReadonlyMap<string, readonly Made[]>,
+  names: ReadonlyMap<string, ReadonlyMap<string, string>>,
+  builders: ReadonlyMap<string, CallOps>,
+  { callersOf }: RunOrder,
+  walk: Walk,
+): Untraced[] {
+  const { routerFlow: flow, programStarts: starts = NO_STARTS } = walk.sources;
+  if (flow === undefined) {
+    return [];
+  }
+
+  const isMadeAgain = madeAgain({
+    callersOf,
+    starts,
+    loopAround: flow.loopAround,
+  });
+  const isAnother = (
+    built: CallOps,
+    { item, call }: { item: Made; call: CallOps },
+  ): boolean => {
+    if (!isMadeAgain(built, call)) {
+      return false;
+    }
+    if (
+      isRootCall(built, names, walk) ||
+      registersAround(item, byParameter, walk) ||
+      // `e.Group("/" + v)` is at another path for each `v` its function is passed.
+      flow.readsParameters({ on: built })
+    ) {
+      return true;
+    }
+    const outer = routerSettled(
+      built.receiverValue?.() ?? null,
+      built,
+      callersOf,
+      walk,
+    );
+    return outer === null || isAnother(outer, { item, call });
+  };
+  const taken: Untraced[] = [];
+  for (const [router, made] of byValue) {
+    const built = builderOf(made, router, walk) ?? builders.get(router);
+    if (built === undefined || !isTablesCall(built, names, walk)) {
+      continue;
+    }
+    const afterwards = made.filter((item) => {
+      const call = callOfMade(item);
+      return !starts.isTest(call.file?.() ?? "") && isMadeAgain(built, call);
+    });
+    const others = new Set(
+      afterwards.filter((item) =>
+        isAnother(built, { item, call: callOfMade(item) }),
+      ),
+    );
+    if (others.size === 0) {
+      continue;
+    }
+    // A walk that knows whose router it is in takes the rest for being on it, so either all of these are told apart or none is.
+    const told = new Map(
+      afterwards.map((item) => [item, withConstructions(item, built, walk)]),
+    );
+    const isTold = afterwards.every(
+      (item) => others.has(item) || told.get(item)?.only !== undefined,
+    );
+    const kept = made.flatMap((item) => {
+      const placed = isTold ? told.get(item) : undefined;
+      if (placed === undefined && !others.has(item)) {
+        return [item];
+      }
+      const items = [placed ?? item];
+      taken.push({ on: routerWrittenIn(item), items, isOneOfSeveral: true });
+      return placed?.only === undefined ? [] : [placed];
+    });
+    byValue.set(router, kept);
+  }
+  return taken;
+}
+
+/** The call that built the router a value is, or null when it isn't the same one at each call of the function whose parameter the value is. */
+function routerSettled(
+  value: ValueOps | null,
+  writtenIn: CallOps,
+  callersOf: RunOrder["callersOf"],
+  walk: Walk,
+  passed: ReadonlySet<string> = new Set(),
+): CallOps | null {
+  if (value === null) {
+    return null;
+  }
+
+  const parameter = parameterWritten(value, writtenIn, false, walk);
+  if (parameter === null) {
+    return routerBuilt(value, walk);
+  }
+
+  const { key, fn } = parameter;
+  const at = value.parameterAt?.(fn) ?? null;
+  if (at === null || passed.has(key)) {
+    return null;
+  }
+
+  const inner = new Set([...passed, key]);
+  const handed = callersOf(fn.site?.() ?? "")
+    .filter(
+      (call) =>
+        walk.sources.programStarts?.isTest(call.file?.() ?? "") !== true,
+    )
+    .map((call) =>
+      routerSettled(call.valueAt(at), call, callersOf, walk, inner),
+    );
+  const [first = null] = handed;
+  const isOne =
+    first !== null &&
+    handed.every((one) => one !== null && siteOf(one) === siteOf(first));
+  return isOne ? first : null;
+}
+
+/** The call that built the router at a site, off an entry made on it or a call that hands it on. */
+function builderOf(
+  made: readonly Made[],
+  router: string,
+  walk: Walk,
+): CallOps | undefined {
+  for (const item of made) {
+    const handed =
+      item.form === "helper" ? item.helper.call.valueAt(item.helper.at) : null;
+    const built =
+      item.form === "receiver"
+        ? item.entry.value
+        : handed && routerBuilt(handed, walk);
+    if (built?.site?.() === router) {
+      return built;
+    }
+  }
+  return undefined;
+}
+
+function isRootCall(
+  call: CallOps,
+  names: ReadonlyMap<string, ReadonlyMap<string, string>>,
+  walk: Walk,
+): boolean {
+  const inFile = names.get(call.file?.() ?? "") ?? new Map();
+  const name = callNameIn(call, inFile, walk.table);
+  return name !== null && Object.hasOwn(walk.table.roots.kinds, name);
+}
+
+/** Whether an entry registers something around the entries after it, itself or in the function it hands the router to. */
+function registersAround(
+  item: Made,
+  byParameter: ReadonlyMap<string, readonly Made[]>,
+  walk: Walk,
+  passed: ReadonlySet<string> = new Set(),
+): boolean {
+  if (item.form === "receiver") {
+    return walk.table.roles[item.entry.name]?.role === "wraps";
+  }
+  const { key } = item.helper;
+  return (
+    !passed.has(key) &&
+    (byParameter.get(key) ?? []).some((inner) =>
+      registersAround(inner, byParameter, walk, new Set([...passed, key])),
+    )
+  );
+}
+
+/**
+ * Whether what a call gives back is a router whose entries the table
+ * reads, by the names its own file imports. A scope read from its block,
+ * as chi's `Route` is, has nothing read on what it gives back.
+ */
+function isTablesCall(
+  call: CallOps,
+  names: ReadonlyMap<string, ReadonlyMap<string, string>>,
+  walk: Walk,
+): boolean {
+  const inFile = names.get(call.file?.() ?? "");
+  const name =
+    inFile === undefined ? null : callNameIn(call, inFile, walk.table);
+  const { roots, roles } = walk.table;
+  const method = call.method() ?? "";
+  const role = Object.hasOwn(roles, method) ? roles[method] : undefined;
+  return (
+    (name !== null && Object.hasOwn(roots.kinds, name)) ||
+    (role?.role === "scopes" && role.children?.in !== "callback") ||
+    walk.buildsScopeMethods.has(method) ||
+    returnsItsRouter(role)
+  );
+}
+
+/** The entries of each function that takes a router and may be called where the table can't see. */
+function runUnseen(
+  byParameter: ReadonlyMap<string, readonly Made[]>,
+  { inFunction, functions }: OnParameters,
+  walk: Walk,
+): Untraced[] {
+  const { routerFlow: flow, programStarts } = walk.sources;
+  if (flow === undefined) {
+    return [];
+  }
+  return [...byParameter].flatMap(([key, made]) => {
+    const site = inFunction.get(key) ?? "";
+    const items = made.filter((item) => flow.isOnRouter(routerWrittenIn(item)));
+    const fn = functions.get(site);
+    const [first] = items;
+    const isRead =
+      first === undefined ||
+      fn === undefined ||
+      !calledByName(fn) ||
+      programStarts?.isTest(callOfMade(first).file?.() ?? "") === true;
+    return isRead || !flow.mayRunUnseen(site)
+      ? []
+      : [{ on: routerWrittenIn(first), items }];
+  });
+}
+
+/** The router an entry is on, as the entry writes it. */
+function routerWrittenIn(item: Made): RouterWritten {
+  if (item.form === "receiver") {
+    return { on: item.entry.call };
+  }
+  const { call, at, reaches } = item.helper;
+  return reaches ?? { passedTo: call, at };
+}
+
+/**
+ * Which entry's receiver an entry is made on. gin's `Use` returns the
+ * router it is called on, so in `r.Use(a).Use(b)` both are made on `r`.
+ */
+interface RoutersReturned {
+  readonly entryOn: (entry: ReceiverEntry) => ReceiverEntry;
+  /** The entry that returns its own router at a call's site, or undefined when the call is no such entry. */
+  readonly entryAt: (site: string) => ReceiverEntry | undefined;
+}
+
+function routersReturned(
+  entries: readonly ReceiverEntry[],
+  table: RouteTableDeclaration,
+): RoutersReturned {
+  const bySite = new Map(
+    entries
+      .filter(({ name }) => returnsItsRouter(table.roles[name]))
+      .map((entry) => [siteOf(entry.call), entry]),
+  );
+  const entryOn = (entry: ReceiverEntry): ReceiverEntry => {
+    // In `s.r = s.r.Use(a).Use(b)` each `Use` comes to the other.
+    const passed = new Set<ReceiverEntry>();
+    let on = entry;
+    for (
+      let next: ReceiverEntry | undefined = entry;
+      next !== undefined && !passed.has(next);
+      next = bySite.get(next.value?.site?.() ?? "")
+    ) {
+      passed.add(next);
+      on = next;
+    }
+    return on;
+  };
+  return {
+    entryOn,
+    entryAt: (site) => {
+      const entry = bySite.get(site);
+      return entry === undefined ? undefined : entryOn(entry);
+    },
+  };
+}
+
+/** Whether some entry covers the entries after it, so the order they run in changes what they mean. */
+function wrapsAsItGoes(table: RouteTableDeclaration): boolean {
+  return Object.values(table.roles).some((role) => role.role === "wraps");
+}
+
+function returnsItsRouter(role: RouteRole | undefined): boolean {
+  return (
+    (role?.role === "wraps" && role.children?.in === "receiver") ||
+    (role?.role === "serves" && role.returnsRouter === true)
+  );
+}
+
+/**
+ * The calls the files write to a project function, each with the calls
+ * its callee writes, found the first time each is asked for. A call to
+ * one of the roles' methods reaches the library.
+ */
+interface CalleesRead {
+  /** The calls that pass something, the only ones that can hand a router on. */
+  readonly withArguments: () => readonly CalleeRead[];
+  readonly every: () => readonly CalleeRead[];
+}
+
+type CalleeRead = readonly [call: CallOps, inCallee: readonly CallOps[]];
+
+function calleesRead(walk: Walk, roles: ReadonlySet<string>): CalleesRead {
+  const read = (passes: boolean): CalleeRead[] =>
+    walk.sources.files.flatMap(({ module }) => {
+      const calls = module
+        .calls("file")
+        .filter(
+          (call) =>
+            call.argumentCount() > 0 === passes &&
+            !roles.has(call.method() ?? ""),
+        );
+      if (calls.length > 0) {
+        walk.sources.readingCallees?.(calls);
+      }
+      return calls
+        .map((call): CalleeRead => [call, call.callsInCallee?.() ?? []])
+        .filter(([, inner]) => inner.length > 0);
+    });
+  let passing: readonly CalleeRead[] | null = null;
+  const withArguments = (): readonly CalleeRead[] => {
+    passing ??= read(true);
+    return passing;
+  };
+  return {
+    withArguments,
+    every: () => [...withArguments(), ...read(false)],
+  };
+}
+
+/** Puts each value's and each parameter's entries in the order they run, since a `wraps` entry covers the ones after it. */
+function inRunOrder(
+  byValue: ReadonlyMap<string, readonly Made[]>,
+  { byParameter, inFunction }: OnParameters,
+  order: RunOrder,
+  builders: ReadonlyMap<string, CallOps>,
+): Pick<Receivers, "byValue" | "byParameter"> {
+  const valueRuns = [...byValue].map(([value, made]) => {
+    const built = builderIn(made, value) ?? builders.get(value);
+    const [first = [], ...more] = order.runs(made, callOfMade, { built });
+    const rebuilt = more.map(
+      (made): RebuiltItem => ({ form: "rebuilt", made }),
+    );
+    return [value, [...first.map(itemPlaced), ...rebuilt]] as const;
+  });
+  const parameterRuns = [...byParameter].map(([key, made]) => {
+    const runs = order.runs(made, callOfMade, { inside: inFunction.get(key) });
+    const once = runs.flatMap((run) => run.filter(({ again }) => !again));
+    return [key, once.map(itemPlaced)] as const;
+  });
+  return {
+    byValue: new Map(valueRuns),
+    byParameter: new Map(parameterRuns),
+  };
+}
+
+/** The call that built the value at a site, off an entry made on it. */
+function builderIn(made: readonly Made[], value: string): CallOps | undefined {
+  return made.flatMap((item) =>
+    item.form === "receiver" && item.entry.value?.site?.() === value
+      ? [item.entry.value]
+      : [],
+  )[0];
+}
+
+function itemPlaced({ item, at }: Ran<Made>): Made {
+  return { ...item, at };
+}
+
 /** The entries made on functions' parameters, and the functions themselves, as the index of receivers builds them. */
 interface OnParameters {
   /** By `parameterKey`. */
   readonly byParameter: Map<string, Made[]>;
+  /** The site of the function whose parameter it is, by `parameterKey`. */
+  readonly inFunction: Map<string, string>;
   /** Each function with an entry made on a parameter, by its site. */
   readonly functions: Map<string, ValueOps>;
   /** The site of the function each such entry is written in, by the entry's call. */
@@ -1719,24 +2689,70 @@ interface OnParameter {
   readonly fn: ValueOps;
 }
 
-/** The parameter an entry's receiver is, when the receiver comes to no one call. An entry made through a project wrapper is read where the decorator is. */
-function parameterOf(entry: ReceiverEntry): OnParameter | null {
-  if (entry.value !== null || entry.made !== entry.call) {
+/**
+ * The parameter an entry's receiver is, when the receiver comes to no one
+ * call. An entry made through a project wrapper is read where the
+ * decorator is. With an adapter that says where routers go, a parameter
+ * every caller passes the same router is one too, since the callers may
+ * pass different paths with it.
+ */
+function parameterOf(entry: ReceiverEntry, walk: Walk): OnParameter | null {
+  const isSettled =
+    entry.value !== null && walk.sources.routerFlow === undefined;
+  if (isSettled || entry.made !== entry.call) {
     return null;
   }
-  return parameterWritten(entry.call.receiverValue?.() ?? null, entry.call);
+  return parameterWritten(
+    entry.call.receiverValue?.() ?? null,
+    entry.call,
+    entry.value !== null,
+    walk,
+  );
 }
 
-/** The parameter of the function a call is written in that a value the call writes is. */
+/**
+ * The parameter of the function a call is written in that a value the
+ * call writes is. An adapter that says where routers go has a closure's
+ * calls read on the parameters of the functions around it as well. When
+ * the value is settled, a closure its function returns keeps its own
+ * calls, since they run after that function does.
+ */
 function parameterWritten(
   value: ValueOps | null,
   call: CallOps,
+  isSettled: boolean,
+  walk: Walk,
 ): OnParameter | null {
-  const fn = call.enclosingBody?.() ?? null;
-  const at =
-    value === null || fn === null ? null : (value.parameterAt?.(fn) ?? null);
-  const key = at === null || fn === null ? null : parameterKey(fn, at);
-  return key === null || fn === null ? null : { key, fn };
+  let fn = call.enclosingBody?.() ?? null;
+  while (fn !== null) {
+    const at = value?.parameterAt?.(fn) ?? null;
+    const key = at === null ? null : parameterKey(fn, at);
+    if (key !== null) {
+      return { key, fn };
+    }
+    const around: ValueOps | null = fn.enclosingBody?.() ?? null;
+    const goesOut =
+      walk.sources.routerFlow !== undefined &&
+      !(isSettled && around !== null && givesBack(around, fn));
+    fn = goesOut ? around : null;
+  }
+  return isSettled || walk.sources.routerFlow === undefined
+    ? null
+    : keptByCallback(value);
+}
+
+/** The callback's parameter a value was kept from, when nothing else sets it. */
+function keptByCallback(value: ValueOps | null): OnParameter | null {
+  const kept = value?.callbackParameter?.() ?? null;
+  const key = kept === null ? null : parameterKey(kept.fn, kept.at);
+  return kept === null || key === null ? null : { key, fn: kept.fn };
+}
+
+/** Whether a function returns one written inside it. */
+function givesBack(fn: ValueOps, inner: ValueOps): boolean {
+  return (fn.returns?.() ?? []).some(
+    (one) => one.function?.()?.site?.() === inner.site?.(),
+  );
 }
 
 function madeOnParameter(
@@ -1746,6 +2762,7 @@ function madeOnParameter(
 ): void {
   pushTo(into.byParameter, parameter.key, item);
   const site = parameter.fn.site?.() ?? "";
+  into.inFunction.set(parameter.key, site);
   into.functions.set(site, parameter.fn);
   into.madeIn.set(keyOf(callOfMade(item)), site);
 }
@@ -1759,48 +2776,52 @@ function madeOnParameter(
  */
 function indexHelperCalls(
   walk: Walk,
-  roles: ReadonlySet<string>,
+  callees: CalleesRead,
   byValue: Map<string, Made[]>,
   found: OnParameters,
+  returned: RoutersReturned,
+  lost: Lost[],
+  names: ReadonlyMap<string, ReadonlyMap<string, string>>,
 ): void {
   if (![...found.functions.values()].some(calledByName)) {
     return;
   }
-  // A call into no project function can never hand one a router, so
-  // each call's callee is asked about once.
-  const pending = new Map(
-    walk.sources.files.flatMap(({ module }) =>
-      module
-        .calls("file")
-        .filter(
-          (call) => call.argumentCount() > 0 && !roles.has(call.method() ?? ""),
-        )
-        .map((call) => [call, call.callsInCallee?.() ?? []] as const)
-        .filter(([, inner]) => inner.length > 0),
-    ),
-  );
+  const pending = new Map(callees.withArguments());
+  const placed = new Map<CallOps, ReadonlySet<number>>();
   const touched = new Set<Made[]>();
   let added = true;
   while (added) {
     added = false;
     for (const [call, inner] of pending) {
-      const callee = calleeWithEntries(inner, found);
+      const callee = calleeWithEntries(call, inner, found, walk);
+      const done = placed.get(call) ?? new Set<number>();
       const positions =
-        callee === null ? [] : positionsHanded(call, callee, found);
+        callee === null
+          ? []
+          : positionsHanded(call, callee, found).filter(
+              ({ at }) => !done.has(at),
+            );
       if (callee === null || positions.length === 0) {
         continue;
       }
 
-      pending.delete(call);
+      // A later round may find entries on the router a call hands second.
+      if (walk.sources.routerFlow === undefined) {
+        pending.delete(call);
+      }
+      placed.set(call, new Set([...done, ...positions.map(({ at }) => at)]));
       added = true;
       for (const { at, key } of positions) {
-        const list = placeHelper(
+        const lists = placeHelper(
           { call, callee, at, key },
           walk,
           byValue,
           found,
+          returned,
+          lost,
+          names,
         );
-        if (list !== null) {
+        for (const list of lists) {
           touched.add(list);
         }
       }
@@ -1814,20 +2835,18 @@ function indexHelperCalls(
   }
 }
 
-/** Whether a function is called by a name rather than handed in place, as a callback is. */
-function calledByName(fn: ValueOps): boolean {
-  return (fn.passedTo?.() ?? null) === null;
-}
-
 /**
  * The function a call reaches, when entries are made on one of its
  * parameters: the outermost of the functions those entries are written
  * in among the calls the callee writes. A callback is left out, since it
- * is read where it is handed.
+ * is read where it is handed. With a closure's calls kept by the function
+ * around it, a call to the closure reaches neither.
  */
 function calleeWithEntries(
+  call: CallOps,
   inCallee: readonly CallOps[],
   found: OnParameters,
+  walk: Walk,
 ): ValueOps | null {
   const sites = new Set(
     inCallee.flatMap((inner) => found.madeIn.get(keyOf(inner)) ?? []),
@@ -1835,22 +2854,15 @@ function calleeWithEntries(
   const fns = [...sites]
     .flatMap((site) => found.functions.get(site) ?? [])
     .filter(calledByName);
-  return fns.find((fn) => fns.every((other) => encloses(fn, other))) ?? null;
-}
-
-/** Whether a function is the other one or is written around it. */
-function encloses(fn: ValueOps, other: ValueOps): boolean {
-  const site = fn.site?.();
-  for (
-    let at: ValueOps | null = other;
-    at !== null;
-    at = at.enclosingBody?.() ?? null
-  ) {
-    if (at.site?.() === site) {
-      return true;
-    }
+  if (fns.length === 0) {
+    return null;
   }
-  return false;
+  const called =
+    walk.sources.routerFlow === undefined ? undefined : call.functionCalled?.();
+  if (called !== undefined) {
+    return fns.find((fn) => fn.site?.() === called?.site?.()) ?? null;
+  }
+  return fns.find((fn) => fns.every((other) => encloses(fn, other))) ?? null;
 }
 
 /** The positions a call hands its arguments at where the callee has entries made on its parameter, each with the key they are found by. */
@@ -1872,29 +2884,326 @@ function positionsHanded(
 /**
  * Keeps a call to a function that registers on its parameter as an entry
  * of what it hands there: the caller's own parameter, or the value it
- * comes to. Gives the list it went into, or null when it hands neither.
+ * comes to, or each value when a loop hands them in turn. Gives the
+ * lists it went into, none when it hands neither.
  */
 function placeHelper(
   helper: HelperCall,
   walk: Walk,
   byValue: Map<string, Made[]>,
   found: OnParameters,
-): Made[] | null {
+  returned: RoutersReturned,
+  lost: Lost[],
+  names: ReadonlyMap<string, ReadonlyMap<string, string>>,
+): Made[][] {
   const item: HelperItem = { form: "helper", helper };
   const handed = helper.call.valueAt(helper.at);
-  const parameter =
-    handed === null ? null : parameterWritten(handed, helper.call);
+  const value = handed === null ? null : routerBuilt(handed, walk);
+  const on = returned.entryAt(value?.site?.() ?? "");
+  // Where order counts, a router known by its value keeps the call beside
+  // the entries made on that value, which are in the value's list too.
+  const byItsValue =
+    value !== null &&
+    wrapsAsItGoes(walk.table) &&
+    walk.sources.routerFlow === undefined;
+  const written =
+    handed === null || byItsValue
+      ? null
+      : parameterWritten(handed, helper.call, value !== null, walk);
+  const parameter = on === undefined ? written : parameterOf(on, walk);
   if (parameter !== null) {
     madeOnParameter(found, parameter, item);
-    return found.byParameter.get(parameter.key) ?? null;
+    return [found.byParameter.get(parameter.key) ?? []];
   }
-  const value = handed === null ? null : routerBuilt(handed, walk);
-  const site = value?.site?.();
-  if (site === undefined) {
-    return null;
+  const built = on?.value ?? value;
+  const routers =
+    built === null ? routersLooped(handed, returned, walk) : [built];
+  const passedTo = { passedTo: helper.call, at: helper.at };
+  if (built === null && routers.length === 0) {
+    lost.push({ item, on: passedTo, among: handed?.asCalls?.() ?? [] });
   }
-  pushTo(byValue, site, item);
-  return byValue.get(site) ?? null;
+  const isOnTables = (found.byParameter.get(helper.key) ?? []).some((made) =>
+    walk.sources.routerFlow?.isOnRouter(routerWrittenIn(made)),
+  );
+  if (built !== null && isOnTables && !isTablesCall(built, names, walk)) {
+    // `routes(build())` hands on what `build` gets from yet another function.
+    lost.push({ item, on: passedTo, among: [] });
+  }
+  const sites = routers.flatMap((router) => router.site?.() ?? []);
+  return sites.map((site) => {
+    pushTo(byValue, site, item);
+    return byValue.get(site) ?? [];
+  });
+}
+
+/**
+ * Has a function read once for each call to it when it registers what a
+ * caller passes on a router it reaches without being handed it, as
+ * `s.router.Get(at, h)` in `Add(at, h)` does. Its entries move from the
+ * router's list to one of the function's, and each call to it takes
+ * their place, as a call that hands the router does. Gives the call that
+ * built each router whose list changed.
+ */
+function indexPerCaller(
+  walk: Walk,
+  byValue: Map<string, Made[]>,
+  found: OnParameters,
+): ReadonlyMap<string, CallOps> {
+  const builders = new Map<string, CallOps>();
+  const flow = walk.sources.routerFlow;
+  if (flow === undefined) {
+    return builders;
+  }
+  const lists = routerLists(byValue, found, walk);
+  const callers = callersToRead(lists, flow, walk);
+  if (callers.size === 0) {
+    return builders;
+  }
+  const order = inReadOrder(
+    new Map(
+      walk.sources.files.map(({ module }, at) => [module.path(), at] as const),
+    ),
+  );
+  for (const list of lists) {
+    const kept = splitByCaller(list, { callers, flow, found });
+    if (kept === list.made) {
+      continue;
+    }
+    const into = list.built === undefined ? found.byParameter : byValue;
+    into.set(list.key, kept.sort(order));
+    if (list.built !== undefined) {
+      builders.set(list.key, list.built);
+    }
+  }
+  return builders;
+}
+
+/** The entries made on one router, or on a parameter that is one. */
+interface RouterList {
+  readonly key: string;
+  readonly made: Made[];
+  /** The call that builds the router, unset for a parameter. */
+  readonly built?: CallOps;
+  /** The function each call to which has a router of its own here, or null for a router built outside every function. */
+  readonly home: ValueOps | null;
+}
+
+/** Every list of entries whose router's home is known. A router whose builder isn't found keeps its entries as they are. */
+function routerLists(
+  byValue: ReadonlyMap<string, Made[]>,
+  { byParameter, inFunction, functions }: OnParameters,
+  walk: Walk,
+): RouterList[] {
+  const scopes = new Map(
+    [...byValue.values(), ...byParameter.values()]
+      .flat()
+      .map((item) => [siteOf(callOfMade(item)), callOfMade(item)]),
+  );
+  const onValues = [...byValue].flatMap(([key, made]): RouterList[] => {
+    const built =
+      builderIn(made, key) ?? scopes.get(key) ?? handedIn(made, key, walk);
+    return built === undefined
+      ? []
+      : [{ key, made, built, home: bodyRunIn(built) }];
+  });
+  const onParameters = [...byParameter].flatMap(([key, made]): RouterList[] => {
+    const fn = functions.get(inFunction.get(key) ?? "");
+    return fn === undefined
+      ? []
+      : [{ key, made, home: calledByName(fn) ? fn : bodyRunIn(fn) }];
+  });
+  return [...onValues, ...onParameters];
+}
+
+/** The call that built the router at a site, off a call in its list that hands it on. */
+function handedIn(
+  made: readonly Made[],
+  router: string,
+  walk: Walk,
+): CallOps | undefined {
+  for (const item of made) {
+    const handed =
+      item.form === "helper" ? item.helper.call.valueAt(item.helper.at) : null;
+    const built = handed === null ? null : routerBuilt(handed, walk);
+    if (built?.site?.() === router) {
+      return built;
+    }
+  }
+  return undefined;
+}
+
+/** The calls that reach each function to read once for each of them, by the function's site. */
+type CallersToRead = ReadonlyMap<string, readonly CallOps[]>;
+
+/**
+ * The functions that register what a caller passes on a router from
+ * outside them, and the functions that call one of those with what their
+ * own caller passes. One that only a test calls is left as it is, since
+ * reading it at the test's calls would drop the program's own routes.
+ * So is one that `homesShared` gives.
+ */
+function callersToRead(
+  lists: readonly RouterList[],
+  flow: RouterFlow,
+  walk: Walk,
+): CallersToRead {
+  const isPassedOn = (on: RouterWritten): boolean =>
+    flow.isFromOutside(on) && flow.readsParameters(on);
+  const pending = lists.flatMap(({ made }) =>
+    made.flatMap((item) =>
+      isPassedOn(routerReadBy(item)) ? (bodyRunIn(callOfMade(item)) ?? []) : [],
+    ),
+  );
+  const toRead = new Map<string, readonly CallOps[]>();
+  if (pending.length === 0) {
+    return toRead;
+  }
+  const shared = homesShared(lists);
+  const callers = callersOfProject(walk);
+  const isTest = (path: string | null | undefined): boolean =>
+    walk.sources.programStarts?.isTest(path ?? "") === true;
+  for (let fn = pending.pop(); fn !== undefined; fn = pending.pop()) {
+    const site = fn.site?.() ?? "";
+    const calls = (callers.get(site) ?? []).filter(
+      (call) => bodyRunIn(call)?.site?.() !== site,
+    );
+    const isInTest = isTest(spanOfKey(site)?.file);
+    const isCalled = calls.some((call) => isInTest || !isTest(call.file?.()));
+    if (toRead.has(site) || shared.has(site) || !isCalled) {
+      continue;
+    }
+    toRead.set(site, calls);
+    for (const call of calls) {
+      const around = bodyRunIn(call);
+      if (around !== null && isPassedOn({ on: call })) {
+        pending.push(around);
+      }
+    }
+  }
+  return toRead;
+}
+
+/** The sites of the functions that build a router some function outside them registers on, as one that returns `s.router.Group(at)` does. Read per caller, each caller's routes would be under every caller's path. */
+function homesShared(lists: readonly RouterList[]): ReadonlySet<string> {
+  return new Set(
+    lists.flatMap(({ made, home }) => {
+      const isShared = made.some((item) => {
+        const body = bodyRunIn(callOfMade(item));
+        return home !== null && (body === null || !encloses(home, body));
+      });
+      return isShared ? (home?.site?.() ?? []) : [];
+    }),
+  );
+}
+
+/**
+ * The calls that pass something to each project function, by its site. A
+ * project's own `Get(at, h)` is spelled as the library's, so a call to
+ * one of the roles' methods counts here.
+ */
+function callersOfProject(
+  walk: Walk,
+  isCounted: (call: CallOps) => boolean = (call) => call.argumentCount() > 0,
+): ReadonlyMap<string, CallOps[]> {
+  const callers = new Map<string, CallOps[]>();
+  for (const { module } of walk.sources.files) {
+    for (const call of module.calls("file")) {
+      const reached = isCounted(call)
+        ? call.functionCalled?.()?.site?.()
+        : undefined;
+      if (reached !== undefined) {
+        pushTo(callers, reached, call);
+      }
+    }
+  }
+  return callers;
+}
+
+/** The router an item is on, as the function it is written in reads it. For a call that hands none, that is what the call is made on. */
+function routerReadBy(item: Made): RouterWritten {
+  return item.form === "helper" && item.helper.at === NOT_HANDED
+    ? { on: item.helper.call }
+    : routerWrittenIn(item);
+}
+
+interface Splitting {
+  readonly callers: CallersToRead;
+  readonly flow: RouterFlow;
+  readonly found: OnParameters;
+}
+
+/** One router's list with each function to read per caller replaced by the calls to it, or the list itself when it has none. */
+function splitByCaller(
+  { key: router, made, home }: RouterList,
+  { callers, flow, found }: Splitting,
+): Made[] {
+  const split = new Map<string, OnParameter>();
+  const siteOfBody = (item: Made): string =>
+    bodyRunIn(callOfMade(item))?.site?.() ?? "";
+  let kept = made;
+  const pending = [...made];
+  for (let item = pending.pop(); item !== undefined; item = pending.pop()) {
+    const body = bodyRunIn(callOfMade(item));
+    const site = body?.site?.() ?? "";
+    const calls = callers.get(site);
+    // A function that builds the router makes another at each call, so its own entries stay with it.
+    const isHome = home?.site?.() === body?.site?.();
+    if (
+      body === null ||
+      calls === undefined ||
+      split.has(site) ||
+      isHome ||
+      !flow.isFromOutside(routerReadBy(item))
+    ) {
+      continue;
+    }
+    const parameter = { key: `${site}=${router}`, fn: body };
+    split.set(site, parameter);
+    for (const one of kept.filter((one) => siteOfBody(one) === site)) {
+      madeOnParameter(found, parameter, one);
+    }
+    kept = kept.filter((one) => siteOfBody(one) !== site);
+    const reaches = routerWrittenIn(item);
+    for (const call of calls) {
+      const { key } = parameter;
+      const at = NOT_HANDED;
+      const helper: HelperCall = { call, callee: body, at, key, reaches };
+      const caller: HelperItem = { form: "helper", helper };
+      const inside = split.get(siteOfBody(caller));
+      if (inside === undefined) {
+        kept.push(caller);
+        pending.push(caller);
+      } else {
+        madeOnParameter(found, inside, caller);
+      }
+    }
+  }
+  return kept;
+}
+
+/**
+ * The routers a loop's variable is in turn, `for _, g := range
+ * []*Group{a, b}`, when the list is written out. Only a table with a
+ * `wraps` role asks, since what the loop registers covers later routes.
+ */
+function routersLooped(
+  value: ValueOps | null,
+  returned: RoutersReturned,
+  walk: Walk,
+): CallOps[] {
+  const over = wrapsAsItGoes(walk.table) ? (value?.element?.() ?? null) : null;
+  const listed = over?.listed?.()?.entries ?? [];
+  const items =
+    over === null
+      ? []
+      : (itemsLooped(over) ??
+        listed.flatMap((one) => (one.form === "value" ? [one.value] : [])));
+  const routers = items.flatMap((item) => {
+    const built = routerBuilt(item, walk);
+    const on = returned.entryAt(built?.site?.() ?? "");
+    return on?.value ?? built ?? [];
+  });
+  return distinctCalls(routers);
 }
 
 /** Orders entries the way the files are read, then by where each is written. */
@@ -1968,7 +3277,8 @@ function pushTo<V>(map: Map<string, V[]>, key: string, value: V): void {
 /**
  * The roles whose entries made on a value are found by their decorators,
  * or by their calls. A scope is found by its calls, as gin's `Group` is,
- * in a table whose entries are made on values.
+ * in a table whose entries are made on values, and so is an entry that
+ * registers wrappers, as gin's `Use` is.
  */
 function rolesFoundBy(
   found: "decorator" | "call",
@@ -1979,17 +3289,22 @@ function rolesFoundBy(
     Object.entries(table.roles)
       .filter(
         ([, role]) =>
-          foundBy(role) === found || (scopes && role.role === "scopes"),
+          foundBy(role) === found || (scopes && FOUND_AS_SCOPES.has(role.role)),
       )
       .map(([name]) => name),
   );
 }
 
+const FOUND_AS_SCOPES: ReadonlySet<RouteRole["role"]> = new Set([
+  "scopes",
+  "wraps",
+]);
+
 function foundBy(role: RouteRole): "decorator" | "call" | null {
   if (role.role === "serves") {
     return "decorated" in role.handler ? "decorator" : "call";
   }
-  return role.role === "mount" ? "call" : null;
+  return role.role === "mount" || role.role === "builds" ? "call" : null;
 }
 
 /** The decorators that call one of the roles' methods on a value, or call one the library exports, each with the definition under it. */
@@ -2064,14 +3379,17 @@ function callsTo(module: ModuleOps, methods: ReadonlySet<string>): CallOps[] {
   });
 }
 
-/** The entries among the calls, each a call to one of the roles' methods. */
+/** The entries among the calls, each a call to one of the roles' methods, leaving out continuation links of a `builds` chain. */
 function calledEntries(
   calls: readonly CallOps[],
   roles: ReadonlySet<string>,
+  table: RouteTableDeclaration,
 ): ReceiverEntry[] {
   return calls.flatMap((call) => {
     const name = call.method();
-    return name !== null && roles.has(name)
+    return name !== null &&
+      roles.has(name) &&
+      !isBuildsContinuation(call, name, table)
       ? [{ name, call, made: call, decorated: null, ...receiverOf(call) }]
       : [];
   });
@@ -2197,6 +3515,10 @@ function wordOf(value: ValueOps | undefined, scope: Scope): string | null {
       : undefined;
   if (bound !== undefined) {
     return bound;
+  }
+  const read = scope.words.get(value.site?.() ?? "");
+  if (read !== undefined) {
+    return read;
   }
   const handed = handedFor(value, scope.frame);
   if (handed !== null) {
@@ -2356,7 +3678,25 @@ const STRING_JOINS: Readonly<
 > = {
   asWritten: (prefix, segment) => `${prefix}${segment}`,
   merged: (prefix, segment) => `${prefix}${segment}`.replace(/\/{2,}/g, "/"),
+  cleaned: joinCleaned,
 };
+
+/** A path joined the way Go's `path.Join` does, except that an empty segment adds nothing and a slash at its end stays. */
+function joinCleaned(prefix: string, segment: string): string {
+  if (segment === "") {
+    return prefix === "" ? "/" : prefix;
+  }
+  const kept: string[] = [];
+  for (const part of `${prefix}/${segment}`.split("/")) {
+    if (part === "..") {
+      kept.pop();
+    } else if (part !== "" && part !== ".") {
+      kept.push(part);
+    }
+  }
+  const ends = kept.length > 0 && segment.endsWith("/") ? "/" : "";
+  return `/${kept.join("/")}${ends}`;
+}
 
 function joinTablePath(walk: Walk, prefix: string, segment: string): string {
   return joinedTablePath(walk.table, prefix, segment);
@@ -2425,20 +3765,22 @@ const MEMBER = "{member}";
 /**
  * Walks an entry's children, with the list they are the entries of open
  * while they are walked. Only a value's entries can be reached again
- * while open, since a list met inside itself gives none.
+ * while open, since a list met inside itself gives none. Gives back the
+ * scope after the last of them.
  */
-function walkChildren(children: Children, scope: Scope, walk: Walk): void {
+function walkChildren(children: Children, scope: Scope, walk: Walk): Scope {
   if (children.list !== null && walk.opened.includes(children.list)) {
     walkCycle(children.list, children, scope, walk);
-    return;
+    return scope;
   }
   if (children.list !== null) {
     walk.opened.push(children.list);
   }
-  walkEntries(children.entries, scope, walk);
+  const after = walkEntries(children.entries, scope, walk);
   if (children.list !== null) {
     walk.opened.pop();
   }
+  return after;
 }
 
 /**
@@ -2495,97 +3837,426 @@ function withOwnUnread(scope: Scope, unread: ScopeUnread, walk: Walk): Scope {
  * `if Rails.env.development?` is declared in the same scope as one
  * written outside it.
  */
-function walkEntries(items: readonly Walked[], scope: Scope, walk: Walk): void {
+function walkEntries(
+  every: readonly Walked[],
+  scope: Scope,
+  walk: Walk,
+): Scope {
+  const items = onConstruction(every, scope, walk);
+  if (walk.sources.routerFlow !== undefined) {
+    return walkInFlow(items, scope, walk.sources.routerFlow, walk);
+  }
+  let current = scope;
   for (const item of items) {
-    if (item.form === "unread") {
-      walk.outcomes.push(unreadOutcome(item));
+    if (item.form === "rebuilt") {
+      readRebuilt(item, scope, walk);
       continue;
     }
 
-    if (item.form === "receiver") {
-      readReceiverEntry(item.entry, scope, walk);
+    current = readItem(item, current, walk);
+  }
+  return current;
+}
+
+/** What an entry put around the ones after it, and the item it is. */
+interface Registered {
+  readonly item: Doubtful;
+  readonly wrappers: readonly ValueOps[];
+  readonly unread: readonly WrapperUnread[];
+  /** The calls that registered the wrappers, to say when only some ways to a route run them. */
+  readonly calls: readonly CallOps[];
+  /** Set for one in a function that may be called where the table can't see, so it may run before anything. */
+  readonly anyTime?: true;
+}
+
+/**
+ * Walks entries with each wrapper around only the entries it covers. One
+ * that some way to an entry doesn't run is unread around it, and one in
+ * another arm of the same branch isn't around it at all.
+ */
+function walkInFlow(
+  items: readonly Walked[],
+  scope: Scope,
+  flow: RouterFlow,
+  walk: Walk,
+): Scope {
+  const quiet: Walk = { ...walk, outcomes: [], gaps: [] };
+  const made = registeredUnseen(items, flow, walk);
+  const registering = items.flatMap((item): Made[] =>
+    (item.form === "receiver" || item.form === "helper") &&
+    registeredBy(item, walk).length > 0
+      ? [item]
+      : [],
+  );
+  for (const item of items) {
+    if (item.form === "rebuilt") {
+      const again = item.made.filter((one) => one.again).map(itemPlaced);
+      const once = item.made.filter((one) => !one.again).map(itemPlaced);
+      const covering = walkEach(again, scope, [], flow, quiet);
+      walkEach(once, scope, covering, flow, walk);
       continue;
     }
 
-    if (item.form === "helper") {
-      readHelperCall(item.helper, scope, walk);
-      continue;
-    }
+    const inside = registeredInside(item, registering, walk);
+    const within =
+      inside.length === 0
+        ? scope
+        : coveredScope(scope, inside, () => "sometimes");
+    walkEach([item], within, made, flow, walk);
+  }
+  return coveredScope(scope, made, (one) =>
+    one.anyTime === true ? "never" : coverageByReturn(one.item.at, flow),
+  );
+}
 
-    if (item.form === "link") {
-      readLink(item, scope, walk);
-      continue;
+/** Reads each item under what covers it, and adds what it registers to `made`. */
+function walkEach(
+  items: readonly Exclude<Walked, RebuiltItem>[],
+  scope: Scope,
+  made: Registered[],
+  flow: RouterFlow,
+  walk: Walk,
+): Registered[] {
+  for (const item of items) {
+    const placed: Doubtful =
+      item.form === "receiver" || item.form === "helper" ? item : {};
+    const here = coveredScope(scope, made, (one) =>
+      coverageOver(one, placed, flow),
+    );
+    const [first = here, ...rest] = scopesByPath(item, here, flow, walk);
+    const after = readItem(item, first, walk);
+    for (const one of rest) {
+      readItem(item, one, walk);
     }
+    const wrappers = after.wrappers.slice(here.wrappers.length);
+    const unread = after.wrappersUnread.slice(here.wrappersUnread.length);
+    if (wrappers.length > 0 || unread.length > 0) {
+      const calls =
+        item.form === "receiver" || item.form === "helper"
+          ? registeredBy(item, walk)
+          : [];
+      made.push({ item: placed, wrappers, unread, calls });
+    }
+  }
+  return made;
+}
 
-    if (item.form === "call" && hasReceiver(item.call)) {
-      replayLiteralLoop(item.call, scope, walk);
-      continue;
-    }
+/** How many paths one entry is read at before its path is left unread. */
+const MOST_PATHS = 64;
 
-    const name = entryName(item, walk);
-    const role =
-      name !== null && Object.hasOwn(walk.table.roles, name)
-        ? walk.table.roles[name]
-        : undefined;
-    if (role !== undefined && name !== null) {
-      const entry: Entry = {
-        source: item,
-        name,
-        args: argsOf(item, walk.keywords, scope.defaults),
-      };
-      readAs(role, entry, scope, walk);
-      continue;
+/**
+ * The scopes an entry is read in, one for each path it registers. In a
+ * loop over `v1` and `v2`, `Group("/" + v)` is read with `v` bound to
+ * each. When the values can't be listed, the path is unread, and isn't
+ * taken for a deployment's base, which is one value.
+ */
+function scopesByPath(
+  item: Walked,
+  scope: Scope,
+  flow: RouterFlow,
+  walk: Walk,
+): readonly Scope[] {
+  const unread = pathArguments(item, walk).flatMap(({ call, at }) => {
+    const value = call.valueAt(at);
+    const names = value === null ? [] : flow.namesAt(call, at);
+    return value === null || names.length === 0 || wordOf(value, scope) !== null
+      ? []
+      : [{ value, call, at, names }];
+  });
+  if (unread.length === 0) {
+    return [scope];
+  }
+  const written = unread.flatMap(({ names }) => names);
+  let bound: ReadonlyMap<string, PathAt>[] = [scope.names];
+  for (const one of written) {
+    const paths = pathsOfName(one, scope, walk);
+    if (paths === null) {
+      return [{ ...scope, severalPaths: true }];
     }
-    const unmatched = UNMATCHED[item.form] as (
-      source: EntrySource,
-      scope: Scope,
-      walk: Walk,
-    ) => void;
-    unmatched(item, scope, walk);
+    if (paths.length > 0 && !bound.some((made) => made.has(one.declared))) {
+      bound = bound.flatMap((made) =>
+        paths.map((path) => new Map([...made, [one.declared, path]])),
+      );
+    }
+    if (bound.length > MOST_PATHS) {
+      return [{ ...scope, severalPaths: true }];
+    }
+  }
+  return bound.map((names) => {
+    const words = new Map(scope.words);
+    const bases = new Map(scope.bases);
+    for (const { value, call, at } of unread) {
+      const site = value.site?.() ?? "";
+      const path = flow.pathAt(call, at, names);
+      if (path === "several" || (path === null && bound.length > 1)) {
+        bases.set(site, null);
+      } else if (path?.base !== undefined) {
+        bases.set(site, baseWithText(path.base, path.text));
+      } else if (path !== null) {
+        words.set(site, path.text);
+      }
+    }
+    return { ...scope, names, words, bases };
+  });
+}
+
+/** Each path a name in a path is, none for one value that doesn't read, and null for several that don't all read. */
+function pathsOfName(
+  { value, each }: NameInPath,
+  scope: Scope,
+  walk: Walk,
+): readonly PathAt[] | null {
+  const handed = handedFor(value, scope.frame);
+  if (handed !== null) {
+    const word = wordOf(handed.value, handed.scope);
+    const base = baseRead(handed.value, word, handed.scope, walk);
+    if (base !== null) {
+      return [{ text: base.rest, base: base.hole }];
+    }
+    return word === null ? [] : [{ text: word }];
+  }
+  const words = each?.map((one) => wordOf(one, scope)) ?? [];
+  const read = words.filter((word) => word !== null);
+  if (words.length > 1 && read.length < words.length) {
+    return null;
+  }
+  return words.length === 0 ? null : read.map((text) => ({ text }));
+}
+
+/** The arguments an entry's path may be written in: its own, or for a call that hands a router on, each it hands with it. */
+function pathArguments(
+  item: Walked,
+  walk: Walk,
+): readonly { call: CallOps; at: number }[] {
+  if (item.form === "helper") {
+    const { call, at: router } = item.helper;
+    return Array.from({ length: call.argumentCount() }, (_, at) => ({
+      call,
+      at,
+    })).filter(({ at }) => at !== router);
+  }
+  if (item.form !== "receiver") {
+    return [];
+  }
+  const { name, call } = item.entry;
+  const role = walk.table.roles[name];
+  if (role?.role === "builds") {
+    return buildsPathArguments(call, role, walk);
+  }
+  const own =
+    role?.role === "scopes" || role?.role === "serves" ? role.path : undefined;
+  const path = role?.role === "mount" ? role.at : own;
+  const picks = path === undefined || "fixed" in path ? [] : path;
+  const [first] = picks.flatMap((pick) =>
+    "at" in pick && call.valueAt(pick.at) !== null
+      ? [{ call, at: pick.at }]
+      : [],
+  );
+  return first === undefined ? [] : [first];
+}
+
+/** The registrations in functions that may be called where the table can't see, each around everything made elsewhere. */
+function registeredUnseen(
+  items: readonly Walked[],
+  flow: RouterFlow,
+  walk: Walk,
+): Registered[] {
+  return items.flatMap((item): Registered[] => {
+    const isMade = item.form === "receiver" || item.form === "helper";
+    if (!isMade || item.at === undefined || !flow.mayRunUnseen(item.at.root)) {
+      return [];
+    }
+    const calls = registeredBy(item, walk);
+    return calls.length === 0
+      ? []
+      : [{ item, wrappers: [], unread: [], calls, anyTime: true }];
+  });
+}
+
+/**
+ * The registrations a helper makes on the router another way than through
+ * its parameter, as on `s.r` with the router in it. Nothing says where
+ * they come among what the helper does with the parameter.
+ */
+function registeredInside(
+  item: Exclude<Walked, RebuiltItem>,
+  registering: readonly Made[],
+  walk: Walk,
+): Registered[] {
+  return item.form !== "helper"
+    ? []
+    : registering
+        .filter((one) => runsInside(one.at, item.at))
+        .map((one) => ({
+          item,
+          wrappers: [],
+          unread: [],
+          calls: registeredBy(one, walk),
+        }));
+}
+
+/** How a registration stands to an item read after it. */
+function coverageOver(
+  registered: Registered,
+  item: Doubtful,
+  flow: RouterFlow,
+): Coverage {
+  if (registered.anyTime === true) {
+    return registered.item.at?.root === item.at?.root ? "never" : "sometimes";
+  }
+  const coverage = coverageBetween(registered.item.at, item.at, flow);
+  const { amongst } = registered.item;
+  return coverage === "always" &&
+    amongst !== undefined &&
+    amongst !== item.amongst
+    ? "sometimes"
+    : coverage;
+}
+
+/** The scope with each registration that covers what is read in it, and each that may, as unread. */
+function coveredScope(
+  scope: Scope,
+  made: readonly Registered[],
+  coverageOf: (one: Registered) => Coverage,
+): Scope {
+  const wrappers = [...scope.wrappers];
+  const unread = new Map(
+    scope.wrappersUnread.map((one) => [keyOf(one.call), one]),
+  );
+  const add = (one: WrapperUnread): void => {
+    if (!unread.has(keyOf(one.call))) {
+      unread.set(keyOf(one.call), one);
+    }
+  };
+  for (const one of made) {
+    const coverage = coverageOf(one);
+    if (coverage === "always") {
+      wrappers.push(...one.wrappers);
+      one.unread.forEach(add);
+    }
+    if (coverage === "sometimes") {
+      for (const call of one.calls) {
+        add({ call, reason: "conditional" });
+      }
+    }
+  }
+  return { ...scope, wrappers, wrappersUnread: [...unread.values()] };
+}
+
+/** Reads what another program makes on its own copy of the value. An entry an earlier program makes too only adds what it registers. */
+function readRebuilt(item: RebuiltItem, scope: Scope, walk: Walk): void {
+  const quiet: Walk = { ...walk, outcomes: [], gaps: [] };
+  let current = scope;
+  for (const { item: made, again } of item.made) {
+    const registers =
+      made.form === "helper" ||
+      walk.table.roles[made.entry.name]?.role === "wraps";
+    if (registers || !again) {
+      current = readItem(made, current, again ? quiet : walk);
+    }
   }
 }
 
-/** An entry made on a value, read by the role for its method, with the arguments the entry writes. */
+/** Reads one item, and gives back the scope the items after it are read in. */
+function readItem(
+  item: Exclude<Walked, RebuiltItem>,
+  scope: Scope,
+  walk: Walk,
+): Scope {
+  if (item.form === "unread") {
+    walk.outcomes.push(unreadOutcome(item));
+    return scope;
+  }
+
+  if (item.form === "receiver") {
+    return readReceiverEntry(item.entry, scope, walk);
+  }
+
+  if (item.form === "helper") {
+    return readHelperCall(item.helper, scope, walk);
+  }
+
+  if (item.form === "link") {
+    readLink(item, scope, walk);
+    return scope;
+  }
+
+  if (item.form === "call" && hasReceiver(item.call)) {
+    replayLiteralLoop(item.call, scope, walk);
+    return scope;
+  }
+
+  const name = entryName(item, walk);
+  const role =
+    name !== null && Object.hasOwn(walk.table.roles, name)
+      ? walk.table.roles[name]
+      : undefined;
+  if (role !== undefined && name !== null) {
+    const entry: Entry = {
+      source: item,
+      name,
+      args: argsOf(item, walk.keywords, scope.defaults),
+    };
+    readAs(role, entry, scope, walk);
+    return scopeAfter(role, entry, scope);
+  }
+  const unmatched = UNMATCHED[item.form] as (
+    source: EntrySource,
+    scope: Scope,
+    walk: Walk,
+  ) => void;
+  unmatched(item, scope, walk);
+  return scope;
+}
+
+/**
+ * An entry made on a value, read by the role for its method, with the
+ * arguments the entry writes. Gives back the scope the entries after it
+ * are read in.
+ */
 function readReceiverEntry(
   found: ReceiverEntry,
   scope: Scope,
   walk: Walk,
-): void {
+): Scope {
   const role = walk.table.roles[found.name] as RouteRole;
   walk.read.add(found);
-  readAs(
-    role,
-    {
-      source: { form: "call", call: found.call },
-      name: found.name,
-      args: callArgs(found.call, walk.keywords, scope.defaults),
-      decorated: found.decorated,
-      on: found.value,
-      ...madeBy(found),
-    },
-    scope,
-    walk,
-  );
+  const entry: Entry = {
+    source: { form: "call", call: found.call },
+    name: found.name,
+    args: callArgs(found.call, walk.keywords, scope.defaults),
+    decorated: found.decorated,
+    on: found.value,
+    ...madeBy(found),
+  };
+  readAs(role, entry, scope, walk);
+  return scopeAfter(role, entry, scope);
 }
 
 /**
  * The entries a project function makes on the parameter a call hands the
  * router at, walked in the scope the call is written in. Inside, a value
  * that is one of the function's parameters reads as what the call hands
- * there, and the loop variables around the call do not reach.
+ * there, and the loop variables around the call do not reach. What the
+ * function registers on the router covers the caller's entries after it.
  */
-function readHelperCall(helper: HelperCall, scope: Scope, walk: Walk): void {
+function readHelperCall(helper: HelperCall, scope: Scope, walk: Walk): Scope {
   const { key } = helper;
   const entries = receiversOf(walk).byParameter.get(key) ?? [];
-  walkChildren(
+  const { wrappers, wrappersUnread } = walkChildren(
     reachedFrom(helper.call, { entries, list: key }, walk),
     {
       ...scope,
       bindings: new Map(),
+      names: new Map(),
+      words: new Map(),
+      bases: new Map(),
+      through: [...scope.through, helper.call],
       frame: { callee: helper.callee, call: helper.call, outer: scope },
     },
     walk,
   );
+  return { ...scope, wrappers, wrappersUnread };
 }
 
 /**
@@ -2621,6 +4292,7 @@ function readLink(item: LinkItem, scope: Scope, walk: Walk): void {
     file: walk.file,
     name: name ?? item.call.calleeText(),
     ...(pathKnown(scope) ? { at: scopePath(scope) } : {}),
+    ...(scope.through.length === 0 ? {} : { through: scope.through }),
   });
   const unread: LinkUnread = {
     kind: "unread",
@@ -2750,8 +4422,10 @@ const ROLE_READERS: {
   >;
 } = {
   serves: readServes,
+  builds: readBuilds,
   expands: readExpands,
   scopes: readScopes,
+  wraps: readWraps,
   base: readBase,
   defaults: readDefaults,
   fragment: readFragment,
@@ -2759,6 +4433,37 @@ const ROLE_READERS: {
   include: readInclude,
   mount: readMount,
 };
+
+/**
+ * The entries a `wraps` entry is written around, read under its wrappers.
+ * The entries after it in its own list get them through `scopeAfter`, and
+ * so do the ones made on the router it returns, which are in that list.
+ */
+function readWraps(
+  role: WrapsRole,
+  entry: Entry,
+  scope: Scope,
+  walk: Walk,
+): void {
+  const children =
+    role.children === undefined || returnsItsRouter(role)
+      ? null
+      : childrenOf(entry.source, role.children, entry.args, walk);
+  if (children !== null) {
+    walkChildren(
+      children,
+      withRegistered(scope, entry, role.wrappers.from),
+      walk,
+    );
+  }
+}
+
+/** The scope the entries after this one in its list are read in. */
+function scopeAfter(role: RouteRole, entry: Entry, scope: Scope): Scope {
+  return role.role === "wraps"
+    ? withRegistered(scope, entry, role.wrappers.from)
+    : scope;
+}
 
 function readDefaults(
   role: DefaultsRole,
@@ -3002,6 +4707,9 @@ function unreadEntry(
     ...(place === undefined || place.on === null ? {} : { on: place.on }),
     ...(unread.router === undefined ? {} : { router: unread.router }),
     ...(unread.shared === undefined ? {} : { shared: unread.shared }),
+    ...(unread.unreadLink === undefined
+      ? {}
+      : { unreadLink: unread.unreadLink }),
   };
 }
 
@@ -3032,15 +4740,18 @@ function readServesValue(
   scope: Scope,
   walk: Walk,
 ): void {
-  const { handler, wrappers } = handlerPicked(role, handlerPicks, entry.args);
+  const run = handlerPicked(role, handlerPicks, entry);
   const own = ownPathOf(role, entry.args, scope, walk);
-  if (handler !== undefined && own.kind !== "none") {
+  if (run === "spread") {
+    const around = withRegistered(scope, entry, firstUnpicked(role));
+    serveSpread(role, entry, around, walk, own);
+  } else if (run.handler !== undefined && own.kind !== "none") {
     serveValue(
       role,
       entry,
-      withWrappers(scope, wrappers),
+      withWrappers(scope, run.wrappers),
       walk,
-      valueAtCall(handler, scope),
+      valueAtCall(run.handler, scope),
       own,
     );
   }
@@ -3063,12 +4774,18 @@ function readServesValue(
 function handlerPicked(
   role: ServesRole,
   picks: readonly EntryPick[],
-  args: EntryArgs,
-): { handler?: ValueOps; wrappers: readonly ValueOps[] } {
+  entry: Entry,
+): { handler?: ValueOps; wrappers: readonly ValueOps[] } | "spread" {
+  const { args } = entry;
   for (const pick of picks) {
     const handler = picked(args, pick);
     if (!("last" in pick) && handler !== undefined) {
       return { handler, wrappers: [] };
+    }
+
+    // The last argument is somewhere in the list the entry spreads.
+    if ("last" in pick && spreadsArguments(entry) !== null) {
+      return "spread";
     }
 
     const first = firstUnpicked(role);
@@ -3169,11 +4886,15 @@ function serveValue(
   own: Exclude<OwnPath, { kind: "none" }>,
 ): void {
   const place = placeOf(scope, own, walk);
-  const wrappers = wrappersOf(scope);
+  const around = aroundValue(scope);
   if ("unread" in place) {
+    const untraced = belowUntraced(scope, own, walk);
     walk.outcomes.push({
       ...unreadEntry(place.unread, { handler }, entry.source),
-      ...wrappers,
+      ...(untraced === null
+        ? {}
+        : { untraced, method: methodsOf(role, entry.args, scope, walk)[0] }),
+      ...around,
     });
     return;
   }
@@ -3185,7 +4906,7 @@ function serveValue(
       handler,
       entry: entry.source,
       ...doubtOf(scope),
-      ...wrappers,
+      ...around,
     });
   }
 }
@@ -3210,9 +4931,77 @@ function doubtOf(scope: Scope): { doubt?: PathDoubt } {
   };
 }
 
+/** The path an entry has under the router the table can't trace, or null when there is no such router above it. */
+function belowUntraced(
+  scope: Scope,
+  own: Exclude<OwnPath, { kind: "none" }>,
+  walk: Walk,
+): { below: string | null; isOneOfSeveral?: true } | null {
+  if (scope.unread?.untraced !== true) {
+    return null;
+  }
+  const segments = {
+    segment: (segment: string) =>
+      joinTablePath(walk, scope.pathPrefix, segment),
+    index: () => scope.pathPrefix || "/",
+    unread: () => null,
+  };
+  return {
+    below: segments[own.kind](own.kind === "segment" ? own.segment : ""),
+    ...(scope.unread.isOneOfSeveral === true ? { isOneOfSeveral: true } : {}),
+  };
+}
+
+/** An entry whose handler is in a list spread into its arguments. It serves the path it states, or an unread one when the list writes the path too. */
+function serveSpread(
+  role: ServesRole,
+  entry: Entry,
+  scope: Scope,
+  walk: Walk,
+  own: OwnPath,
+): void {
+  const place = placeOf(
+    scope,
+    own.kind === "none" ? { kind: "unread" } : own,
+    walk,
+  );
+  const at =
+    "unread" in place
+      ? { path: null, noPath: place.unread.reason }
+      : { path: place.path };
+  for (const method of methodsOf(role, entry.args, scope, walk)) {
+    walk.outcomes.push({
+      kind: "unread",
+      reason: "handlerSpread",
+      method,
+      ...at,
+      entry: entry.source,
+      ...aroundValue(scope),
+    });
+  }
+}
+
+/** What is around an entry whose handler is a value: its wrappers, the calls the walk came through, and what a value is at the last of them. */
+function aroundValue(scope: Scope): RouteAround {
+  return {
+    ...wrappersOf(scope),
+    ...(scope.through.length === 0 ? {} : { through: scope.through }),
+    ...(scope.frame === null
+      ? {}
+      : { handedAt: (value) => valueAtCall(value, scope) }),
+  };
+}
+
 /** The wrappers an outcome under the scope states, left out when none run around it. */
-function wrappersOf(scope: Scope): { wrappers?: readonly ValueOps[] } {
-  return scope.wrappers.length === 0 ? {} : { wrappers: scope.wrappers };
+function wrappersOf(
+  scope: Scope,
+): Pick<RouteAround, "wrappers" | "wrappersUnread"> {
+  return {
+    ...(scope.wrappers.length === 0 ? {} : { wrappers: scope.wrappers }),
+    ...(scope.wrappersUnread.length === 0
+      ? {}
+      : { wrappersUnread: scope.wrappersUnread }),
+  };
 }
 
 /** The methods an entry serves its one handler under. A role whose methods are a class's members gives none here. */
@@ -3586,12 +5375,19 @@ function readScopes(
   if (children === null) {
     return;
   }
-  const wrapped = withWrappers(
-    scope,
+  const { source } = entry;
+  const within =
+    source.form === "call"
+      ? withDoubts(
+          insideScope(source.call, scope, walk),
+          { built: source.call },
+          walk,
+        )
+      : scope;
+  const wrapped =
     role.wrappers === undefined
-      ? []
-      : entry.args.positional.slice(role.wrappers.from),
-  );
+      ? within
+      : withRegistered(within, entry, role.wrappers.from);
   if (role.noValue !== undefined) {
     walkChildren(children, prefixedScope(role, entry, wrapped, walk), walk);
     return;
@@ -3662,6 +5458,32 @@ function withWrappers(scope: Scope, wrappers: readonly ValueOps[]): Scope {
           ...wrappers.map((one) => valueAtCall(one, scope)),
         ],
       };
+}
+
+/**
+ * The scope with the wrappers an entry registers from position `from` on
+ * added. When a list is spread into the arguments, as Go's `Use(mws...)`
+ * writes, the walk can't list what is in it, so the entry is kept as a
+ * registration whose wrappers did not all read.
+ */
+function withRegistered(scope: Scope, entry: Entry, from: number): Scope {
+  const wrapped = withWrappers(scope, entry.args.positional.slice(from));
+  const call = spreadsArguments(entry);
+  return call === null
+    ? wrapped
+    : {
+        ...wrapped,
+        wrappersUnread: [...wrapped.wrappersUnread, { call, reason: "spread" }],
+      };
+}
+
+/** The entry's call when it spreads a list into its arguments, or null. */
+function spreadsArguments({ source }: Entry): CallOps | null {
+  const from =
+    source.form === "call" ? source.call.splats?.().positionalFrom : null;
+  return source.form === "call" && typeof from === "number"
+    ? source.call
+    : null;
 }
 
 /**
@@ -3829,11 +5651,26 @@ function baseRead(
   ) {
     return null;
   }
+  const known = baseOfNames(value, scope);
+  if (known !== undefined || scope.severalPaths === true) {
+    return known ?? null;
+  }
   const url = valueAtCall(value, scope).url?.() ?? null;
   if (url === null || url.host !== undefined) {
     return null;
   }
   return namedBase(url) ?? templateBase(url.path);
+}
+
+/** The base an argument starts with once the names in it are read, looked for in the caller when it is a parameter. Undefined when the names don't settle it. */
+function baseOfNames(
+  value: ValueOps,
+  scope: Scope,
+): BaseRead | null | undefined {
+  const handed = handedFor(value, scope.frame);
+  return handed?.value === undefined
+    ? scope.bases.get(value.site?.() ?? "")
+    : baseOfNames(handed.value, handed.scope);
 }
 
 /** A URL that is one value that did not read, or a default of `""` or `/` taken over one, read as the base that value is. */
@@ -3861,6 +5698,10 @@ function templateBase(path: string | undefined): BaseRead | null {
     return null;
   }
   const [, hole = "", after = ""] = match;
+  return baseWithText(hole, after);
+}
+
+function baseWithText(hole: string, after: string): BaseRead {
   return {
     hole,
     rest: after === "" || after.startsWith("/") ? after : `/${after}`,
@@ -4220,7 +6061,14 @@ function readValueMount(
     walkMountedValue(
       value,
       inPlace,
-      mountedScope(at, prefix, entry, value, scope, walk),
+      mountedScope(
+        at,
+        { table: role.table, prefix },
+        entry,
+        value,
+        scope,
+        walk,
+      ),
       walk,
     ),
   );
@@ -4233,6 +6081,8 @@ function readValueMount(
     file: walk.file,
     name: entry.name,
     ...(path === null ? {} : { at: path }),
+    ...(scope.through.length === 0 ? {} : { through: scope.through }),
+    ...unreadMount(role, entry, scope, walk),
   });
 }
 
@@ -4242,6 +6092,31 @@ function pathInPlace(read: PrefixRead): string | null | undefined {
     return read.value;
   }
   return read.kind === "unreadable" ? null : undefined;
+}
+
+/** A mount as a reader that looks further into its value needs it, for an adapter that says where routers go. */
+function unreadMount(
+  role: MountRole,
+  { source }: Entry,
+  scope: Scope,
+  walk: Walk,
+): { mount?: UnreadMount } {
+  const at = mountedAt(role);
+  if (
+    walk.sources.routerFlow === undefined ||
+    source.form !== "call" ||
+    at === null
+  ) {
+    return {};
+  }
+  return {
+    mount: {
+      call: source.call,
+      at,
+      ...(scope.unread?.untraced === true ? { untraced: true } : {}),
+      ...aroundValue(scope),
+    },
+  };
 }
 
 /** The path a mount states, and the base it is, which only a mount that puts its path in front of the value's can be. */
@@ -4278,19 +6153,22 @@ function mountedPath(
 /** The scope a mounted value is walked in: where its mount puts it, or with no path claimed when a loop may mount the value instead. */
 function mountedScope(
   at: MountAt,
-  prefix: "inFront" | "replaces",
+  { prefix, table }: Required<Pick<MountRole, "prefix" | "table">>,
   entry: Entry,
   value: CallOps,
   scope: Scope,
   walk: Walk,
 ): Scope {
+  const mounted = firstPicked(entry.args, table);
   const mount = entry.source.form === "call" ? entry.source.call : null;
   if (mount === null) {
     return underMount(at, prefix, value, scope, walk);
   }
-  const through = {
+  const through: Scope = {
     ...scope,
     mounts: [...scope.mounts, { call: mount, value }],
+    through: [...scope.through, mount, value],
+    construction: constructionMounted(mounted, mount, value, scope, walk),
   };
   const placed = underMount(at, prefix, value, through, walk);
   const loops = rivalsOf(mount, value, walk);
@@ -4376,7 +6254,11 @@ function walkMountedRoot(root: CallOps, scope: Scope, walk: Walk): boolean {
   walk.entered.add(siteOf(root));
   walkChildren(
     rootListAt(children, root),
-    underRoot(scope, rootScope(root, walk), walk),
+    withDoubts(
+      underRoot(scope, rootScope(root, walk), walk),
+      { built: root },
+      walk,
+    ),
     walk,
   );
   return true;
@@ -4631,6 +6513,11 @@ function everyChildrenRule(table: RouteTableDeclaration): ChildrenIn[] {
 }
 
 function childrenRulesOf(role: RouteRole): readonly ChildrenIn[] {
+  if (role.role === "builds") {
+    return Object.values(role.links).some((link) => link.scopes === true)
+      ? [{ in: "receiver" }]
+      : [];
+  }
   if (!("children" in role) || role.children === undefined) {
     return [];
   }
@@ -4660,6 +6547,13 @@ function onTableValue(found: ReceiverEntry, walk: Walk): boolean {
 
 /** Whether a call builds a value the table reads: a root or a role, kept by its function. */
 function tableValue(value: CallOps, walk: Walk): boolean {
+  const method = value.method() ?? "";
+  if (
+    walk.buildsScopeMethods.has(method) &&
+    !walk.dropped.has(value.site?.() ?? "")
+  ) {
+    return !droppedValue(value, walk);
+  }
   const name = builtName(value, walk);
   if (name === null || walk.dropped.has(value.site?.() ?? "")) {
     return false;
@@ -4679,4 +6573,684 @@ function isRoot(value: CallOps, walk: Walk): boolean {
 function builtName(value: CallOps, walk: Walk): string | null {
   const names = receiversOf(walk).names.get(value.file?.() ?? "");
   return names === undefined ? null : callNameIn(value, names, walk.table);
+}
+
+const NO_SCOPE_METHODS: ReadonlySet<string> = new Set();
+
+/** The link names of any `builds` role that open a child router, such as `Subrouter`, found once per walk. */
+function buildsScopeMethodsOf(
+  table: RouteTableDeclaration,
+): ReadonlySet<string> {
+  let found: Set<string> | null = null;
+  for (const role of Object.values(table.roles)) {
+    if (role.role !== "builds") {
+      continue;
+    }
+    for (const [method, link] of Object.entries(role.links)) {
+      if (method !== "" && link.scopes === true) {
+        found ??= new Set();
+        found.add(method);
+      }
+    }
+  }
+  return found ?? NO_SCOPE_METHODS;
+}
+
+/** Whether `call` continues an earlier `builds` chain rather than starting a new entry on a router. */
+function isBuildsContinuation(
+  call: CallOps,
+  name: string,
+  table: RouteTableDeclaration,
+): boolean {
+  const role = table.roles[name];
+  if (role?.role !== "builds") {
+    return false;
+  }
+  const before = callsBefore(call);
+  return (
+    before.length > 0 && before.every((prev) => isBuildsRouteCall(prev, role))
+  );
+}
+
+function isBuildsRouteCall(call: CallOps, role: BuildsRole): boolean {
+  if ((call.functionCalled?.() ?? null) !== null) {
+    return false;
+  }
+  const method = call.method();
+  if (method === null || !Object.hasOwn(role.links, method)) {
+    return false;
+  }
+  return role.links[method]?.scopes !== true;
+}
+
+function buildsAfterOf(walk: Walk): ReadonlyMap<string, readonly CallOps[]> {
+  walk.buildsAfter ??= indexBuildsAfter(walk);
+  return walk.buildsAfter;
+}
+
+/** Every call in the table's files indexed by the site of each call its receiver comes to, in source order. */
+function indexBuildsAfter(walk: Walk): ReadonlyMap<string, readonly CallOps[]> {
+  const after = new Map<string, CallOps[]>();
+  for (const { module } of walk.sources.files) {
+    if (namesImported(module, walk.table) === null) {
+      continue;
+    }
+    for (const call of module.calls("file")) {
+      for (const before of callsBefore(call)) {
+        const key = before.site?.();
+        if (key !== undefined) {
+          pushTo(after, key, call);
+        }
+      }
+    }
+  }
+  for (const calls of after.values()) {
+    calls.sort((a, b) => bySourceOrder(siteOf(a), siteOf(b)));
+  }
+  return after;
+}
+
+interface BuiltLink {
+  readonly call: CallOps;
+  readonly chainedInPlace: boolean;
+}
+
+/** All links of a `builds` chain starting at `start`, stopping at any link that opens a child router. */
+function buildsLinksOf(
+  start: CallOps,
+  role: BuildsRole,
+  walk: Walk,
+): readonly BuiltLink[] {
+  const seen = new Set<string | CallOps>([keyOf(start)]);
+  const found: BuiltLink[] = [{ call: start, chainedInPlace: true }];
+  const visit = (at: CallOps, inPlace: boolean): void => {
+    const method = at.method() ?? "";
+    if (at !== start && Object.hasOwn(role.links, method)) {
+      if (role.links[method]?.scopes === true) {
+        return;
+      }
+    }
+    const site = at.site?.();
+    const kept =
+      site === undefined ? [] : (buildsAfterOf(walk).get(site) ?? []);
+    const chained = at.chainedOn?.() ?? null;
+    const inModule =
+      chained === null
+        ? null
+        : (kept.find((one) => keyOf(one) === keyOf(chained)) ?? chained);
+    const nextCalls =
+      inModule === null
+        ? kept.map((call) => ({ call, inPlace: false }))
+        : [
+            { call: inModule, inPlace },
+            ...kept
+              .filter((one) => keyOf(one) !== keyOf(inModule))
+              .map((call) => ({ call, inPlace: false })),
+          ];
+    for (const next of nextCalls) {
+      if (seen.has(keyOf(next.call))) {
+        continue;
+      }
+      seen.add(keyOf(next.call));
+      found.push({ call: next.call, chainedInPlace: next.inPlace });
+      visit(next.call, next.inPlace);
+    }
+  };
+  visit(start, true);
+  return found;
+}
+
+/** The path or prefix arguments written anywhere along a `builds` chain, for loop-variable expansion. */
+function buildsPathArguments(
+  start: CallOps,
+  role: BuildsRole,
+  walk: Walk,
+): readonly { call: CallOps; at: number }[] {
+  return buildsLinksOf(start, role, walk).flatMap(({ call }) => {
+    const method = call.method() ?? "";
+    const rule = Object.hasOwn(role.links, method)
+      ? role.links[method]
+      : undefined;
+    const pick = rule?.path ?? rule?.prefix;
+    return pick !== undefined && "at" in pick && call.valueAt(pick.at) !== null
+      ? [{ call, at: pick.at }]
+      : [];
+  });
+}
+
+/** Whether a non-chained statement link on a variable may not run alongside `start`. */
+function linkRunsConditionally(
+  start: CallOps,
+  { call, chainedInPlace }: BuiltLink,
+  walk: Walk,
+): boolean {
+  if (chainedInPlace || call === start) {
+    return false;
+  }
+  if (call.receiver() === null && (call.receiverCalls?.().length ?? 0) !== 1) {
+    return true;
+  }
+  const flow = walk.sources.routerFlow;
+  if (flow === undefined) {
+    return false;
+  }
+  const [s0, s1] = [siteOf(start), siteOf(call)];
+  if (
+    call.file?.() !== start.file?.() ||
+    (call.enclosingBody?.()?.site?.() ?? null) !==
+      (start.enclosingBody?.()?.site?.() ?? null) ||
+    flow.isDeferred(s1) ||
+    flow.loopAround(s1) !== flow.loopAround(s0)
+  ) {
+    return true;
+  }
+  if (flow.covers(s0, s1) !== "always" || flow.covers(s1, s0) !== "always") {
+    return true;
+  }
+  return (
+    flow.runsByReturn(s0) === "always" && flow.runsByReturn(s1) !== "always"
+  );
+}
+
+interface BuiltOwnPath {
+  readonly kind: "path" | "prefix";
+  readonly value: ValueOps | undefined;
+}
+
+interface BuiltChain {
+  readonly ownPaths: BuiltOwnPath[];
+  handler: ValueOps | "spread" | undefined;
+  methods: string[] | "unread" | undefined;
+  readonly narrows: string[];
+  subrouter: CallOps | null;
+  serves: boolean;
+  unknownLink: { readonly name: string; readonly call: CallOps } | null;
+  conditional: boolean;
+}
+
+function collectBuiltChain(
+  start: CallOps,
+  role: BuildsRole,
+  scope: Scope,
+  walk: Walk,
+): BuiltChain {
+  const state: BuiltChain = {
+    ownPaths: [],
+    handler: undefined,
+    methods: undefined,
+    narrows: [],
+    subrouter: null,
+    serves: true,
+    unknownLink: null,
+    conditional: false,
+  };
+  for (const item of buildsLinksOf(start, role, walk)) {
+    if (linkRunsConditionally(start, item, walk)) {
+      state.conditional = true;
+    }
+    applyBuiltLink(item.call, role, scope, walk, state);
+  }
+  return state;
+}
+
+function applyBuiltLink(
+  call: CallOps,
+  role: BuildsRole,
+  scope: Scope,
+  walk: Walk,
+  state: BuiltChain,
+): void {
+  const name = call.method() ?? call.calleeText();
+  if (!Object.hasOwn(role.links, name)) {
+    state.unknownLink ??= { name, call };
+    return;
+  }
+  const rule = role.links[name] as BuildsLink;
+  const args = callArgs(call, walk.keywords, scope.defaults);
+  if (rule.serves === false) {
+    state.serves = false;
+  }
+  if (rule.narrows === true && !state.narrows.includes(name)) {
+    state.narrows.push(name);
+  }
+  if (rule.path !== undefined) {
+    state.ownPaths.push({ kind: "path", value: picked(args, rule.path) });
+  }
+  if (rule.prefix !== undefined) {
+    state.ownPaths.push({ kind: "prefix", value: picked(args, rule.prefix) });
+  }
+  if (rule.handler !== undefined) {
+    state.handler = pickBuiltHandler(call, args, rule.handler);
+  }
+  if (rule.methods !== undefined) {
+    state.methods = pickBuiltMethods(
+      call,
+      args,
+      rule.methods,
+      scope,
+      state.methods,
+    );
+  }
+  if (rule.scopes === true) {
+    state.subrouter = call;
+  }
+}
+
+function pickBuiltHandler(
+  call: CallOps,
+  args: EntryArgs,
+  pick: EntryPick,
+): ValueOps | "spread" | undefined {
+  const splat = call.splats?.().positionalFrom;
+  if (
+    typeof splat === "number" &&
+    ("last" in pick || ("at" in pick && splat <= pick.at))
+  ) {
+    return "spread";
+  }
+  return picked(args, pick);
+}
+
+function pickBuiltMethods(
+  call: CallOps,
+  args: EntryArgs,
+  spec: NonNullable<BuildsLink["methods"]>,
+  scope: Scope,
+  prior: string[] | "unread" | undefined,
+): string[] | "unread" {
+  if (prior === "unread") {
+    return "unread";
+  }
+  if (prior !== undefined && prior.length === 0) {
+    return [];
+  }
+  if (Array.isArray(spec)) {
+    const own = distinctStrings(spec.map((m) => m.toUpperCase()));
+    return [...(mergeScopeMethods(prior, own) as readonly string[])];
+  }
+  const { from } = spec as { readonly from: number };
+  const splat = call.splats?.().positionalFrom;
+  if (typeof splat === "number") {
+    return "unread";
+  }
+  const slice = args.positional.slice(from);
+  if (slice.length === 0) {
+    return [];
+  }
+  const words: string[] = [];
+  for (const item of slice) {
+    const word = wordOf(item, scope);
+    if (word === null || word === "") {
+      return "unread";
+    }
+    words.push(word.toUpperCase());
+  }
+  const own = distinctStrings(words);
+  return [...(mergeScopeMethods(prior, own) as readonly string[])];
+}
+
+function distinctStrings(items: readonly string[]): string[] {
+  return [...new Set(items)];
+}
+
+function mergeScopeMethods(
+  outer: readonly string[] | "unread" | undefined,
+  own: readonly string[] | "unread" | undefined,
+): readonly string[] | "unread" | undefined {
+  if (outer === "unread" || own === "unread") {
+    return "unread";
+  }
+  if (outer !== undefined && own !== undefined) {
+    return outer.filter((method) => own.includes(method));
+  }
+  return own ?? outer;
+}
+
+function wildcardSubtree(prefix: string): string {
+  const trimmed = prefix.replace(/\/+$/, "");
+  const rooted = /^($|[/{])/.test(trimmed) ? trimmed : `/${trimmed}`;
+  return `${rooted}/*`;
+}
+
+function appendBuiltPath(prev: string, next: string): string {
+  const base = prev.replace(/\/+$/, "");
+  if (next === "") {
+    return base;
+  }
+  return next.startsWith("/") ? `${base}${next}` : `${base}/${next}`;
+}
+
+type BuiltPathRead =
+  | { readonly kind: "unstated" }
+  | { readonly kind: "unread" }
+  | { readonly kind: "empty" }
+  | {
+      readonly kind: "stated";
+      readonly match: "path" | "prefix";
+      readonly segment: string;
+      readonly base?: string;
+    };
+
+function foldBuiltPaths(
+  ownPaths: readonly BuiltOwnPath[],
+  scope: Scope,
+  walk: Walk,
+): BuiltPathRead {
+  const [first, ...rest] = ownPaths;
+  if (first === undefined) {
+    return { kind: "unstated" };
+  }
+  if (first.value === undefined) {
+    return { kind: "unread" };
+  }
+  const firstWord = wordOf(first.value, scope);
+  const firstBase = baseRead(first.value, firstWord, scope, walk);
+  if (firstBase === null && firstWord === null) {
+    return { kind: "unread" };
+  }
+  const base = firstBase?.hole;
+  let segment = firstBase !== null ? firstBase.rest : (firstWord as string);
+  let match = first.kind;
+  for (const next of rest) {
+    const word = next.value === undefined ? null : wordOf(next.value, scope);
+    if (word === null) {
+      return { kind: "unread" };
+    }
+    const combined = appendBuiltPath(segment, word);
+    if (match === "path" && combined !== segment) {
+      return { kind: "empty" };
+    }
+    segment = combined;
+    if (match === "prefix") {
+      match = next.kind;
+    }
+  }
+  return {
+    kind: "stated",
+    match,
+    segment,
+    ...(base === undefined ? {} : { base }),
+  };
+}
+
+type BuiltOwnOutcome =
+  | Exclude<OwnPath, { kind: "none" }>
+  | { readonly kind: "empty" };
+
+function ownPathOfBuilt(
+  ownPaths: readonly BuiltOwnPath[],
+  scope: Scope,
+  walk: Walk,
+): BuiltOwnOutcome {
+  const read = foldBuiltPaths(ownPaths, scope, walk);
+  if (read.kind === "empty") {
+    return { kind: "empty" };
+  }
+  if (read.kind === "unstated") {
+    return { kind: "segment", segment: "/*" };
+  }
+  if (read.kind === "unread") {
+    return { kind: "unread" };
+  }
+  const segment =
+    read.match === "prefix" ? wildcardSubtree(read.segment) : read.segment;
+  return read.base === undefined
+    ? { kind: "segment", segment }
+    : { kind: "segment", segment, base: read.base };
+}
+
+function readBuilds(
+  role: BuildsRole,
+  entry: Entry,
+  scope: Scope,
+  walk: Walk,
+): void {
+  if (entry.source.form !== "call") {
+    return;
+  }
+  const built = collectBuiltChain(entry.source.call, role, scope, walk);
+  if (!built.serves) {
+    return;
+  }
+  if (built.unknownLink !== null) {
+    recordUnknownBuiltLink(built, entry, scope, walk);
+    return;
+  }
+  if (built.subrouter !== null) {
+    walkBuiltSubrouter(built.subrouter, built, scope, walk);
+    return;
+  }
+  if (built.handler === undefined) {
+    return;
+  }
+  serveBuiltRoute(role, built, entry, scope, walk);
+}
+
+function recordUnknownBuiltLink(
+  built: BuiltChain,
+  entry: Entry,
+  scope: Scope,
+  walk: Walk,
+): void {
+  const unknown = built.unknownLink as NonNullable<BuiltChain["unknownLink"]>;
+  if (built.subrouter !== null) {
+    const children = childrenOf(
+      { form: "call", call: built.subrouter },
+      { in: "receiver" },
+      null,
+      walk,
+    );
+    if (children !== null) {
+      walkChildren(
+        children,
+        withUnread(
+          scope,
+          {
+            reason: "routeLinkUnread",
+            unreadLink: unknown.name,
+            router: built.subrouter,
+          },
+          walk,
+        ),
+        walk,
+      );
+    }
+    return;
+  }
+  if (built.handler !== undefined && built.handler !== "spread") {
+    walk.outcomes.push({
+      ...unreadEntry(
+        { reason: "routeLinkUnread", unreadLink: unknown.name },
+        { handler: valueAtCall(built.handler, scope) },
+        entry.source,
+      ),
+      ...aroundValue(scope),
+    });
+    return;
+  }
+  walk.gaps.push({
+    kind: "unread",
+    file: walk.file,
+    name: unknown.name,
+    ...(scope.unread === null ? { at: scopePath(scope) } : {}),
+    ...(scope.through.length === 0 ? {} : { through: scope.through }),
+  });
+  walk.outcomes.push({
+    kind: "unread",
+    reason: "chainLinkUnread",
+    link: unknown.call,
+  });
+}
+
+function walkBuiltSubrouter(
+  subrouter: CallOps,
+  built: BuiltChain,
+  scope: Scope,
+  walk: Walk,
+): void {
+  const children = childrenOf(
+    { form: "call", call: subrouter },
+    { in: "receiver" },
+    null,
+    walk,
+  );
+  if (children === null) {
+    return;
+  }
+  const within = withDoubts(
+    insideScope(subrouter, scope, walk),
+    { built: subrouter },
+    walk,
+  );
+  const scopeMethods = mergeScopeMethods(within.scopeMethods, built.methods);
+  const narrowed: Scope = {
+    ...within,
+    narrowedBy: distinctStrings([...within.narrowedBy, ...built.narrows]),
+    ...(scopeMethods === undefined ? {} : { scopeMethods }),
+  };
+  if (built.conditional) {
+    walkChildren(
+      children,
+      withUnread(
+        narrowed,
+        { reason: "conditionalRoute", router: subrouter },
+        walk,
+      ),
+      walk,
+    );
+    return;
+  }
+  const read = foldBuiltPaths(built.ownPaths, narrowed, walk);
+  if (read.kind === "empty") {
+    return;
+  }
+  if (read.kind === "unstated") {
+    walkChildren(children, narrowed, walk);
+    return;
+  }
+  const subScope = builtPrefixedScope(read, subrouter, narrowed, walk);
+  walkChildren(children, subScope, walk);
+}
+
+function builtPrefixedScope(
+  read: Exclude<BuiltPathRead, { kind: "unstated" | "empty" }>,
+  router: CallOps,
+  scope: Scope,
+  walk: Walk,
+): Scope {
+  if (read.kind === "unread") {
+    return withUnread(scope, { reason: "prefixUnread", router }, walk);
+  }
+  if (read.base !== undefined) {
+    return withBase(
+      scope,
+      { hole: read.base, rest: read.segment },
+      { reason: "prefixUnread", router },
+      walk,
+    );
+  }
+  return {
+    ...scope,
+    pathPrefix: joinTablePath(walk, scope.pathPrefix, read.segment),
+  };
+}
+
+function serveBuiltRoute(
+  role: BuildsRole,
+  built: BuiltChain,
+  entry: Entry,
+  scope: Scope,
+  walk: Walk,
+): void {
+  const own = ownPathOfBuilt(built.ownPaths, scope, walk);
+  if (own.kind === "empty") {
+    return;
+  }
+  const methods =
+    mergeScopeMethods(scope.scopeMethods, built.methods) ??
+    role.unstatedMethods;
+  if (methods !== "unread" && methods.length === 0) {
+    return;
+  }
+  if (built.handler === "spread") {
+    serveBuiltSpread(methods, built.conditional, entry, scope, walk, own);
+    return;
+  }
+  const handler = valueAtCall(built.handler as ValueOps, scope);
+  const around = aroundValue(scope);
+  if (built.conditional) {
+    walk.outcomes.push({
+      ...unreadEntry({ reason: "conditionalRoute" }, { handler }, entry.source),
+      ...around,
+    });
+    return;
+  }
+  if (methods === "unread") {
+    walk.outcomes.push({
+      ...unreadEntry({ reason: "methodUnread" }, { handler }, entry.source),
+      ...around,
+    });
+    return;
+  }
+  const place = placeOf(scope, own, walk);
+  if ("unread" in place) {
+    const untraced = belowUntraced(scope, own, walk);
+    walk.outcomes.push({
+      ...unreadEntry(place.unread, { handler }, entry.source),
+      ...(untraced === null ? {} : { untraced, method: methods[0] }),
+      ...around,
+    });
+    return;
+  }
+  if (place.path === "") {
+    return;
+  }
+  const narrowedBy = distinctStrings([...scope.narrowedBy, ...built.narrows]);
+  for (const method of methods) {
+    walk.outcomes.push({
+      kind: "route",
+      method,
+      path: place.path,
+      handler,
+      entry: entry.source,
+      ...(narrowedBy.length === 0 ? {} : { narrowedBy }),
+      ...around,
+    });
+  }
+}
+
+function serveBuiltSpread(
+  methods: readonly string[] | "unread",
+  conditional: boolean,
+  entry: Entry,
+  scope: Scope,
+  walk: Walk,
+  own: Exclude<OwnPath, { kind: "none" }>,
+): void {
+  const place = placeOf(scope, own, walk);
+  if (
+    !conditional &&
+    methods !== "unread" &&
+    !("unread" in place) &&
+    place.path === ""
+  ) {
+    return;
+  }
+  const at = conditional
+    ? { path: null, noPath: "conditionalRoute" as const }
+    : methods === "unread"
+      ? { path: null, noPath: "methodUnread" as const }
+      : "unread" in place
+        ? { path: null, noPath: place.unread.reason }
+        : { path: place.path };
+  for (const method of methods === "unread" ? ["*"] : methods) {
+    walk.outcomes.push({
+      kind: "unread",
+      reason: "handlerSpread",
+      method,
+      ...at,
+      entry: entry.source,
+      ...aroundValue(scope),
+    });
+  }
 }

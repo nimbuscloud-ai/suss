@@ -163,9 +163,12 @@ function outcomes(set: RouteSet): string[] {
     if ("link" in outcome) {
       return `${outcome.reason} ${outcome.link.method()}`;
     }
-    return "handler" in outcome
-      ? `${outcome.reason} ${outcome.handler.source?.()}`
-      : `${outcome.reason} ${outcome.value.source?.()}`;
+    if ("handler" in outcome) {
+      return `${outcome.reason} ${outcome.handler.source?.()}`;
+    }
+    return "value" in outcome
+      ? `${outcome.reason} ${outcome.value.source?.()}`
+      : outcome.reason;
   });
 }
 

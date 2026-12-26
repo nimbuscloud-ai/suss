@@ -56,10 +56,11 @@ export interface RouteTableDeclaration {
    * How a path goes after the prefix in front of it, for a library that
    * puts the two together as strings: `asWritten` writes one after the
    * other, as FastAPI does, and `merged` then merges repeated slashes, as
-   * Werkzeug serves a flask-restx path. Unset joins with one slash, or
-   * the way `absolutePaths` says.
+   * Werkzeug serves a flask-restx path. `cleaned` puts one slash between
+   * them, resolves `.` and `..`, and keeps a slash the path ends in, as
+   * gin does. Unset joins with one slash, or the way `absolutePaths` says.
    */
-  readonly joins?: "asWritten" | "merged";
+  readonly joins?: "asWritten" | "merged" | "cleaned";
   /**
    * Whether a decorator written as a call to a project function counts as
    * the library call that function returns, `@api_route("/x")` where
@@ -242,14 +243,56 @@ export type EntryPick =
 
 export type RouteRole =
   | ServesRole
+  | BuildsRole
   | ExpandsRole
   | ScopesRole
+  | WrapsRole
   | BaseRole
   | DefaultsRole
   | FragmentRole
   | ReplayRole
   | IncludeRole
   | MountRole;
+
+/**
+ * One link of a route builder chain, such as gorilla/mux's `HandleFunc`,
+ * `PathPrefix`, `Methods`, `Subrouter`, `Queries`, `Name` or `BuildOnly`.
+ */
+export interface BuildsLink {
+  /** Where this link states the route's exact path. */
+  readonly path?: EntryPick;
+  /**
+   * Where this link states a path prefix: the scope prefix when the chain
+   * reaches a `scopes` link such as `Subrouter()`, or a wildcard subtree
+   * path (`.../prefix/*`) when the chain serves a handler instead.
+   */
+  readonly prefix?: EntryPick;
+  /**
+   * The methods this link states: fixed strings, or every positional
+   * argument from `from` on, upper-cased.
+   */
+  readonly methods?: readonly string[] | { readonly from: number };
+  /** Where this link states the route's handler value. */
+  readonly handler?: EntryPick;
+  /** Set when this link turns the built route into a child router whose entries are made on its return value. */
+  readonly scopes?: true;
+  /** Set when this link narrows matching beyond method and path, such as `Queries`, `Host`, `Schemes` or `Headers`. */
+  readonly narrows?: true;
+  /** Set to `false` when this link marks the route as never serving requests, such as `BuildOnly()`. */
+  readonly serves?: false;
+}
+
+/**
+ * An entry that builds a route or a scoped router across one or more
+ * chained or statement calls, such as `r.HandleFunc("/x", h).Methods("GET")`
+ * or `api := r.PathPrefix("/api").Subrouter()`.
+ */
+export interface BuildsRole {
+  readonly role: "builds";
+  readonly links: Readonly<Record<string, BuildsLink>>;
+  /** The methods a route serves when no link in its chain states `methods`. */
+  readonly unstatedMethods: readonly string[];
+}
 
 /** An entry that serves one or more methods at a path. */
 export interface ServesRole {
@@ -294,6 +337,11 @@ export interface ServesRole {
    * own when this entry states none.
    */
   readonly children?: readonly ChildrenIn[];
+  /**
+   * Set when the entry gives back the router it is made on, so in gin's
+   * `r.GET("/a", a).POST("/b", b)` both routes are on `r`.
+   */
+  readonly returnsRouter?: true;
   /**
    * What an entry means when it states no handler: the path is `path`,
    * and the action is `action`, or else the path when it is one word, on
@@ -409,6 +457,21 @@ export interface ScopesRole {
   readonly children: ChildrenIn;
 }
 
+/**
+ * An entry that registers what runs around the routes made after it on
+ * the same value, as gin's and chi's `Use` do. The positional arguments
+ * from `from` on go after the wrappers the scope already has, for every
+ * entry the walk reads after this one in the same list, scopes made
+ * there included. Routes made before it don't get them. With
+ * `children`, entries made on what it returns, as in
+ * `r.Use(auth).GET(..)`, are read under the wrappers too.
+ */
+export interface WrapsRole {
+  readonly role: "wraps";
+  readonly wrappers: { readonly from: number };
+  readonly children?: ChildrenIn;
+}
+
 /** A block such as `member do` that chooses the base an entry inside an expansion starts from. */
 export interface BaseRole {
   readonly role: "base";
@@ -497,6 +560,108 @@ export interface RouteSources {
    * counts every call as production's.
    */
   readonly inTestCode?: (call: CallOps) => boolean;
+  /**
+   * Called with one file's calls before the table asks `callsInCallee` of
+   * each. An adapter that asks a separate question for each callee can ask
+   * about the file's callees at once here. A replay cache then charges each
+   * of them with every file any of them reaches, so an adapter with one
+   * leaves this out. Leaving it out changes only how fast a run is.
+   */
+  readonly readingCallees?: (calls: readonly CallOps[]) => void;
+  /**
+   * What the language runs without a call to it, for a table with a
+   * `wraps` role, whose entries are read in the order they run. Unset
+   * knows only that the top of a file runs first.
+   */
+  readonly programStarts?: ProgramStarts;
+  /**
+   * Where a router goes that the table can't follow, for a table with a
+   * `wraps` role. With it, a step the table can't follow leaves doubt: an
+   * entry on a router it can't trace is listed with no path, and a
+   * wrapper that may not run, or may be on another router, is unread.
+   * Unset drops such an entry and takes every wrapper before a route as
+   * running, whatever branch it is in.
+   */
+  readonly routerFlow?: RouterFlow;
+  /**
+   * Set to read a router once for each object it is built for. After `a,
+   * b := New(), New()`, what is registered on `a.router` is then served
+   * where `a.router` is mounted and not where `b.router` is. Unset serves
+   * it at both.
+   */
+  readonly constructions?: {
+    /** The site of the innermost loop a call is written in, inside its own function, or null. */
+    readonly loopAround: (site: string) => string | null;
+  };
+}
+
+/** Whether something written before a route has run by the time the route is registered. */
+export type Coverage = "always" | "sometimes" | "never";
+
+/** A router as the source writes it: the one a call builds, the one a call is made on, or the one it passes at a position. */
+export type RouterWritten =
+  | { readonly built: CallOps }
+  | { readonly on: CallOps }
+  | { readonly passedTo: CallOps; readonly at: number };
+
+/** What an adapter knows about routers and calls that the table can't follow. */
+export interface RouterFlow {
+  /** Whether a router that comes to no one call is one of the table's, going by its type. */
+  readonly isOnRouter: (router: RouterWritten) => boolean;
+  /** Whether two routers may be the same one, where at least one of them went somewhere the table can't follow. */
+  readonly mayBeSame: (one: RouterWritten, other: RouterWritten) => boolean;
+  /** Whether a mount whose router the table couldn't read, by its call and the position of what it mounts, may mount the router a call builds. */
+  readonly mayMount: (mount: CallOps, at: number, built: CallOps) => boolean;
+  /** Whether the function at a site may be called in a way that comes to no call the ops list, as one kept in a list is. */
+  readonly mayRunUnseen: (fn: string) => boolean;
+  /** Whether a router was there before the function it is used in was called, as one in a package's variable or in a field of a method's receiver was. */
+  readonly isFromOutside: (router: RouterWritten) => boolean;
+  /** Whether the call a router is used in passes something, besides the router, that comes from a parameter of the function around it. A method's receiver isn't one. */
+  readonly readsParameters: (router: RouterWritten) => boolean;
+  /** Whether a call runs when its function returns rather than where it is written, as one under Go's `defer` does. */
+  readonly isDeferred: (site: string) => boolean;
+  /** The site of the innermost loop a call is written in, inside its own function, or null. */
+  readonly loopAround: (site: string) => string | null;
+  /** Whether the first of two calls in one function has run by the time the second does. */
+  readonly covers: (before: string, after: string) => Coverage;
+  /** Whether a call has run by the time the function it is in returns. */
+  readonly runsByReturn: (site: string) => Coverage;
+  /** The local names a call's argument is written from, for a path that comes to no one string. */
+  readonly namesAt: (call: CallOps, at: number) => readonly NameInPath[];
+  /** The path a call's argument is with those names bound, or null when it doesn't read. `several` is one that differs by caller, so it isn't a base. */
+  readonly pathAt: (
+    call: CallOps,
+    at: number,
+    bindings: ReadonlyMap<string, PathAt>,
+  ) => PathAt | "several" | null;
+}
+
+/** A path a value comes to. */
+export interface PathAt {
+  readonly text: string;
+  /** The hole for the one value that didn't read at the front of the path, which `text` comes after. */
+  readonly base?: string;
+}
+
+/** A local name a path is written from. */
+export interface NameInPath {
+  /** A key for where the name is declared, which another name spelled the same doesn't share. */
+  readonly declared: string;
+  readonly value: ValueOps;
+  /** Each value it has in turn, as a loop's variable has each item of its list, or null when it may have several the adapter can't list. */
+  readonly each: readonly ValueOps[] | null;
+}
+
+/** Which functions a language runs by itself, and which files are test code. */
+export interface ProgramStarts {
+  /**
+   * When the function at this site runs with nothing calling it: in
+   * `setup` before the program starts, as Go's `init` does, or as the
+   * `program` itself, as each `main` is. Null for any other function.
+   */
+  readonly startOf: (site: string) => "setup" | "program" | null;
+  /** Whether a file is test code. What a test registers never covers what the program does. */
+  readonly isTest: (path: string) => boolean;
 }
 
 export interface TableRoute {
@@ -504,6 +669,15 @@ export interface TableRoute {
   readonly path: string;
   /** Set for a route whose format suffix is turned off. */
   readonly formatless?: true;
+}
+
+/** A mount whose router the table couldn't read, for a reader that can look further into the value. */
+export interface UnreadMount extends RouteAround {
+  readonly call: CallOps;
+  /** The position of the argument the mounted value is written at. */
+  readonly at: number;
+  /** Set when the router it is made on is one the table can't trace. */
+  readonly untraced?: true;
 }
 
 export type RouteGap =
@@ -517,6 +691,10 @@ export type RouteGap =
        * the router it is made on, when that reads.
        */
       readonly at?: string;
+      /** For a mount of a value or a link of a chain, the calls a route's `through` lists: the root's first. */
+      readonly through?: readonly CallOps[];
+      /** For a mount of a value the table came to no router for, how it is written and what is around it there. */
+      readonly mount?: UnreadMount;
     }
   | {
       readonly kind: "walkedBlock";
@@ -585,7 +763,13 @@ export type ReceiverUnread =
   /** The root's carrier is registered on another carrier, which the table does not follow. */
   | "carrierNested"
   /** The root's carrier is registered more than once. */
-  | "carrierRegisteredTwice";
+  | "carrierRegisteredTwice"
+  /** A link states the route's HTTP methods with an argument that does not settle to a string. */
+  | "methodUnread"
+  /** A link on the route builder chain is not in the role's `links` table. */
+  | "routeLinkUnread"
+  /** A link on a route builder kept in a variable runs in a branch or loop that may not run with the start of the route. */
+  | "conditionalRoute";
 
 /** One mount a walk went through on its way down from a root: the mount call, and the call that built the value it mounts. */
 export interface MountHop {
@@ -601,9 +785,37 @@ export interface PathDoubt {
   readonly below?: string;
 }
 
+/**
+ * A registration whose wrappers the table can't put around a route or
+ * leave off it: one that spreads a list into its arguments, one only some
+ * ways to the route run, or one on a router the table can't trace, which
+ * may be the route's own.
+ */
+export interface WrapperUnread {
+  readonly call: CallOps;
+  readonly reason: "spread" | "conditional" | "untraced";
+}
+
+/** What is around a route: what runs before its handler, and the way the walk came to its entry. */
+export interface RouteAround {
+  /** What runs around the handler, outermost first: each scope's wrappers, then the entry's own. */
+  readonly wrappers?: readonly ValueOps[];
+  /** The registrations that may put something around the handler the table can't say. */
+  readonly wrappersUnread?: readonly WrapperUnread[];
+  /** For a handler that is a value, the call that built the root, then each mount with the call that built what it mounts, and each call to a project function the router was handed through, outermost first. */
+  readonly through?: readonly CallOps[];
+  /**
+   * For an entry in a project function, what a value written there is at
+   * the call the walk came through: a parameter is what that call passes.
+   * A reader that looks inside the handler, as at the `h` in `logged(h)`,
+   * reads each value it finds this way.
+   */
+  readonly handedAt?: (value: ValueOps) => ValueOps;
+}
+
 /** What one entry of a table whose handlers are values came to, in the order the walk met it. */
 export type RouteOutcome =
-  | {
+  | ({
       readonly kind: "route";
       readonly method: string;
       readonly path: string;
@@ -621,20 +833,34 @@ export type RouteOutcome =
       readonly doubt?: PathDoubt;
       /** For a decorator written as a call to a project wrapper, the library call the wrapper returns. */
       readonly made?: CallOps;
-      /** What runs around the handler, outermost first: each scope's wrappers, then the entry's own. */
-      readonly wrappers?: readonly ValueOps[];
-    }
-  | {
+      /**
+       * The link names that narrow which requests reach this route in ways
+       * suss doesn't compare, such as `Queries` or `Host`, on the route
+       * itself or on a `Subrouter` above it.
+       */
+      readonly narrowedBy?: readonly string[];
+    } & RouteAround)
+  | ({
       readonly kind: "unread";
       readonly reason: "pathUnread" | "prefixUnread" | ReceiverUnread;
       readonly handler: ValueOps;
       readonly entry: EntrySource;
-      /** What runs around the handler, outermost first, as a route's `wrappers` says. */
-      readonly wrappers?: readonly ValueOps[];
+      /** For `routeLinkUnread`, the name of the link the role's `links` table does not list. */
+      readonly unreadLink?: string;
       /** For a decorated entry, the method it would serve, one outcome for each. */
       readonly method?: string;
       /** For a route a decorated class's method serves, the class. */
       readonly owner?: ValueOps;
+      /**
+       * For `unreached`, set when the entry is under a router the table
+       * can't trace, with the path it has under that router, or null when
+       * that did not read either. Only a table with a `routerFlow` says so.
+       */
+      readonly untraced?: {
+        readonly below: string | null;
+        /** Set when one call builds that router and others, and the table can't tell which one the entry is on. */
+        readonly isOneOfSeveral?: true;
+      };
       /** For `unlistedLoop` and `rivalledMount`, each mount written in a loop the table cannot list that may mount it. */
       readonly loops?: readonly CallOps[];
       /** For an entry found through a receiver, the mounts from the root down to the value it is made on, outermost first. */
@@ -659,7 +885,17 @@ export type RouteOutcome =
        * mounted onto.
        */
       readonly router?: CallOps;
-    }
+    } & RouteAround)
+  | ({
+      /** A route whose handler is somewhere in a list spread into its arguments, as `r.GET("/x", hs...)` writes one. Its own call is under `wrappersUnread`, since the list may start with middleware. */
+      readonly kind: "unread";
+      readonly reason: "handlerSpread";
+      readonly method: string;
+      /** The path it serves, or null when that did not read either, with `noPath` saying why. */
+      readonly path: string | null;
+      readonly noPath?: "pathUnread" | "prefixUnread" | ReceiverUnread;
+      readonly entry: EntrySource;
+    } & RouteAround)
   | {
       readonly kind: "unread";
       readonly reason: Exclude<RouteUnread, "pathUnread" | "prefixUnread">;

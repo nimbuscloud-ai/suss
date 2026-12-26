@@ -235,6 +235,7 @@ under `ops`.
 | `namedCallee()` | whether the call goes to a name the program bound (optional) |
 | `calleeImport(modules)` | the export of one of the modules that the file's own import statement binds the callee to, read off the import and nothing past it (optional) |
 | `callsInCallee()` | the calls written in the project function the call reaches, nested functions included, in source order (optional) |
+| `functionCalled()` | that function, null when the call reaches none, and undefined when the adapter can't say (optional) |
 | `parameterReadsAt(index)` | the fields a selector lambda in that position reads off its parameter (optional) |
 | `propertyAt(index, property, unsettled)` | what a named property of that argument says |
 | `valueAt(index)` | the value that argument states, as `ValueOps` |
@@ -358,6 +359,7 @@ languages, and the pg and BigQuery Ruby packs list `ruby`.
 | `url(site)` | the adapter's `urlOf`, handed the call and argument the value was read off by `valueAt` or `keywordAt`, since a name in Python or Ruby has a key and no node, and two assignments to one name share it |
 | `constructionSites()` | the adapter's `constructionSitesOf` on the call |
 | `callsInCallee` | `makesCall` closed over `containsFn` from the function `functionBehind` settles the callee to, in source order, the way `callInBody` reads a body. TypeScript keeps the checker's callee, `helperCalleeOf`, and the calls under it, and hands each one out as ops that read `method()` and `calleeText()` off the node and state the call only when a chain asks it something more |
+| `functionCalled` | the function `functionBehind` settles the callee to. An adapter that sets `callsInCallee` on its fact source gives undefined |
 | `runtimePath(object)` | the adapter's `runtimePathOf`. TypeScript asks `isEnvironmentValue` and then `environmentReadOff`. Python and Ruby take the path the value is spelled as, and otherwise ask `wantedEnvironmentValue` whether an environment spelled as one of the paths reaches it. So the object has to be one of the run's environments. An adapter without it reads `spellsGlobal`, `globalsReaching` and the `handedIn` rows the way a read site's object is read |
 | `mentions(words)` | a closure from the value's own key over `call` to the callee and `readsProperty` to its object, `callArg`, `holdsProperty` and `callKeywordArg` to a value, and `fallbackBranch` and `conditionalBranch`. A method's name is the `readsProperty` name, a bare callee's is the export its `imports` row gives, and an option is a `holdsProperty` or `callKeywordArg` name. A key stated as `func` is not entered |
 | `named` on `constructed` | the name the constructor is written with, or the export the adapter's `importedAs` says it was imported as, asked only when an import binds the constructor the way `calleeImportedAs` checks |
@@ -856,6 +858,7 @@ The roles:
 | `serves` | serves one or more methods at a path, routed to the handler a pick reads, or, with no handler, to the action its path or `action` says on the expansion it is inside |
 | `expands` | serves a fixed list of rows under a base, such as `resources`, and opens an expansion that nested entries start from. `param` renames the member segment and the nesting parameter, and `shallow` serves the member routes, and what nests inside, from the shallow path that a scope with `shallowPath` starts |
 | `scopes` | adds a path segment, a namespace segment, both, or neither to every entry inside it, and with `wrappers`, what runs around each route under it |
+| `wraps` | adds what runs around each route made after it on the same value, as gin's and chi's `Use` do |
 | `base` | chooses whether a bare entry inside an expansion starts from the member or the collection |
 | `defaults` | gives its keywords to every entry inside it that leaves them out |
 | `fragment`, `replay` | gives a block of entries a name, and the replay walks it again in its own scope |
@@ -1279,7 +1282,7 @@ taskRoute(task.Group("/copy"), copies)
 ```ts
 roles: {
   Group: { role: "scopes", path: [{ at: 0 }], noValue: "unreadable", wrappers: { from: 1 }, children: { in: "receiver" } },
-  Use: { role: "scopes", wrappers: { from: 0 }, children: { in: "receiver" } },
+  Use: { role: "wraps", wrappers: { from: 0 }, children: { in: "receiver" } },
   Route: { role: "scopes", path: [{ at: 0 }], noValue: "unreadable", children: { in: "callback", at: 1 } },
   GET: { role: "serves", methods: ["GET"], path: [{ at: 0 }], handler: { value: [{ last: true }] } },
 },
@@ -1309,12 +1312,88 @@ roles: {
   repeats until it stops finding new ones. A function called from one
   place doesn't need any of this, since each adapter follows the
   parameter to the one argument, and the entry is made on that value.
+- Before it asks `callsInCallee()` of one file's calls, the table hands
+  them to the sources' `readingCallees`. The Go adapter then asks what
+  those callees come to in one question, which costs less than one
+  question for each. A replay cache charges each key with every file its
+  question read, so a callee asked about this way is charged with every
+  file that any callee in its own file reaches. That is why Python,
+  which has a replay cache, leaves the hook unset. A run whose table
+  never finds such a function never asks.
 - A scopes role with `wrappers` puts the arguments from that position
   on after the wrappers of the scopes around it, for every route under
-  it. gin's `Use` and chi's `With` are scopes with no path that only add
-  wrappers, and chi's `Group` hands a callback the router with no path
-  of its own. A route outcome lists its wrappers, outermost first, as
-  `wrappers`.
+  it. chi's `With` is a scope with no path that only adds wrappers, and
+  chi's `Group` hands a callback the router with no path of its own. A
+  route outcome lists its wrappers, outermost first, as `wrappers`.
+- A `wraps` role, gin's and chi's `Use`, adds its arguments from
+  `wrappers.from` on to the scope that the entries after it in the same
+  list are read in. A scope made on the router after it gets them, and
+  a route made before it does not, which is how gin copies its
+  middleware into a group when the group is made. With `children` in
+  `receiver`, the entry returns the router it is called on, so what is
+  made on the result, as in `r.Use(auth).GET(..)`, is made on that
+  router.
+- In a table with a `wraps` role, entries are read in the order they
+  run. A function's entries run where the function is called, to any
+  depth, and one called more than once runs at the first call. The order
+  is worked out from the calls the project writes to it, so a function
+  that reads the router from around it, a closure included, has the same
+  rule as one that is handed the router. What a function registers
+  covers its caller's routes after the call.
+- The top of a file runs first. An adapter's `programStarts` says which
+  functions the language runs by itself, before the program as Go's
+  `init` or as the program as its `main`, and which files are tests.
+  Functions nothing calls come after those, so what one of them
+  registers doesn't cover the program's routes. Two `main` functions
+  that share a router are two programs, and neither covers the other's
+  routes.
+- A function that builds a router builds one for each program that calls
+  it. What a test registers never covers the routes the program makes,
+  whether the test builds the router or uses a package's. A production
+  function only tests call is read by itself as well as in each test.
+- A function a loop hands each router of a written list runs on each of
+  them, and so does an entry made on the loop's variable. A loop over
+  anything else registers nothing the table can place, and nothing says
+  so. Ruby's facts don't tie a block's parameter to the list `each` runs
+  over, so there a written list is such a loop too.
+- When an entry that registers wrappers spreads a list into its
+  arguments, as `e.Use(middleware...)` does, the walk can't list what
+  runs there. The route outcome then lists that call under
+  `wrappersUnread`, so a reader can mark the route as having a wrapper
+  suss did not read. An adapter whose `CallOps.splats` says nothing
+  reads the spread value as one wrapper.
+- An outcome whose handler is a value says how the walk came to it.
+  `through` lists the call that built the root and then each mount and
+  each call to a project function, so a reader can tell a router that a
+  test builds. `handedAt` gives what a value written in the innermost
+  function is at the call that reached it, so a reader that looks inside
+  `logged(h)` can ask what `h` is.
+
+An adapter can also state a `routerFlow`, which says where routers go
+that the table can't follow. Only Go states one. Without it, an entry on
+a router the table can't trace is dropped, as the other languages do
+today. With it:
+
+- Such an entry is walked with no path. Its outcome has `untraced`, with
+  the path under that router when it reads. If the entry registers
+  wrappers, it goes under `wrappersUnread` on each route whose router it
+  may be on, which `isOnRouter` and `mayBeSame` decide.
+- A wrapper covers a route when it runs on every way to it. `covers`
+  says `always`, `sometimes` or `never` for two steps of the program,
+  and `sometimes` puts the call under `wrappersUnread`.
+- A mount whose value doesn't come to one router leaves a gap with a
+  `mount`, which has the call, the argument and the calls it came
+  through, for the adapter to place. A root that `mayMount` allows there
+  is walked by itself as well.
+- An entry on a function's parameter is read at each call of the
+  function, even when the facts settle the parameter to one value.
+- `namesAt` and `pathAt` give what a name in a path may be at a call. An
+  entry is read once for each value, up to 64.
+
+Two things a table states work for any adapter. `returnsRouter` on a
+serves role says that the call returns its router, so
+`r.GET(...).Use(auth)` calls `Use` on `r`. `joins: "cleaned"` puts one slash between
+segments and keeps a trailing slash on the last, as gin does.
 
 What these do not read yet:
 
@@ -1328,9 +1407,19 @@ What these do not read yet:
   the call's argument, so a root mounted that way is walked as an app.
 - `parameterAt` doesn't place a Ruby block's parameter, so a callback
   reads in Ruby when it is a lambda handed as an argument.
-- gin's `r.Use(mw)` written as a statement doesn't add its wrappers to
-  any route, since the routes after it are made on `r` and not on its
-  result.
+- Two functions nothing in the project calls have no order between them.
+  The one that makes the most entries goes first, then the order the
+  files are read in. Only Go states `programStarts`, so elsewhere a test
+  counts as such a function.
+- `s.r = s.r.Use(a).Use(b)` on a field makes each `Use` the receiver of
+  the other, since the facts keep the last value a field is set to. The
+  walk stops there, and the routes made on `s.r` aren't listed.
+- TypeScript doesn't say which function a call reaches, so there a
+  helper that returns a closure counts as running it.
+- A function called twice in one program builds two routers from one
+  call, and the table reads what is made on both as made on one.
+- Ruby's `protect.call` isn't followed to the lambda `protect` is set
+  to, so entries inside it come after the ones around it.
 
 ### A handler picked last, and a method in the path
 
@@ -1340,6 +1429,15 @@ What these do not read yet:
   wrappers, after the scopes'. gin's `OPTIONS("/*any")` passes only its
   path, so it doesn't serve anything, where reading its last argument
   would make a route whose handler is the path.
+- When the entry spreads a list into its arguments, as
+  `r.GET("/x", auth, hs...)` does, the last argument is somewhere in the
+  list. The outcome is then `handlerSpread`: the method and the path,
+  the wrappers written before the list, and the entry's own call under
+  `wrappersUnread`, since the list may start with more of them. An
+  adapter whose `CallOps.splats` says nothing hands over the spread as a
+  value, which comes to no function. The Go adapter reads a slice
+  written in full as the arguments it writes, so the entry spreads
+  nothing.
 - `methods: { inPath: { unstated } }` reads a method written at the
   front of the path, a word and a space or a tab, as Go's `ServeMux`
   reads `"GET /items/{id}"`, and serves the path after it. A path
@@ -1353,6 +1451,9 @@ only adds wrappers, callbacks, functions handed a router from one place
 and from several, one that hands it on to another, a handler passed in,
 a route with no handler, a prefix that does not read and methods in the
 path, and expects the same outcomes from each.
+`packages/cli/src/routeTableWrapsLanguages.test.ts` does the same for
+`Use` written as a statement, before and after routes and scopes, in a
+callback and chained in front of a route.
 `packages/recognize/src/routeTableScopes.test.ts` reads the gin, chi
 and net/http declarations over hand-written ops in the shapes four
 public gin and chi apps write.

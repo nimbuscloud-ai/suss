@@ -165,7 +165,7 @@ export function buildRouteTables(
     const { outcomes, gaps, roots } = composeAppRoutes(
       pattern.routes.table,
       sources,
-      inTestCode,
+      { inTestCode },
     );
     byPattern.set(pattern, { ...indexOutcomes(outcomes), gaps, roots });
   }
@@ -526,9 +526,16 @@ const REASONS: Readonly<
   carrierRegistrationUnread: rootReason("carrierRegistrationUnread"),
   carrierNested: rootReason("carrierNested"),
   carrierRegisteredTwice: rootReason("carrierRegisteredTwice"),
+  methodUnread: chainOnly,
+  routeLinkUnread: chainOnly,
+  conditionalRoute: chainOnly,
 };
 
-/** A reason the words say only as a chain of routers: a cycle, and a path of the route's own, which the adapter reads. */
+/**
+ * A reason the words say only as a chain of routers: a cycle, a path of
+ * the route's own, which the adapter reads, and the reasons a route
+ * built link by link gives, which no Python library has yet.
+ */
 function chainOnly(_outcome: Why, _place: Place, sentences: Sentences): Said {
   return chain(sentences.words);
 }
