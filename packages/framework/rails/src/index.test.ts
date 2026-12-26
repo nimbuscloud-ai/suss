@@ -1527,31 +1527,34 @@ describe("railsFramework", () => {
       },
     );
 
-    it("reads the routes of a file that the routes file requires by its name", () => {
-      const dir = makeTempDir("suss-rails-routes-");
-      const draw = (line: string) =>
-        `Rails.application.routes.draw do\n  ${line}\nend\n`;
-      const file = path.join(dir, "routes.rb");
-      fs.writeFileSync(
-        file,
-        `require_relative "more/admin"\n${draw('get "/status", to: "status#show"')}`,
-      );
-      fs.mkdirSync(path.join(dir, "more"));
-      fs.writeFileSync(
-        path.join(dir, "more/admin.rb"),
-        draw('get "/admin/users", to: "users#index"'),
-      );
-      const pack = railsFramework({ root: dir, routesFile: file });
+    it.each(["more/admin", "more/admin.rb"])(
+      "reads the routes of a file that the routes file requires by its name, %s",
+      (name) => {
+        const dir = makeTempDir("suss-rails-routes-");
+        const draw = (line: string) =>
+          `Rails.application.routes.draw do\n  ${line}\nend\n`;
+        const file = path.join(dir, "routes.rb");
+        fs.writeFileSync(
+          file,
+          `require_relative "${name}"\n${draw('get "/status", to: "status#show"')}`,
+        );
+        fs.mkdirSync(path.join(dir, "more"));
+        fs.writeFileSync(
+          path.join(dir, "more/admin.rb"),
+          draw('get "/admin/users", to: "users#index"'),
+        );
+        const pack = railsFramework({ root: dir, routesFile: file });
 
-      expect(firstRoute(pattern(pack), "UsersController", "index")).toEqual({
-        method: "GET",
-        path: "/admin/users",
-      });
-      expect(elsewhere(pattern(pack))).toEqual([]);
-      expect(pack.discoveryInputs?.([])).toContain(
-        path.join(dir, "more/admin.rb"),
-      );
-    });
+        expect(firstRoute(pattern(pack), "UsersController", "index")).toEqual({
+          method: "GET",
+          path: "/admin/users",
+        });
+        expect(elsewhere(pattern(pack))).toEqual([]);
+        expect(pack.discoveryInputs?.([])).toContain(
+          path.join(dir, "more/admin.rb"),
+        );
+      },
+    );
 
     it("says the same of a namespace and a resource path that do not read", () => {
       const p = drawnFrom(

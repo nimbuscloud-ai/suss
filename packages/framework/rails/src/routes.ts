@@ -351,7 +351,7 @@ export function filesRequiredBy(routesFile: string): string[] {
     .readFileSync(routesFile, "utf8")
     .matchAll(/^\s*require_relative[\s(]+(["'])([^"'#]+)\1/gm);
   return [...required]
-    .map(([, , name]) => path.resolve(path.dirname(routesFile), name ?? ""))
+    .map(([, , name]) => path.resolve(path.dirname(routesFile), String(name)))
     .map((file) => (path.extname(file) === ".rb" ? file : `${file}.rb`))
     .filter((file) => fs.existsSync(file));
 }
