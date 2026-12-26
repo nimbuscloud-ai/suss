@@ -25,7 +25,13 @@ import {
   type Tuple,
 } from "@suss/datalog";
 
-import { ASKING_RELATIONS, NAME_COLUMNS, queryFacts } from "./program.js";
+import {
+  ASKING_RELATIONS,
+  fittedTo,
+  isEmpty,
+  NAME_COLUMNS,
+  queryFacts,
+} from "./program.js";
 
 import type { DependencyLedger } from "./dependencyLedger.js";
 
@@ -77,9 +83,29 @@ export function keepNotes(db: Database): void {
   withNotes.add(db);
 }
 
+/** The program, which also writes down what it looked for when a ledger wants to know. */
+function notingFor(
+  program: OnDemandRules,
+  ledger: DependencyLedger | undefined,
+): OnDemandRules {
+  return ledger === undefined
+    ? program
+    : notingLookups(program, {
+        asking: new Set(ASKING_RELATIONS),
+        leftOut: NAME_COLUMNS,
+      });
+}
+
 export class QuestionGroup {
-  /** The program, which also writes down what it looked for when a ledger wants to know. */
+  /**
+   * The program as this group runs it. Nobody follows the notes of most
+   * groups, and those leave out the rules that need a relation with no
+   * rows. A ledger has to know what a question looked for in one, since a
+   * later run may state the first.
+   */
   private readonly running: OnDemandRules;
+  /** The relations it leaves rules out for. */
+  private readonly empty: readonly string[];
   /** Null when nobody follows them. */
   private readonly notes: LeadNotes | null;
   private readonly cleared: ReadonlySet<string>;
@@ -94,18 +120,37 @@ export class QuestionGroup {
     readonly program: OnDemandRules,
     readonly ledger: DependencyLedger | undefined,
   ) {
-    this.running =
-      ledger === undefined
-        ? program
-        : notingLookups(program, {
-            asking: new Set(ASKING_RELATIONS),
-            leftOut: NAME_COLUMNS,
-          });
-    const { leads, cleared } = planOf(this.running);
+    const followed = ledger !== undefined || withNotes.has(db);
+    const { program: running, empty } = followed
+      ? { program: notingFor(program, ledger), empty: [] }
+      : fittedTo(db, program);
+    this.running = running;
+    this.empty = empty;
+    const { leads, cleared } = planOf(running);
     this.cleared = cleared;
-    this.notes =
-      ledger !== undefined || withNotes.has(db) ? new LeadNotes(leads) : null;
+    this.notes = followed ? new LeadNotes(leads) : null;
     db.leadNotes = this.notes;
+  }
+
+  /** Whether the relations it leaves rules out for are still empty. */
+  fits(): boolean {
+    return this.empty.every((relation) => isEmpty(this.db, relation));
+  }
+
+  /** Put the questions of another group to this one, whose answers the next `derive` completes. */
+  takeOver(questions: ReadonlyMap<string, readonly Tuple[]>): void {
+    for (const [asking, rows] of questions) {
+      for (const row of rows) {
+        this.db.add(asking, row);
+      }
+    }
+  }
+
+  /** The questions the group was asked, by the relation each was put in. */
+  questions(): Map<string, readonly Tuple[]> {
+    return new Map(
+      ASKING_RELATIONS.map((asking) => [asking, [...this.db.facts(asking)]]),
+    );
   }
 
   /**
@@ -197,7 +242,9 @@ const openGroups = new WeakMap<Database, QuestionGroup>();
 /**
  * The group a question joins. Two programs over one database derive the
  * same rows twice, and a ledger has to hear about every question of a
- * group, so a change of either closes the group that is open.
+ * group, so a change of either closes the group that is open. So does the
+ * first row of a relation the group left rules out for. The new group
+ * then gets the same questions, since that row may add to an answer.
  */
 export function openGroup(
   db: Database,
@@ -205,14 +252,19 @@ export function openGroup(
   ledger?: DependencyLedger,
 ): QuestionGroup {
   const open = openGroups.get(db);
-  if (open?.program === program && open.ledger === ledger) {
+  const isSame = open?.program === program && open.ledger === ledger;
+  if (isSame && open.fits()) {
     return open;
   }
+  const asked = isSame ? open.questions() : NO_QUESTIONS;
   closeGroup(db);
   const group = new QuestionGroup(db, program, ledger);
+  group.takeOver(asked);
   openGroups.set(db, group);
   return group;
 }
+
+const NO_QUESTIONS: ReadonlyMap<string, readonly Tuple[]> = new Map();
 
 /** Drop the rows of the questions asked so far, once their answers have been read. */
 export function closeGroup(db: Database): void {

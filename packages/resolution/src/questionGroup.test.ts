@@ -6,6 +6,7 @@ import { DependencyLedger } from "./dependencyLedger.js";
 import {
   askResolution,
   askResolutionUnder,
+  fittedTo,
   observeDemand,
   queryFacts,
   resolutionProgram,
@@ -28,7 +29,7 @@ const noted = (db: Database): number =>
 
 /** The rows that go when a group closes. */
 function groupRows(db: Database): number {
-  return queryFacts(PROGRAM).reduce(
+  return queryFacts(fittedTo(db, PROGRAM).program).reduce(
     (total, relation) => total + db.size(relation),
     0,
   );
@@ -91,7 +92,7 @@ describe("a group of questions", () => {
   });
 
   it("gives the whole answer to a question that needs more rows than a group may keep", () => {
-    const width = 30_000;
+    const width = 50_000;
     const db = databaseOf([
       ...TWO_NAMES,
       ...Array.from({ length: width }, (_, at): [string, ...string[]][] => [

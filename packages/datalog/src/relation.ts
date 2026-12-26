@@ -52,17 +52,25 @@ export interface CombinedIndex {
  */
 type Bucket = Tuple | Tuple[];
 
+/** A bucket as the join reads it. */
+export type Found = Tuple | readonly Tuple[];
+
 /** A tuple's atoms are never arrays, and a bucket's entries always are. */
-const isLone = (bucket: Bucket): bucket is Tuple =>
-  typeof bucket[0] !== "object";
+export const isLone = (found: Found): found is Tuple =>
+  typeof found[0] !== "object";
 
 const NO_TUPLES: readonly Tuple[] = [];
 
-function tuplesIn(bucket: Bucket | undefined): readonly Tuple[] {
-  if (bucket === undefined) {
+export function tuplesIn(found: Found | undefined): readonly Tuple[] {
+  if (found === undefined) {
     return NO_TUPLES;
   }
-  return isLone(bucket) ? [bucket] : bucket;
+  return isLone(found) ? [found] : found;
+}
+
+/** How many facts `tuplesIn` would give, without building a list for a lone one. */
+export function sizeOf(found: Found): number {
+  return isLone(found) ? 1 : found.length;
 }
 
 /** Add a tuple to an index's bucket for `key`, after the ones already there. */
@@ -206,6 +214,15 @@ export function combinedBucketIn(
   mask: number,
   values: readonly Atom[],
 ): readonly Tuple[] {
+  return tuplesIn(findCombined(relation, mask, values));
+}
+
+/** What `combinedBucketIn` gives, with a lone fact as itself. */
+export function findCombined(
+  relation: Relation,
+  mask: number,
+  values: readonly Atom[],
+): Found | undefined {
   let index = relation.combined.get(mask);
   if (index === undefined) {
     index = { columns: columnsIn(mask), root: new Map() };
@@ -218,10 +235,10 @@ export function combinedBucketIn(
   for (const value of values) {
     level = (level as Map<Atom, unknown>).get(value);
     if (level === undefined) {
-      return NO_TUPLES;
+      return undefined;
     }
   }
-  return tuplesIn(level as Bucket);
+  return level as Bucket;
 }
 
 export function addToBucket(
@@ -258,18 +275,14 @@ export function bucketIn(
   column: number,
   value: Atom,
 ): readonly Tuple[] {
-  return tuplesIn(columnIndex(relation, column).get(value));
+  return tuplesIn(findUnder(relation, column, value));
 }
 
-/** How many facts `bucketIn` would give, without building a list for a lone one. */
-export function bucketSize(
+/** What `bucketIn` gives, with a lone fact as itself. */
+export function findUnder(
   relation: Relation,
   column: number,
   value: Atom,
-): number {
-  const bucket = columnIndex(relation, column).get(value);
-  if (bucket === undefined) {
-    return 0;
-  }
-  return isLone(bucket) ? 1 : bucket.length;
+): Found | undefined {
+  return columnIndex(relation, column).get(value);
 }

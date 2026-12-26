@@ -3380,6 +3380,29 @@ rows more often, and a larger one keeps rows that nobody asks about any
 more. A question under an allocation site also has a budget. One that
 runs out of it takes back the rows it added and leaves the others.
 
+### Rules that fit the project
+
+No language states every relation the rules read. Go has no keyword
+arguments, for example, so no Go project has a `callKeywordArg` row, and
+the rule for a keyword argument can't derive anything there. The
+questions made from that rule would still have every caller of a function
+looked up first, because `callKeywordArg` comes later in its body.
+
+So a group without notes runs only the rules that can derive something
+from the facts there are. `fittedTo` finds them, which leaves about 1,150
+of 1,837 rewritten rules for a Go project. `FILLED_LATER` lists the
+relations this package fills in while it answers questions, and the rules
+that read those always stay in. When a relation that kept a rule out gets its
+first row between two questions, the group closes, and the next one
+starts with that rule back in and asks the earlier questions again.
+
+A group with notes keeps every rule. Its readers have to see that a
+question looked in an empty relation: a cached answer depends on that
+relation staying empty, and the TypeScript store loads a file because a
+question waits for a fact in it.
+
+### Files read while a question is open
+
 An adapter that reads files while a question is open, as the TypeScript
 store does, finds out which files the rules wait for by following the
 notes from the question's own row. The demand relations also contain

@@ -13,6 +13,8 @@
  * DESIGN.md says why the walk is over the atoms, not interned integers.
  */
 
+import { tupleIn } from "./joinPlan.js";
+
 import type { Atom, Tuple } from "./index.js";
 import type { Lead } from "./leads.js";
 
@@ -50,6 +52,36 @@ function sameFrom(a: Tuple, b: Tuple, from: number): boolean {
   return true;
 }
 
+/** Whether a tuple that agrees with these slots before `from` agrees with the rest of them. */
+function fitsFrom(
+  tuple: Tuple,
+  slots: readonly number[],
+  values: readonly (Atom | undefined)[],
+  from: number,
+): boolean {
+  if (tuple.length !== slots.length) {
+    return false;
+  }
+  for (let at = from; at < slots.length; at++) {
+    if (tuple[at] !== values[slots[at] as number]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+const ordered: (readonly number[])[] = [];
+
+/** The slots of a tuple's own atoms: 0, 1, 2 and so on. */
+function inOrder(length: number): readonly number[] {
+  let slots = ordered[length];
+  if (slots === undefined) {
+    slots = Array.from({ length }, (_, at) => at);
+    ordered[length] = slots;
+  }
+  return slots;
+}
+
 /** File a key under a branch for the column `depth`. */
 function place(branch: Branch, key: FactKey, depth: number): void {
   if (depth === key.tuple.length) {
@@ -80,16 +112,36 @@ export class FactIndex {
 
   /** This tuple's key here, whether or not the fact is present. */
   key(tuple: Tuple): FactKey {
+    return this.keyAt(inOrder(tuple.length), tuple, tuple);
+  }
+
+  /**
+   * The key of the tuple with `values[slots[i]]` in column `i`. A rule
+   * mostly derives rows that are there already, so the tuple is built
+   * only for one that isn't.
+   */
+  keyIn(
+    slots: readonly number[],
+    values: readonly (Atom | undefined)[],
+  ): FactKey {
+    return this.keyAt(slots, values, null);
+  }
+
+  private keyAt(
+    slots: readonly number[],
+    values: readonly (Atom | undefined)[],
+    tuple: Tuple | null,
+  ): FactKey {
     let branch = this.root;
     for (let depth = 0; ; depth++) {
-      if (depth === tuple.length) {
-        branch.here ??= new FactKey(tuple);
+      if (depth === slots.length) {
+        branch.here ??= new FactKey(tuple ?? tupleIn(slots, values));
         return branch.here;
       }
-      const atom = tuple[depth] as Atom;
+      const atom = values[slots[depth] as number] as Atom;
       const child = branch.next.get(atom);
       if (child === undefined) {
-        const key = new FactKey(tuple);
+        const key = new FactKey(tuple ?? tupleIn(slots, values));
         branch.next.set(atom, key);
         return key;
       }
@@ -97,7 +149,7 @@ export class FactIndex {
         branch = child;
         continue;
       }
-      if (sameFrom(child.tuple, tuple, depth + 1)) {
+      if (fitsFrom(child.tuple, slots, values, depth + 1)) {
         return child;
       }
       // Another tuple shares this column's atom, so the column after it

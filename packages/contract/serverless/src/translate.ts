@@ -179,9 +179,9 @@ function statedString(resolved: ResolvedValue): string | null {
 }
 
 /**
- * Each value resolved as far as the document states it. A value that
- * points at a deploy-time source keeps its reference as a token, since
- * the variable is declared either way.
+ * Each value resolved as far as the document states it. A reference to
+ * a deploy-time source stays as `${opt:stage}`, so the CloudFormation
+ * reader makes a hole of it and nobody takes it for text.
  */
 function environmentVariables(
   raw: unknown,
@@ -193,10 +193,16 @@ function environmentVariables(
   const out: Record<string, unknown> = {};
   for (const [name, value] of Object.entries(raw as Record<string, unknown>)) {
     const resolved = resolver.resolveValue(value);
-    out[name] = resolved.kind === "resolved" ? resolved.value : resolved.token;
+    out[name] =
+      resolved.kind === "resolved" ? resolved.value : asWritten(resolved.token);
   }
 
   return out;
+}
+
+/** A token as the document writes it. One that is a single reference comes without its `${}`. */
+function asWritten(token: string): string {
+  return token.includes("${") ? token : `\${${token}}`;
 }
 
 /**

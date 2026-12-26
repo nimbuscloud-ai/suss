@@ -9,10 +9,12 @@ import {
   namesAgree,
   namesNothing,
   parseBoundaryName,
+  patternFilledIn,
   patternHole,
   referenceFromName,
   referenceName,
   referenceOf,
+  referencesInPattern,
 } from "./boundaryName.js";
 
 describe("what a name string means", () => {
@@ -269,6 +271,37 @@ describe("a reference to a variable the deployment sets", () => {
       root: "ORDER_TABLE",
       fields: [],
     });
+  });
+});
+
+describe("filling the holes of a pattern", () => {
+  const stage = { root: "STAGE", fields: [] };
+
+  it("lists the reference each hole makes, and none for a name without one or a hole nobody can settle", () => {
+    expect(referencesInPattern("{env.REGION}-orders-{STAGE}")).toEqual([
+      { root: "env", fields: ["REGION"] },
+      stage,
+    ]);
+    expect(referencesInPattern("orders-{}")).toEqual([]);
+    expect(referencesInPattern("orders-dev")).toEqual([]);
+    expect(referencesInPattern("{STAGE}")).toEqual([]);
+  });
+
+  it("puts a value in the holes it has one for and leaves the others", () => {
+    const filled = (name: string, value: string): string =>
+      patternFilledIn(name, ({ root }) => (root === "STAGE" ? value : null));
+
+    expect(filled("orders-{STAGE}", "dev")).toBe("orders-dev");
+    expect(filled("{REGION}-orders-{STAGE}", "dev")).toBe(
+      "{REGION}-orders-dev",
+    );
+    expect(filled("orders-{STAGE}", "{opt:stage}")).toBe("orders-{opt:stage}");
+    expect(filled("orders-{}", "dev")).toBe("orders-{}");
+  });
+
+  it("leaves a name that is no pattern as it is", () => {
+    expect(patternFilledIn("{STAGE}", () => "dev")).toBe("{STAGE}");
+    expect(patternFilledIn("orders-v1", () => "dev")).toBe("orders-v1");
   });
 });
 
