@@ -4,8 +4,8 @@ import {
   type Expression,
   type ForksMet,
   force,
+  settledLiteralOf,
   type Value,
-  writtenLiteralOf,
 } from "@suss/values";
 
 import { createProgramMemo } from "../programMemo.js";
@@ -113,7 +113,7 @@ export function parameterDefaults(
   for (const parameter of declaredParameters(fn)) {
     const written = parameter.default;
     if (written !== null) {
-      const literal = writtenLiteralOf(evaluatedValue(written, resolution));
+      const literal = settledLiteralOf(evaluatedValue(written, resolution));
       found.set(parameter.name, writtenValueRef(literal, written.getText()));
     }
   }

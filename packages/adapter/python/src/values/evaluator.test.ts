@@ -1756,4 +1756,27 @@ describe("what a parameter takes when a caller passes nothing", () => {
       at: { type: "unresolved", sourceText: "time.time()" },
     });
   });
+
+  it("quotes a default that only falls back to a literal", async () => {
+    const tree = await parsePython(
+      [
+        "import os",
+        'def title(theme=os.environ.get("THEME") or "light", region=os.getenv("REGION", "eu"), format="html"):',
+        "    pass",
+      ].join("\n"),
+    );
+    const fn = children(tree.rootNode).find(isFunction) as PyNode;
+
+    expect(Object.fromEntries(parameterDefaults(fn))).toEqual({
+      theme: {
+        type: "unresolved",
+        sourceText: 'os.environ.get("THEME") or "light"',
+      },
+      region: {
+        type: "unresolved",
+        sourceText: 'os.getenv("REGION", "eu")',
+      },
+      format: { type: "literal", value: "html" },
+    });
+  });
 });
