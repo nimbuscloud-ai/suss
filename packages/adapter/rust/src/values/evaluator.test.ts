@@ -308,6 +308,20 @@ describe("enum patterns", () => {
       ),
     ).toBe("(/fast|/slow)");
   });
+
+  it("takes `_` as an alternative and after `@`, where it matches any value", async () => {
+    expect(
+      await sent(
+        "enum Lane { Fast, Slow, Shut }",
+        "fn main() {",
+        '    let named = match "/fast" { route @ _ => route };',
+        '    let either = match Lane::Shut { Lane::Slow | _ => "/any", Lane::Shut => "/shut" };',
+        "    match 3 { _ | _ => {} }",
+        '    send(format!("{named}{either}"));',
+        "}",
+      ),
+    ).toBe("/fast/any");
+  });
 });
 
 describe("a Result or an Option", () => {

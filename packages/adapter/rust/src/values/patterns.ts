@@ -83,6 +83,8 @@ const MATCHES_ANYTHING: Readonly<
   reference_pattern: (pattern) =>
     valuesIn(pattern).every((inner) => matchesAnything(inner)),
   captured_pattern: (pattern) => matchesAnything(requiredValue(pattern, -1)),
+  // Asks every child, since `_` is a token and not among the pattern's values.
+  or_pattern: (pattern) => pattern.children.some(matchesAnything),
   match_pattern: (pattern) => {
     const { inner, guard } = armPattern(pattern);
     return guard === null && (inner === null || matchesAnything(inner));
@@ -304,18 +306,16 @@ const BINDINGS: Readonly<
     const { inner } = armPattern(pattern);
     return inner === null ? [] : bindingsOf(inner, value);
   },
-  captured_pattern: (pattern, value) => [
-    ...bindingsOf(requiredValue(pattern, 0), value),
-    ...bindingsOf(requiredValue(pattern, 1), value),
-  ],
+  captured_pattern: BIND_INNER,
   tuple_pattern: (pattern, value) => partBindings(pattern, value),
   tuple_struct_pattern: (pattern, value) => partBindings(pattern, value),
   struct_pattern: (pattern, value) => partBindings(pattern, value),
   // Each alternative binds the same names from a different place, so none of them is known.
   or_pattern: (pattern) =>
-    bindingsOf(requiredValue(pattern), derived("unknown", pattern)).map(
-      ({ name }) => ({ name, value: null }),
-    ),
+    valuesIn(pattern)
+      .slice(0, 1)
+      .flatMap((first) => bindingsOf(first, derived("unknown", pattern)))
+      .map(({ name }) => ({ name, value: null })),
 };
 
 function partBindings(
