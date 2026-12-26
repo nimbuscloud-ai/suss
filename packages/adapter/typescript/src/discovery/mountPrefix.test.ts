@@ -341,6 +341,112 @@ describe("routers mounted in a loop over the files of a folder", () => {
     expect(pathsOf(await appBesideRoutes(loads))).toEqual(paths);
   });
 
+  const FOLDER = `const dir = path.join(import.meta.dirname, "routes");`;
+  const PATH_OF =
+    "function pathOf(file: string) { return path.join(dir, file); }";
+  const LOOP = `${EACH} { app.use("/api", (await import(pathOf(file))).router); }`;
+  const LISTEN = "app.listen(3000);";
+  const started = (...parts: string[]): string =>
+    `async function start() { const app = express(); ${parts.join("\n")} }
+     await start();`;
+
+  it.each([
+    ["beside the loop in a function", started(PATH_OF, LOOP, LISTEN)],
+    [
+      "that reads a name of the function around it",
+      started(FOLDER, PATH_OF, LOOP, LISTEN),
+    ],
+    [
+      "with the loop as the last statement",
+      `async function start() { ${PATH_OF} ${LOOP} }
+       await start();`,
+    ],
+    [
+      "written as an arrow function",
+      started(
+        "const pathOf = (file: string) => path.join(dir, file);",
+        LOOP,
+        LISTEN,
+      ),
+    ],
+    [
+      "written as a function expression",
+      started(
+        "const pathOf = function (file: string) { return path.join(dir, file); };",
+        LOOP,
+        LISTEN,
+      ),
+    ],
+    ["at the top of the file", `${PATH_OF} ${LOOP}`],
+    [
+      "that reads two names",
+      started(
+        FOLDER,
+        `const ending = "";`,
+        "function pathOf(file: string) { return path.join(dir, file + ending); }",
+        LOOP,
+        LISTEN,
+      ),
+    ],
+    [
+      "that calls a second one",
+      started(
+        FOLDER,
+        "function nameOf(file: string) { return file; }",
+        "function pathOf(file: string) { return path.join(dir, nameOf(file)); }",
+        LOOP,
+        LISTEN,
+      ),
+    ],
+    [
+      "that reads many names",
+      started(
+        FOLDER,
+        `const a = "", b = "", c = "", d = "", e = "", g = "";`,
+        "function pathOf(file: string) { return path.join(dir, a + b + c + d + e + g + file); }",
+        LOOP,
+        LISTEN,
+      ),
+    ],
+  ])("mounts what a loop loads through a function %s", async (_form, loads) => {
+    expect(pathsOf(await appBesideRoutes(loads))).toEqual([
+      "/api/list",
+      "/api/me",
+    ]);
+  });
+
+  it("reads the folder as it is in the loop when the file sets it again below", async () => {
+    const summaries = await appBesideRoutes(
+      `let from = dir;
+       function pathOf(file: string) { return path.join(from, file); }
+       ${EACH} { app.use("/api", (await import(pathOf(file))).router); }
+       from = path.join(import.meta.dirname, "plugins");`,
+      {
+        "plugins/users.ts": "export const router = null;",
+        "plugins/orders.ts": "export const router = null;",
+      },
+    );
+    expect(pathsOf(summaries)).toEqual(["/api/list", "/api/me"]);
+  });
+
+  it("never takes a name of the app's file for one of the file the function is in", async () => {
+    const summaries = await appBesideRoutes(
+      `import { pathOf } from "./paths";
+       ${LOOP}`,
+      {
+        "paths.ts": `
+          import path from "node:path";
+          const dir = path.join(import.meta.dirname, "plugins");
+          export function pathOf(file: string) { return path.join(dir, file); }
+        `,
+        "plugins/users.ts": "export const router = null;",
+        "plugins/orders.ts": "export const router = null;",
+      },
+    );
+    expect(pathsOf(summaries)).not.toContain("/api/me");
+    expect(pathsOf(summaries)).not.toContain("/api/list");
+  });
+
   it("puts what a folder below adds in front", async () => {
     const summaries = await appBesideRoutes(
       `async function load(from: string, prefix: string) {

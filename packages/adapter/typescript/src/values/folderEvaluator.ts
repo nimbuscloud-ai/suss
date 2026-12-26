@@ -16,20 +16,25 @@ import { folderFilesFrom } from "@suss/recognize/ops";
 import {
   Evaluator,
   type Expression,
+  hole,
   type Row,
   siteOfItsCalls,
   type Value,
 } from "@suss/values";
 
 import { recordListingDependency } from "../depTracking.js";
+import { isFunctionRoot } from "../discovery/shared.js";
 import { isModuleRequire, runtimeLoadOf } from "../facts/commonJs.js";
 import { moduleLoadsOf } from "../facts/moduleLoads.js";
+import { startLineOf } from "../lines.js";
 import { packageFolderOf } from "../packageFolder.js";
 import { createPerFileCache } from "../perFileCache.js";
 import { createProgramMemo } from "../programMemo.js";
+import { noteFunctionUnread } from "../readFailure.js";
 import { runReadsOf, runRootOf } from "../runReads.js";
 import { partTakenBy } from "../walk/bindingPattern.js";
 import { peelValue } from "../walk/unwrap.js";
+import { writtenNameOf } from "../walk/writtenName.js";
 import {
   CALLED,
   FOLDER_MODULES,
@@ -139,9 +144,35 @@ function createEvaluator(
   return {
     // The evaluator remembers what it read only when nothing is given.
     valueOf: (node, given) =>
-      evaluator.evaluate(node, given.size === 0 ? {} : { given }),
+      unlessItThrows(node, hole("value"), () =>
+        evaluator.evaluate(node, given.size === 0 ? {} : { given }),
+      ),
     listedSource: () => listedSource,
   };
+}
+
+/**
+ * What `read` gives, or `otherwise` when suss throws on it. What a loop
+ * loads is one part of a file, so a bug here leaves that loop unread and
+ * lists the function it's in. The rest of the file is read as always.
+ */
+export function unlessItThrows<T>(at: Node, otherwise: T, read: () => T): T {
+  try {
+    return read();
+  } catch (error) {
+    const around = at.getFirstAncestor(isFunctionRoot);
+    const file = at.getSourceFile();
+    noteFunctionUnread(
+      {
+        file: file.getFilePath(),
+        line: around === undefined ? 1 : startLineOf(around),
+        name: around === undefined ? file.getBaseName() : writtenNameOf(around),
+        missing: "calls",
+      },
+      error,
+    );
+    return otherwise;
+  }
 }
 
 function loweringWith(

@@ -27,6 +27,7 @@ import {
   declaredInSight,
   folderEvaluatorFor,
   loadsByValue,
+  unlessItThrows,
 } from "../values/folderEvaluator.js";
 import { moduleOf } from "../values/folderRows.js";
 import { loopScopesOf } from "../values/loopScopes.js";
@@ -91,7 +92,9 @@ export function folderLoadsIn(sourceFile: SourceFile): FolderLoads | null {
     return known.value;
   }
 
-  const kept = withReadsNoted(() => loadsRead(sourceFile));
+  const kept = withReadsNoted(() =>
+    unlessItThrows(sourceFile, null, () => loadsRead(sourceFile)),
+  );
   loadsByFile.set(project, sourceFile, kept);
   return kept.value;
 }

@@ -8,6 +8,7 @@ import { Project } from "ts-morph";
 import { describe, expect, it, vi } from "vitest";
 
 import { createTestProject, testCompilerOptions } from "@suss/test-project";
+import { Evaluator } from "@suss/values";
 
 import { createTypeScriptAdapter } from "./adapter.js";
 
@@ -191,6 +192,47 @@ describe("a function whose scan for calls throws", () => {
         name: "broken",
         missing: "body",
       }),
+    ]);
+  });
+});
+
+describe("a loop whose files suss throws on", () => {
+  it("lists the function with the loop, and the rest of the file is read", async () => {
+    const units = `export function broken(app) {
+        for (const name of ["orders"]) { app.use(require("./routes/" + name)); }
+        return 1;
+      }
+      export function fine() { return 2; }
+    `;
+    const original = Evaluator.prototype.evaluate;
+    const evaluate = vi
+      .spyOn(Evaluator.prototype, "evaluate")
+      .mockImplementation(function (this: Evaluator<object>, node, options) {
+        if (options?.given !== undefined) {
+          throw new RangeError("Maximum call stack size exceeded");
+        }
+        return original.call(this, node, options);
+      });
+
+    const { summaries, functionsUnread } = await extract(
+      projectWith({ "src/units.ts": units }),
+      [PACK],
+    ).finally(() => evaluate.mockRestore());
+
+    expect(
+      summaries.map((one) => [one.identity.name, one.transitions.length]),
+    ).toEqual([
+      ["broken", 1],
+      ["fine", 1],
+    ]);
+    expect(functionsUnread).toEqual([
+      {
+        file: "/src/units.ts",
+        line: 1,
+        name: "broken",
+        missing: "calls",
+        message: "Maximum call stack size exceeded",
+      },
     ]);
   });
 });

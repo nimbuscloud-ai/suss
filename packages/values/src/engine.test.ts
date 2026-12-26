@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { Evaluator } from "./engine.js";
 import { ABSENT_FIELD, readField, UNREAD_FIELD } from "./fieldReading.js";
 import { parameter, siteOfItsCalls } from "./language.js";
+import { onCall } from "./settledRows.js";
 import {
   array,
   assign,
@@ -2960,6 +2961,95 @@ describe("Evaluator", () => {
     it("keeps the site when the code around it has no statements", () => {
       const site = { root: name("root"), path: [name("load")] };
       expect(siteOfItsCalls(site, null)).toBe(site);
+    });
+
+    describe("and is asked about with given values", () => {
+      /** Needs its argument at once, as `require` does. */
+      const load = (path: TestNode): TestNode =>
+        call(null, "load", [path], {
+          origin: { module: "test", name: "load" },
+        });
+      const loading: Lowering<TestNode> = {
+        ...calledLater,
+        rows: [
+          ...(testLowering.rows ?? []),
+          onCall("test", "load", ([path]) => path ?? null),
+        ],
+      };
+      const file = name("file");
+      const last = expr(lit("last"));
+
+      const loadedFrom = (target: TestNode): string | null =>
+        literalOf(
+          new Evaluator(loading).evaluate(target, {
+            given: new Map([[file, text("a.js")]]),
+          }),
+        );
+
+      const pathIn = (folder: string): TestNode =>
+        fn(["one"], [ret(op("+", name(folder), name("one")))]);
+
+      it("ends when the code around it calls it", () => {
+        const pathOf = pathIn("folder");
+        const target = load(call(null, "pathOf", [file], { calls: pathOf }));
+        module([
+          declare({ folder: lit("routes/") }),
+          fn([], [pathOf, loop([expr(target)]), last]),
+          last,
+        ]);
+        expect(loadedFrom(target)).toBe("routes/a.js");
+      });
+
+      it("ends when it's called through another function", () => {
+        const pathOf = pathIn("folder");
+        const again = call(null, "pathOf", [name("two")], { calls: pathOf });
+        const through = fn(["two"], [ret(again)]);
+        const target = load(call(null, "through", [file], { calls: through }));
+        module([
+          declare({ folder: lit("routes/") }),
+          pathOf,
+          fn([], [through, loop([expr(target)]), last]),
+          last,
+        ]);
+        expect(loadedFrom(target)).toBe("routes/a.js");
+      });
+
+      it("reads a name as it is when the call is made", () => {
+        const pathOf = pathIn("folder");
+        const target = load(name("path"));
+        const body = [
+          declare({ folder: lit("routes/") }),
+          declare({ path: call(null, "pathOf", [file], { calls: pathOf }) }),
+          assign(name("folder"), lit("plugins/")),
+          expr(target),
+        ];
+        module([fn([], [pathOf, loop(body), last])]);
+        expect(loadedFrom(target)).toBe("routes/a.js");
+      });
+
+      it("reads a name that is set again after the loop", () => {
+        const pathOf = pathIn("folder");
+        const target = load(call(null, "pathOf", [file], { calls: pathOf }));
+        module([
+          declare({ folder: lit("routes/") }),
+          pathOf,
+          loop([expr(target)]),
+          assign(name("folder"), lit("plugins/")),
+        ]);
+        expect(loadedFrom(target)).toBe("routes/a.js");
+      });
+
+      it("reads the names of its own file when it's written in another one", () => {
+        const pathOf = pathIn("folder");
+        module([declare({ folder: lit("plugins/") }), pathOf, last]);
+        const target = load(call(null, "pathOf", [file], { calls: pathOf }));
+        module([
+          declare({ folder: lit("routes/") }),
+          loop([expr(target)]),
+          expr(lit("started")),
+        ]);
+        expect(loadedFrom(target)).toBe("plugins/a.js");
+      });
     });
   });
 

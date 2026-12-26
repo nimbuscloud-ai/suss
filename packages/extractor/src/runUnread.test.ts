@@ -9,6 +9,7 @@ import {
   NOTHING_UNREAD,
   runUnreadOf,
   skippedFile,
+  unreadFunction,
   withFoldersSkipped,
 } from "./runUnread.js";
 
@@ -73,6 +74,29 @@ describe("skippedFile", () => {
     );
 
     expect(cause).toBe("threw");
+  });
+});
+
+describe("unreadFunction", () => {
+  const at = {
+    file: "/shop/app.py",
+    line: 3,
+    name: "start",
+    missing: "calls",
+  } as const;
+
+  it("has the first line of the error", () => {
+    expect(unreadFunction(at, new RangeError("too deep\n at start"))).toEqual({
+      ...at,
+      message: "too deep",
+    });
+  });
+
+  it("throws an error about the machine again", () => {
+    const error = Object.assign(new Error("too many open files"), {
+      code: "EMFILE",
+    });
+    expect(() => unreadFunction(at, error)).toThrow(error);
   });
 });
 

@@ -363,6 +363,23 @@ A time is left out when one of its conditions is false. It stays when suss
 can't read the condition. A list suss can't read gives one time with an
 unread element.
 
+A run with `given` values remembers nothing, since its answers are for one
+time through the loop. That matters for a function the loop calls:
+
+```ts
+function pathOf(file) {
+  return path.join(routes, file);
+}
+for (const file of fs.readdirSync(routes)) app.use(require(pathOf(file)));
+app.listen(3000);
+```
+
+To say what `routes` is in `pathOf`, the engine would run the code around
+`pathOf`, and the loop there calls `pathOf` again. So a function that a
+run comes into through a call reads the names around it from the caller's
+state, where they are as the program has them at that moment. A function
+from another file has no such state, and the engine runs that file.
+
 A function may lead back to itself, by calling itself or through others:
 
 ```ts

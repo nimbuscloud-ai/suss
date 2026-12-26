@@ -4,7 +4,7 @@
  * it, so an empty summary isn't the only sign of the bug.
  */
 
-import { firstLineOfError, machineRanOut } from "@suss/extractor";
+import { unreadFunction } from "@suss/extractor";
 
 import { recordHookThrow } from "./depTracking.js";
 
@@ -29,13 +29,9 @@ export function noteFunctionUnread(
   at: Omit<UnreadFunction, "message">,
   error: unknown,
 ): void {
-  // The cache would keep serving this result long after the machine
-  // has room again.
-  if (machineRanOut(error)) {
-    throw error;
-  }
+  const one = unreadFunction(at, error);
   recordHookThrow();
-  unread.push({ ...at, message: firstLineOfError(error) });
+  unread.push(one);
 }
 
 /** Lists a unit whose body threw, and gives the gap its empty summary has. */
