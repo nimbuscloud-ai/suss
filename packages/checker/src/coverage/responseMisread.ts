@@ -13,10 +13,16 @@
  * responses.
  */
 
-import { fieldsWithDefault, neededKeys } from "@suss/behavioral-ir";
+import {
+  fieldsWithDefault,
+  isOptionalShape,
+  neededKeys,
+  shapeWhereSent,
+} from "@suss/behavioral-ir";
 
 import { coverageOnBranch } from "../body/bodyCompatibility.js";
 import { narrowShape } from "../body/narrowUnion.js";
+import { withoutVariants } from "../body/unionVariants.js";
 import { lowWhereKeysUnsettled } from "../body/unsettledKeys.js";
 import { markedLow } from "../confidence.js";
 import { unwrapBodyField } from "../contract/declaredContract.js";
@@ -78,6 +84,12 @@ type ReadRecord = Extract<TypeShape, { type: "record" }>;
 interface NeededRead {
   container: readonly string[];
   keys: readonly string[];
+  /**
+   * The object around them the branch does without, or null when it needs
+   * every one. `if (body.error) { show(body.error.message); }` needs the
+   * message of a response that has an error.
+   */
+  ifSent: readonly string[] | null;
 }
 
 /**
@@ -89,20 +101,22 @@ function readsNeeded(
   tested: ReadonlySet<string>,
   accessors: ReadonlySet<string>,
 ): NeededRead[] {
+  const isAccessor = (container: readonly string[], key: string): boolean =>
+    container.length === 0 && accessors.has(key);
   const skipped = (container: readonly string[], key: string): boolean =>
-    container.length === 0 && (accessors.has(key) || tested.has(key));
+    isAccessor(container, key) || (container.length === 0 && tested.has(key));
 
   const walk = (
     node: ReadRecord,
     container: readonly string[],
+    ifSent: readonly string[] | null,
   ): NeededRead[] =>
     neededKeys(node).flatMap((keys) => {
       const [key = ""] = keys;
       const child = keys.length === 1 ? node.properties[key] : undefined;
-      const isAccessor = container.length === 0 && accessors.has(key);
       const inside =
-        child?.type === "record" && !isAccessor
-          ? walk(child, [...container, key])
+        child?.type === "record" && !isAccessor(container, key)
+          ? walk(child, [...container, key], ifSent)
           : [];
       if (inside.length > 0) {
         return inside;
@@ -112,10 +126,39 @@ function readsNeeded(
       // still needs the error.
       return keys.some((one) => skipped(container, one))
         ? []
-        : [{ container, keys }];
+        : [{ container, keys, ifSent }];
     });
 
-  return walk(shape, []);
+  const insideOptional = (
+    node: ReadRecord,
+    container: readonly string[],
+  ): NeededRead[] =>
+    Object.entries(node.properties).flatMap(([key, field]) => {
+      const child = shapeWhereSent(field);
+      if (child.type !== "record" || isAccessor(container, key)) {
+        return [];
+      }
+
+      const path = [...container, key];
+      const own = isOptionalShape(field) ? walk(child, path, path) : [];
+      return [...own, ...insideOptional(child, path)];
+    });
+
+  return [...walk(shape, [], null), ...insideOptional(shape, [])];
+}
+
+/** The arrivals that have the object at `path`, each without the variants of its body that don't. */
+function arrivalsWith(
+  arrivals: readonly Arrival[],
+  path: readonly string[],
+): Arrival[] {
+  const lacksIt = (body: TypeShape): boolean => pathAbsent(body, path);
+  return arrivals
+    .filter(({ response }) => !lacksIt(response.body))
+    .map(({ response, narrowed }) => ({
+      response: { ...response, body: withoutVariants(response.body, lacksIt) },
+      narrowed: withoutVariants(narrowed, lacksIt),
+    }));
 }
 
 /** The path of each field a read needs one of, after each object on the way to them. */
@@ -281,8 +324,8 @@ export function checkResponseMisread(
             reads: shape,
             success,
             successes: onBranch.filter(isSuccess),
-            needed: reads.flatMap(({ container, keys }) =>
-              keys.map((key) => [...container, key]),
+            needed: reads.flatMap(({ container, keys, ifSent }) =>
+              ifSent === null ? keys.map((key) => [...container, key]) : [],
             ),
             notAFieldRead: (name) =>
               tested.has(name) || reading.bodyAccessors.has(name),
@@ -297,7 +340,7 @@ export function checkResponseMisread(
     for (const span of spans) {
       // The absence proof takes in every response the same status may
       // arrive with: a declared 404 and a declared 4XX alike.
-      const arrivals: Arrival[] = responses
+      const every: Arrival[] = responses
         .filter((r) => spansIntersect(r, span))
         .map((response) => ({
           response,
@@ -317,6 +360,14 @@ export function checkResponseMisread(
         : reads;
 
       for (const read of claims) {
+        const arrivals =
+          read.ifSent === null ? every : arrivalsWith(every, read.ifSent);
+        const [first] = arrivals;
+        if (first === undefined) {
+          continue;
+        }
+
+        const cited = read.ifSent === null ? span : first.response;
         const steps = stepsTo(read);
         for (const [at, paths] of steps.entries()) {
           const outcome = readOutcome(arrivals, paths, at === steps.length - 1);
@@ -332,7 +383,14 @@ export function checkResponseMisread(
 
           claimed.set(claim, [...already, span]);
           const carrier = carrierOf(responses, span, paths);
-          const misread = { ct, span, arrivals, paths, outcome, carrier };
+          const misread = {
+            ct,
+            span: cited,
+            arrivals,
+            paths,
+            outcome,
+            carrier,
+          };
           findings.push(
             inFront !== null &&
               outcome === "absent" &&

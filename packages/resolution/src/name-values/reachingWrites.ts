@@ -94,7 +94,7 @@ class Pass {
       ]);
       return state;
     }
-    if (line.kind === "mention") {
+    if (line.kind === "mention" || line.kind === "passed") {
       return state;
     }
     const next = copyOf(state);

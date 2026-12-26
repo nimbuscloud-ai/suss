@@ -2,14 +2,14 @@
 // with each value's place in the response asked of the resolution store.
 // The README beside this file says which reads count.
 
-import { type CallExpression, Node } from "ts-morph";
+import { type CallExpression, Node, SyntaxKind } from "ts-morph";
 
 import {
   decidesResponse,
   everyPlaceInResponse,
   placesInResponse,
   readShapeOf,
-  readsAtPlaces,
+  readsAfterTests,
   readsOn,
 } from "@suss/extractor";
 
@@ -19,13 +19,14 @@ import {
   thenLikeCall,
   thenParameterLink,
 } from "../promiseThen.js";
+import { symbolBehind } from "../resolve/functionBehind.js";
 import { siteOf } from "../resolve/invocationEffects.js";
 import { propertyTakenBy } from "../walk/bindingPattern.js";
 import { isDescentStop } from "../walk/descent.js";
 import { bodyRunBefore } from "../walk/loopBody.js";
-import { isInTest } from "../walk/testsAround.js";
-import { peelValue } from "../walk/unwrap.js";
-import { withoutValue } from "./missingFields.js";
+import { membersOff } from "../walk/presence.js";
+import { climbSyntax, peelValue } from "../walk/unwrap.js";
+import { PRESENCE, withoutValue } from "./missingFields.js";
 
 import type { StatusMembers, TypeShape } from "@suss/behavioral-ir";
 import type {
@@ -38,9 +39,11 @@ import type {
   ResponseRead,
   ResponseReading,
   WhenMissing,
+  WrittenRead,
+  WrittenReads,
 } from "@suss/extractor";
 import type { SourceQuestion } from "@suss/resolution";
-import type { ParameterDeclaration } from "ts-morph";
+import type { BinaryExpression, ParameterDeclaration } from "ts-morph";
 import type { ResolutionStore } from "../facts/store.js";
 
 // ---------------------------------------------------------------------------
@@ -237,6 +240,8 @@ function parameterDeclarationOf(node: Node): ParameterDeclaration | null {
 /** A value read in the body, and the properties read off it, outermost first. */
 interface ValueRead {
   root: Node;
+  /** The whole read, `data.page.next`. */
+  top: Node;
   segments: string[];
   /** Which of `segments` are read with `?.`, by index. */
   nullSafe: number[];
@@ -244,12 +249,6 @@ interface ValueRead {
   called: boolean;
   /** What the code does without the value, or null when it needs it. */
   whenMissing: WhenMissing | null;
-}
-
-/** A read, and where in the response the value it starts from is. */
-interface PlacedRead {
-  readonly place: PlaceInResponse;
-  readonly read: ValueRead;
 }
 
 /**
@@ -284,10 +283,14 @@ function isReadRoot(node: Node, declared: ReadonlySet<string>): boolean {
   );
 }
 
-/** Whether a name is read here, rather than declared or used as a property name. */
+/** Whether a name is read here, rather than declared, written or used as a property name. */
 function isNameRead(node: Node): boolean {
   const parent = node.getParent();
-  if (parent === undefined || isBindingDeclarationSite(node)) {
+  if (
+    parent === undefined ||
+    isBindingDeclarationSite(node) ||
+    (isAssignment(parent) && parent.getLeft() === node)
+  ) {
     return false;
   }
   if (
@@ -323,7 +326,7 @@ function readOff(root: Node): ValueRead {
     Node.isCallExpression(parent) &&
     parent.getExpression() === top;
   const whenMissing = called ? null : withoutValue(top);
-  return { root, segments, nullSafe, called, whenMissing };
+  return { root, top, segments, nullSafe, called, whenMissing };
 }
 
 /**
@@ -332,8 +335,9 @@ function readOff(root: Node): ValueRead {
  * on anything inside it, such as `items.map(...)`, is not a field.
  */
 function fieldsOfRead(
-  { place, read }: PlacedRead,
-  failsWithoutRoot: boolean,
+  read: ValueRead,
+  place: readonly string[],
+  throwsWithoutRoot: boolean,
 ): ResponseRead {
   const onResponse = place.length === 0 && read.segments.length === 1;
   const segments =
@@ -346,7 +350,7 @@ function fieldsOfRead(
         .map((step) => place.length + step),
     ),
     readElsewhere:
-      failsWithoutRoot || isBoundByPattern(read.root) ? 0 : place.length,
+      throwsWithoutRoot || isBoundByPattern(read.root) ? 0 : place.length,
     whenMissing: read.whenMissing,
   };
 }
@@ -354,28 +358,6 @@ function fieldsOfRead(
 /** Whether a read goes on when its name has no value: `page` and `page?.id` do, and `page.id` throws. */
 function copesWithoutRoot({ segments, nullSafe }: ValueRead): boolean {
   return segments.length === 0 || nullSafe.includes(0);
-}
-
-const placeKey = (path: readonly string[]): string => path.join("\0");
-
-/**
- * The places in the response whose value the function tests somewhere. A
- * test on `page?.id` is one on `page` as well, and on what `page` was read
- * off. A test on `page.id` throws without a page, so it's only one on the id.
- */
-function placesTested(placed: readonly PlacedRead[]): ReadonlySet<string> {
-  return new Set(
-    placed
-      .filter(({ read }) => isInTest(read.root))
-      .flatMap(({ place, read }) => {
-        const path = [...place, ...read.segments];
-        const known = copesWithoutRoot(read) ? 0 : place.length;
-        return path
-          .map((_, at) => at + 1)
-          .filter((length) => length > known)
-          .map((length) => placeKey(path.slice(0, length)));
-      }),
-  );
 }
 
 /** Whether a name comes out of `const { page: { next } } = body`, which reads the properties without an expression for each. */
@@ -409,8 +391,7 @@ function declaredNamesIn(func: Node): Set<string> {
 }
 
 /** A response field `func` reads, as the members read off the response, and where the read is written. */
-interface FieldRead {
-  read: ResponseRead;
+interface FieldRead extends WrittenRead<Node> {
   site: EffectSite;
 }
 
@@ -419,6 +400,7 @@ function storeReads(
   isResponse: (node: Node) => boolean,
   bodyMethods: ReadonlySet<string>,
   resolution: ResolutionStore,
+  bodyDepth: number,
 ): FieldRead[] {
   const reads = valueReadsIn(func, declaredNamesIn(func));
   const reading = responseReading(isResponse, bodyMethods, resolution);
@@ -439,28 +421,122 @@ function storeReads(
       },
     },
   );
-  const placed = reads.map((read) => ({ read, places: placesOf(read.root) }));
-  const tested = placesTested(
-    placed.flatMap(({ read, places }) =>
-      places.map((place) => ({ place, read })),
-    ),
+  const placesOfRoot = new Map(
+    reads.map(({ root }) => [root, placesOf(root)] as const),
   );
-  return placed.flatMap(({ read, places }) => {
+  const onlyPlaceOf = (root: Node): PlaceInResponse | null => {
+    const [place, another] = placesOfRoot.get(root) ?? [];
+    return another !== undefined || orWritten.has(reading.idOf(root))
+      ? null
+      : (place ?? null);
+  };
+  const written = reads.map((one): WrittenReads<Node> => {
+    const read = isLeftToName(one, reads, onlyPlaceOf)
+      ? { ...one, whenMissing: { is: "named" } as const }
+      : one;
     const id = reading.idOf(read.root);
     const readsAt = (place: PlaceInResponse): ResponseRead[] => {
-      const mayBeMissing = !orWritten.has(id) && !tested.has(placeKey(place));
-      const fields = fieldsOfRead(
-        { place, read },
-        mayBeMissing && !copesWithoutRoot(read),
-      );
-      return orWritten.has(id) ? readsWithDefault(fields, place, id) : [fields];
+      const throwsWithoutRoot = !orWritten.has(id) && !copesWithoutRoot(read);
+      const fields = fieldsOfRead(read, place, throwsWithoutRoot);
+      return orWritten.has(id)
+        ? readsWithDefault(fields, place, id)
+        : [whereSet(fields, { place, bodyDepth, name: read.root })];
     };
-    const site = siteOf(read.root, func);
-    return readsAtPlaces(places.map(readsAt), id).map((one) => ({
-      read: one,
-      site,
-    }));
+    const places = placesOfRoot.get(read.root) ?? [];
+    return { node: read.top, of: id, atEach: places.map(readsAt) };
   });
+  return readsAfterTests(written, PRESENCE, {
+    placesOf: (expression) => {
+      const { root, read } = membersOff(expression);
+      const places = placesOfRoot.get(root) ?? [];
+      return places.map((place) => [...place, ...read]);
+    },
+    bodyDepth,
+  }).map((one) => ({ ...one, site: siteOf(one.node, func) }));
+}
+
+/**
+ * Whether the reads of a name say what happens without this value, as
+ * the test does in `user = body.user; if (user) { ... }`. They can't when
+ * one of them may have another value, because the test may be of that one.
+ * `whereSet` covers a name that may have none, declared as `let user;`.
+ */
+function isLeftToName(
+  read: ValueRead,
+  reads: readonly ValueRead[],
+  onlyPlaceOf: (root: Node) => PlaceInResponse | null,
+): boolean {
+  const name = assignedTo(read);
+  const from = name === null ? null : onlyPlaceOf(read.root);
+  if (name === null || from === null || isDeclaredWithoutValue(name)) {
+    return false;
+  }
+  const given = [...from, ...read.segments].join(".");
+  const uses = reads
+    .filter(({ root }) => root.getText() === name.getText())
+    .map(({ root }) => onlyPlaceOf(root)?.join(".") ?? null);
+  return !uses.includes(null) && uses.includes(given);
+}
+
+/** The name that `user = body.user;` gives a read to. */
+function assignedTo({ top, called }: ValueRead): Node | null {
+  const written = climbSyntax(top).getParent();
+  return !called &&
+    isAssignment(written) &&
+    Node.isExpressionStatement(written.getParent()) &&
+    Node.isIdentifier(written.getLeft())
+    ? written.getLeft()
+    : null;
+}
+
+function isAssignment(node: Node | undefined): node is BinaryExpression {
+  return (
+    Node.isBinaryExpression(node) &&
+    node.getOperatorToken().getKind() === SyntaxKind.EqualsToken
+  );
+}
+
+/**
+ * A read through a name declared without a value, as in
+ *
+ *   let message;
+ *   if (body.error) { message = body.error; }
+ *   show(message);
+ *
+ * The read that set the name says whether the code needs the field, and
+ * the name is `undefined` where that read didn't run. A read off it with
+ * no `?.` throws there, so that one still needs the field.
+ */
+function whereSet(
+  read: ResponseRead,
+  {
+    place,
+    bodyDepth,
+    name,
+  }: { place: readonly string[]; bodyDepth: number; name: Node },
+): ResponseRead {
+  const whole = read.path.length === place.length;
+  const copes = whole || read.nullSafeAt?.has(place.length) === true;
+  if (place.length <= bodyDepth || !copes || !isDeclaredWithoutValue(name)) {
+    return read;
+  }
+  return {
+    ...read,
+    shownAt: new Set([...place.keys()].filter((step) => step >= bodyDepth)),
+    whenMissing: whole ? { is: "tested" } : (read.whenMissing ?? null),
+  };
+}
+
+/** Whether a name is declared as `let x;`, and not by a loop that gives it a value. */
+function isDeclaredWithoutValue(name: Node): boolean {
+  const declaration = Node.isIdentifier(name)
+    ? symbolBehind(name)?.getValueDeclaration()
+    : undefined;
+  return (
+    Node.isVariableDeclaration(declaration) &&
+    declaration.getInitializer() === undefined &&
+    declaration.getVariableStatement() !== undefined
+  );
 }
 
 /**
@@ -595,8 +671,14 @@ export function collectClientFieldAccesses(
     (node) => node === callExpr,
     bodyMethodsOf(members.responseSemantics),
     resolution,
+    membersToBody(members),
   );
   return readsPerBranch(reads, [], branches, members);
+}
+
+/** How many members lead to the body: none when the call resolves to the body itself. */
+function membersToBody({ body }: ResponseMembers): number {
+  return body?.size === 0 ? 0 : 1;
 }
 
 /**
@@ -625,7 +707,13 @@ export function collectParameterFieldAccesses(
     prefix.length === 0
       ? bodyMethodsOf(members.responseSemantics)
       : new Set<string>();
-  const reads = storeReads(func, handed, bodyMethods, resolution);
+  const reads = storeReads(
+    func,
+    handed,
+    bodyMethods,
+    resolution,
+    prefix.length === 0 ? membersToBody(members) : 0,
+  );
   return readsPerBranch(reads, prefix, branches, members);
 }
 
@@ -663,13 +751,22 @@ function readsPerBranch(
         .map(({ read }) => ({
           ...read,
           path: [...start, ...read.path],
-          nullSafeAt: new Set(
-            [...(read.nullSafeAt ?? [])].map((step) => start.length + step),
-          ),
+          nullSafeAt: stepsPast(start.length, read.nullSafeAt),
+          shownAt: stepsPast(start.length, read.shownAt),
+          thrownWithoutAt: stepsPast(start.length, read.thrownWithoutAt),
           readElsewhere: start.length + (read.readElsewhere ?? 0),
         })),
+      branch,
     ),
   );
+}
+
+/** A read's steps, once `members` are in front of its path. */
+function stepsPast(
+  members: number,
+  steps: ReadonlySet<number> | undefined,
+): ReadonlySet<number> {
+  return new Set([...(steps ?? [])].map((step) => members + step));
 }
 
 /** What a response is assumed to say about itself when its pack doesn't tell. */

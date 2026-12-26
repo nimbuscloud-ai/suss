@@ -1116,6 +1116,18 @@ it is hidden.
   a scope, and code after it can call a function made in it. Such a
   function exists from where it is written.
 
+A reader that needs the expressions themselves asks `TestedValues` for
+one read of a name, and no fact is stated. It also says which tests came
+out one way after each value was written:
+
+```python
+message = data.get("error")
+if not message:
+    message = data.get("message")
+show(message)   # data.get("error"), where `not message` was false,
+                # or data.get("message")
+```
+
 Two methods check the walk. `reachingWrites.ts` works out the same
 answer with sets of writes, which costs too much to run on a project,
 and the tests compare the two on random programs. Python and Ruby are

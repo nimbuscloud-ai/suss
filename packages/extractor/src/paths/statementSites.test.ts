@@ -92,6 +92,20 @@ describe("statementSites", () => {
     ]);
   });
 
+  it("puts the predicate a caller has for a guard on it, and none where the caller has none", () => {
+    const predicate = {
+      type: "opaque",
+      sourceText: "a",
+      reason: "complexExpression",
+    } as const;
+    const guardRead = (read: typeof predicate | null) =>
+      sites.plainSiteOf(node(1, 5, first), () => read).preconditions?.[0]
+        ?.structured;
+
+    expect(guardRead(predicate)).toEqual(predicate);
+    expect(guardRead(null)).toBeNull();
+  });
+
   it("asks about a call through the innermost node around it that the lowering reads", () => {
     // `log() if a`: the lowering reads the call as the arm's statement,
     // and never takes the statement around it.

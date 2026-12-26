@@ -133,6 +133,11 @@ export {
   type WrittenPoint,
   type WrittenPoints,
 } from "./name-values/stated.js";
+export {
+  type TestedValueAt,
+  TestedValues,
+  type TestedWith,
+} from "./name-values/testedValues.js";
 export { declarationKeysOf } from "./nameDeclaration.js";
 export {
   type ChainReads,

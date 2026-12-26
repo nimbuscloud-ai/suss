@@ -452,7 +452,7 @@ export function soleValueOf(name: RbNode): RbNode | null {
 }
 
 /** Whether code can reach `read` without running `statement`: a branch, a block or a rescue around one and not the other. */
-function maySkip(statement: RbNode, read: RbNode): boolean {
+export function maySkip(statement: RbNode, read: RbNode): boolean {
   let node = statement;
   let parent = node.parent;
   while (parent !== null && !contains(parent, read)) {

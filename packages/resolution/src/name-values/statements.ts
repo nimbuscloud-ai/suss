@@ -9,11 +9,19 @@
  */
 
 /** One thing a statement does to a name, in the order it happens. */
-export type Line = NameLine | FunctionLine | MentionLine;
+export type Line = NameLine | PassedLine | FunctionLine | MentionLine;
 
 /** A read of a name, or a write to one. */
 export interface NameLine {
   readonly kind: "read" | "write";
+  readonly key: string;
+  readonly name: string;
+}
+
+/** A test that read a name came out one way, on every path that gets here. */
+export interface PassedLine {
+  readonly kind: "passed";
+  /** The test together with how it came out. */
   readonly key: string;
   readonly name: string;
 }

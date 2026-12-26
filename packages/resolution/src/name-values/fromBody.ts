@@ -65,6 +65,15 @@ export interface AskedNames {
    * this, a read before every write has nothing.
    */
   keyOfNoValue?(variable: Variable): string;
+  /**
+   * For a caller that wants to know which tests a value has passed: the
+   * one name whose values it asks about, and the key of a test that came
+   * out this way.
+   */
+  readonly tests?: {
+    readonly passedBy: string;
+    keyOf(test: Test, isTrue: boolean): string;
+  };
 }
 
 /** What only a language knows about its own library. */
@@ -439,10 +448,15 @@ class BodyStatements implements Visitor {
       // What a parameter starts with is its default too, so that write is none of its own.
       const outer = this.leftOut;
       this.leftOut = test.kind === "isLeftOut" ? test.of : outer;
-      const then = [...this.valuesSeenBy(test, true), ...this.nested(steps)];
+      const then = [
+        ...this.valuesSeenBy(test, true),
+        ...this.passing(test, true),
+        ...this.nested(steps),
+      ];
       this.leftOut = outer;
       this.either(then, [
         ...this.valuesSeenBy(test, false),
+        ...this.passing(test, false),
         ...this.nested(otherwise),
       ]);
     },
@@ -557,15 +571,13 @@ class BodyStatements implements Visitor {
             this.sometimes(() => this.add(this.nested([take])));
           }
         }
-        this.test(test);
-        this.sometimes(() => {
+        this.whenItIs(true, test, () => {
           this.add(this.nested(takes));
           if (guard === null) {
             this.into.push(goTo(index));
             return;
           }
-          this.test(guard);
-          this.sometimes(() => this.into.push(goTo(index)));
+          this.whenItIs(true, guard, () => this.into.push(goTo(index)));
         });
       }
     });
@@ -602,11 +614,15 @@ class BodyStatements implements Visitor {
     const { rounds } = this.inside;
     rounds.push(startsNew);
     const check = this.apart(() => {
+      const end = (): void => {
+        this.into.push(this.leaves(done));
+      };
       if (test !== null) {
-        this.test(test);
+        this.whenItIs(false, test, end);
+        return;
       }
-      if (test !== null || over !== null) {
-        this.sometimes(() => this.into.push(this.leaves(done)));
+      if (over !== null) {
+        this.sometimes(end);
       }
     });
     const round = [...this.nested(steps), ...this.nested(next)];
@@ -731,18 +747,31 @@ class BodyStatements implements Visitor {
 
   test(test: Test): void {
     if (test.kind === "every" || test.kind === "some") {
-      this.untilOneDecides(test.tests);
+      this.untilOneDecides(test.tests, test.kind === "every");
       return;
     }
     visitTest(test, this);
   }
 
   /** `a && b` and `a || b` run each part only when the ones before it left the result open. */
-  private untilOneDecides([first, ...others]: readonly Test[]): void {
+  private untilOneDecides(
+    [first, ...others]: readonly Test[],
+    goesOnWhen: boolean,
+  ): void {
     if (first !== undefined) {
-      this.test(first);
-      this.sometimes(() => this.untilOneDecides(others));
+      this.whenItIs(goesOnWhen, first, () =>
+        this.untilOneDecides(others, goesOnWhen),
+      );
     }
+  }
+
+  /** Runs a test, and then the work when it came out this way. */
+  private whenItIs(isTrue: boolean, test: Test, work: () => void): void {
+    this.test(test);
+    this.either(
+      [...this.passing(test, isTrue), ...this.apart(work)],
+      this.passing(test, !isTrue),
+    );
   }
 
   fragment(): void {
@@ -786,6 +815,16 @@ class BodyStatements implements Visitor {
         }
       }
     });
+  }
+
+  /** What a value of the name asked about has passed once this test comes out this way, whatever the test reads. */
+  private passing(test: Test, isTrue: boolean): Statement[] {
+    const { tests } = this.asked;
+    if (tests === undefined) {
+      return [];
+    }
+    const key = tests.keyOf(test, isTrue);
+    return [lineOf({ kind: "passed", key, name: tests.passedBy })];
   }
 
   private either(left: Statement[], right: Statement[]): void {

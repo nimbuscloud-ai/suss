@@ -1,8 +1,8 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
-import { type NamePoints, pointsOf } from "./points.js";
-import { programs, shown, writesSeen } from "./randomPrograms.js";
+import { type NamePoints, pointsOf, writesWithTests } from "./points.js";
+import { programs, type Seen, shown, writesSeen } from "./randomPrograms.js";
 import { reachingWrites } from "./reachingWrites.js";
 
 import type { Statement } from "./statements.js";
@@ -10,10 +10,16 @@ import type { Statement } from "./statements.js";
 // A fixed seed makes a failure repeat. The nightly fuzz job sets its own.
 const PROPERTY_SEED = Number(process.env.SUSS_FUZZ_SEED) || 20261224;
 
-const line = (kind: "read" | "write", key: string, name = "x"): Statement => ({
+const line = (
+  kind: "read" | "write" | "passed",
+  key: string,
+  name = "x",
+): Statement => ({
   kind: "line",
   line: { kind, key, name },
 });
+const passed = (key: string, name?: string): Statement =>
+  line("passed", key, name);
 const read = (key: string, name?: string): Statement => line("read", key, name);
 const write = (key: string, name?: string): Statement =>
   line("write", key, name);
@@ -215,14 +221,92 @@ describe("pointsOf", () => {
   });
 });
 
+describe("writesWithTests", () => {
+  /** What each write behind the read `r` has passed. */
+  const testsAt = (...statements: Statement[]): Record<string, string[]> =>
+    Object.fromEntries(
+      [...(writesWithTests(statements).get("r") ?? [])].map(([key, tests]) => [
+        key,
+        [...tests].sort(),
+      ]),
+    );
+
+  it("gives a value the tests between its write and the read", () => {
+    expect(
+      testsAt(passed("before"), write("a"), passed("t"), read("r")),
+    ).toEqual({ a: ["t"] });
+    expect(testsAt(write("a"), read("r"), passed("later"))).toEqual({ a: [] });
+    expect(testsAt(write("a"), passed("t", "y"), read("r"))).toEqual({ a: [] });
+  });
+
+  it("starts again for a value that's written after the test", () => {
+    expect(
+      testsAt(
+        write("a"),
+        either([passed("empty"), write("b")], [passed("there")]),
+        read("r"),
+      ),
+    ).toEqual({ a: ["there"], b: [] });
+  });
+
+  it("keeps the tests that every way to the read has", () => {
+    expect(
+      testsAt(
+        write("a"),
+        passed("both"),
+        either([passed("left")], [passed("right")]),
+        read("r"),
+      ),
+    ).toEqual({ a: ["both"] });
+    expect(
+      testsAt(
+        write("a"),
+        either([passed("empty"), { kind: "return" }], [passed("there")]),
+        read("r"),
+      ),
+    ).toEqual({ a: ["there"] });
+  });
+
+  it("goes through a loop, whose first round has passed nothing yet", () => {
+    const around = (...body: Statement[]): Statement[] => [
+      write("a"),
+      block("L", loop([], ...body)),
+      read("r"),
+    ];
+    expect(
+      testsAt(
+        ...around(
+          either([passed("over"), leave("L")], [passed("goes on")]),
+          either([write("b")]),
+        ),
+      ),
+    ).toEqual({ a: ["over"], b: ["over"] });
+    expect(
+      testsAt(...around(either([leave("L")]), passed("t"), write("b"))),
+    ).toEqual({ a: [], b: [] });
+  });
+
+  it("counts a function's test only for its own names, since other code can write the rest at any time", () => {
+    expect(testsAt(write("a"), functionOf([], passed("t"), read("r")))).toEqual(
+      { a: [] },
+    );
+    expect(
+      testsAt(write("a"), functionOf([], write("b")), passed("t"), read("r")),
+    ).toEqual({ a: ["t"], b: [] });
+    expect(
+      testsAt(functionOf(["x"], write("a"), passed("t"), read("r"))),
+    ).toEqual({ a: ["t"] });
+  });
+});
+
 /** Whether every write a run showed is among the ones an answer has. */
 function missed(
-  ran: ReadonlyMap<string, ReadonlySet<string>>,
+  ran: Seen,
   said: (key: string) => Iterable<string> | null | undefined,
 ): string[] {
   return [...ran].flatMap(([key, writes]) => {
     const known = new Set(said(key) ?? []);
-    return [...writes]
+    return [...writes.keys()]
       .filter((one) => !known.has(one))
       .map((one) => `${key} got ${one}`);
   });
@@ -249,6 +333,24 @@ describe("random programs", () => {
         ).toEqual([]);
       }),
       { numRuns: 400, seed: PROPERTY_SEED },
+    );
+  });
+
+  it("says that a value passed a test only when it did in every run", () => {
+    fc.assert(
+      fc.property(programs(EVERYTHING), (statements) => {
+        const said = writesWithTests(statements);
+        const wrong = [...writesSeen(statements, RUNS)].flatMap(
+          ([read, writes]) =>
+            [...writes].flatMap(([write, tests]) =>
+              [...(said.get(read)?.get(write) ?? ["the write"])]
+                .filter((one) => !tests.has(one))
+                .map((one) => `${read} got ${write} without ${one}`),
+            ),
+        );
+        expect(wrong, shown(statements)).toEqual([]);
+      }),
+      { numRuns: 600, seed: PROPERTY_SEED },
     );
   });
 

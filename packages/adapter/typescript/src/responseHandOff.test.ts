@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { optionalShape } from "@suss/behavioral-ir";
 import { httpRequests, requestRecognizersOf, spelled } from "@suss/recognize";
 import { createTestProject } from "@suss/test-project";
 
@@ -347,7 +348,10 @@ describe("a client caller that hands its response to a helper", () => {
       properties: {
         json: {
           type: "record",
-          properties: { error: { type: "unknown" }, data: { type: "unknown" } },
+          properties: {
+            error: optionalShape({ type: "unknown" }),
+            data: { type: "unknown" },
+          },
         },
       },
     });

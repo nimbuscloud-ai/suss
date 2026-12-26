@@ -1,7 +1,22 @@
 import { describe, expect, it } from "vitest";
 
-import { NOT_COUNTED } from "../body/body.js";
-import { type Contents, MadeBody } from "../body/madeBody.js";
+import {
+  type BodyParts,
+  bodyIn,
+  call,
+  functionIn,
+  giveBack,
+  isTrue,
+  keys,
+  loop,
+  place,
+  read,
+  run,
+  sometimes,
+  step,
+  text,
+  write,
+} from "./__fixtures__/handMadeBody.js";
 import {
   type AskedNames,
   type KnownCalls,
@@ -9,144 +24,8 @@ import {
 } from "./fromBody.js";
 import { pointsOf } from "./points.js";
 
-import type {
-  Block,
-  Call,
-  Expression,
-  FunctionValue,
-  Step,
-  Test,
-  Variable,
-} from "../body/body.js";
-
-/** The keys of the reads and writes in a test, by the offset each one gets. */
-const keys: string[] = [];
-
-const place = (key = "") => {
-  const start = keys.push(key) - 1;
-  return { number: NOT_COUNTED, start, end: start };
-};
-
-const step = () => ({ ...place(), isWritten: true });
-
-const read = (
-  variable: Variable,
-  key = "r",
-): Expression & { kind: "read" } => ({
-  kind: "read",
-  ...place(key),
-  variable,
-});
-
-const text = (value: string): Expression => ({
-  kind: "literal",
-  ...place(),
-  is: "text",
-  text: value,
-});
-
-const write = (
-  variable: Variable,
-  key: string,
-  value: Expression = text(key),
-): Step => ({
-  kind: "write",
-  ...step(),
-  to: read(variable, key),
-  value,
-  changesValue: false,
-});
-
-const run = (value: Expression): Step => ({ kind: "run", ...step(), value });
-
-const isTrue = (of: Expression = text("c")): Test => ({
-  kind: "isTrue",
-  ...place(),
-  of,
-});
-
-const sometimes = (...steps: Step[]): Step => ({
-  kind: "if",
-  ...step(),
-  test: isTrue(),
-  steps,
-  otherwise: [],
-});
-
-const loop = (...steps: Step[]): Step => ({
-  kind: "loop",
-  ...step(),
-  over: null,
-  test: isTrue(),
-  testsLast: false,
-  steps,
-  next: [],
-});
-
-const call = (callee: Expression, ...values: Expression[]): Call => ({
-  kind: "call",
-  ...place(),
-  callee,
-  args: values.map((value) => ({
-    kind: "position",
-    ...place(),
-    name: null,
-    value,
-  })),
-  constructs: false,
-  runs: "now",
-  writtenAs: "call",
-});
-
-type Options = Partial<
-  Pick<MadeBody, "kind" | "starts" | "isAsync"> &
-    Pick<Contents, "parameters"> & {
-      reads: Variable[];
-      writes: Variable[];
-    }
->;
-
-function bodyIn(
-  around: MadeBody | string,
-  options: Options,
-  steps: (body: MadeBody) => Step[],
-): MadeBody {
-  return new MadeBody({
-    kind: options.kind ?? "function",
-    startsAt: 0,
-    around,
-    takesListApart: false,
-    starts: options.starts ?? "atTheCall",
-    isAsync: options.isAsync ?? false,
-    contents: (body) => ({
-      receiver: null,
-      parameters: options.parameters ?? [],
-      returnType: null,
-      steps: steps(body),
-    }),
-  });
-}
-
-const functionIn = (
-  around: MadeBody,
-  options: Options,
-  steps: (body: MadeBody) => Step[],
-): FunctionValue => ({
-  kind: "function",
-  ...place(),
-  body: bodyIn(around, options, steps),
-  runsOn: "call",
-  reads: options.reads ?? [],
-  writes: options.writes ?? [],
-});
-
-const giveBack = (from: MadeBody): Step => ({
-  kind: "return",
-  ...step(),
-  values: [text("done")],
-  results: [],
-  from,
-});
+import type { Block, Expression, Step, Test, Variable } from "../body/body.js";
+import type { Contents, MadeBody } from "../body/madeBody.js";
 
 /** The writes to `x` behind the read with the key `r`, in the order of their keys. */
 function writesAt(
@@ -731,7 +610,7 @@ describe("a function in a body", () => {
 
   it("runs where it's written when it's called there", () => {
     const steps =
-      (options: Options) =>
+      (options: BodyParts) =>
       (x: Variable, body: MadeBody): Step[] => [
         write(x, "a"),
         run(

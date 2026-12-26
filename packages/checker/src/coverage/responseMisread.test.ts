@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { withWrapperMetadata, wrapperIndex } from "@suss/behavioral-ir";
+import {
+  optionalShape,
+  withWrapperMetadata,
+  wrapperIndex,
+} from "@suss/behavioral-ir";
 
 import {
   bodyFieldTruthy,
@@ -901,6 +905,63 @@ describe("a read the consumer has something to use in place of", () => {
       checkResponseMisread(p, plain).map((f) => f.provider.transitionId),
     ).toEqual(["t-401", "t-404"]);
     expect(checkResponseMisread(p, nullSafe)).toEqual([]);
+  });
+
+  describe("fields of an object it tests first", () => {
+    // `if (body.problem) { show(body.problem.title); }`
+    const tested = failureReading(
+      record({
+        problem: optionalShape({
+          ...record({ title: unknown }),
+          nullSafe: true,
+        } as TypeShape),
+      }),
+    );
+    const sending = (...bodies: TypeShape[]) =>
+      provider(
+        "api",
+        bodies.map((body, at) =>
+          transition(`t-${400 + at}`, { output: response(400 + at, body) }),
+        ),
+      );
+    const withCode = record({ problem: record({ code: text }) });
+    const withTitle = record({ problem: record({ title: text }) });
+
+    it("needs them of a response that has the object, and of no other", () => {
+      expect(
+        checkResponseMisread(sending(record({ message: text })), tested),
+      ).toEqual([]);
+      expect(checkResponseMisread(sending(withTitle), tested)).toEqual([]);
+
+      const findings = checkResponseMisread(
+        sending(record({ message: text }), withCode),
+        tested,
+      );
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.provider.transitionId).toBe("t-401");
+      expect(findings[0]?.confidence?.level ?? "high").toBe("high");
+      expect(findings[0]?.description).toContain('reads "problem.title"');
+      expect(findings[0]?.description).toContain("the 401 body");
+    });
+
+    it("looks at the variants of a body that have the object, and at no others", () => {
+      const either = (...variants: TypeShape[]) =>
+        sending({ type: "union", variants });
+
+      expect(
+        checkResponseMisread(
+          either(record({ message: text }), withTitle),
+          tested,
+        ),
+      ).toEqual([]);
+      const [finding, ...others] = checkResponseMisread(
+        either(record({ message: text }), withCode),
+        tested,
+      );
+      expect(others).toEqual([]);
+      expect(finding?.confidence?.level ?? "high").toBe("high");
+      expect(finding?.description).toContain('reads "problem.title"');
+    });
   });
 });
 
