@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { optionalShape } from "@suss/behavioral-ir";
 
-import { readsAtPlaces } from "./readsAtPlaces.js";
+import { areInBody, readsAtPlaces } from "./readsAtPlaces.js";
 import { readShapeOf } from "./responseReads.js";
 
 import type { TypeShape } from "@suss/behavioral-ir";
@@ -24,6 +24,28 @@ const readsOff = (
     places.map((place) => [{ path: [...place, ...segments], ...more }]),
     "shown",
   );
+
+describe("areInBody", () => {
+  it.each<[string, string[][], boolean]>([
+    ["a field of the body", [["json", "data"]], true],
+    [
+      "one of two fields",
+      [
+        ["json", "a"],
+        ["body", "b"],
+      ],
+      true,
+    ],
+    ["a field or the status", [["json", "data"], ["status"]], false],
+    ["the whole body", [["json"]], false],
+    ["not in the response", [], false],
+  ])(
+    "tells whether a value that is %s is always a field",
+    (_what, places, is) => {
+      expect(areInBody(places, ["json", "body"])).toBe(is);
+    },
+  );
+});
 
 describe("readsAtPlaces", () => {
   it("leaves the reads of a value with one place as they are", () => {

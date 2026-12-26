@@ -4,6 +4,7 @@ import {
   evalPredicate,
   fieldsWithDefault,
   neededKeys,
+  optionalShape,
   replacePredicateRefs,
 } from "@suss/behavioral-ir";
 import { assessConfidence, raiseLeaves } from "@suss/extractor";
@@ -21,7 +22,7 @@ import { parsePython } from "./parser.js";
 import { factsForFile } from "./project.js";
 import { bindModule } from "./scope.js";
 
-import type { ValueRef } from "@suss/behavioral-ir";
+import type { TypeShape, ValueRef } from "@suss/behavioral-ir";
 import type {
   ClientResponse,
   RawBranch,
@@ -501,16 +502,26 @@ describe("a function that calls a request function", () => {
     ]);
   });
 
-  it.each([
+  const unknown: TypeShape = { type: "unknown" };
+  const record = (
+    properties: Record<string, TypeShape>,
+    more: { nullSafe?: true } = {},
+  ): TypeShape => ({ type: "record", properties, ...more });
+
+  it.each<[string, string[], Record<string, TypeShape>]>([
     [
       "what its variable is at that line",
       ['kind = body["kind"]', 'body = body["data"]'],
-      '{"kind":{"type":"unknown"},"data":{"type":"record","properties":{"items":{"type":"unknown"}}}}',
+      { kind: unknown, data: record({ items: unknown }) },
     ],
     [
-      "nothing certain when an `if` may have unwrapped the body",
+      "both of its values when an `if` may have unwrapped the body",
       ['kind = body["kind"]', "if is_wrapped:", '    body = body["data"]'],
-      '{"kind":{"type":"unknown"}}',
+      {
+        kind: unknown,
+        data: record({ items: optionalShape(unknown) }, { nullSafe: true }),
+        items: optionalShape(unknown),
+      },
     ],
   ])("reads a body field off %s", async (_title, lines, properties) => {
     const [unit] = await unitsIn(
@@ -525,12 +536,7 @@ describe("a function that calls a request function", () => {
       httpclient({ body: ["json"] }),
     );
     expect(unit?.branches.map((branch) => branch.expectedInput)).toEqual([
-      {
-        type: "record",
-        properties: {
-          json: { type: "record", properties: JSON.parse(properties) },
-        },
-      },
+      record({ json: record(properties) }),
     ]);
   });
 
@@ -595,7 +601,7 @@ describe("a function that calls a request function", () => {
     expect(choicesWithDefaultIn(unit)).toEqual(choices);
   });
 
-  it("drops reads off a key lookup whose default can be the body, another variable, a call or a non-empty dict", async () => {
+  it("reads a field off a key lookup and off its default in the body, and leaves it out when the default is another variable, a call or a non-empty dict", async () => {
     const units = await unitsIn(
       [
         "import httpclient",
@@ -708,20 +714,27 @@ describe("a function that calls a request function", () => {
       properties: { items: { type: "unknown" } },
     };
 
+    const itemsIfThere = { items: optionalShape(unknown) };
+    const oneOfTwo = optionalShape(record(itemsIfThere, { nullSafe: true }));
+
     for (const name of [
       "or_body",
       "get_body",
       "get_body_inline",
       "get_alias_body",
-      "get_other_field",
-      "get_other_var",
-      "get_call",
-      "get_const_dict",
     ]) {
+      const read = record({ ...itemsIfThere, data: oneOfTwo });
+      expect(byName.get(name), name).toEqual(
+        record({ json: optionalShape(read) }),
+      );
+    }
+    expect(byName.get("get_other_field")).toEqual(
+      record({ json: record({ data: oneOfTwo, payload: oneOfTwo }) }),
+    );
+
+    for (const name of ["get_other_var", "get_call", "get_const_dict"]) {
       expect(dataField(name), name).toEqual(optionalUnknown);
     }
-    expect(byName.get("get_body")).toEqual(byName.get("or_body"));
-    expect(byName.get("get_body_inline")).toEqual(byName.get("or_body"));
 
     for (const name of [
       "get_empty_dict",

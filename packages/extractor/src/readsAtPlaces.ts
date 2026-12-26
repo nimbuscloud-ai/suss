@@ -9,7 +9,25 @@
  * alternatives to each other.
  */
 
-import type { ResponseRead, WhenMissing } from "./responseReads.js";
+import type {
+  PlaceInResponse,
+  ResponseRead,
+  WhenMissing,
+} from "./responseReads.js";
+
+/** Whether a value is always a field of the body, given its places and the members that give the body. */
+export function areInBody(
+  places: readonly PlaceInResponse[],
+  bodyMembers: readonly string[],
+): boolean {
+  return (
+    places.length > 0 &&
+    places.every(
+      ([member = "", ...fields]) =>
+        fields.length > 0 && bodyMembers.includes(member),
+    )
+  );
+}
 
 /**
  * What a value's reads are, given the same reads at each of its places.

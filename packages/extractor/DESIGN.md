@@ -304,7 +304,7 @@ resp = requests.get(f"{BASE}/receipts")
 return payer, resp.json()["total"]
 ```
 
-In TypeScript, Python and Ruby the walk gives each read the value its name has at that line, so `items` is read off `data`, `payer_name` goes on the invoices request and `total` on the receipts one. With `body = body.data` inside an `if`, `body` has two places after it, and `items` is left out.
+In TypeScript, Python and Ruby the walk gives each read the value its name has at that line, so `items` is read off `data`, `payer_name` goes on the invoices request and `total` on the receipts one. With `body = body.data` inside an `if`, `body` has two places after it, and `items` goes on both.
 
 The Go walk follows a name to all of its writes, and so do the others for a read they can't place, such as one after a `return`. A write later in the file than the read is a value the read never sees, so `writtenAfter` drops it.
 

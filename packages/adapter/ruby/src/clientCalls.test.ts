@@ -4,6 +4,7 @@ import {
   evalPredicate,
   fieldsWithDefault,
   neededKeys,
+  optionalShape,
   replacePredicateRefs,
 } from "@suss/behavioral-ir";
 import { Database, profileEvaluationAsync } from "@suss/datalog";
@@ -33,7 +34,7 @@ import { parseRuby } from "./parser.js";
 import { bindResponseClasses } from "./paths/statusClasses.js";
 import { bindEvaluator, methodDefinitionsIn } from "./values/evaluator.js";
 
-import type { ValueRef } from "@suss/behavioral-ir";
+import type { TypeShape, ValueRef } from "@suss/behavioral-ir";
 import type {
   RawBranch,
   RawCodeStructure,
@@ -866,16 +867,26 @@ describe("a method that calls a request method", () => {
     ]);
   });
 
-  it.each([
+  const unknown: TypeShape = { type: "unknown" };
+  const record = (
+    properties: Record<string, TypeShape>,
+    more: { nullSafe?: true } = {},
+  ): TypeShape => ({ type: "record", properties, ...more });
+
+  it.each<[string, string[], Record<string, TypeShape>]>([
     [
       "what its variable is at that line",
       ['kind = body["kind"]', 'body = body["data"]'],
-      '{"kind":{"type":"unknown"},"data":{"type":"record","properties":{"items":{"type":"unknown"}}}}',
+      { kind: unknown, data: record({ items: unknown }) },
     ],
     [
-      "nothing certain when an `if` may have unwrapped the body",
+      "both of its values when an `if` may have unwrapped the body",
       ['kind = body["kind"]', 'body = body["data"] if is_wrapped'],
-      '{"kind":{"type":"unknown"}}',
+      {
+        kind: unknown,
+        data: record({ items: optionalShape(unknown) }, { nullSafe: true }),
+        items: optionalShape(unknown),
+      },
     ],
   ])("reads a body field off %s", async (_title, lines, properties) => {
     const [unit] = await unitsIn(
@@ -891,12 +902,7 @@ describe("a method that calls a request method", () => {
       requestCalls({ response: { statusCode: ["status"], body: ["body"] } }),
     );
     expect(unit?.branches.map((branch) => branch.expectedInput)).toEqual([
-      {
-        type: "record",
-        properties: {
-          body: { type: "record", properties: JSON.parse(properties) },
-        },
-      },
+      record({ body: record(properties) }),
     ]);
   });
 
@@ -959,7 +965,7 @@ describe("a method that calls a request method", () => {
     expect(choicesWithDefaultIn(unit)).toEqual(choices);
   });
 
-  it("drops reads off a fetch whose default can be the body, another variable, a call or a non-empty hash", async () => {
+  it("reads a field off a fetch and off its default in the body, and leaves it out when the default is another variable, a call or a non-empty hash", async () => {
     const units = await unitsIn(
       [
         "class OrderClient",
@@ -1126,6 +1132,9 @@ describe("a method that calls a request method", () => {
       properties: { items: { type: "unknown" } },
     };
 
+    const itemsIfThere = { items: optionalShape(unknown) };
+    const oneOfTwo = optionalShape(record(itemsIfThere, { nullSafe: true }));
+
     for (const name of [
       "or_body",
       "dig_or_body",
@@ -1134,7 +1143,20 @@ describe("a method that calls a request method", () => {
       "fetch_block_body",
       "fetch_block_body_inline",
       "fetch_do_block_body",
-      "fetch_other_field",
+    ]) {
+      const read = record({ ...itemsIfThere, data: oneOfTwo });
+      expect(byName.get(name), name).toEqual(
+        record({ body: optionalShape(read) }),
+      );
+    }
+    expect(dataField("dig_nested_or_body")).toEqual(
+      record({ inner: oneOfTwo }, { nullSafe: true }),
+    );
+    expect(byName.get("fetch_other_field")).toEqual(
+      record({ body: record({ data: oneOfTwo, payload: oneOfTwo }) }),
+    );
+
+    for (const name of [
       "fetch_other_var",
       "fetch_call",
       "fetch_block_call",
@@ -1142,16 +1164,6 @@ describe("a method that calls a request method", () => {
     ]) {
       expect(dataField(name), name).toEqual(optionalUnknown);
     }
-    expect(byName.get("fetch_body")).toEqual(byName.get("or_body"));
-    expect(byName.get("fetch_block_body")).toEqual(byName.get("or_body"));
-    expect(byName.get("dig_or_body")).toEqual(byName.get("or_body"));
-
-    // `dig("data", "inner") || body` reads `data.inner` optionally and drops `items`.
-    expect(dataField("dig_nested_or_body")).toEqual({
-      type: "record",
-      properties: { inner: optionalUnknown },
-      nullSafe: true,
-    });
 
     for (const name of [
       "fetch_empty_hash",

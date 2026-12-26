@@ -6,7 +6,7 @@
  *   order["customer_name"]
  *
  * A read is `value[key]`, `value.fetch(key)` or `value.dig(*keys)` with
- * keys the evaluator settles. `placesInResponse` follows the value it is
+ * keys the evaluator settles. `everyPlaceInResponse` follows the value it is
  * read off back to the request, through the pack's body members and the
  * standard library's decoders. Only a read under one of the body members
  * is a field of the body, and each read goes on the paths `readsOn` puts
@@ -14,10 +14,12 @@
  */
 
 import {
+  areInBody,
   decidesResponse,
+  everyPlaceInResponse,
   namesInDefaults,
-  placesInResponse,
   readShapeOf,
+  readsAtPlaces,
   readsOn,
   whenMissingAt,
 } from "@suss/extractor";
@@ -75,35 +77,34 @@ export function withResponseReads(
   if (body === null || found.length === 0) {
     return [...branches];
   }
-  const placeOf = placesInResponse(found, responseReading(reads));
-  const placed = found.flatMap((node) => {
-    const path = placeOf(node);
-    return path !== null &&
-      path.length > 1 &&
-      reads.bodyMembers.includes(path[0] ?? "")
-      ? [{ node, path }]
-      : [];
-  });
+  const placesOf = everyPlaceInResponse(found, responseReading(reads));
+  const placed = found
+    .map((node) => ({ node, paths: placesOf(node) }))
+    .filter(({ paths }) => areInBody(paths, reads.bodyMembers));
   const fallbacks = fallbackReading(
     new NodeSet(placed.map(({ node }) => node)),
     reads.facts,
     (node) => ownChildren(node, body),
   );
-  const inDefaults = namesInDefaults(body.body, fallbacks).flatMap((node) => {
-    const path = placeOf(node);
-    return path === null ? [] : [{ node, path }];
-  });
+  const inDefaults = namesInDefaults(body.body, fallbacks).map((node) => ({
+    node,
+    paths: placesOf(node),
+  }));
   const taken = [...placed, ...inDefaults];
   const siteOf = effectSitesIn(
     body,
     taken.map(({ node }) => node),
   );
-  const fieldReads = taken.map(({ node, path }) => ({
-    path,
-    nullSafeAt: stepsDug(node, path),
-    whenMissing: whenMissingAt(node, fallbacks),
-    site: siteOf(node),
-  }));
+  const fieldReads = taken.flatMap(({ node, paths }) => {
+    const whenMissing = whenMissingAt(node, fallbacks);
+    const site = siteOf(node);
+    return readsAtPlaces(
+      paths.map((path) => [
+        { path, nullSafeAt: stepsDug(node, path), whenMissing },
+      ]),
+      node.id,
+    ).map((read) => ({ ...read, site }));
+  });
   const decides = decidesResponse(reads.statusMembers);
   return branches.map((branch) => {
     const expectedInput = readShapeOf(
