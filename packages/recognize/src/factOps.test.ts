@@ -2243,6 +2243,39 @@ describe("a local that has the key of its value, over the facts", () => {
       factValueOps("q.id", two).readsOff?.(factValueOps("again", two)),
     ).toEqual(["id"]);
   });
+
+  it("is the member it was set to when a call runs on it", () => {
+    // store = app.store
+    // store.find()
+    const facts = builder(
+      { localOf: (key) => (key === "app.store" ? "store" : null) },
+      [
+        ["call", "find", "store.find"],
+        ["readsProperty", "store.find", "app.store", "find"],
+        ["readsProperty", "app.store", "app", "store"],
+      ],
+    );
+    expect(opsAt("find", facts).member?.()?.method()).toBe("store");
+  });
+
+  it("has no comparison and no property read where a local is", () => {
+    // paid = t.total > zero
+    const rows: [string, ...string[]][] = [
+      ["comparesWith", "paid", "t.total", ">", "zero"],
+      ["readsProperty", "paid", "t", "total"],
+    ];
+    const asked = (localOf: FactSource["localOf"]) => {
+      const facts = builder({ localOf }, rows);
+      const paid = factValueOps("paid", facts);
+      return [
+        paid.comparisons?.().length,
+        paid.readsOff?.(factValueOps("t", facts)),
+      ];
+    };
+
+    expect(asked(() => null)).toEqual([1, ["total"]]);
+    expect(asked((key) => (key === "paid" ? "paid" : null))).toEqual([0, []]);
+  });
 });
 
 describe("the comparisons, the class and the receiver a query reads, over the facts", () => {

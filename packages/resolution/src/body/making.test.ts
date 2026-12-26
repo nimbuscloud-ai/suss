@@ -98,6 +98,19 @@ describe("several expressions in order", () => {
     ]);
   });
 
+  it("keeps a value once, and a text not at all", () => {
+    expect(
+      made((making) => {
+        const once = making.kept(making.expression("a()"));
+        making.run(making.kept(once));
+        making.run(making.readable(once)());
+        making.run(
+          making.kept({ kind: "literal", ...at(HERE), is: "text", text: "b" }),
+        );
+      }),
+    ).toEqual(["~ write t1 = a()", "  run t1", "  run t1", '  run "b"']);
+  });
+
   it("gives an unknown where there's no place for a step", () => {
     expect(
       made((making) => {
@@ -148,6 +161,7 @@ describe("an exit", () => {
           making.run(making.expression("a()"));
           making.push(used.leave(written(HERE)));
         });
+        expect([used.isUsed, unused.isUsed]).toEqual([true, false]);
         making.push(...unused.around(used.around(steps)));
       }),
     ).toEqual(["~ block A", "    run a()", "    leave A"]);

@@ -5,6 +5,7 @@ import {
   byFileAndPlace,
   bySourceOrder,
   fileOfKey,
+  nameOfKey,
   nodeOfKey,
   partsOfKey,
   spanOfKey,
@@ -109,6 +110,7 @@ describe("partsOfKey", () => {
     const key = name === null ? scope : `${scope}#${name}`;
     expect(partsOfKey(key)).toEqual({ file: FILE, place, scope, name });
     expect(fileOfKey(key)).toBe(FILE);
+    expect(nameOfKey(key)).toBe(name ?? key);
   });
 
   it("finds the file of a method that runs on a subclass", () => {

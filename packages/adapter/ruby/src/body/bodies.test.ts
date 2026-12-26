@@ -354,6 +354,454 @@ rows[2] { |row| row.name }
       ~ return row.name()
 `,
   },
+
+  "methods of an object, an alias and a method taken away": {
+    source: `
+class Order
+  class << self
+    def find(id) = lookup(id)
+  end
+
+  def self.build(rows) = new(rows)
+
+  def total
+    @total
+  end
+  alias sum total
+  alias size length
+  alias $before $after
+  undef total, count
+  private def paid? = state == :paid
+end
+class ::Billing::Invoice < Struct.new(:id)
+end
+kind = module Tools
+end
+`,
+    listing: `
+  write Order = class()
+    class
+        run class()
+          class
+              write find = function
+                function (id by position 0)
+                  ~ return self.lookup(id)
+        write self.build = function
+          function (rows by position 0)
+            ~ return self.new(rows)
+        write total = function
+          function ()
+            ~ return self.@total
+        write sum = total
+        write size = self.length
+        write $before = $after
+        unset total
+        write paid? = function
+          function ()
+            ~ return (self.state() equals paid)
+      ~ write t1 = paid?
+        run self.private(t1)
+  write Billing.Invoice = class(new Struct(id))
+    class
+  write Tools = class()
+    class
+~ write t1 = unknown()
+  write kind = t1
+`,
+  },
+
+  "writes that somebody uses the value of": {
+    source: `
+def set(user, rows)
+  user&.name = find(1)
+  user.total += 1
+  rows[key] += 2
+  a = b = 3
+  c = (d ||= build)
+  e = (user.count -= 1)
+  first, last = pair
+  list = *rows
+  user&.limit ||= 4
+  $calls += 1
+  Limits::MOST ||= 5
+end
+`,
+    listing: `
+  write set = function
+    function (user by position 0, rows by position 1)
+        unknown
+          write user.name = self.find(1)
+      ~ write t1 = user
+        write t1.total = (t1.total() + 1)
+      ~ write t2 = rows
+      ~ write t3 = self.key()
+        write t2[t3] = (t2[t3] + 2)
+      ~ write t5 = 3
+        write b = t5
+      ~ write t4 = t5
+        write a = t4
+      ~ write t7 = d
+      ~ if not t7 is true
+        ~ write t7 = self.build()
+          write d = t7
+      ~ write t6 = t7
+        write c = t6
+      ~ write t9 = user
+      ~ write t10 = (t9.count() - 1)
+        write t9.count = t10
+      ~ write t8 = t10
+        write e = t8
+      ~ write t11 = self.pair()
+        write first = t11[0]
+        write last = t11[1]
+        write list = [...rows]
+        unknown
+        ~ write t12 = user
+        ~ if not t12.limit() is true
+            write t12.limit = 4
+        write $calls = ($calls + 1)
+      ~ write t13 = Limits.MOST
+      ~ if not t13 is true
+        ~ write t13 = 5
+          write Limits.MOST = t13
+      ~ return t13
+`,
+  },
+
+  "errors raised in several ways, and a begin that tries again": {
+    source: `
+def load(id, error)
+  raise "no order #{id}" if id.nil?
+  raise NotFound, "no order", caller if id == 0
+  raise NotFound.new(id), cause: error if error
+  raise Busy, "busy", retry_after: 3, cause: nil if busy?
+  text = begin
+    read(id)
+  rescue Busy
+    sleep 1
+    retry
+  end
+  begin
+    text
+  rescue
+    raise
+  end
+end
+`,
+    listing: `
+  write load = function
+    function (id by position 0, error by position 1)
+        if id is nothing
+          throw new RuntimeError(\`no order {id}\`)
+        if id equals 0
+          throw new NotFound("no order")
+        if error is true
+          throw new NotFound(id) because of error
+        if self.busy?() is true
+          throw new Busy("busy", **{[retry_after]: 3}) because of nil
+      ~ block A
+        ~ loop
+          ~ block B
+              try
+              ~ write t1 = self.read(id)
+              handler for Busy
+                run self.sleep(1)
+                leave B
+            ~ leave A
+        write text = t1
+        try
+        ~ return text
+        handler for StandardError
+          throw caught
+`,
+  },
+
+  "tests that are methods, and comparisons": {
+    source: `
+def check(status, user, rows, &done)
+  return 1 if status.nil? || rows.empty?
+  return 2 if user.is_a?(Admin) and not user.kind_of?(Guest)
+  return 3 if rows.key?(:id) or rows.has_key? "id"
+  return 4 if [200, 201].include?(status)
+  return 5 if CODES.include?(status)
+  return 6 if [*CODES, 1].include?(status)
+  return 7 if user&.nil?
+  return 8 if rows.empty? { true }
+  return 9 if user.is_a?(*KINDS)
+  return 10 if rows.nil?(1)
+  return 11 if status != 200 && status >= 100 && status <= 599
+  return 12 if (200..299) === status
+  return 13 if !(status == nil)
+  return 14 if status & 1
+end
+start if block_given?
+`,
+    listing: `
+  write check = function
+    function (status by position 0, user by position 1, rows by position 2, done by block)
+        if (status is nothing or rows is empty)
+          return 1
+        if (user is a Admin and not user is a Guest)
+          return 2
+        if (rows has key id or rows has key "id")
+          return 3
+        if status is one of 200, 201
+          return 4
+        if CODES.include?(status) is true
+          return 5
+        if [...CODES, 1].include?(status) is true
+          return 6
+      ~ write t2 = user
+      ~ if t2 is nothing
+        ~ write t1 = nil
+        otherwise
+        ~ write t1 = t2.nil?()
+        if t1 is true
+          return 7
+        if rows.empty?(&function) is true
+          function ()
+            ~ return true
+          return 8
+        if user.is_a?(*KINDS) is true
+          return 9
+        if rows.nil?(1) is true
+          return 10
+        if ((not status equals 200 and status >= 100) and status <= 599)
+          return 11
+        if status fits (200 .. 299)
+          return 12
+        if not status is nothing
+          return 13
+        if (status & 1) is true
+          return 14
+        otherwise
+        ~ return nil
+  if self.block_given?() is true
+    run self.start()
+`,
+  },
+
+  "a value that's one of two, and a case nobody uses": {
+    source: `
+def pick(id, order)
+  found = cached(id) || find(id)
+  found && found.ready?
+  find(id) or raise NotFound
+  case
+  when id > 3, *CHECKS then big
+  when id < 0 then small
+  end
+  case order
+  when Paid then ship
+  end
+  id > 3 ? big : small
+end
+`,
+    listing: `
+  write pick = function
+    function (id by position 0, order by position 1)
+      ~ write t1 = self.cached(id)
+      ~ if not t1 is true
+        ~ write t1 = self.find(id)
+        write found = t1
+        if found is true
+          run found.ready?()
+        if not self.find(id) is true
+          throw NotFound
+        switch
+          when (id > 3 or unknown(CHECKS) is true)
+            run self.big()
+          when id < 0
+            run self.small()
+      ~ write t2 = order
+        switch
+          when t2 fits Paid
+            run self.ship()
+        if id > 3
+        ~ return self.big()
+        otherwise
+        ~ return self.small()
+`,
+  },
+
+  "patterns outside a case, and guards": {
+    source: `
+def fits(order, rows)
+  order => { status: }
+  if order in { id: Integer => id }
+    use(id)
+  end
+  rows in all
+  rows => kept
+  case order
+  in { id: } unless id.nil?
+    id
+  in found if found.ok?
+    found
+  end
+  case order
+  in 1 then one
+  in other then other
+  end
+end
+`,
+    listing: `
+  write fits = function
+    function (order by position 0, rows by position 1)
+      ~ write t1 = order
+        switch
+          when t1 has key status
+            write status = t1[status]
+          whatever is left
+          ~ throw new NoMatchingPatternError(t1)
+      ~ write t3 = order
+        switch
+          when (t3 has key id and t3[id] fits Integer)
+            write id = t3[id]
+          ~ write t2 = true
+          whatever is left
+          ~ write t2 = false
+        if t2 is true
+          run self.use(id)
+      ~ write t4 = rows
+        write all = t4
+      ~ write t5 = rows
+        write kept = t5
+      ~ write t6 = order
+        switch
+          when t6 has key id
+            write id = t6[id]
+            and not id is nothing
+          when true is true
+            write found = t6
+            and found.ok?() is true
+          whatever is left
+          ~ throw new NoMatchingPatternError(t6)
+      ~ write t7 = order
+        switch
+          when t7 equals 1
+          ~ return self.one()
+          whatever is left
+            write other = t7
+          ~ return other
+`,
+  },
+
+  "texts with escapes, values and lines": {
+    source: `
+plain = "a\\tb\\s\\u{1F600 41}\\x41\\101\\q"
+wrong = "\\C-a"
+sum = "total: #{log(1); 2} #{}"
+symbol = :"by #{name}"
+files = \`ls #{dir}\`
+match = /^#{prefix}\\d+\\n/i
+both = "a" 'b' "c#{1}"
+words = %w[a#{1} b]
+names = %i[one two]
+letter = ?a
+indented = <<-SQL
+    select 1
+    SQL
+raw = <<~'SQL'
+  select #{1}
+    from x
+
+SQL
+starts = <<~TEXT
+  #{first} and
+    #{second}
+TEXT
+tabs = <<~TEXT
+\ta
+TEXT
+`,
+    listing: `
+  write plain = "a\\tb 😀AAAq"
+  write wrong = \`{unknown()}-a\`
+  run self.log(1)
+  write sum = \`total: {2} \`
+  write symbol = \`by {self.name()}\`
+  write files = unknown(\`ls {self.dir()}\`)
+  write match = \`^{self.prefix()}\\d+\\n\`
+  write both = \`abc{1}\`
+  write words = ["a#{1}", "b"]
+  write names = [one, two]
+  write letter = "a"
+  write indented = "    select 1\\n    "
+  write raw = "select #{1}\\n  from x\\n\\n"
+  write starts = \`{self.first()} and
+  {self.second()}
+\`
+  write tabs = unknown("\\ta\\n")
+`,
+  },
+
+  "records, lists and what a call gets": {
+    source: `
+def shape(rows, more)
+  { **more, "a" => 1, b: 2, "c d": 3, [1] => 4, e: }
+  [*rows, 1, b: 2, **more]
+  call(1, "a" => 2, c: 3, **more, &:name)
+  call(*rows, &more)
+  {}
+end
+`,
+    listing: `
+  write shape = function
+    function (rows by position 0, more by position 1)
+        run {...more, a: 1, [b]: 2, [c d]: 3, [[1]]: 4, [e]: self.e()}
+        run [...rows, 1, {[b]: 2, ...more}]
+        run self.call(1, **{a: 2}, c=3, **more, &name)
+        run self.call(*rows, &more)
+      ~ return {}
+`,
+  },
+
+  "loops with a value, two names or a block": {
+    source: `
+def walk(rows, state)
+  until state.done?
+    state.next
+  end
+  loop do
+    break if state.done?
+  end
+  for a, (b, *c) in rows
+    use a, b, c
+  end
+  x = while true do break 3 end
+  x
+end
+`,
+    listing: `
+  write walk = function
+    function (rows by position 0, state by position 1)
+        loop while not state.done?() is true
+          run state.next()
+      ~ block A
+          run self.loop(&function)
+            function ()
+                if state.done?() is true
+                  leave A
+                otherwise
+                ~ return nil
+        loop over rows
+        ~ write t1 = item
+          write a = t1[0]
+        ~ write t2 = t1[1]
+          write b = t2[0]
+          write c = t2 without 1 and 0
+          run self.use(a, b, c)
+      ~ block B
+          loop
+          ~ write t4 = 3
+            leave B
+        ~ write t4 = nil
+      ~ write t3 = t4
+        write x = t3
+      ~ return x
+`,
+  },
 };
 
 describe("the body of a Ruby file", () => {

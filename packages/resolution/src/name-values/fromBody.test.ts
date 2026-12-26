@@ -347,6 +347,81 @@ describe("the order of a body's reads and writes", () => {
     ).toEqual(["a", "b", "c"]);
   });
 
+  it("still counts a value that `del` took away", () => {
+    expect(
+      writesAt((x) => [
+        write(x, "a"),
+        { kind: "unset", ...step(), what: read(x, "gone") },
+        run(read(x)),
+      ]),
+    ).toEqual(["a"]);
+  });
+
+  it("reads a collection before the first round, and a class in the handler that takes it", () => {
+    const loopOver = (over: Expression, ...steps: Step[]): Step => ({
+      kind: "loop",
+      ...step(),
+      over,
+      test: null,
+      testsLast: false,
+      steps,
+      next: [],
+    });
+    expect(
+      writesAt((x) => [write(x, "a"), loopOver(read(x), write(x, "b"))]),
+    ).toEqual(["a"]);
+    expect(
+      writesAt((x) => [
+        write(x, "a"),
+        {
+          kind: "try",
+          ...step(),
+          steps: [write(x, "b")],
+          handlers: [
+            {
+              ...place(),
+              takes: { kind: "classes", classes: [read(x)] },
+              steps: [],
+            },
+          ],
+          otherwise: [],
+          cleanup: [],
+        },
+      ]),
+    ).toEqual(["a", "b"]);
+  });
+
+  it("writes what a generator gets back", () => {
+    expect(
+      writesAt((x) => [
+        write(x, "a"),
+        {
+          kind: "giveOut",
+          ...step(),
+          value: text("row"),
+          each: false,
+          into: x,
+        },
+        run(read(x)),
+      ]),
+    ).not.toContain("a");
+  });
+
+  it("may run any part of an expression it doesn't know", () => {
+    expect(
+      writesAt((x, body) => {
+        const part = call(
+          functionIn(body, { writes: [x] }, () => [write(x, "b")]),
+        );
+        return [
+          write(x, "a"),
+          run({ kind: "unknown", ...place(), parts: [part, text("c")] }),
+          run(read(x)),
+        ];
+      }),
+    ).toEqual(["a", "b"]);
+  });
+
   it("starts a parameter with one value, which its default is a part of", () => {
     let x: Variable | null = null;
     const file = bodyIn("a.py", { kind: "file" }, () => [run(value)]);
@@ -451,6 +526,21 @@ describe("where a variable still has no value", () => {
       false,
     ],
     [
+      "`x === undefined`",
+      (x) => ({
+        kind: "isEqual",
+        ...place(),
+        of: read(x, "t"),
+        to: {
+          kind: "literal",
+          ...place(),
+          is: "undefined",
+          text: "undefined",
+        },
+      }),
+      false,
+    ],
+    [
       "`x && y`",
       (x) => ({
         kind: "every",
@@ -531,6 +621,26 @@ describe("a function in a body", () => {
     expect(writesAt((x, body) => [...steps(x, body), giveBack(body)])).toEqual([
       "b",
     ]);
+  });
+
+  it("runs before a step that leaves the block, when nothing mentions its name", () => {
+    const steps = (x: Variable, body: MadeBody): Step[] => {
+      const inside: Step[] = [];
+      const block: Block = { kind: "block", ...step(), steps: inside };
+      const [f, g] = [body.declare("f"), body.declare("g")];
+      const inner = functionIn(body, { reads: [x] }, () => [run(read(x))]);
+      inside.push(
+        { kind: "declare", ...step(), variable: f, type: null },
+        write(f, "f", inner),
+        write(x, "a"),
+        sometimes(run(call(read(g, "call")))),
+        write(x, "b"),
+        { kind: "leave", ...step(), block },
+      );
+      const other = functionIn(body, { writes: [x] }, () => [write(x, "c")]);
+      return [write(g, "g", other), block];
+    };
+    expect(writesAt(steps)).toEqual(["b", "c"]);
   });
 
   it("exists before a call of another function that mentions it", () => {
@@ -638,18 +748,35 @@ describe("a function in a body", () => {
     expect(writesAt(steps({ isAsync: true }))).toEqual(["a", "b"]);
   });
 
+  it("gets what a call passes before it runs where it's written", () => {
+    expect(
+      writesAt((x, body) => [
+        write(x, "a"),
+        run(
+          call(
+            functionIn(body, { writes: [x] }, () => [write(x, "b")]),
+            read(x),
+          ),
+        ),
+      ]),
+    ).toEqual(["a"]);
+  });
+
   it("runs where the call is, any number of times, when it's the block of one that runs it there", () => {
     const steps = (x: Variable, body: MadeBody): Step[] => {
       const block = functionIn(body, { reads: [x], writes: [x] }, () => [
         run(read(x)),
         write(x, "in the block"),
       ]);
-      const each = call(text("each"));
+      const each = call(text("each"), text("how many"));
       return [
         write(x, "a"),
         run({
           ...each,
-          args: [{ kind: "block", ...place(), name: null, value: block }],
+          args: [
+            ...each.args,
+            { kind: "block", ...place(), name: null, value: block },
+          ],
         }),
         write(x, "later"),
       ];
