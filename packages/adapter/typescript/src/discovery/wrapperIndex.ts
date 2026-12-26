@@ -27,7 +27,6 @@ import { type HookCalls, hookCallsOf } from "./hookCalls.js";
 import { listingOf } from "./libraryWrapperReading.js";
 import { mayChange, placeOf } from "./listChanges.js";
 import {
-  fromPackage,
   isMiddlewareFirst,
   parametersTakenBy,
   type Registered,
@@ -223,6 +222,7 @@ export function buildWrapperIndex(
   for (const [packName, work] of workByPack) {
     const candidates: WrapperCandidate[] = [];
     const declared = [...new Set(work.map(({ wraps }) => wraps))];
+    const routables = new Set(work.map(({ match }) => match.importName));
     for (const { sourceFile, pattern, match, wraps, library } of work) {
       const scan = discoverWrapperRegistrations(
         sourceFile,
@@ -236,6 +236,7 @@ export function buildWrapperIndex(
           byArgument,
           library,
           declared,
+          routables,
         },
       );
       candidates.push(...scan.candidates);
@@ -861,6 +862,8 @@ export interface WrapperReading {
   library: LibraryListing;
   /** Every wrapper registration the pack declares. */
   declared: readonly WrapperRegistration[];
+  /** The names the pack's framework exports its apps and routers under. */
+  routables: ReadonlySet<string>;
 }
 
 /** One registered function as a wrapper: what a route's reference to it says, and the function when suss has one to read. */
@@ -886,50 +889,33 @@ function registeredWrapper(
       : null;
   }
 
-  const read = isReadBy(written, wraps, reading);
-  const wrapper =
-    read === "no" ? null : unfollowedWrapper(written, roleOf(wraps), reading);
-  return wrapper === null || read === "yes"
-    ? wrapper
-    : {
-        ...wrapper,
-        reference: { ...wrapper.reference, mayNotRun: EITHER_KIND },
-      };
+  return isReadBy(written, wraps, reading)
+    ? unfollowedWrapper(written, roleOf(wraps), reading)
+    : null;
 }
-
-const EITHER_KIND =
-  "suss couldn't tell whether this is middleware or an error handler";
 
 /**
  * Whether this pattern is the one for a value suss couldn't follow. The
  * type of an error handler has as many parameters as the pack asks for.
- * One of the project's without a type may be either, so both read it. A
- * package's without one is taken for middleware, as most are.
+ * One without a type is taken for middleware, as most are.
  */
 function isReadBy(
   written: Node,
   { method, arity }: WrapperMethodRegistration,
-  { declared, resolution }: WrapperReading,
-): "yes" | "maybe" | "no" {
-  const kind = unfollowedKindOf(written, method);
+  { declared, routables }: WrapperReading,
+): boolean {
+  const kind = unfollowedKindOf(written, method, routables);
   if (kind === "router" || kind === "neither") {
-    return "no";
+    return false;
   }
 
   const arities = declared.flatMap((other) =>
     "method" in other && other.method === method ? (other.arity ?? []) : [],
   );
   const takes = parametersTakenBy(written);
-  if (
-    takes === null &&
-    arities.length > 0 &&
-    !fromPackage(written, resolution)
-  ) {
-    return "maybe";
-  }
   const expected =
     takes !== null && arities.includes(takes) ? takes : undefined;
-  return arity === expected ? "yes" : "no";
+  return arity === expected;
 }
 
 const MIDDLEWARE: WrapperRole = { what: "middleware", runs: "before" };

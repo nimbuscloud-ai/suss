@@ -378,18 +378,31 @@ describe("middleware suss can't read", () => {
     ]);
   });
 
-  it("says a value with no type may be either kind", async () => {
+  it("takes a value with no type for middleware, which runs for the routes after it", async () => {
     const guard = "declare function pick(): unknown;";
     const before = await routeOf({
       imports: guard,
       before: "app.use(pick());",
     });
     const after = await routeOf({ imports: guard, after: "app.use(pick());" });
-    expect(gapsOf(before)).toEqual([UNREAD("pick", "may run")]);
-    expect(gapsOf(after)).toEqual([
-      "The error handler pick may run when this route throws, and may change what the route sends. suss didn't read it, so what it sends is missing from this summary",
-    ]);
+    expect(gapsOf(before)).toEqual([UNREAD("pick", "runs")]);
+    expect(gapsOf(after)).toEqual([]);
   });
+
+  it.each([
+    "declare const versions: express.Router[];",
+    'import { Router } from "express"; declare const versions: Router[];',
+    'import type { Router } from "express"; declare function load(): Promise<{ versions: Router[] }>; const { versions } = await load();',
+  ])(
+    "doesn't take routers for middleware where Express isn't installed: %s",
+    async (imports) => {
+      const route = await routeOf({
+        imports,
+        before: "app.use(...versions);",
+      });
+      expect(gapsOf(route)).toEqual([]);
+    },
+  );
 });
 
 describe("a function that hands its request to a package's middleware", () => {

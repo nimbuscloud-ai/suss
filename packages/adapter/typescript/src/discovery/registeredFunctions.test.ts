@@ -1,4 +1,4 @@
-import { SyntaxKind } from "ts-morph";
+import { Node, SyntaxKind } from "ts-morph";
 import { describe, expect, it } from "vitest";
 
 import { createTestProject } from "@suss/test-project";
@@ -11,11 +11,13 @@ import {
   unfollowedKindOf,
 } from "./registeredFunctions.js";
 
-import type { Node } from "ts-morph";
 import type { RegisteredFunction } from "./registeredFunctions.js";
 
 const PREAMBLE = `
   import helmet from "helmet";
+  import web, { type RequestHandler } from "a-framework-that-is-missing";
+  declare const mounted: web.Router[];
+  declare const guard: RequestHandler;
   type Handler = (req: unknown, res: unknown, next: () => void) => void;
   declare const mode: string;
   declare const prefix: string;
@@ -146,6 +148,22 @@ describe("unfollowedKindOf", () => {
     const [argument] = argumentsOf(written);
 
     expect(argument && unfollowedKindOf(argument, "use")).toBe(kind);
+  });
+
+  it.each([
+    ["mounted", "router"],
+    ["...mounted", "router"],
+    ["guard", "unknown"],
+    ["anything()", "unknown"],
+  ])("goes by the name of a type it can't find, for %s", (written, kind) => {
+    const [argument] = argumentsOf(written);
+    const value = Node.isSpreadElement(argument)
+      ? argument.getExpression()
+      : argument;
+
+    expect(
+      value && unfollowedKindOf(value, "use", new Set(["default", "Router"])),
+    ).toBe(kind);
   });
 });
 

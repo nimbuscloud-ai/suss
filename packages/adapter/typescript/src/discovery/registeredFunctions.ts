@@ -146,6 +146,8 @@ function pickedFunctions(
   ];
 }
 
+const NO_NAMES: ReadonlySet<string> = new Set();
+
 /** What a value suss couldn't follow to a function may be, going by its type and by where it comes from. */
 export type UnfollowedKind =
   | "middleware"
@@ -154,17 +156,27 @@ export type UnfollowedKind =
   | "neither"
   | "unknown";
 
-/** `method` is the one that registers middleware, which a router has too. */
+/**
+ * `method` is the one that registers middleware, which a router has too.
+ * `routables` are the names the framework exports its apps and routers
+ * under. The checker keeps the name of a type whose package isn't
+ * installed, so `express.Router[]` still says these are routers.
+ */
 export function unfollowedKindOf(
   written: Node,
   method: string,
+  routables: ReadonlySet<string> = NO_NAMES,
 ): UnfollowedKind {
   if (isText(written)) {
     return "neither";
   }
   const types = typesOf(written);
   if (types.some((type) => type.isAny() || type.isUnknown())) {
-    return "unknown";
+    return types.some((type) =>
+      routables.has(type.getAliasSymbol()?.getName() ?? ""),
+    )
+      ? "router"
+      : "unknown";
   }
 
   if (types.some((type) => type.getProperty(method) !== undefined)) {
@@ -228,7 +240,9 @@ export function fromPackage(
 
 /** What the value may be: each side of a union, and the element of a list. */
 function typesOf(written: Node): Type[] {
-  const type = written.getType().getNonNullableType();
+  const given = written.getType();
+  // Without its nulls, a type the checker couldn't find loses its name.
+  const type = given.isAny() ? given : given.getNonNullableType();
   return (type.isUnion() ? type.getUnionTypes() : [type]).map(
     (one) => one.getArrayElementType() ?? one,
   );
