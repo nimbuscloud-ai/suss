@@ -266,18 +266,40 @@ describe("a statement a Python body writes as SQL", () => {
     });
   });
 
-  it("says nothing about a table name with an unread f-string part, and keeps a source dollar sign", async () => {
-    expect(
-      await effectsFor(
-        [
-          "from sqlalchemy import text",
-          "",
-          "def archived(session, table):",
-          '    return session.execute(text(f"SELECT id FROM archive_{table} WHERE id = :id"), {"id": "1"})',
-        ].join("\n"),
-      ),
-    ).toEqual([]);
+  it("keeps the part it read of a table's name in an f-string", async () => {
+    const effects = await effectsFor(
+      [
+        "from sqlalchemy import text",
+        "",
+        "def archived(session, table):",
+        '    return session.execute(text(f"SELECT id FROM archive_{table} WHERE id = :id"), {"id": "1"})',
+      ].join("\n"),
+    );
 
+    expect(effects).toHaveLength(1);
+    expect(storageOf(effects[0] as Effect).semantics.container).toBe(
+      "archive_{table}",
+    );
+  });
+
+  it("keeps an access to a table a joined or formatted statement leaves open", async () => {
+    const effects = await effectsFor(
+      [
+        "from sqlalchemy import text",
+        "",
+        "def archived(session, table):",
+        '    session.execute(text("SELECT id FROM " + table))',
+        '    session.execute(text("DELETE FROM archive_%s WHERE id = :id" % table))',
+        '    session.execute(text("UPDATE {} SET state = 1".format(table)))',
+      ].join("\n"),
+    );
+
+    expect(
+      effects.map((effect) => storageOf(effect).semantics.container),
+    ).toEqual([null, "archive_{}", null]);
+  });
+
+  it("keeps a dollar sign the source writes in a table's name", async () => {
     const dollarEffects = await effectsFor(
       [
         "from sqlalchemy import text",

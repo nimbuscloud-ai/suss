@@ -193,7 +193,11 @@ import type {
   Timer,
   TimingReport,
 } from "@suss/extractor";
-import type { StoredDependencies, StoredFacts } from "@suss/resolution";
+import type {
+  Dependencies,
+  StoredDependencies,
+  StoredFacts,
+} from "@suss/resolution";
 import type { BodyBlocks, Range } from "./ast.js";
 import type { DefinedMethod } from "./classBodies.js";
 import type { ReachSeed } from "./discovery.js";
@@ -562,7 +566,8 @@ type Discovered =
   | {
       /** The file whose discovery found it, which can differ from the one it is written in. */
       readonly file: string;
-      readonly raw: RawCodeStructure;
+      /** Runs only for a unit that is reported. Few files do anything when they load, and reading what one does takes time. */
+      readonly read: () => RawCodeStructure;
       readonly seedKey: string | null;
       /** Set for a unit to report only when the walk reached a project method from it. */
       readonly onlyIfItReaches?: boolean;
@@ -1010,6 +1015,18 @@ async function runRuby(
   // no-argument calls are property reads.
   const found: Discovered[] = [];
   const discoveries = new Map<string, FileDiscovery>();
+  const charges = new Map<string, Dependencies>();
+  // More of a file's own work, after other files' work has run in between.
+  const charged = <T>(file: string, work: () => T): T => {
+    const charge = charges.get(file);
+    if (ledger === null || charge === undefined) {
+      return work();
+    }
+    return ledger.charging(charge, () => {
+      forgetEvaluations(db);
+      return work();
+    });
+  };
 
   for (const { file, root } of parsed) {
     const displayPath = displayPathOf(file);
@@ -1103,15 +1120,7 @@ async function runRuby(
         tallies,
       }),
     ];
-    const readLoadTime = () => ({
-      reads: stdlibReads(root, db).map((one) => one.effect),
-      calls: moduleScopeInvocationEffects(
-        root,
-        inheritedMethods,
-        EVERY_ARGLESS_CALL,
-        db,
-      ),
-    });
+    const readAtLoad = () => stdlibReads(root, db).map((one) => one.effect);
     const readUnits = async () => {
       const rawUnits = await timer.timeAsync("discover", () =>
         ledger === null
@@ -1122,12 +1131,10 @@ async function runRuby(
               return discover();
             }),
       );
-      const loadTime = timer.time("discover", () =>
-        ledger === null
-          ? readLoadTime()
-          : ledger.charging(charge, readLoadTime),
+      const loadTimeReads = timer.time("discover", () =>
+        ledger === null ? readAtLoad() : ledger.charging(charge, readAtLoad),
       );
-      return { rawUnits, loadTime };
+      return { rawUnits, loadTimeReads };
     };
     const read = await skipped.readAsync(file, readUnits, null);
     if (read === null) {
@@ -1140,7 +1147,8 @@ async function runRuby(
       continue;
     }
 
-    const { rawUnits, loadTime } = read;
+    const { rawUnits, loadTimeReads } = read;
+    charges.set(file, charge);
     const units: UnitDraft[] = [];
     for (const raw of rawUnits) {
       const dedup = discoveredAs(raw);
@@ -1169,7 +1177,12 @@ async function runRuby(
       }
       discovered.add(dedup);
       tallyUnit(tallies, recognition);
-      found.push({ file, raw, seedKey, draft: units[units.length - 1] });
+      found.push({
+        file,
+        read: () => raw,
+        seedKey,
+        draft: units[units.length - 1],
+      });
       if (seed !== undefined && seedKey !== null && !seedKeys.has(seedKey)) {
         seedKeys.add(seedKey);
         seeds.push({
@@ -1186,24 +1199,34 @@ async function runRuby(
     const moduleDraft: ModuleDraft = {
       seedKey: moduleKey,
       summary: null,
-      onlyIfItReaches: loadTime.reads.length === 0,
+      onlyIfItReaches: loadTimeReads.length === 0,
     };
     found.push({
       file,
-      raw: moduleInitUnit({
-        name: path.basename(displayPath),
-        file: displayPath,
-        range: rangeOf(root),
-        effects: loadTime.reads,
-        calls: loadTime.calls,
-      }),
+      read: () =>
+        moduleInitUnit({
+          name: path.basename(displayPath),
+          file: displayPath,
+          range: rangeOf(root),
+          effects: loadTimeReads,
+          calls: charged(file, () =>
+            moduleScopeInvocationEffects(
+              root,
+              inheritedMethods,
+              EVERY_ARGLESS_CALL,
+              db,
+            ),
+          ),
+        }),
       seedKey: moduleKey,
       onlyIfItReaches: moduleDraft.onlyIfItReaches,
       draft: moduleDraft,
     });
     if (ledger !== null) {
+      // `charges` fills in the rest when the entry is written, since the
+      // calls a file makes as it loads are charged to it after the walk.
       discoveries.set(file, {
-        discovery: ledger.store(charge),
+        discovery: { files: "", values: "", checks: [] },
         units,
         module: moduleDraft,
       });
@@ -1304,8 +1327,8 @@ async function runRuby(
       }
       continue;
     }
-    const { raw } = entry;
     const assemble = (): BehavioralSummary => {
+      const raw = entry.read();
       if (seedKey !== null) {
         dropPropertyReads(raw, reached.propertyReadsByKey.get(seedKey));
       }
@@ -1479,6 +1502,7 @@ async function runRuby(
               summaries,
               walkedFileOf: (locationFile) => walkedFiles.get(locationFile),
               discoveries,
+              charges,
               reached,
               reuse,
               ledger,
@@ -1549,6 +1573,8 @@ function rubyAttribution(args: {
   summaries: readonly BehavioralSummary[];
   walkedFileOf: (locationFile: string) => string | undefined;
   discoveries: ReadonlyMap<string, FileDiscovery>;
+  /** What each file discovered in this run depended on, by the end of the run. */
+  charges: ReadonlyMap<string, Dependencies>;
   reached: ReachedUnits;
   reuse: RubyEntryReuse | null;
   facts: ReadonlyMap<string, StoredFacts>;
@@ -1563,20 +1589,24 @@ function rubyAttribution(args: {
     merge: mergeStoredDependencies,
   });
 
-  const roots = [...args.discoveries].map(([file, found]) => ({
-    path: file,
-    cacheable: true,
-    deps: [],
-    claims: [],
-    packs: [],
-    meta: {
-      discovery: found.discovery,
-      units: found.units,
-      module: found.module,
-      walked: walkedByFile.get(file) ?? [],
-      facts: args.facts.get(file) ?? { own: "", joined: "" },
-    },
-  }));
+  const roots = [...args.discoveries].map(([file, found]) => {
+    const charge = args.charges.get(file);
+    return {
+      path: file,
+      cacheable: true,
+      deps: [],
+      claims: [],
+      packs: [],
+      meta: {
+        discovery:
+          charge === undefined ? found.discovery : args.ledger.store(charge),
+        units: found.units,
+        module: found.module,
+        walked: walkedByFile.get(file) ?? [],
+        facts: args.facts.get(file) ?? { own: "", joined: "" },
+      },
+    };
+  });
   return {
     roots,
     owners: ownersWhereWritten(args.summaries, args.walkedFileOf),

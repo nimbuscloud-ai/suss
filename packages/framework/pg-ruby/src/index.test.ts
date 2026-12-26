@@ -111,6 +111,16 @@ describe("which connections the pack reads", () => {
     ).toEqual(["accounts", "plans"]);
   });
 
+  it("keeps a read of a table it can't read, with the part of the name it read", async () => {
+    expect(
+      await tablesRead(
+        '    conn = PG.connect("x")',
+        '    conn.exec("SELECT id FROM #{pick}")',
+        '    conn.exec("SELECT id FROM archive_#{pick}")',
+      ),
+    ).toEqual([null, "archive_{}"]);
+  });
+
   it("adds itself to a pack without disturbing its discovery", () => {
     const rails: RubyPack = { name: "rails", protocol: "http", discovery: [] };
     const composed = withPg(rails);

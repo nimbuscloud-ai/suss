@@ -19,18 +19,25 @@ import { predicateRefs } from "@suss/behavioral-ir";
 import { mergeReadShapes, pathsForCaller } from "@suss/extractor";
 
 import { recordFileDependency } from "./depTracking.js";
+import { nodeId } from "./facts/extract.js";
 import { namesTakenAgainIn } from "./helperArguments.js";
 import { substitutePredicate } from "./predicates.js";
+import { thenLikeCall } from "./promiseThen.js";
 import {
   collectParameterFieldAccesses,
   findResponseAccessor,
 } from "./shapes/fieldAccesses.js";
+import { sharedByUnits } from "./sharedByUnits.js";
 import { resolveSubject } from "./subjects.js";
 import { peelValue } from "./walk/unwrap.js";
 import { writtenNameOf } from "./walk/writtenName.js";
 
 import type { Predicate, TypeShape, ValueRef } from "@suss/behavioral-ir";
-import type { RawBranch, ResponsePropertyMapping } from "@suss/extractor";
+import type {
+  RawBranch,
+  ResponsePropertyMapping,
+  TerminalPattern,
+} from "@suss/extractor";
 import type { CallExpression, Expression } from "ts-morph";
 import type { FunctionRoot } from "./conditions.js";
 import type { ResolutionStore } from "./facts/store.js";
@@ -82,6 +89,44 @@ export function responseHandedAt(
   call: CallExpression,
   options: ResponseHandOffOptions,
 ): HandedResponse | null {
+  return handedToCallback(call, options) ?? handedAsArgument(call, options);
+}
+
+/**
+ * The function that `.then(handle)` runs with the response. One written
+ * out there, `.then((res) => ...)`, is part of the caller already.
+ */
+function handedToCallback(
+  call: CallExpression,
+  options: ResponseHandOffOptions,
+): HandedResponse | null {
+  const chained = thenLikeCall(call);
+  const callback = call.getArguments()[0];
+  if (
+    chained?.method !== "then" ||
+    callback === undefined ||
+    Node.isArrowFunction(callback) ||
+    Node.isFunctionExpression(callback)
+  ) {
+    return null;
+  }
+  const response = handedValueOf(chained.receiver, options);
+  if (!isResponseValue(response, options)) {
+    return null;
+  }
+  const helper = projectFunction(options.resolution.resolveCallable(callback));
+  const parameter = helper?.getParameters()[0]?.getNameNode();
+  if (helper === null || !Node.isIdentifier(parameter)) {
+    return null;
+  }
+  recordFileDependency(helper.getSourceFile().getFilePath());
+  return { helper, passed: new Map([[parameter.getText(), response]]) };
+}
+
+function handedAsArgument(
+  call: CallExpression,
+  options: ResponseHandOffOptions,
+): HandedResponse | null {
   const handsResponse = call
     .getArguments()
     .some(
@@ -106,48 +151,108 @@ export function responseHandedAt(
   return { helper, passed };
 }
 
-/**
- * The helper's paths in the caller's terms, from the paths read in its
- * body. Null when no path tests the response.
- */
-export function helperPathsFor(
-  { helper, passed }: HandedResponse,
-  read: readonly RawBranch[],
-  options: ResponseHandOffOptions,
-): RawBranch[] | null {
-  const fields = fieldsReadInHelper(helper, read, passed, options);
-  const takenAgain = namesTakenAgainIn(helper);
-  const branches = read.map((branch, index) => {
-    const expectedInput = fields[index] ?? null;
-    return {
-      ...inCallerTerms(branch, passed, takenAgain),
-      ...(expectedInput === null ? {} : { expectedInput }),
-    };
-  });
-  const from = {
-    file: helper.getSourceFile().getFilePath(),
-    name: writtenNameOf(helper),
-  };
-  return pathsForCaller(branches, from, (test) => readsResponse(test, options));
+/** Reads a helper's body with the patterns that its caller is read with. */
+export interface HelperReader {
+  patterns: readonly TerminalPattern[];
+  branchesOf(helper: FunctionRoot): RawBranch[];
+}
+
+/** What a helper does with the parameters that got the response, in its own terms. */
+interface HelperRead {
+  branches: RawBranch[];
+  takenAgain: ReadonlySet<string>;
 }
 
 /**
- * The response fields each helper branch reads off the parameters that
- * were handed the response or its parsed body, so the caller's expected
- * fields include them.
+ * The helper's paths in the caller's terms. Null when no path tests the
+ * response.
+ *
+ * All the clients of an app may give their responses to one handler. Its
+ * body is read once for the parameters that got the response, and callers
+ * that pass the same values get the same paths.
  */
-function fieldsReadInHelper(
-  helper: FunctionRoot,
-  branches: readonly RawBranch[],
+export function helperPathsFor(
+  { helper, passed }: HandedResponse,
+  reader: HelperReader,
+  options: ResponseHandOffOptions,
+): RawBranch[] | null {
+  const { resolution, responseCallee, bodyCallees } = options;
+  const places = placesHanded(passed, options);
+  const readAs = [
+    nodeId(helper),
+    reader.patterns,
+    places,
+    declaredIn(options.members),
+  ];
+  const read = (): HelperRead => ({
+    branches: withFieldsRead(
+      helper,
+      reader.branchesOf(helper),
+      places,
+      options,
+    ),
+    takenAgain: namesTakenAgainIn(helper),
+  });
+  const inTermsOfCaller = () => {
+    const { branches, takenAgain } = sharedByUnits(
+      resolution,
+      JSON.stringify(["helper", readAs]),
+      read,
+    );
+    return pathsForCaller(
+      branches.map((branch) => inCallerTerms(branch, passed, takenAgain)),
+      {
+        file: helper.getSourceFile().getFilePath(),
+        name: writtenNameOf(helper),
+      },
+      (test) => readsResponse(test, options),
+    );
+  };
+  const calledAs = [[...passed], responseCallee, bodyCallees];
+  return sharedByUnits(
+    resolution,
+    JSON.stringify(["helper paths", readAs, calledAs]),
+    inTermsOfCaller,
+  );
+}
+
+/**
+ * What the pack and the call site say about the response, for a key. It
+ * goes by what they say, since each caller of a request helper has a pack
+ * made up for it. The other members all come from `responseSemantics`.
+ */
+function declaredIn(members: ResponseMembers): object {
+  const { responseSemantics, body, placeInBody } = members;
+  return { responseSemantics, body: body && [...body], placeInBody };
+}
+
+/** A parameter's name, and where in the response its value is. See `placeInResponse`. */
+type HandedPlace = [parameter: string, prefix: string[]];
+
+/** The parameters that got the response or its parsed body. */
+function placesHanded(
   passed: ReadonlyMap<string, ValueRef>,
   options: ResponseHandOffOptions,
-): (TypeShape | null)[] {
-  let fields: (TypeShape | null)[] = branches.map(() => null);
-  for (const [parameter, ref] of passed) {
+): HandedPlace[] {
+  return [...passed].flatMap(([parameter, ref]): HandedPlace[] => {
     const prefix = placeInResponse(ref, options);
-    if (prefix === null) {
-      continue;
-    }
+    return prefix === null ? [] : [[parameter, prefix]];
+  });
+}
+
+/**
+ * The helper's branches with the response fields each one reads off the
+ * parameters that were handed the response or its parsed body, so the
+ * caller's expected fields include them.
+ */
+function withFieldsRead(
+  helper: FunctionRoot,
+  branches: readonly RawBranch[],
+  places: readonly HandedPlace[],
+  options: ResponseHandOffOptions,
+): RawBranch[] {
+  let fields: (TypeShape | null)[] = branches.map(() => null);
+  for (const [parameter, prefix] of places) {
     const read = collectParameterFieldAccesses(
       parameter,
       prefix,
@@ -160,7 +265,10 @@ function fieldsReadInHelper(
       mergeReadShapes(known, read[index] ?? null),
     );
   }
-  return fields;
+  return branches.map((branch, index) => {
+    const expectedInput = fields[index] ?? null;
+    return expectedInput === null ? branch : { ...branch, expectedInput };
+  });
 }
 
 /** Where a value handed to a helper is in the response: `[]` for the response, `["json"]` for `res.json()`. */

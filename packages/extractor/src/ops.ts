@@ -532,6 +532,8 @@ export interface ValueOps {
   member?(name: string, singleton?: boolean): ValueOps | null;
   /** The values the function this value settles to returns. */
   returns?(): readonly ValueOps[];
+  /** The decorators written on the function this value settles to, in source order. */
+  decorators?(): readonly Decorator[];
   /** Whether the body of the function this value settles to opens with the directive. */
   marked?(word: string): boolean;
   /** The tag a JSX element renders, which a component's name is written as. Null for any other value. */
@@ -1176,6 +1178,8 @@ export interface CallOps {
    * and the store is asked nothing.
    */
   calleeImport?(modules: readonly string[]): string | null;
+  /** The module the callee is imported from, as the import writes it, or null for a callee no import is known to bind. */
+  calleeImportedFrom?(): string | null;
   /**
    * The calls written in the project function the call reaches, nested
    * functions included, in source order, or none for any other callee.
@@ -1196,6 +1200,12 @@ export interface CallOps {
    * Null for any other call.
    */
   returnedCall?(): CallOps | null;
+  /**
+   * Each call a call to a project function may give, when branches or
+   * builds of that function give more than one. Empty for a call made on
+   * another call, and where the adapter does not say.
+   */
+  returnedCalls?(): readonly CallOps[];
   /**
    * Whether what this call builds is dropped when the function that
    * builds it returns: it is written to one name of that function, which

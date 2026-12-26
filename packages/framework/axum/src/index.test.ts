@@ -36,6 +36,8 @@ const MANIFEST = [
   'serde_json = "1"',
   'sqlx = "0.8"',
   'tower-http = "0.6"',
+  'utoipa = "5"',
+  'utoipa-axum = "0.2"',
   "",
 ].join("\n");
 
@@ -168,6 +170,95 @@ describe("the routes of an axum router", () => {
     ]);
   });
 
+  it.each([
+    [
+      "a block with one value for each build",
+      "",
+      '{ #[cfg(feature = "x")] { one() } #[cfg(not(feature = "x"))] two() }',
+      ["GET /api/one list", "GET /api/two create"],
+    ],
+    [
+      "the parts of a tuple such a block gives",
+      'fn both() -> Router { let (a, b) = { #[cfg(feature = "x")] { (one(), two()) } #[cfg(not(feature = "x"))] { (Router::new(), Router::new()) } }; Router::new().nest("/a", a).nest("/b", b) }',
+      "both()",
+      ["GET /api/a/one list", "GET /api/b/two create"],
+    ],
+    [
+      "an if",
+      "",
+      "if flag { one() } else { two() }",
+      ["GET /api/one list", "GET /api/two create"],
+    ],
+    [
+      "a function that returns early, with links after the call",
+      'fn early() -> Router { let router = Router::new(); if flag { return router.nest("/early", one()); } router }',
+      "early().layer(cors()).merge(two())",
+      ["GET /api/early/one list", "GET /api/two create"],
+    ],
+    [
+      "two functions of one name, with a route after the call",
+      '#[cfg(feature = "x")]\nfn either() -> Router { one() }\n#[cfg(not(feature = "x"))]\nfn either() -> Router { two() }',
+      'either().route("/three", get(create))',
+      ["GET /api/one list", "GET /api/three create", "GET /api/two create"],
+    ],
+    [
+      "a name that a branch nests in another router",
+      'fn under(app: Router) -> Router { Router::new().nest("/in", app) }\nfn moved() -> Router { let mut app = one(); if flag { app = under(app); } app.merge(two()) }',
+      "moved()",
+      ["GET /api/in/one list", "GET /api/one list", "GET /api/two create"],
+    ],
+    [
+      "a module that a glob brings in",
+      "mod inner { pub mod orders { pub fn all() -> axum::Router { crate::one().merge(crate::two()) } } }\nmod outer { pub use super::inner::*; }",
+      "outer::orders::all()",
+      ["GET /api/one list", "GET /api/two create"],
+    ],
+  ])(
+    "start with the path a router is nested at, for a router from %s",
+    async (_from, functions, router, expected) => {
+      const found = await summariesOf([
+        "async fn list() {}",
+        "async fn create() {}",
+        'fn one() -> Router { Router::new().route("/one", get(list)) }',
+        'fn two() -> Router { Router::new().route("/two", get(create)) }',
+        functions,
+        "async fn run() {",
+        `    axum::serve(listener, Router::new().nest("/api", ${router})).await;`,
+        "}",
+      ]);
+
+      expect(routes(found).sort()).toEqual(expected);
+    },
+  );
+
+  it("say the path may be missing a prefix when nothing serves their router, and the program nests one suss can't follow", async () => {
+    const inDoubt = async (nested: string): Promise<string[]> => {
+      const found = await summariesOf([
+        "async fn list() {}",
+        "async fn create() {}",
+        'fn beside() -> Router { Router::new().route("/beside", get(list)) }',
+        "async fn run() {",
+        `    let app = Router::new().route("/", get(create)).nest("/api", ${nested});`,
+        "    axum::serve(listener, app).await;",
+        "}",
+      ]);
+      expect(routes(found).sort()).toEqual([
+        "GET / create",
+        "GET /beside list",
+      ]);
+      return routes(
+        found.filter(
+          ({ confidence }) =>
+            confidence.reason?.includes("may be missing a prefix") === true,
+        ),
+      );
+    };
+
+    expect(await inDoubt("plugin.router()")).toEqual(["GET /beside list"]);
+    expect(await inDoubt("Router::new()")).toEqual([]);
+    expect(await inDoubt('tower_http::services::docs("docs")')).toEqual([]);
+  });
+
   it("have a parameter for a path as axum 0.6 and 0.7 write it", async () => {
     const found = await summariesOf([
       ...HANDLERS,
@@ -181,6 +272,88 @@ describe("the routes of an axum router", () => {
       "GET /files/{rest+} at",
     ]);
   });
+
+  it("are the ones utoipa's attributes state, for the handlers a utoipa-axum router lists", async () => {
+    const found = await summariesOf([
+      "use utoipa_axum::{router::OpenApiRouter, routes};",
+      '#[utoipa::path(get, path = "", responses((status = 200, body = Vec<Order>)))]',
+      "async fn list() {}",
+      '#[utoipa::path(path = "", post, request_body = Option<Order>)]',
+      "async fn create() {}",
+      '#[utoipa::path(method(get, head), path = "/{id}")]',
+      "async fn show() {}",
+      '#[utoipa::path(delete, context_path = "/old", path = "/{id}")]',
+      "async fn remove() {}",
+      '#[utoipa::path(get, path = "/a")]',
+      "async fn at() {}",
+      '#[utoipa::path(post, path = "/b")]',
+      "async fn also() {}",
+      "async fn undocumented() {}",
+      "fn orders() -> OpenApiRouter {",
+      "    OpenApiRouter::new()",
+      "        .routes(routes!(list, create))",
+      "        .routes(routes!(show).layer(cors))",
+      "        .routes(routes!(remove))",
+      "}",
+      "fn app() -> Router {",
+      "    let (router, api) = OpenApiRouter::with_openapi(Docs::openapi())",
+      '        .nest("/orders", orders())',
+      "        .routes(routes!(at, also))",
+      "        .routes(routes!(undocumented))",
+      "        .split_for_parts();",
+      '    router.route("/docs", get(at))',
+      "}",
+    ]);
+
+    expect(routes(found).sort()).toEqual([
+      "? ? undocumented",
+      "DELETE /orders/old/{id} remove",
+      "GET /a at",
+      "GET /b at",
+      "GET /docs at",
+      "GET /orders list",
+      "GET /orders/{id} show",
+      "HEAD /orders/{id} show",
+      "POST /a also",
+      "POST /b also",
+      "POST /orders create",
+    ]);
+  });
+
+  it.each([
+    [
+      "a use beside a module of the same name",
+      "mod routes {}\nuse utoipa_axum::routes;",
+      "routes!",
+      1,
+    ],
+    ["its path", "", "utoipa_axum::routes!", 1],
+    ["macro_use", "#[macro_use]\nextern crate utoipa_axum;", "routes!", 1],
+    ["a glob", "use utoipa_axum::*;", "routes!", 1],
+    ["a name nothing imports", "", "routes!", 0],
+    [
+      "the project's own macro",
+      "macro_rules! routes { ($h:path) => { $h } }\nuse utoipa_axum::*;",
+      "routes!",
+      0,
+    ],
+  ])(
+    "are read from routes! written through %s",
+    async (_how, top, call, expected) => {
+      const found = await summariesOf([
+        top,
+        '#[utoipa::path(get, path = "/orders")]',
+        "async fn list() {}",
+        "fn app() -> utoipa_axum::router::OpenApiRouter {",
+        `    utoipa_axum::router::OpenApiRouter::new().routes(${call}(list))`,
+        "}",
+      ]);
+
+      expect(
+        routes(found).filter((one) => one === "GET /orders list"),
+      ).toHaveLength(expected);
+    },
+  );
 
   it("start with the base path the deployment sets, and have no path when any other part of it isn't known", async () => {
     const found = await summariesOf([

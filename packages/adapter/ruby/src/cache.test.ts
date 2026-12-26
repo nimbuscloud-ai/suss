@@ -963,6 +963,26 @@ describe("extractRubyProject's on-disk cache", () => {
       expect(cached).toBe(cold);
     });
 
+    it("gives what a run without the cache gives after a constant that a file passes on as it loads changes", async () => {
+      const { files, packs } = shopProject();
+      const limit = (rows: number) => `module Limits\n  ROWS = ${rows}\nend\n`;
+      write("lib/limits.rb", limit(20));
+      write(
+        "lib/ledger.rb",
+        "class Ledger\n  def self.open(rows)\n    rows\n  end\nend\n",
+      );
+      write("lib/boot.rb", "Ledger.open(Limits::ROWS)\n");
+      const diagnostics: CacheDiagnostic[] = [];
+      const before = await bothRuns(files(), packs, diagnostics);
+      write("lib/limits.rb", limit(50));
+
+      const { cached, cold } = await bothRuns(files(), packs, diagnostics);
+
+      expect(before.cached).toContain('"value":20');
+      expect(cached).toContain('"value":50');
+      expect(cached).toBe(cold);
+    });
+
     it("gives what a run without the cache gives when a spec example's let block changes", async () => {
       const { files, packs } = shopProject();
       const orderSpec = (value: string) =>

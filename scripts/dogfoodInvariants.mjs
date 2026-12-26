@@ -24,9 +24,11 @@ import { declaredExports } from "./declaredSurface.mjs";
  * list every one under `## Where the unmatched summaries come from`.
  *
  * Lowering it is a fix landing. Raising it needs saying which call
- * sites arrived and why they match the rest, in the notes.
+ * sites arrived and why they match the rest, in the notes. The newest
+ * two are `namesIn` in the Ruby adapter, which calls `items` and
+ * `interpolated` on what `factValueOps` returns.
  */
-const KNOWN_UNPAIRED_CONSUMERS = 19;
+const KNOWN_UNPAIRED_CONSUMERS = 21;
 
 /**
  * Every function a package says it exports has a provider summary.

@@ -83,6 +83,16 @@ export function groundedTouchesAt(
   }
 
   closeOverClaims(accesses, matchedBindings, matchedProviders);
+  const inDoubt = accesses.filter(
+    (record) =>
+      !matchedBindings.has(record.binding) &&
+      record.mayReach.some((provider) => matchedProviders.has(provider)),
+  );
+  // Added after the claims, so the other tables this access might reach
+  // don't join the answer.
+  for (const record of inDoubt) {
+    matchedBindings.add(record.binding);
+  }
 
   const touches: GroundedTouch[] = [];
   // One line per unit, boundary and relation, however many accesses
@@ -144,8 +154,17 @@ export function groundedTouchesAt(
 
   return {
     touches,
-    hints: ungroundedHints(subject, accesses, matchedBindings),
+    hints: [
+      ...inDoubt.map(readInPartHint),
+      ...ungroundedHints(subject, accesses, matchedBindings),
+    ],
   };
+}
+
+/** Says that an access in the answer may be of another table, since its name has a gap in it. */
+function readInPartHint(record: GroundedStorageAccess): string {
+  const doing = `${summaryIdentifier(record.summary)} ${record.kind}s`;
+  return `${doing} ${boundarySpelling(record.binding)}, and suss read only part of that name. It may be another one.`;
 }
 
 /**

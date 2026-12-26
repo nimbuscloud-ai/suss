@@ -28,6 +28,7 @@ import {
   runUnreadOf,
   stampServedBeside,
   tallyUnit,
+  wholeRun,
 } from "@suss/extractor";
 import { reachedBodies, stateImplementations } from "@suss/resolution";
 
@@ -40,6 +41,7 @@ import { goReachedCode } from "./reach/goReachedCode.js";
 import { startingBodies } from "./reach/startingBodies.js";
 import { goResponseBranches } from "./responses.js";
 import { GO_ENVIRONMENT } from "./stdlib/dispatch.js";
+import { adapterStamp } from "./version.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
 import type {
@@ -53,6 +55,7 @@ import type {
   RunUnread,
   Timer,
   TimingReport,
+  WholeRunCacheOptions,
 } from "@suss/extractor";
 import type {
   GoRoutePack,
@@ -69,7 +72,7 @@ import type { GoResponsePatterns } from "./terminals.js";
 /** A Go pack as a run reads it: its routes, its requests and effects, and how a handler sends a response. */
 export type GoProjectPack = GoRoutePack & Partial<GoResponsePatterns>;
 
-export interface ExtractGoOptions {
+export interface ExtractGoOptions extends WholeRunCacheOptions {
   /** The files to read, as `discoverGoProject` lists them. */
   readonly project: GoProject;
   readonly packs: readonly GoProjectPack[];
@@ -93,12 +96,46 @@ interface ProjectRun {
   readonly tallies: Map<string, PackTally>;
 }
 
+/** The project's summaries, from the cache when nothing the last run read has changed. */
 export async function extractGoProject(
   options: ExtractGoOptions,
 ): Promise<ExtractGoResult> {
-  const { project, onTiming, onExtractionReport } = options;
-  const gapHandling = options.gapHandling ?? "permissive";
+  const { project, packs, gapHandling, onTiming } = options;
   const timer = onTiming === undefined ? noopTimer() : createTimer();
+  const run = await wholeRun(
+    options,
+    {
+      stamp: adapterStamp,
+      root: project.root,
+      files: project.files.map((file) => file.path),
+      manifests: manifestsOf(project),
+      packs,
+      gapHandling,
+    },
+    timer,
+    async () => {
+      const result = await readWhole(options, timer);
+      return { result, keep: result.unreadFiles.length === 0 };
+    },
+  );
+  onTiming?.(timer.report());
+  return { unreadFiles: [], ...run };
+}
+
+/** Each go.mod the project has, and its go.work. */
+function manifestsOf({ modules, workspace }: GoProject): string[] {
+  return [
+    ...modules.map((module) => path.join(module.root, "go.mod")),
+    ...(workspace === null ? [] : [workspace.file]),
+  ];
+}
+
+async function readWhole(
+  options: ExtractGoOptions,
+  timer: Timer,
+): Promise<ExtractGoResult> {
+  const { project, onExtractionReport } = options;
+  const gapHandling = options.gapHandling ?? "permissive";
   const reading = await projectRun(options, timer);
   const { run, files, packs, tallies } = reading;
   const code = goReachedCode(run, files, {
@@ -137,7 +174,6 @@ export async function extractGoProject(
       summaries,
     }),
   );
-  onTiming?.(timer.report());
   return {
     summaries,
     unread: runUnreadOf({ tallies }),

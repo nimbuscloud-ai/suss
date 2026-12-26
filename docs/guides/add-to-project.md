@@ -263,7 +263,7 @@ Commit both `suss.json` and `.sussignore`. `suss.json` records what the project 
 
 ### The extraction cache
 
-suss keeps a per-file extraction cache in `.suss` under the project. A second run reads only the files that changed.
+suss keeps a per-file extraction cache in `.suss` under the project. A second run reads only the files that changed. For a Go or Rust project it returns the last run's result when nothing has changed, and reads the whole project again after any edit.
 
 In a git worktree it uses the main checkout's cache. The first run in a new worktree reads only the files that differ from what another checkout already stored.
 

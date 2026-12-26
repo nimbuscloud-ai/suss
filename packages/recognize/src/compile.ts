@@ -3067,7 +3067,7 @@ function payloadOf(
  * The kind, the fields and the selector come from the parse, so the
  * method table is read only to find where the call put the statement.
  * A statement the parser cannot read yields nothing, and the call goes
- * unrecorded instead of recorded with a guessed kind.
+ * unrecorded. A table suss can't read the name of is an effect too.
  */
 function sqlAccess(matched: Matched): Effect[] | null {
   const { ops, subject, method, chain, recognition } = matched;
@@ -3079,7 +3079,7 @@ function sqlAccess(matched: Matched): Effect[] | null {
   const statement = sqlFromParts(
     stated.parts,
     namesInHoles(chain, stated.value),
-    settledHoles(stated.value),
+    settledHoles(stated),
   );
   const accesses = readSqlAccess(statement, {
     dialect: systemOf(ending.dialect, ops),
@@ -3267,12 +3267,16 @@ function statementIn(
 }
 
 /**
- * What the source itself settled each hole to. A table kept in a module
- * constant reads here, and `@suss/sql` uses it only where the statement
- * quoted the hole as a name.
+ * What the source itself settled each hole to, or where to look its name
+ * up, such as `{table}`. `@suss/sql` uses it only where the statement
+ * writes the hole as a name. An evaluated statement has fewer holes than
+ * the source writes, so nothing says which of them is which.
  */
-function settledHoles(stated: ValueOps): (string | null)[] {
-  return (stated.interpolated?.() ?? []).map((hole) => hole.name("nothing"));
+function settledHoles({ value, parts }: Statement): (string | null)[] {
+  const holes = value.interpolated?.() ?? [];
+  return holes.length === parts.length - 1
+    ? holes.map((hole) => hole.name("reference"))
+    : [];
 }
 
 /**

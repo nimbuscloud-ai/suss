@@ -8,13 +8,17 @@
  */
 
 import { outerAttributeItems } from "../attributes.js";
+import { parseRustSync } from "../parser.js";
 import { reparse, takenBetween } from "./reparse.js";
 import { pathText, tokenGroups } from "./tokens.js";
 
 import type { RustNode } from "../parser.js";
+import type { TakenText } from "./reparse.js";
 
 export type AttributeReading =
   | { readonly kind: "call"; readonly call: RustNode }
+  /** A call that is missing the arguments that don't parse. A position in it counts only the ones that do. */
+  | { readonly kind: "callInPart"; readonly call: RustNode }
   | { readonly kind: "path"; readonly path: RustNode }
   /** `#[doc = ".."]` or `#[path = ".."]`, which sets a value rather than calling anything. */
   | { readonly kind: "assigned" }
@@ -71,23 +75,72 @@ function readAttribute(
   if (first === undefined || last === undefined) {
     return { kind: "opaque", reason: "it has no path" };
   }
-  const root = reparse(
-    takenBetween(first, last),
-    { before: "", after: ";" },
-    written,
-  );
-  const [statement, ...rest] = root.namedChildren;
-  const expression = statement?.namedChildren[0];
-  if (root.hasError || rest.length > 0 || expression === undefined) {
-    return { kind: "opaque", reason: "its tokens don't parse as a call" };
+  const taken = takenBetween(first, last);
+  const whole = expressionIn(taken, written);
+  if (whole?.type === "call_expression") {
+    return { kind: "call", call: whole };
   }
 
-  if (expression.type === "call_expression") {
-    return { kind: "call", call: expression };
+  if (whole !== null && PATH_TYPES.has(whole.type)) {
+    return { kind: "path", path: whole };
   }
-  return PATH_TYPES.has(expression.type)
-    ? { kind: "path", path: expression }
+  const parsed = parsedArguments(tokens, taken);
+  const part = parsed === null ? null : expressionIn(parsed, written);
+  return part?.type === "call_expression"
+    ? { kind: "callInPart", call: part }
     : { kind: "opaque", reason: "its tokens don't parse as a call" };
+}
+
+/** The one expression the text is, or null when it doesn't parse as one. */
+function expressionIn(taken: TakenText, written: RustNode): RustNode | null {
+  const root = reparse(taken, { before: "", after: ";" }, written);
+  const [statement, ...rest] = root.namedChildren;
+  return root.hasError || rest.length > 0
+    ? null
+    : (statement?.namedChildren[0] ?? null);
+}
+
+/**
+ * The attribute's text with the arguments that don't parse left blank, so
+ * the others keep their place in the file, or null when none parses.
+ * `path(get, responses((body = Vec<User>)))` has a type where Rust has a
+ * value, and the method and the path beside it still read.
+ */
+function parsedArguments(
+  tokens: readonly RustNode[],
+  { text, at }: TakenText,
+): TakenText | null {
+  const { after } = split(tokens);
+  const groups = after?.type === "token_tree" ? tokenGroups(after) : null;
+  const start = tokens[0]?.startIndex ?? 0;
+  const starts = (groups ?? []).map(
+    ([first]) => (first?.startIndex ?? 0) - start,
+  );
+  const end = text.length - 1;
+  const spans = starts.map((from, position) => ({
+    from,
+    to: starts[position + 1] ?? end,
+  }));
+  const unread = spans.filter(
+    ({ from, to }) => !parsesAsArgument(text.slice(from, to)),
+  );
+  return unread.length === spans.length
+    ? null
+    : {
+        at,
+        text: unread.reduce(
+          (left, { from, to }) =>
+            left.slice(0, from) +
+            left.slice(from, to).replace(/[^\n]/g, " ") +
+            left.slice(to),
+          text,
+        ),
+      };
+}
+
+/** Whether an argument is an expression by itself, with the comma after it. */
+function parsesAsArgument(text: string): boolean {
+  return !parseRustSync(`f(${text});`).rootNode.hasError;
 }
 
 /** The attributes an `attribute_item` writes. */

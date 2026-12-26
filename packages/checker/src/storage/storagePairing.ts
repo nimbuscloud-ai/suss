@@ -25,11 +25,14 @@ import {
 } from "@suss/behavioral-ir";
 import {
   EVERY_FIELD,
+  nameMightBe,
+  namePatternKey,
   storageContainerLabel,
   storageLabel,
   storageSystemLabel,
 } from "@suss/ir-core";
 
+import { markedLowForEach } from "../confidence.js";
 import { makeSide } from "../coverage/responseMatch.js";
 import {
   buildInteractionIndex,
@@ -98,7 +101,7 @@ export function checkStorage(
     const fieldSetIsComplete = contract.fieldSet === "exhaustive";
     const inScope = claimed.byContainer.get(container) ?? [];
 
-    for (const access of inScope) {
+    for (const { access } of inScope) {
       compared?.push({
         key: keyOf(semantics),
         provider: summaryIdentifier(provider),
@@ -111,7 +114,9 @@ export function checkStorage(
     let anyDefaultShapeRead = false;
     let anyUnknownWrite = false;
 
-    for (const access of inScope) {
+    for (const claimedAccess of inScope) {
+      const { access } = claimedAccess;
+      const doubt = onlyFitReason([claimedAccess]);
       const fields = access.effect.interaction.fields;
       const kind = access.effect.interaction.kind;
       const wildcards = fields.includes(ALL_FIELDS);
@@ -125,7 +130,11 @@ export function checkStorage(
         fieldSetIsComplete &&
         semantics.accessPath !== null
       ) {
-        findings.push(makeWholeItemFinding(provider, binding, access));
+        findings.push(
+          markedLowForEach(makeWholeItemFinding(provider, binding, access), [
+            doubt,
+          ]),
+        );
       }
 
       // A wildcard covers whatever the schema declares, so none of its
@@ -136,7 +145,10 @@ export function checkStorage(
             continue;
           }
           findings.push(
-            makeFieldUnknownFinding(provider, binding, access, field),
+            markedLowForEach(
+              makeFieldUnknownFinding(provider, binding, access, field),
+              [doubt],
+            ),
           );
         }
       }
@@ -145,7 +157,10 @@ export function checkStorage(
       // on fails at the store, so it is reported before it runs.
       for (const field of selectorBeyondKey(contract, access)) {
         findings.push(
-          makeSelectorMismatchFinding(provider, binding, access, field),
+          markedLowForEach(
+            makeSelectorMismatchFinding(provider, binding, access, field),
+            [doubt],
+          ),
         );
       }
 
@@ -193,9 +208,22 @@ export function checkStorage(
         // An unknown write may have written this field, so nobody can
         // say it went unused.
         if (!isRead && !isWritten && !anyUnknownWrite) {
-          unused.push(makeFieldUnusedFinding(provider, binding, field.name));
+          unused.push(
+            markedLowForEach(
+              makeFieldUnusedFinding(provider, binding, field.name),
+              [onlyFitReason(inScope)],
+            ),
+          );
         } else if (isWritten && !isRead) {
-          unused.push(makeWriteOnlyFinding(provider, binding, field.name));
+          const writing = inScope.filter(({ access }) =>
+            access.effect.interaction.fields.includes(field.name),
+          );
+          unused.push(
+            markedLowForEach(
+              makeWriteOnlyFinding(provider, binding, field.name),
+              [onlyFitReason(writing)],
+            ),
+          );
         }
       }
       findings.push(...withStoreCause(unused, provider, binding));
@@ -260,9 +288,18 @@ export interface ReachedName {
 }
 
 interface Claims {
-  byContainer: Map<DeclaredContainer, StorageAccessRecord[]>;
+  byContainer: Map<DeclaredContainer, ClaimedAccess[]>;
   findings: Finding[];
   links: ClaimLink[];
+  /** The containers an access might reach, for a name read in part. */
+  possible: ClaimLink[];
+}
+
+/** An access that the check compares with a container. */
+interface ClaimedAccess {
+  access: StorageAccessRecord;
+  /** What suss read of the name, when that is a part and no other declared name fits. */
+  partOfName: string | null;
 }
 
 /** One provider claiming one access, and the name that matched. */
@@ -349,16 +386,19 @@ export function declaredContainers(
  * Which accesses each container is checked against. Every name an access
  * reaches is offered to every container declared under a name that
  * covers it, and the most specific of those takes it. When two are
- * equally specific, neither takes it and a finding says so.
+ * equally specific, neither takes it and a finding says so. A name read
+ * in part goes to the one declared name it fits, and to none when it
+ * fits several.
  */
 function claimAccesses(
   containers: DeclaredContainer[],
   accesses: StorageAccessRecord[],
   reachedFor: (access: StorageAccessRecord) => ReachedName[],
 ): Claims {
-  const byContainer = new Map<DeclaredContainer, StorageAccessRecord[]>();
+  const byContainer = new Map<DeclaredContainer, ClaimedAccess[]>();
   const findings: Finding[] = [];
   const links: ClaimLink[] = [];
+  const possible: ClaimLink[] = [];
   for (const access of accesses) {
     for (const reached of reachedFor(access)) {
       const choice = claimantsOf(containers, access, reached);
@@ -368,13 +408,57 @@ function claimAccesses(
         );
         continue;
       }
+      if (choice.chosen.length === 0) {
+        const fitting = mightReach(containers, access, reached.name);
+        for (const { subject: container } of fitting) {
+          possible.push({ container, access, reached });
+        }
+        for (const container of onlyFit(fitting, access, reached.name)) {
+          claim(byContainer, container, { access, partOfName: reached.name });
+        }
+      }
       for (const container of choice.chosen) {
-        claim(byContainer, container, access);
+        claim(byContainer, container, { access, partOfName: null });
         links.push({ container, access, reached });
       }
     }
   }
-  return { byContainer, findings, links };
+  return { byContainer, findings, links, possible };
+}
+
+/** The containers a name read in part could turn out to be. */
+function mightReach(
+  containers: readonly DeclaredContainer[],
+  access: StorageAccessRecord,
+  reached: string,
+): NameCandidate<DeclaredContainer>[] {
+  return readInPart(reached)
+    ? candidatesFor(containers, access, (name) => nameMightBe(reached, name))
+    : [];
+}
+
+/**
+ * The containers of the one declared name that a name read in part fits,
+ * or none when it fits several. Without fixed text on both sides, any
+ * name would fit.
+ */
+function onlyFit(
+  fitting: NameCandidate<DeclaredContainer>[],
+  access: StorageAccessRecord,
+  reached: string,
+): DeclaredContainer[] {
+  const declared = fitting.map(({ name }) => name);
+  const isOne = new Set(declared.map(namePatternKey)).size === 1;
+  const hasText = [reached, ...declared].every(
+    (name) => fixedTextLength(name) > 0,
+  );
+  return isOne && hasText
+    ? closestTo(access, fitting).map(({ subject }) => subject)
+    : [];
+}
+
+function readInPart(reached: string): boolean {
+  return parseBoundaryName(reached).type === "pattern";
 }
 
 /**
@@ -386,16 +470,33 @@ function claimantsOf(
   access: StorageAccessRecord,
   reached: ReachedName,
 ): NameChoice<DeclaredContainer> {
+  const candidates = candidatesFor(containers, access, (name) =>
+    isReached(name, reached),
+  );
+  return mostSpecificName(closestTo(access, candidates));
+}
+
+/** Every container of the access's store with a name that `covers` accepts. */
+function candidatesFor(
+  containers: readonly DeclaredContainer[],
+  access: StorageAccessRecord,
+  covers: (declared: string) => boolean,
+): NameCandidate<DeclaredContainer>[] {
   const candidates: NameCandidate<DeclaredContainer>[] = [];
   for (const container of containers) {
-    const name = nameCovering(container, access, reached);
+    const name = nameCovering(container, access, covers);
     if (name !== null) {
       candidates.push({ subject: container, name });
     }
   }
-  return mostSpecificName(
-    sameRecognitionFirst(statedEngineFirst(candidates, access), access),
-  );
+  return candidates;
+}
+
+function closestTo(
+  access: StorageAccessRecord,
+  candidates: NameCandidate<DeclaredContainer>[],
+): NameCandidate<DeclaredContainer>[] {
+  return sameRecognitionFirst(statedEngineFirst(candidates, access), access);
 }
 
 /**
@@ -733,6 +834,8 @@ export interface GroundedStorageAccess {
   reached: ReachedName[];
   /** The providers that claim this access. */
   providers: BehavioralSummary[];
+  /** The providers it might reach, when suss read only part of the name. */
+  mayReach: BehavioralSummary[];
   /** Whether the access reads the container or writes it. */
   kind: "read" | "write";
   /** The call as the source writes it, when the effect recorded one. */
@@ -772,14 +875,8 @@ export function groundStorageAccesses(
   );
   const claimed = claimAccesses(containers, accesses, reachedFor);
 
-  const providersFor = new Map<StorageAccessRecord, BehavioralSummary[]>();
-  for (const link of claimed.links) {
-    const found = providersFor.get(link.access) ?? [];
-    if (!found.includes(link.container.summary)) {
-      found.push(link.container.summary);
-    }
-    providersFor.set(link.access, found);
-  }
+  const providersFor = providersByAccess(claimed.links);
+  const mayReachFor = providersByAccess(claimed.possible);
 
   const grounded = accesses.flatMap((access): GroundedStorageAccess[] => {
     const container = access.semantics.container;
@@ -810,6 +907,7 @@ export function groundStorageAccesses(
         container,
         reached,
         providers: providersFor.get(access) ?? [],
+        mayReach: mayReachFor.get(access) ?? [],
         kind: access.effect.interaction.kind === "read" ? "read" : "write",
         callee: access.effect.callee,
         ...(ungrounded === undefined ? {} : { ungrounded }),
@@ -827,6 +925,21 @@ export function groundStorageAccesses(
   };
 }
 
+/** The declared store behind each link, once per access. */
+function providersByAccess(
+  links: readonly ClaimLink[],
+): Map<StorageAccessRecord, BehavioralSummary[]> {
+  const byAccess = new Map<StorageAccessRecord, BehavioralSummary[]>();
+  for (const { access, container } of links) {
+    const found = byAccess.get(access) ?? [];
+    if (!found.includes(container.summary)) {
+      found.push(container.summary);
+    }
+    byAccess.set(access, found);
+  }
+  return byAccess;
+}
+
 /**
  * The name this container is declared under that covers what the
  * access reached, or null when the two do not meet. A container with
@@ -836,26 +949,28 @@ export function groundStorageAccesses(
 function nameCovering(
   container: DeclaredContainer,
   access: StorageAccessRecord,
-  reached: ReachedName,
+  covers: (declared: string) => boolean,
 ): string | null {
-  const semantics = container.semantics;
-  if (
-    !enginesAgree(semantics, access.semantics) ||
-    access.semantics.scope !== semantics.scope ||
-    access.semantics.accessPath !== semantics.accessPath ||
-    !sameService(container.summary, access.summary)
-  ) {
-    return null;
-  }
-  const covering = container.names.filter(
-    (name) => namesAgree(name, reached.name) || isSameReference(name, reached),
-  );
+  const covering = inSameStore(container, access)
+    ? container.names.filter(covers)
+    : [];
   if (covering.length === 0) {
     return null;
   }
   return covering.reduce((most, name) =>
     fixedTextLength(name) > fixedTextLength(most) ? name : most,
   );
+}
+
+/**
+ * Whether a declared name is the one an access reached. A name read in
+ * part is only a declared name with the same gaps, since `archive_orders`
+ * might not be what `archive_{table}` reads.
+ */
+function isReached(declared: string, reached: ReachedName): boolean {
+  return readInPart(reached.name)
+    ? namePatternKey(declared) === namePatternKey(reached.name)
+    : namesAgree(declared, reached.name) || isSameReference(declared, reached);
 }
 
 /**
@@ -872,6 +987,19 @@ function isSameReference(
     groundedBy?.role === "runtime" &&
     reference !== null &&
     [reference.root, ...reference.fields].join(".") === declared
+  );
+}
+
+/** Whether an access goes to the store a container is declared in, whatever the container is called. */
+function inSameStore(
+  { summary, semantics }: DeclaredContainer,
+  access: StorageAccessRecord,
+): boolean {
+  return (
+    enginesAgree(semantics, access.semantics) &&
+    access.semantics.scope === semantics.scope &&
+    access.semantics.accessPath === semantics.accessPath &&
+    sameService(summary, access.summary)
   );
 }
 
@@ -897,21 +1025,36 @@ function enginesMatch(
   return declared.storageSystem === access.storageSystem;
 }
 
-/** One access reaching two names can arrive at one container twice. */
+/**
+ * One access reaching two names can arrive at one container twice. It is
+ * certain when one of the names is the container's own.
+ */
 function claim(
-  byContainer: Map<DeclaredContainer, StorageAccessRecord[]>,
+  byContainer: Map<DeclaredContainer, ClaimedAccess[]>,
   container: DeclaredContainer,
-  access: StorageAccessRecord,
+  claimed: ClaimedAccess,
 ): void {
   const already = byContainer.get(container);
   if (already === undefined) {
-    byContainer.set(container, [access]);
+    byContainer.set(container, [claimed]);
     return;
   }
 
-  if (!already.includes(access)) {
-    already.push(access);
+  const same = already.find(({ access }) => access === claimed.access);
+  if (same === undefined) {
+    already.push(claimed);
+  } else if (claimed.partOfName === null) {
+    same.partOfName = null;
   }
+}
+
+/** Why a finding about these accesses isn't certain, or null when one of them is surely on this store. */
+function onlyFitReason(claimed: readonly ClaimedAccess[]): string | null {
+  const [first] = claimed;
+  return first === undefined ||
+    claimed.some(({ partOfName }) => partOfName === null)
+    ? null
+    : `suss read only part of the name, "${first.partOfName}", and no other declared ${storageSystemLabel(first.access.semantics)} name fits it`;
 }
 
 /**

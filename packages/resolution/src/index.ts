@@ -337,7 +337,11 @@ import { PASSED_ON_RULES, USES_QUESTIONS } from "./passedOn.js";
 import { passedThroughQuestions } from "./passedThrough.js";
 import { queryOnParameterRules } from "./queryOnParameter.js";
 import { REACH_QUESTIONS, REACH_RULES } from "./reach.js";
-import { SELF_QUESTIONS, SELF_RULES } from "./receiverSelf.js";
+import {
+  SELF_AS_INSTANCE,
+  SELF_QUESTIONS,
+  SELF_RULES,
+} from "./receiverSelf.js";
 import { RUNS_CALL_QUESTIONS, RUNS_CALL_RULES } from "./runsCall.js";
 import { RUNS_ELEMENT_QUESTIONS, RUNS_ELEMENT_RULES } from "./runsElement.js";
 import { INSTANCE_STEP, RESULT_STEP, VALUE_STEP } from "./stepKinds.js";
@@ -1105,6 +1109,30 @@ const STATED_RULES = [
       lit("allocates", v("c2"), v("cls")),
     ],
     "reached receiver is the site",
+  ),
+  // A Go receiver is declared with the name of its type.
+  rule(
+    "reachesUnder",
+    [v("x"), v("c"), v("c"), v("c"), VALUE_STEP],
+    [
+      lit("instanceOf", v("x"), v("t")),
+      lit("selfReceiver", v("f"), v("x"), SELF_AS_INSTANCE),
+      lit("binds", v("t"), v("cls")),
+      lit("allocates", v("c"), v("cls")),
+    ],
+    "receiver declared by a type's name is the site",
+  ),
+  rule(
+    "reachesUnder",
+    [v("x"), v("c"), v("c2"), v("c2"), v("kind")],
+    [
+      lit("reachesUnder", v("x"), v("c"), v("y"), v("c2"), v("kind")),
+      lit("instanceOf", v("y"), v("t")),
+      lit("selfReceiver", v("f"), v("y"), SELF_AS_INSTANCE),
+      lit("binds", v("t"), v("cls")),
+      lit("allocates", v("c2"), v("cls")),
+    ],
+    "reached receiver declared by a type's name is the site",
   ),
 
   // The object an expression refers to under a context. A site is an

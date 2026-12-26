@@ -399,6 +399,16 @@ export class PathResolver {
         item,
       }));
     }
+    return this.usesNamed(reader, module, name, visible);
+  }
+
+  /** The `use` names `module` declares under `name` that `reader` can see. */
+  usesNamed(
+    reader: Reader,
+    module: RustModule,
+    name: string,
+    visible: Visible = SEES_ALL,
+  ): Extract<Found, { kind: "use" }>[] {
     return module.uses
       .filter(
         (use) =>
@@ -412,6 +422,41 @@ export class PathResolver {
         module,
         use,
       }));
+  }
+
+  /** The outside crates a glob in `module` may bring `name` in from. */
+  outsideGlobs(reader: Reader, module: RustModule, name: string): Found[] {
+    return this.throughGlobs(reader, module, name, SEES_ALL).outside;
+  }
+
+  /** The child modules `module`'s globs bring in under `name`, from this crate or another one of the project. */
+  globbedModules(
+    reader: Reader,
+    module: RustModule,
+    name: string,
+    visiting: ReadonlySet<UsePath> = new Set(),
+  ): RustModule[] {
+    const globs = module.uses.filter(
+      (use) =>
+        use.glob &&
+        !visiting.has(use) &&
+        canReach(reader, useReach(module, use)),
+    );
+    return globs.flatMap((glob) => {
+      const through = new Set([...visiting, glob]);
+      return this.resolve(useFrom(reader, glob), module).flatMap((target) => {
+        if (target.kind !== "module" || target.rest.length > 0) {
+          return [];
+        }
+
+        const children = (target.module.children.get(name) ?? []).filter(
+          (child) => canReach(reader, child),
+        );
+        return children.length > 0
+          ? children
+          : this.globbedModules(reader, target.module, name, through);
+      });
+    });
   }
 
   /**
@@ -1436,6 +1481,29 @@ function emitFound(
   return { kind: found.kind, declaration: found.key };
 }
 
+/**
+ * States which `use` a macro's name comes from, and says whether one
+ * does. An item, a local or a module can have the same name as a macro,
+ * so only a `use` is read.
+ */
+export function emitMacroName(
+  ctx: RustFactContext,
+  written: RustNode,
+): boolean {
+  const name = written.text;
+  const inBlock = (blockNamed(ctx, written, name) ?? []).filter(
+    ({ kind }) => kind === "use",
+  );
+  const inModule = ctx.places
+    .readersAt(written)
+    .flatMap((reader) => ctx.paths.usesNamed(reader, reader.module, name));
+  const found = inBlock.length > 0 ? inBlock : inModule;
+  for (const { key } of found) {
+    ctx.db.add("binds", [nodeKey(ctx.file.path, written), key]);
+  }
+  return found.length > 0;
+}
+
 const KEYWORD_SEGMENTS: ReadonlySet<string> = new Set([
   "crate",
   "self",
@@ -1638,6 +1706,13 @@ function emitSegment(
             .flatMap((one) => emitSegment(ctx, reader, one, key))
         : [],
     );
+    const modules =
+      uses.length > 0 || more.length > 0
+        ? []
+        : ctx.paths.globbedModules(reader, target.module, name ?? "");
+    for (const module of modules) {
+      ctx.db.add("imports", [key, viewSeenBy(module, reader.testOnly), "*"]);
+    }
     return through.length > 0 ? through : [{ kind: "member" }];
   }
   const path = outsidePath(target);

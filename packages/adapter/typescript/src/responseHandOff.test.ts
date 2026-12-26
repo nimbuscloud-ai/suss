@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 
+import { httpRequests, requestRecognizersOf, spelled } from "@suss/recognize";
 import { createTestProject } from "@suss/test-project";
 
-import { fetchRequests } from "./__fixtures__/fetchRequests.js";
+import { FETCH_CALL, fetchRequests } from "./__fixtures__/fetchRequests.js";
 import { createTypeScriptAdapter } from "./adapter.js";
 
 import type { BehavioralSummary, Predicate } from "@suss/behavioral-ir";
@@ -30,19 +31,72 @@ const fetchPack: PatternPack = {
   ],
 };
 
+/** A made-up client that is read with the same terminals, whose response has its parsed body in `data`. */
+const downloadPack: PatternPack = {
+  ...fetchPack,
+  name: "download",
+  requestRecognizers: requestRecognizersOf([
+    httpRequests({ client: spelled("download") }).methods({
+      download: FETCH_CALL,
+    }),
+  ]),
+  responseSemantics: [
+    { name: "status", access: "property", semantics: { type: "statusCode" } },
+    { name: "data", access: "property", semantics: { type: "body" } },
+  ],
+};
+
 async function clientsIn(
   files: Record<string, string>,
+  frameworks: PatternPack[] = [fetchPack],
 ): Promise<Map<string, BehavioralSummary>> {
   const project = createTestProject();
   for (const [name, text] of Object.entries(files)) {
     project.createSourceFile(name, text);
   }
-  const adapter = createTypeScriptAdapter({ project, frameworks: [fetchPack] });
+  const adapter = createTypeScriptAdapter({ project, frameworks });
   const summaries = await adapter.extractAll();
   return new Map(
     summaries
       .filter((s) => s.kind === "client")
       .map((s) => [s.identity.name, s]),
+  );
+}
+
+/**
+ * The callers of one `readOrder`, each written as what comes after its
+ * name, after checking that every one gets the same summary as in a
+ * project where it is the only caller.
+ */
+async function sameAsAlone(
+  helper: string,
+  callers: Record<string, string>,
+  frameworks?: PatternPack[],
+): Promise<Map<string, BehavioralSummary>> {
+  const fileOf = (name: string) => ({
+    [`${name}.ts`]: `import { readOrder } from "./readOrder";
+      export async function ${name}${callers[name]}`,
+  });
+  const names = Object.keys(callers);
+  const together = await clientsIn(
+    Object.assign({ "readOrder.ts": helper }, ...names.map(fileOf)),
+    frameworks,
+  );
+  for (const name of names) {
+    const alone = await clientsIn(
+      { "readOrder.ts": helper, ...fileOf(name) },
+      frameworks,
+    );
+    expect(together.get(name)).toBeDefined();
+    expect(together.get(name)).toEqual(alone.get(name));
+  }
+  return together;
+}
+
+/** The fields of the response that any path reads, as text to look for a name in. */
+function fieldsRead(summary: BehavioralSummary | undefined): string {
+  return JSON.stringify(
+    (summary?.transitions ?? []).map((t) => t.expectedInput ?? null),
   );
 }
 
@@ -297,6 +351,246 @@ describe("a client caller that hands its response to a helper", () => {
         },
       },
     });
+  });
+
+  it("follows a function that .then gets by its name, as one called in a callback written there", async () => {
+    const clients = await clientsIn({
+      "readOrder.ts": readOrder,
+      "client.ts": `
+        import { readOrder } from "./readOrder";
+        const readArrow = (response: Response) => {
+          if (!response.ok) {
+            throw new Error("request failed");
+          }
+          return response.json();
+        };
+        function failed(error: unknown) {
+          console.error(error);
+        }
+        export function inCallback(id: string) {
+          return fetch(\`/api/orders/\${id}\`).then((res) => readOrder(res));
+        }
+        export function imported(id: string) {
+          return fetch(\`/api/orders/\${id}\`).then(readOrder);
+        }
+        export function arrow(id: string) {
+          return fetch(\`/api/orders/\${id}\`).then(readArrow);
+        }
+        export function besideFailed(id: string) {
+          return fetch(\`/api/orders/\${id}\`).then(readOrder, failed);
+        }
+        export function beforeAnother(id: string) {
+          return fetch(\`/api/orders/\${id}\`)
+            .then(readOrder)
+            .then((order) => order.id);
+        }
+        export async function awaited(id: string) {
+          const order = await fetch(\`/api/orders/\${id}\`).then(readOrder);
+          return order;
+        }
+        export async function onAName(id: string) {
+          const response = fetch(\`/api/orders/\${id}\`);
+          return response.then(readOrder);
+        }
+        export function beforeCatch(id: string) {
+          return fetch(\`/api/orders/\${id}\`).then(readOrder).catch(failed);
+        }
+        export class Orders {
+          read(response: Response) {
+            if (!response.ok) {
+              throw new Error("request failed");
+            }
+            return response.json();
+          }
+          ofItsClass(id: string) {
+            return fetch(\`/api/orders/\${id}\`).then(this.read);
+          }
+        }
+      `,
+    });
+
+    const expected = outline(clients.get("inCallback"));
+    expect(expected.map((line) => line.split(" ")[0])).toEqual([
+      "throw",
+      "return",
+    ]);
+    for (const name of [
+      "imported",
+      "arrow",
+      "besideFailed",
+      "beforeAnother",
+      "awaited",
+      "onAName",
+      "beforeCatch",
+      "ofItsClass",
+    ]) {
+      expect([name, outline(clients.get(name))]).toEqual([name, expected]);
+    }
+  });
+
+  it("leaves the caller alone when the function .then gets has nothing to do with the status", async () => {
+    const clients = await clientsIn({
+      "client.ts": `
+        declare function later(): Promise<Response>;
+        function parse(response: Response) {
+          return response.json();
+        }
+        function check(response: Response) {
+          if (!response.ok) {
+            throw new Error("request failed");
+          }
+          return response;
+        }
+        export function parsed(id: string) {
+          return fetch(\`/api/orders/\${id}\`).then(parse);
+        }
+        export async function checksAnother(id: string) {
+          const response = await fetch(\`/api/orders/\${id}\`);
+          await later().then(check);
+          return response.json();
+        }
+      `,
+    });
+
+    expect(outline(clients.get("parsed"))).toEqual(["return []"]);
+    expect(outline(clients.get("checksAnother"))).toEqual(["return []"]);
+  });
+
+  it("gives callers that share a helper what each of them gets as its only caller", async () => {
+    const helper = `
+      export interface Order { id: string; total: number }
+      export async function readOrder(
+        response: Response,
+        strict?: boolean,
+      ): Promise<unknown> {
+        if (response.status === 404 && !strict) {
+          return null;
+        }
+        if (!response.ok) {
+          throw new Error("request failed");
+        }
+        const body = (await response.json()) as { data: Order };
+        return body.data;
+      }
+    `;
+    const callers: Record<string, string> = {
+      passesTrue: `(id: string) {
+        const response = await fetch(\`/api/orders/\${id}\`);
+        return readOrder(response, true);
+      }`,
+      passesItsOwn: `(id: string, strict: boolean) {
+        const response = await fetch(\`/api/orders/\${id}\`);
+        return readOrder(response, strict);
+      }`,
+      passesAnotherName: `(id: string, careful: boolean) {
+        const response = await fetch(\`/api/orders/\${id}\`);
+        return readOrder(response, careful);
+      }`,
+      namesTheResponseOtherwise: `(id: string) {
+        const reply = await fetch(\`/api/orders/\${id}\`);
+        console.log(reply.status);
+        return readOrder(reply, true);
+      }`,
+      passesTheCall: `(id: string) {
+        return readOrder(await fetch(\`/api/orders/\${id}\`));
+      }`,
+      givesThenTheName: `(id: string) {
+        return fetch(\`/api/orders/\${id}\`).then(readOrder);
+      }`,
+    };
+
+    const together = await sameAsAlone(helper, callers);
+
+    const tests = (name: string) => JSON.stringify(outline(together.get(name)));
+    for (const name of Object.keys(callers)) {
+      expect(together.get(name)?.transitions.length).toBeGreaterThan(1);
+    }
+    expect(tests("passesItsOwn")).toContain("strict");
+    expect(tests("passesAnotherName")).toContain("careful");
+    expect(tests("passesAnotherName")).not.toContain("strict");
+    expect(tests("passesTrue")).not.toContain("strict");
+  });
+
+  it("reads a shared helper's fields where each caller's value is in the response", async () => {
+    const helper = `
+      export function readOrder(value: any) {
+        if (value.error) {
+          throw new Error("refused");
+        }
+        return value.items;
+      }
+    `;
+
+    const together = await sameAsAlone(helper, {
+      passesTheResponse: `(id: string) {
+        const response = await fetch(\`/api/orders/\${id}\`);
+        return readOrder(response);
+      }`,
+      passesTheBody: `(id: string) {
+        const response = await fetch(\`/api/orders/\${id}\`);
+        const body = await response.json();
+        return readOrder(body);
+      }`,
+    });
+
+    expect(fieldsRead(together.get("passesTheBody"))).toContain("items");
+    expect(fieldsRead(together.get("passesTheResponse"))).not.toContain(
+      "items",
+    );
+  });
+
+  it("goes by each library's own body member in a helper that two of them share", async () => {
+    const helper = `
+      export function readOrder(reply: any) {
+        if (reply.status === 404) {
+          throw new Error("missing");
+        }
+        return reply.data.items;
+      }
+    `;
+
+    const together = await sameAsAlone(
+      helper,
+      {
+        fetches: `(id: string) {
+          return readOrder(await fetch(\`/api/orders/\${id}\`));
+        }`,
+        downloads: `(id: string) {
+          return readOrder(await download(\`/api/orders/\${id}\`));
+        }`,
+      },
+      [fetchPack, downloadPack],
+    );
+
+    expect(fieldsRead(together.get("downloads"))).toContain("items");
+    expect(fieldsRead(together.get("fetches"))).not.toContain("items");
+  });
+
+  it("tells a caller's own body from one it was given, in a helper that both share", async () => {
+    const helper = `
+      export function readOrder(response: Response, error: unknown) {
+        if (error) {
+          throw new Error("refused");
+        }
+        return response.json();
+      }
+    `;
+
+    const together = await sameAsAlone(helper, {
+      passesItsOwnBody: `(id: string) {
+        const res = await fetch(\`/api/orders/\${id}\`);
+        const body = await res.json();
+        return readOrder(res, body.error);
+      }`,
+      passesAnotherBody: `(id: string, res: Response) {
+        const reply = await fetch(\`/api/orders/\${id}\`);
+        const body = await res.json();
+        return readOrder(reply, body.error);
+      }`,
+    });
+
+    expect(together.get("passesItsOwnBody")?.transitions).toHaveLength(2);
+    expect(together.get("passesAnotherBody")?.transitions).toHaveLength(1);
   });
 
   it("leaves the caller alone when the helper never tests the response", async () => {

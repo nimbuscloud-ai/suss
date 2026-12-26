@@ -134,6 +134,8 @@ export interface RustProject {
   /** Every `.rs` file of the project except build scripts, in walk order. */
   readonly files: readonly RustSourceFile[];
   readonly buildScripts: readonly string[];
+  /** Absolute. Each Cargo.toml in the project, and each Cargo.lock its packages are locked by. */
+  readonly manifests: readonly string[];
   readonly carried: readonly CarriedCrate[];
   readonly unread: readonly UnreadManifest[];
 }
@@ -220,6 +222,7 @@ export function discoverRustProject(projectRoot: string): RustProject {
     packages,
     files,
     buildScripts,
+    manifests: [...walked.manifests, ...locks.files],
     carried,
     unread,
   };
@@ -647,6 +650,7 @@ function patchedOnly(
 
 /** Each lock file read once, by the folder it is in. */
 class LockFiles {
+  readonly files: string[] = [];
   private readonly read = new Map<string, readonly LockedPackage[] | null>();
 
   constructor(
@@ -666,16 +670,23 @@ class LockFiles {
     }
 
     const file = this.fileIn(dir);
-    const lock = file === null ? null : readLockFile(file);
-    if (lock?.kind === "unreadable" && file !== null) {
-      this.unread.push({
-        where: path.relative(this.root, file),
-        reason: lock.reason,
-      });
-    }
-    const packages = lock?.kind === "read" ? lock.packages : null;
+    const packages = file === null ? null : this.packagesOf(file);
     this.read.set(dir, packages);
     return packages;
+  }
+
+  private packagesOf(file: string): readonly LockedPackage[] | null {
+    this.files.push(file);
+    const lock = readLockFile(file);
+    if (lock.kind === "read") {
+      return lock.packages;
+    }
+
+    this.unread.push({
+      where: path.relative(this.root, file),
+      reason: lock.reason,
+    });
+    return null;
   }
 }
 

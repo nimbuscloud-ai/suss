@@ -94,12 +94,18 @@ export type RustFactSource = FactSource & {
   jsonShapeOf(type: RustNode): TypeShape;
 };
 
+/** What the run's packs say their libraries' calls give back. */
+export interface RustPackWords extends PackWords {
+  /** The position in the returned tuple of what a method is called on, by the method's name. */
+  readonly receiverInTuple?: Readonly<Record<string, number>>;
+}
+
 /** The parsed files and the facts stated about them. */
 export interface RustBoundProject {
   readonly files: readonly RustParsedFile[];
   readonly facts: RustFacts;
   /** What the run's packs say their libraries' calls give back, as `rustPackWords` collects it. */
-  readonly words?: PackWords;
+  readonly words?: RustPackWords;
   /** What the value engine reads the packs' libraries' calls as, as `rustPackRows` collects it. */
   readonly rows?: readonly Row[];
 }
@@ -186,6 +192,12 @@ export function bindRustProject(db: Database, project: RustBoundProject): void {
   const words = project.words ?? {};
   const returning = [...RETURNS_RECEIVER, ...(words.returnsReceiver ?? [])];
   const own = ownMethodNames(db, project.facts.implBlocks);
+  receiversInTuples(
+    db,
+    Object.entries(words.receiverInTuple ?? {}).filter(
+      ([name]) => !own.has(name),
+    ),
+  );
   addPackWords(db, { ...words, returnsReceiver: [] });
   addPackWords(db, {
     returnsReceiver: returning.filter((name) => !own.has(name)),
@@ -236,6 +248,21 @@ function ownMethodNames(
       .flatMap((block) => block?.childForFieldName("body")?.namedChildren ?? [])
       .flatMap((member) => member.childForFieldName("name")?.text ?? []),
   );
+}
+
+/** States each call of these methods as a tuple, with what it is called on at the position the method gives it. */
+function receiversInTuples(
+  db: Database,
+  methods: readonly (readonly [string, number])[],
+): void {
+  for (const [method, at] of methods) {
+    for (const [callee, receiver] of db.lookup("readsProperty", 2, method)) {
+      for (const [call] of db.lookup("call", 1, String(callee))) {
+        db.add("objectValue", [String(call)]);
+        db.add("holdsProperty", [String(call), String(at), String(receiver)]);
+      }
+    }
+  }
 }
 
 /**

@@ -702,7 +702,7 @@ export class ResolutionStore {
    * found before. The files that answer read still count as read. A
    * settled answer stays true for the run.
    */
-  private remembered<T>(key: string, ask: () => T): T {
+  private remembered<T>(key: string, ask: () => T, factsBefore?: number): T {
     const known = this.answers.get(key);
     if (
       known !== undefined &&
@@ -722,10 +722,25 @@ export class ResolutionStore {
     this.answers.set(key, {
       answer: value,
       walked: this.lastQueryWalked,
-      facts: this.sourceFactCount(),
+      facts: factsBefore ?? this.sourceFactCount(),
       settled: this.settledSince(callerReads),
     });
     return value;
+  }
+
+  /**
+   * What `work` makes of the answers to several questions, kept for as
+   * long as all of them stay true. An answer that isn't settled saw only
+   * the facts from before the work, and a later question in the same work
+   * can bring in more, so the count from before is what has to match.
+   */
+  rememberedWork<T>(key: string, work: () => T): T {
+    const readThenKept = () => {
+      const { value, reads } = withReadsNoted(work);
+      this.lastQueryWalked = reads;
+      return value;
+    };
+    return this.remembered(`work|${key}`, readThenKept, this.sourceFactCount());
   }
 
   /**

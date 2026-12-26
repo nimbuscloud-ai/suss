@@ -54,6 +54,20 @@ the crate takes from it is unknown (`null`, and its targets and `use`
 paths are read with the rules of 2018 and later), and a dependency it
 takes from it keeps only its name.
 
+### A second run
+
+When nothing has changed, a run returns the last run's summaries from the
+extraction cache. After any edit it reads the whole project again.
+
+What counts as a change is an edit to a file in `files` or in
+`manifests`, or a file that joins or leaves either list. An edit to a
+build script doesn't count, since suss doesn't read its text.
+
+A run isn't kept when it couldn't read some file, or when it read a file
+that isn't in `files`. A `#[path]` in a library can lead into the `tests`
+folder, for example, and the CLI leaves that folder out of `files`. The
+cache wouldn't see an edit there, so such a project is read every time.
+
 ### Dependencies
 
 Each entry of `[dependencies]`, `[dev-dependencies]` and

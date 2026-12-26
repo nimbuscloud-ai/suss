@@ -108,8 +108,9 @@ function valueOpsRead(
   key: string,
   source: FactSource,
   read: ArgumentRead | null,
+  named: UnsettledName = "reference",
 ): ValueOps {
-  const value = new FactValue(key, source);
+  const value = new FactValue(key, source, named);
   const ops = source.extendValue?.(key, value) ?? value;
   keysOfValues.set(ops, key);
   if (read !== null) {
@@ -693,6 +694,10 @@ class FactCall implements CallOps {
     return names.size === 1 && one !== undefined ? one : null;
   }
 
+  calleeImportedFrom(): string | null {
+    return this.source.importSpecifierOf?.(this.calleeKey) ?? null;
+  }
+
   callsInCallee(): readonly CallOps[] {
     const adapters = this.source.callsInCallee;
     if (adapters !== undefined) {
@@ -713,6 +718,16 @@ class FactCall implements CallOps {
     }
     const func = functionBehind(this.calleeKey, this.source);
     return func === null ? null : factValueOps(func, this.source);
+  }
+
+  returnedCalls(): readonly CallOps[] {
+    if (this.receiver() !== null) {
+      return [];
+    }
+    const each = this.source.writtenAsEach?.(this.key) ?? [];
+    return each.length > 1
+      ? each.flatMap((key) => factCallOps(key, this.source) ?? [])
+      : [];
   }
 
   /** The one call `returnsValue` gives the callee's function, when its positional `callArg` rows are the function's parameters in order. */
@@ -1020,6 +1035,8 @@ class FactValue implements ValueOps {
   constructor(
     private readonly key: string,
     private readonly facts: FactSource,
+    /** The most `name` says about a name nothing settles. */
+    private readonly named: UnsettledName,
   ) {
     facts.read(key);
   }
@@ -1036,7 +1053,10 @@ class FactValue implements ValueOps {
   }
 
   name(unsettled: UnsettledName): string | null {
-    return this.facts.nameOf(this.written(), unsettled);
+    return this.facts.nameOf(
+      this.written(),
+      this.named === "nothing" ? "nothing" : unsettled,
+    );
   }
 
   names(cap: number): readonly string[] | null {
@@ -1113,8 +1133,16 @@ class FactValue implements ValueOps {
     );
   }
 
+  /**
+   * A template another function returns interpolates that function's own
+   * parameters, and the callers of the unit with this call can't be asked
+   * about those.
+   */
   interpolated(): readonly ValueOps[] {
-    return this.holeKeys().map((hole) => factValueOps(hole, this.facts));
+    const named = this.shaped() === this.written() ? "reference" : "nothing";
+    return this.holeKeys().map((hole) =>
+      valueOpsRead(hole, this.facts, null, named),
+    );
   }
 
   evaluated(): string | number | boolean | null {
@@ -1409,6 +1437,11 @@ class FactValue implements ValueOps {
       : this.facts.db
           .lookup("returnsValue", 0, found)
           .map((row) => factValueOps(String(row[1]), this.facts));
+  }
+
+  decorators(): readonly Decorator[] {
+    const found = functionBehind(this.key, this.facts);
+    return found === null ? [] : decoratorsOn(found, this.facts);
   }
 
   marked(word: string): boolean {
@@ -2604,22 +2637,10 @@ class FactModule implements ModuleOps {
 
   decorated(): readonly DecoratedDefinition[] {
     return (this.written.decorated?.() ?? []).flatMap(({ key, name }) => {
-      const decorators = inSourceOrder(
-        this.facts.db
-          .lookup("decoratedWith", 0, key)
-          .map((row) => String(row[1])),
-      );
+      const decorators = decoratorsOn(key, this.facts);
       return decorators.length === 0
         ? []
-        : [
-            {
-              definition: factValueOps(key, this.facts),
-              name,
-              decorators: decorators.map((decorator) =>
-                decoratorAt(decorator, this.facts),
-              ),
-            },
-          ];
+        : [{ definition: factValueOps(key, this.facts), name, decorators }];
     });
   }
 
@@ -2650,6 +2671,13 @@ class FactModule implements ModuleOps {
       this.written.state?.();
     }
   }
+}
+
+/** The decorators written on the function or class at the key, in source order. */
+function decoratorsOn(key: string, source: FactSource): Decorator[] {
+  return inSourceOrder(
+    source.db.lookup("decoratedWith", 0, key).map((row) => String(row[1])),
+  ).map((decorator) => decoratorAt(decorator, source));
 }
 
 /** A decorator's expression as call ops when it is a call, and as value ops otherwise. */

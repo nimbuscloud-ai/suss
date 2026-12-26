@@ -95,8 +95,9 @@ export class MirroredNode {
     if (this.named === undefined) {
       const named = this.children.filter((child) => child.isNamed);
       // Most lists of children are all named, so they share one array.
+      // `filter` leaves room for more entries, and a copy doesn't.
       this.named =
-        named.length === this.children.length ? this.children : named;
+        named.length === this.children.length ? this.children : named.slice();
     }
     return this.named;
   }
@@ -121,20 +122,36 @@ export class MirroredNode {
     return this.children.filter((child) => child.fieldName === name);
   }
 
+  /** The highest id below this node, or its own. A node's id is lower than the ids below it. */
+  get lastId(): number {
+    let last: MirroredNode = this;
+    while (last.children.length > 0) {
+      last = last.children[last.children.length - 1] as MirroredNode;
+    }
+    return last.id;
+  }
+
   /** Every node below this one of one of the types, in source order. */
-  descendantsOfType(types: string | readonly string[]): MirroredNode[] {
-    const wanted = new Set(typeof types === "string" ? [types] : types);
+  descendantsOfType(
+    types: string | readonly string[] | ReadonlySet<string>,
+  ): MirroredNode[] {
+    if (this.children.length === 0) {
+      return [];
+    }
+    const lastId = this.lastId;
+    if (typeof types === "string") {
+      return idsBetween(this.tree.nodesOfType(types), this.id, lastId);
+    }
     const found: MirroredNode[] = [];
-    const visit = (node: MirroredNode): void => {
-      for (const child of node.children) {
-        if (wanted.has(child.type)) {
-          found.push(child);
-        }
-        visit(child);
+    let kinds = 0;
+    for (const type of new Set(types)) {
+      const ofType = idsBetween(this.tree.nodesOfType(type), this.id, lastId);
+      kinds += ofType.length > 0 ? 1 : 0;
+      for (let i = 0; i < ofType.length; i++) {
+        found.push(ofType[i] as MirroredNode);
       }
-    };
-    visit(this);
-    return found;
+    }
+    return kinds > 1 ? found.sort((a, b) => a.id - b.id) : found;
   }
 
   /**
@@ -162,9 +179,61 @@ export class MirroredNode {
   }
 }
 
+const NONE_OF_TYPE: readonly MirroredNode[] = Object.freeze([]);
+
+function filedByType(root: MirroredNode): Map<string, MirroredNode[]> {
+  const filed = new Map<string, MirroredNode[]>();
+  const pending = [root];
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (node !== root) {
+      const ofType = filed.get(node.type);
+      if (ofType === undefined) {
+        filed.set(node.type, [node]);
+      } else {
+        ofType.push(node);
+      }
+    }
+
+    for (let i = node.children.length - 1; i >= 0; i--) {
+      pending.push(node.children[i] as MirroredNode);
+    }
+  }
+  return filed;
+}
+
+/** The nodes with an id above `after`, up to and including `last`, from a list in the order of their ids. */
+function idsBetween(
+  nodes: readonly MirroredNode[],
+  after: number,
+  last: number,
+): MirroredNode[] {
+  const from = firstAbove(nodes, after, 0);
+  return nodes.slice(from, firstAbove(nodes, last, from));
+}
+
+/** The index of the first node with a higher id, looking from `low` on. */
+function firstAbove(
+  nodes: readonly MirroredNode[],
+  id: number,
+  low: number,
+): number {
+  let from = low;
+  let to = nodes.length;
+  while (from < to) {
+    const middle = (from + to) >> 1;
+    if ((nodes[middle] as MirroredNode).id > id) {
+      to = middle;
+    } else {
+      from = middle + 1;
+    }
+  }
+  return from;
+}
+
 export class MirroredTree {
   readonly rootNode: MirroredNode;
   private lineStarts: number[] | undefined;
+  private byType: Map<string, MirroredNode[]> | undefined;
 
   constructor(
     readonly source: string,
@@ -175,6 +244,16 @@ export class MirroredTree {
 
   /** The copy keeps nothing of tree-sitter's, so there is nothing to free. */
   delete(): void {}
+
+  /**
+   * @internal Every node of the type below the root, in source order. The
+   * adapters ask for the same few types of one function many times over,
+   * so the tree is walked once and every node filed under its type.
+   */
+  nodesOfType(type: string): readonly MirroredNode[] {
+    this.byType ??= filedByType(this.rootNode);
+    return this.byType.get(type) ?? NONE_OF_TYPE;
+  }
 
   /** @internal The row and column of a position in the source. */
   pointAt(index: number): Point {
@@ -237,18 +316,36 @@ function isNamedType(language: TreeSitterLanguage, typeId: number): boolean {
   return named;
 }
 
-/** A leaf shares one empty list, so a node gets its own only once it has a child. */
-function adopt(parent: MirroredNode, child: MirroredNode): void {
-  if (parent.children === NO_CHILDREN) {
-    parent.children = [child];
-    return;
+/**
+ * The children of the nodes the walk is inside, one list per level. A
+ * node takes a copy once the walk leaves it, because a list filled with
+ * `push` keeps room for 17 entries and most nodes have two or three.
+ */
+class OpenLevels {
+  private readonly lists: MirroredNode[][] = [];
+  private depth = -1;
+
+  enter(): void {
+    this.depth += 1;
+    this.lists[this.depth] ??= [];
   }
-  (parent.children as MirroredNode[]).push(child);
+
+  add(child: MirroredNode): void {
+    this.lists[this.depth]?.push(child);
+  }
+
+  leave(parent: MirroredNode): void {
+    const list = this.lists[this.depth] as MirroredNode[];
+    parent.children = list.slice();
+    list.length = 0;
+    this.depth -= 1;
+  }
 }
 
 function copyTree(tree: MirroredTree, parsed: TreeSitterTree): MirroredNode {
   const language = parsed.language;
   const cursor = parsed.walk();
+  const levels = new OpenLevels();
   const nodeAt = (parent: MirroredNode | null): MirroredNode => {
     const typeId = cursor.nodeTypeId;
     const start = cursor.startIndex;
@@ -265,9 +362,7 @@ function copyTree(tree: MirroredTree, parsed: TreeSitterTree): MirroredNode {
       start,
       end,
     );
-    if (parent !== null) {
-      adopt(parent, node);
-    }
+    levels.add(node);
     return node;
   };
   try {
@@ -275,6 +370,7 @@ function copyTree(tree: MirroredTree, parsed: TreeSitterTree): MirroredNode {
     let current = root;
     for (;;) {
       if (cursor.gotoFirstChild()) {
+        levels.enter();
         current = nodeAt(current);
         continue;
       }
@@ -283,6 +379,7 @@ function copyTree(tree: MirroredTree, parsed: TreeSitterTree): MirroredNode {
           return root;
         }
         current = current.parent as MirroredNode;
+        levels.leave(current);
       }
       current = nodeAt(current.parent);
     }

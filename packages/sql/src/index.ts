@@ -18,9 +18,18 @@ import mysql from "node-sql-parser/build/mysql.js";
 import postgresql from "node-sql-parser/build/postgresql.js";
 import sqlite from "node-sql-parser/build/sqlite.js";
 
+import { dispatchByType, parseBoundaryName, patternHole } from "@suss/ir-core";
+
+import type { BoundaryName, DispatchTable } from "@suss/ir-core";
+
 /** One table a statement touches, and what it does to it. */
 export interface SqlAccess {
-  table: string;
+  /**
+   * The table, with a hole for each part of its name the caller couldn't
+   * read, such as `archive_{table}` or `{table}`. Null when none of the
+   * name was read and the caller couldn't say where it comes from.
+   */
+  table: string | null;
   /**
    * The namespaces written in front of the table, outermost first.
    * BigQuery writes `project.dataset.table`, and keeping the whole
@@ -41,6 +50,11 @@ export interface SqlAccess {
    * when the caller asked for it and a column is given one.
    */
   placeholders?: SqlPlaceholder[];
+}
+
+/** An access whose table is still written the way the statement has it. */
+interface ParsedAccess extends SqlAccess {
+  table: string;
 }
 
 /** One column the statement gives a placeholder's value. */
@@ -138,7 +152,7 @@ function withoutPlaceholders(access: SqlAccess): SqlAccess {
  * grammar rejects rewritten, then with a leading `WITH` clause split
  * off so each query is parsed on its own.
  */
-function accessesInSql(sql: string, grammar: Grammar): SqlAccess[] {
+function accessesInSql(sql: string, grammar: Grammar): ParsedAccess[] {
   const written = parsedAccesses(sql, grammar);
   if (written !== null) {
     return written;
@@ -153,7 +167,7 @@ function parsedAccesses(
   sql: string,
   grammar: Grammar,
   defined: Set<string> = new Set(),
-): SqlAccess[] | null {
+): ParsedAccess[] | null {
   let parsed: unknown;
   try {
     parsed = new grammar.module.Parser().astify(sql, {
@@ -208,27 +222,70 @@ function namespacesAround(namespaces: readonly string[]): string[] {
   return found;
 }
 
-/** One parsed access, with its table split from its namespaces. */
-function qualified(access: SqlAccess): SqlAccess | null {
-  const split = splitQualifiedTable(access.table);
-  return split === null ? null : { ...access, ...split };
+/** One parsed access, with its table split from its namespaces. Null for a table without a name. */
+function qualified(access: ParsedAccess): SqlAccess | null {
+  const parts = access.table.split(QUALIFIER_SEPARATOR);
+  const table = parts.pop() ?? "";
+  return table === ""
+    ? null
+    : {
+        ...access,
+        table: isSettled(table) ? table : nameWithHoles(table),
+        qualifier: namespacesAround(parts),
+      };
 }
 
 /**
- * What an unread part of a name is written as. Every dialect parses it as
- * part of the name, so the rest of the statement still reads, and no
- * source has it by accident. A name with it is left out.
+ * What an unread part of a name is written as in the statement: the
+ * label of its hole in hex, or a number when it has none. Every dialect
+ * parses that as part of the name, so the rest of the statement still
+ * reads, and two holes with one label are one table.
  */
-const UNREAD_NAME_MARKER = "__suss_unread_part__";
+const UNREAD_PART = /__suss_unread_([0-9a-f]*)__/gi;
+const UNREAD_PART_START = "__suss_unread_";
+const WITHOUT_LABEL = /__suss_unread_n\d+__/g;
+
+function partLabelled(label: string): string {
+  return `${UNREAD_PART_START}${Buffer.from(label).toString("hex")}__`;
+}
+
+function partWithoutLabel(hole: number): string {
+  return `${UNREAD_PART_START}n${hole}__`;
+}
+
+/** A name in the boundary-name syntax, written so a statement can contain it. */
+const AS_IDENTIFIER: DispatchTable<BoundaryName, string> = {
+  literal: (name) => name.value,
+  pattern: (name) =>
+    name.parts
+      .map((part) =>
+        part.type === "text" ? part.text : partLabelled(part.label),
+      )
+      .join(""),
+  reference: (name) => partLabelled(name.path.join(".")),
+};
+
+/** The table's name with a hole for each part nobody read, or null when that says nothing about it. */
+function nameWithHoles(table: string): string | null {
+  const labelled = table.replace(UNREAD_PART, (_part, label: string) =>
+    patternHole(Buffer.from(label, "hex").toString()),
+  );
+  const read = labelled.replace(WITHOUT_LABEL, "");
+  return read === "" || isParameter(read)
+    ? null
+    : labelled.replace(WITHOUT_LABEL, patternHole(""));
+}
 
 /**
  * Whether a part of a table's name is known. A caller that joins the
  * statement without `sqlFromParts` can still write a hole as `$1`.
  */
 function isSettled(part: string): boolean {
-  return (
-    part !== "" && !part.includes(UNREAD_NAME_MARKER) && !/^\$\d+$/.test(part)
-  );
+  return part !== "" && !part.includes(UNREAD_PART_START) && !isParameter(part);
+}
+
+function isParameter(part: string): boolean {
+  return /^\$\d+$/.test(part);
 }
 
 /**
@@ -239,8 +296,8 @@ function isSettled(part: string): boolean {
  *
  * `substitutions` replaces a hole wherever it is, for a caller that
  * knows the hole is a table, such as an interpolated schema object.
- * `settled` replaces a hole only where the statement writes a name, and
- * a hole there without a value gets the marker.
+ * `settled` replaces a hole only where the statement writes a name, which
+ * can have a hole for a part the caller couldn't read, as `{table}` does.
  */
 export function sqlFromParts(
   parts: readonly string[],
@@ -262,12 +319,18 @@ export function sqlFromParts(
         !numbered &&
         namePosition(state, before, part, previousWasName, hasNextHole);
       const value = numbered ? String(index) : `$${index}`;
-      const inHole = names ? (settled[index - 1] ?? UNREAD_NAME_MARKER) : value;
+      const inHole = names ? nameInHole(settled[index - 1], index) : value;
       previousWasName = names;
       state = stateAfter(state, part);
       return `${substitutions[index - 1] ?? inHole}${part}`;
     })
     .join("");
+}
+
+function nameInHole(settled: string | null | undefined, hole: number): string {
+  return settled === null || settled === undefined
+    ? partWithoutLabel(hole)
+    : dispatchByType(AS_IDENTIFIER, parseBoundaryName(settled));
 }
 
 /** The source writes the `$` of a parameter itself, as in `WHERE id = $${n}`. */
@@ -303,7 +366,7 @@ function namePosition(
     /[\w$]$/.test(before) ||
     /^[\w$]/.test(after) ||
     /[\w$]\.$/.test(before) ||
-    (previousWasName && before === ".") ||
+    (previousWasName && (before === "." || before === "")) ||
     /^\.[A-Za-z_$]/.test(after) ||
     (hasNextHole && after === ".")
   );
@@ -514,13 +577,13 @@ interface SplitWith {
  * a select, so for an insert, update or delete the separate parts are
  * all that can be parsed.
  */
-function accessesAroundWith(sql: string, grammar: Grammar): SqlAccess[] {
+function accessesAroundWith(sql: string, grammar: Grammar): ParsedAccess[] {
   const split = splitWith(sql);
   if (split === null) {
     return [];
   }
   const names = new Set<string>();
-  const inside: SqlAccess[] = [];
+  const inside: ParsedAccess[] = [];
   for (const table of split.tables) {
     // A query in a `WITH` can read from a sibling defined before it, so
     // each name is added after its own query is read.
@@ -665,7 +728,7 @@ interface Node {
  * read of one of those names is a read of that query, so it is not
  * reported as a table.
  */
-function accessesIn(statement: unknown, defined: Set<string>): SqlAccess[] {
+function accessesIn(statement: unknown, defined: Set<string>): ParsedAccess[] {
   const node = asNode(statement);
   if (node === null) {
     return [];
@@ -677,7 +740,7 @@ function accessesIn(statement: unknown, defined: Set<string>): SqlAccess[] {
 }
 
 /** What the statement itself touches, leaving its `WITH` clause aside. */
-function ownAccesses(node: Node, defined: Set<string>): SqlAccess[] {
+function ownAccesses(node: Node, defined: Set<string>): ParsedAccess[] {
   if (node.type === "select") {
     // The parser links each branch of a set operation after the first
     // through `_next`, and each branch reads its own tables.
@@ -703,7 +766,7 @@ function ownAccesses(node: Node, defined: Set<string>): SqlAccess[] {
  * a list of values, and that query is read as a separate statement for
  * the tables it reads.
  */
-function insertAccesses(node: Node, defined: Set<string>): SqlAccess[] {
+function insertAccesses(node: Node, defined: Set<string>): ParsedAccess[] {
   const conflict = conflictClauses(node);
   const columnSlots = columnSlotsOf(node.columns);
   const listedColumns = columnSlots.filter(
@@ -730,7 +793,7 @@ function insertAccesses(node: Node, defined: Set<string>): SqlAccess[] {
  * grammar, the other tables come in a `FROM` clause or are joined to
  * the table being written.
  */
-function updateAccesses(node: Node, defined: Set<string>): SqlAccess[] {
+function updateAccesses(node: Node, defined: Set<string>): ParsedAccess[] {
   const sources = sourcesAcross([node.table, node.from], defined);
   const stated: Stated = {
     fields: [...setTargets(node.set), ...refsIn(node.returning)],
@@ -744,7 +807,7 @@ function updateAccesses(node: Node, defined: Set<string>): SqlAccess[] {
  * A delete writes the table it removes rows from and reads every other
  * table in its `FROM`.
  */
-function deleteAccesses(node: Node, defined: Set<string>): SqlAccess[] {
+function deleteAccesses(node: Node, defined: Set<string>): ParsedAccess[] {
   const written = deletedTable(node);
   const stated: Stated = {
     fields: refsIn(node.returning),
@@ -777,7 +840,7 @@ function conflictClauses(node: Node): Omit<Stated, "bound"> {
 /** The tables a `WITH` clause reads, and the names it gives its queries. */
 interface CommonTables {
   names: Set<string>;
-  inside: SqlAccess[];
+  inside: ParsedAccess[];
 }
 
 /**
@@ -787,7 +850,7 @@ interface CommonTables {
  */
 function commonTables(node: Node, outer: Set<string>): CommonTables {
   const names = new Set(outer);
-  const inside: SqlAccess[] = [];
+  const inside: ParsedAccess[] = [];
   for (const entry of Array.isArray(node.with) ? node.with : []) {
     const cte = asNode(entry);
     if (cte === null) {
@@ -830,7 +893,7 @@ interface Stated {
 }
 
 /** A select reads every table in its `FROM`. */
-function selectAccesses(statement: Node, names: Set<string>): SqlAccess[] {
+function selectAccesses(statement: Node, names: Set<string>): ParsedAccess[] {
   const stated: Stated = {
     fields: refsIn(statement.columns),
     selector: refsIn(statement.where),
@@ -851,7 +914,7 @@ function accessesAcross(
   written: string | null,
   stated: Stated,
   defined: Set<string>,
-): SqlAccess[] {
+): ParsedAccess[] {
   const named = [...new Set(sources.tables.values())];
   const only =
     named.length === 1 && !sources.derived ? (named[0] ?? null) : null;
@@ -863,7 +926,7 @@ function accessesAcross(
   });
   const own = named
     .filter((table) => !defined.has(table))
-    .map((table): SqlAccess => {
+    .map((table): ParsedAccess => {
       const placeholders = bound.get(table) ?? [];
       return {
         table,
@@ -938,7 +1001,7 @@ interface FromSources {
   /** Each table, keyed by its own name and by its alias. */
   tables: Map<string, string>;
   /** What a query written in place of a table reads. */
-  inside: SqlAccess[];
+  inside: ParsedAccess[];
   /**
    * Whether the `FROM` reads from a query written in place of a table.
    * An unqualified column could come from that query, so it cannot be
@@ -954,7 +1017,7 @@ interface FromSources {
  */
 function sourcesIn(from: unknown, defined: Set<string>): FromSources {
   const tables = new Map<string, string>();
-  const inside: SqlAccess[] = [];
+  const inside: ParsedAccess[] = [];
   let derived = false;
   for (const entry of Array.isArray(from) ? from : []) {
     const node = asNode(entry);
@@ -998,7 +1061,7 @@ function sourcesAcross(
   defined: Set<string>,
 ): FromSources {
   const tables = new Map<string, string>();
-  const inside: SqlAccess[] = [];
+  const inside: ParsedAccess[] = [];
   let derived = false;
   for (const clause of clauses) {
     const found = sourcesIn(clause, defined);
@@ -1191,7 +1254,7 @@ function setTargets(value: unknown): FieldRef[] {
   return found;
 }
 
-/** Columns an insert lists, with null where a column has the marker so value indices stay aligned. */
+/** Columns an insert lists, with null where a part of the name is unread so value indices stay aligned. */
 function columnSlotsOf(value: unknown): Array<string | null> {
   if (!Array.isArray(value)) {
     return [];
@@ -1216,10 +1279,10 @@ function rawColumnName(value: unknown): string | null {
   return node.expr === undefined ? null : rawColumnName(node.expr);
 }
 
-/** A column name, or null when it has the marker. */
+/** A column name, or null when a part of it is unread. */
 function columnName(value: unknown): string | null {
   const name = rawColumnName(value);
-  return name === null || name.includes(UNREAD_NAME_MARKER) ? null : name;
+  return name === null || name.includes(UNREAD_PART_START) ? null : name;
 }
 
 function stringOf(value: unknown): string | null {

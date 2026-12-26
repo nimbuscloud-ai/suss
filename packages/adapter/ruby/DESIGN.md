@@ -513,6 +513,8 @@ A row call can take the container as an argument, which is how the last example 
 
 `@suss/sql` splits a table written with namespaces in front of it, such as BigQuery's `project.dataset.table`, and the namespace nearest the table becomes the scope. A table name passed to a call goes through `splitQualifiedTable` for the same split, so a call and a statement give the same result. A table written with no namespace belongs to whatever the chain addressed, and to `scope` when the chain addressed nothing.
 
+A table the evaluator can't settle gets a hole, so `"SELECT id FROM archive_#{table}"` is a read of `archive_{table}`. The hole has a label only where the statement interpolates a name, because that's what a caller can be asked about. Without one, `"SELECT id FROM #{pick}"` is a read with no container.
+
 Some libraries, ActiveRecord among them, give out the same client from every subclass of their base class. `baseClasses` declares those bases. The chain can then start at any class whose ancestry includes one of them, or with no receiver at all when the call is written inside such a class:
 
 ```ruby

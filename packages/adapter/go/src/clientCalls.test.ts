@@ -90,6 +90,63 @@ function branchesOf(unit: RawCodeStructure | undefined): string[] {
 }
 
 describe("Go client units", () => {
+  it("reads a path from a field whose type is built in one place, and one request per place when there are several", async () => {
+    const units = await unitsOf(`type Users struct{ path string }
+
+func NewUsers(path string) *Users {
+	return &Users{path: path}
+}
+
+func (u *Users) List() {
+	relayhttp.Get(u.path)
+}
+
+var users = NewUsers("/users")
+
+type Orders struct{ path string }
+
+func (o *Orders) List() {
+	relayhttp.Get(o.path)
+}
+
+var orders = &Orders{path: "/orders"}
+
+type Pages struct{ path string }
+
+func (p *Pages) List() {
+	relayhttp.Get(p.path)
+}
+
+var pages = []*Pages{{path: "/help"}, {path: "/terms"}}
+`);
+
+    expect(units.map(request)).toEqual([
+      "List GET /users",
+      "List GET /orders",
+      "List GET /help",
+      "List GET /terms",
+    ]);
+  });
+
+  it("keeps the source's name for a value suss can't read, also when it comes out of a struct literal", async () => {
+    const units = await unitsOf(`type Bot struct{ token string }
+
+func NewBot(token string) *Bot {
+	return &Bot{token: token}
+}
+
+func (b *Bot) Me() {
+	relayhttp.Get("/bots/" + b.token + "/me")
+}
+
+func Push(token string) {
+	NewBot(token).Me()
+}
+`);
+
+    expect(units.map(request)).toEqual(["Me GET /bots/{token}/me"]);
+  });
+
   it("makes a function a client of each request it sends, with the response members the pack declares", async () => {
     const units = await unitsOf(`func List() error {
 	_, err := relayhttp.Get("/orders")

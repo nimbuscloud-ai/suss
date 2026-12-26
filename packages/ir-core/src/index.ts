@@ -181,6 +181,7 @@ export {
   fixedTextLength,
   hasNameHole,
   type NamePart,
+  nameMightBe,
   namePatternFromSub,
   namePatternKey,
   namesAgree,

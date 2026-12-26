@@ -32,5 +32,14 @@
   "Multipart": "axum: extract::Multipart, a multipart body",
   "CookieJar": "axum-extra: extract::CookieJar, which adds cookies to a response",
   "SignedCookieJar": "axum-extra: extract::SignedCookieJar, which adds cookies to a response",
-  "PrivateCookieJar": "axum-extra: extract::PrivateCookieJar, which adds cookies to a response"
+  "PrivateCookieJar": "axum-extra: extract::PrivateCookieJar, which adds cookies to a response",
+  "handlers": "suss: route table role, an entry that lists handlers whose decorators state their paths",
+  "utoipa": "utoipa: the crate the path attribute is exported from",
+  "utoipa_axum": "utoipa-axum: the crate the routes macro is exported from",
+  "context_path": "utoipa: an argument of the path attribute, written in front of the path",
+  "split_for_parts": "utoipa-axum: OpenApiRouter::split_for_parts, which gives the axum router and the document",
+  "into_openapi": "utoipa-axum: OpenApiRouter::into_openapi, which gives the document",
+  "to_openapi": "utoipa-axum: OpenApiRouter::to_openapi, which gives a copy of the document",
+  "get_openapi": "utoipa-axum: OpenApiRouter::get_openapi, which gives the document",
+  "get_openapi_mut": "utoipa-axum: OpenApiRouter::get_openapi_mut, which gives the document to change"
 }

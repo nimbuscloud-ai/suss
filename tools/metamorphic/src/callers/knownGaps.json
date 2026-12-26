@@ -101,52 +101,14 @@
     }
   },
   "missing": {
-    "typescript, a table": {
-      "an argument": "nothing",
-      "a field of an argument": "nothing",
-      "an argument that a second helper passes on": "nothing",
-      "one of any number of arguments": "nothing",
-      "any number of arguments that a second helper passes on": "nothing",
-      "one of any number of options": "nothing",
-      "any number of options that a second helper passes on": "nothing",
-      "a loop over both values": "nothing",
-      "a function that another function returns": "nothing",
-      "a constructor's argument": "nothing",
-      "a method that a subclass writes": "nothing"
-    },
     "typescript, a route": {
       "an argument the first caller leaves out": "one of the two values"
-    },
-    "commonjs, a table": {
-      "an argument": "nothing",
-      "a field of an argument": "nothing",
-      "an argument that a second helper passes on": "nothing",
-      "one of any number of arguments": "nothing",
-      "any number of arguments that a second helper passes on": "nothing",
-      "one of any number of options": "nothing",
-      "any number of options that a second helper passes on": "nothing",
-      "a loop over both values": "nothing",
-      "a function that another function returns": "nothing",
-      "a constructor's argument": "nothing",
-      "a field written after the object is made": "nothing",
-      "a field that a subclass sets again": "nothing",
-      "a method that a subclass writes": "nothing"
     },
     "commonjs, a route": {
       "an argument the first caller leaves out": "one of the two values"
     },
     "python, a table": {
-      "an argument": "nothing",
-      "a field of an argument": "nothing",
-      "an argument that a second helper passes on": "nothing",
-      "one of any number of arguments": "nothing",
-      "any number of arguments that a second helper passes on": "nothing",
-      "one of any number of options": "nothing",
-      "any number of options that a second helper passes on": "nothing",
-      "a loop over both values": "nothing",
-      "a function that another function returns": "nothing",
-      "a constructor's argument": "nothing",
-      "a method that a subclass writes": "nothing"
+      "a function that another function returns": "nothing"
     },
     "python, a route": {
       "an argument the first caller leaves out": "one of the two values"
@@ -161,18 +123,7 @@
       "a function that another function returns": "not reached"
     },
     "ruby, a table": {
-      "an argument": "nothing",
-      "a field of an argument": "nothing",
-      "an argument that a second helper passes on": "nothing",
-      "one of any number of arguments": "nothing",
-      "any number of arguments that a second helper passes on": "nothing",
-      "one of any number of options": "nothing",
-      "any number of options that a second helper passes on": "nothing",
-      "a loop over both values": "nothing",
-      "a function that another function returns": "nothing",
-      "a constructor's argument": "nothing",
-      "a field that a subclass sets again": "nothing",
-      "a method that a subclass writes": "nothing"
+      "a function that another function returns": "nothing"
     },
     "ruby, a URL": {
       "a function that another function returns": "not reached"
@@ -221,6 +172,19 @@
     }
   },
   "noted": {
+    "typescript, a table": {
+      "an argument": "no value",
+      "a field of an argument": "no value",
+      "an argument that a second helper passes on": "no value",
+      "one of any number of arguments": "no value",
+      "any number of arguments that a second helper passes on": "no value",
+      "one of any number of options": "no value",
+      "any number of options that a second helper passes on": "no value",
+      "a loop over both values": "no value",
+      "a function that another function returns": "no value",
+      "a constructor's argument": "no value",
+      "a method that a subclass writes": "no value"
+    },
     "typescript, a queue": {
       "an argument": "no value",
       "a field of an argument": "no value",
@@ -276,6 +240,21 @@
       "any number of options that a second helper passes on": "no value",
       "a loop over both values": "no value",
       "a function that another function returns": "no value",
+      "a method that a subclass writes": "no value"
+    },
+    "commonjs, a table": {
+      "an argument": "no value",
+      "a field of an argument": "no value",
+      "an argument that a second helper passes on": "no value",
+      "one of any number of arguments": "no value",
+      "any number of arguments that a second helper passes on": "no value",
+      "one of any number of options": "no value",
+      "any number of options that a second helper passes on": "no value",
+      "a loop over both values": "no value",
+      "a function that another function returns": "no value",
+      "a constructor's argument": "no value",
+      "a field written after the object is made": "no value",
+      "a field that a subclass sets again": "no value",
       "a method that a subclass writes": "no value"
     },
     "commonjs, a queue": {
@@ -354,6 +333,18 @@
       "a loop over both values": "no value",
       "a method that a subclass writes": "no value"
     },
+    "python, a table": {
+      "an argument": "no value",
+      "a field of an argument": "no value",
+      "an argument that a second helper passes on": "no value",
+      "one of any number of arguments": "no value",
+      "any number of arguments that a second helper passes on": "no value",
+      "one of any number of options": "no value",
+      "any number of options that a second helper passes on": "no value",
+      "a loop over both values": "no value",
+      "a constructor's argument": "no value",
+      "a method that a subclass writes": "no value"
+    },
     "python, a queue": {
       "an argument": "no value",
       "a field of an argument": "no value",
@@ -403,6 +394,19 @@
       "a method that a subclass writes": "no value"
     },
     "ruby, a URL": {
+      "an argument": "no value",
+      "a field of an argument": "no value",
+      "an argument that a second helper passes on": "no value",
+      "one of any number of arguments": "no value",
+      "any number of arguments that a second helper passes on": "no value",
+      "one of any number of options": "no value",
+      "any number of options that a second helper passes on": "no value",
+      "a loop over both values": "no value",
+      "a constructor's argument": "no value",
+      "a field that a subclass sets again": "no value",
+      "a method that a subclass writes": "no value"
+    },
+    "ruby, a table": {
       "an argument": "no value",
       "a field of an argument": "no value",
       "an argument that a second helper passes on": "no value",

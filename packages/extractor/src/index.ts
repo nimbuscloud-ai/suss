@@ -505,6 +505,7 @@ export type {
   ExpandsRole,
   ExpansionRow,
   FragmentRole,
+  HandlersRole,
   IncludeRole,
   MountHop,
   MountRole,
@@ -1220,10 +1221,13 @@ function testedByHelpers(
   const own = new Set(
     conditions.filter((_, at) => raw[at]?.from === undefined).map(stableJson),
   );
+  // Most clients that hand their response over make no test of their own.
+  const isOwn = (condition: Predicate) =>
+    own.size > 0 && own.has(stableJson(condition));
   const byHelper = new Map<string, HelperTests>();
   conditions.forEach((condition, at) => {
     const from = raw[at]?.from;
-    if (from === undefined || own.has(stableJson(condition))) {
+    if (from === undefined || isOwn(condition)) {
       return;
     }
     const key = `${from.file}\0${from.name}`;
@@ -2029,6 +2033,7 @@ export { isSkippedDirectory, SKIP_DIRECTORIES } from "./skippedFolders.js";
 export { copyOfSummary } from "./summaryCopy.js";
 export { isGone, isRefusal, machineRanOut } from "./systemErrors.js";
 export { createTimer, noopTimer } from "./timing.js";
+export { wholeRun } from "./wholeRun.js";
 
 export type {
   AdapterCodeStamp,
@@ -2136,3 +2141,8 @@ export type {
   TsconfigProblem,
 } from "./packHealth.js";
 export type { Timer, TimingReport } from "./timing.js";
+export type {
+  WholeRun,
+  WholeRunCacheOptions,
+  WholeRunInput,
+} from "./wholeRun.js";

@@ -10,15 +10,21 @@
  * tables it touches.
  */
 
-import { storageBinding } from "@suss/ir-core";
+import { referenceName, storageBinding } from "@suss/ir-core";
+import { factValueOps } from "@suss/recognize/ops";
 import { readSqlAccess, splitQualifiedTable, sqlFromParts } from "@suss/sql";
 import { piecesOf } from "@suss/values";
 
 import { argumentAt, field, rangeOf, readCallArgs } from "./ast.js";
 import { classBehind, enclosingClassKey, reachesBase } from "./baseClass.js";
+import { factSourceOf } from "./factSource.js";
 import { calleeText } from "./paths/effects.js";
 import { compoundName } from "./scope.js";
-import { evaluatedValue, writtenNodeOf } from "./values/evaluator.js";
+import {
+  evaluatedValue,
+  resolutionKeyOf,
+  writtenNodeOf,
+} from "./values/evaluator.js";
 
 import type { Effect } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
@@ -413,25 +419,66 @@ export function statementAt(
     return null;
   }
 
-  const parts = literalParts(statementValue(evaluatedValue(written, facts)));
-  if (parts === null) {
+  const literal = literalPieces(statementValue(evaluatedValue(written, facts)));
+  if (literal === null) {
     return null;
   }
 
-  const statement = sqlFromParts(bindsSplit(parts, bindPlaceholder));
+  const { parts, holes } = bindsSplit(literal, bindPlaceholder);
+  const named = holes.some((hole) => hole !== null)
+    ? namesIn(written, facts)
+    : new Set();
+  const statement = sqlFromParts(
+    parts,
+    [],
+    holes.map((hole) => (named.has(hole) ? hole : null)),
+  );
   return statement.trim() === "" ? null : statement;
+}
+
+/** The literal text around each part a value left unsettled, and the name of each such part, such as `{table}`. */
+interface StatementPieces {
+  readonly parts: readonly string[];
+  readonly holes: ReadonlyArray<string | null>;
 }
 
 /** A library with a bind placeholder of its own writes a statement no dialect parses, so each placeholder becomes a part boundary and reaches the reader as a parameter. */
 function bindsSplit(
-  parts: readonly string[],
+  { parts, holes }: StatementPieces,
   bindPlaceholder: string | undefined,
-): string[] {
+): StatementPieces {
   if (bindPlaceholder === undefined || bindPlaceholder === "") {
-    return [...parts];
+    return { parts, holes };
   }
 
-  return parts.flatMap((part) => part.split(bindPlaceholder));
+  const split = parts.map((part) => part.split(bindPlaceholder));
+  return {
+    parts: split.flat(),
+    holes: split.flatMap((texts, index) => [
+      ...texts.slice(1).map(() => null),
+      ...holes.slice(index, index + 1),
+    ]),
+  };
+}
+
+/**
+ * What the statement interpolates by name, each written as `{table}`. A
+ * caller can be asked about those, and not about what a call returns.
+ */
+function namesIn(
+  written: RbNode,
+  facts: Database | undefined,
+): ReadonlySet<string | null> {
+  const key = resolutionKeyOf(written);
+  if (facts === undefined || key === null) {
+    return new Set();
+  }
+
+  const value = factValueOps(key, factSourceOf(facts));
+  const statement = value.items()[0] ?? value;
+  return new Set(
+    statement.interpolated?.().map((hole) => hole.name("reference")),
+  );
 }
 
 /**
@@ -454,12 +501,13 @@ function statementValue(value: Value): Value {
  * since a parameter in place of the whole statement says nothing about
  * any table.
  */
-function literalParts(value: Value): string[] | null {
+function literalPieces(value: Value): StatementPieces | null {
   if (value.kind !== "string") {
     return null;
   }
 
   const parts: string[] = [""];
+  const holes: (string | null)[] = [];
   for (const piece of value.pieces) {
     const only = piece.kind === "text" ? piece.options : [];
     if (only.length === 1) {
@@ -468,6 +516,11 @@ function literalParts(value: Value): string[] | null {
     }
 
     parts.push("");
+    holes.push(
+      piece.kind === "hole"
+        ? referenceName({ root: piece.name, fields: [] })
+        : null,
+    );
   }
-  return parts;
+  return { parts, holes };
 }

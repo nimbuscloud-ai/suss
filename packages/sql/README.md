@@ -95,16 +95,22 @@ sqlFromParts(["SELECT id FROM ", " WHERE id = $1"], [], ["users"]);
 
 A hole anywhere else is left alone, even when the evaluator settled it. `WHERE tier = ${TIER}` with `TIER = "gold"` would parse as a column called `gold` and put it in the selector, which is worse than the parameter the reader would otherwise see. Where the statement writes a name, there is no such ambiguity, because whatever the hole came to is part of the name.
 
-A part of a name that nothing settled stays a parameter. The qualifier is then read from the table outward, and stops at that parameter. The part next to the table is the one a scope comes from, so reading a project as if it were a dataset would place the access somewhere it never went:
+When nothing settled a table, the access is still there, with a hole for the part nobody read. A value in `settled` can have holes of its own, written the way every boundary name in suss writes them. The label says where to look the value up, such as a parameter called `table`:
+
+| The table in the statement | `settled` | `table` |
+|---|---|---|
+| `FROM ${table}` | `{table}` | `{table}` |
+| `FROM archive_${table}` | `{table}` | `archive_{table}` |
+| `FROM archive_${pick()}` | nothing | `archive_{}` |
+| `FROM ${pick()}` | nothing | null |
+
+The qualifier is read from the table outward, and stops at a part nothing settled. The part next to the table is the one a scope comes from, so reading a project as if it were a dataset would place the access somewhere it never went:
 
 ```
 analytics.core.dim_account   → dim_account, ["analytics", "core"]
-$1.core.dim_account          → dim_account, ["core"]
-analytics.$1.dim_account     → dim_account, []
-$1                           → nothing
+${p}.core.dim_account        → dim_account, ["core"]
+analytics.${d}.dim_account   → dim_account, []
 ```
-
-A whole table that nothing settled produces nothing at all.
 
 It reads Postgres, MySQL, SQLite, and BigQuery. Pass the dialect the same way a pack declares its store:
 
@@ -116,10 +122,8 @@ readSqlAccess("SELECT `id` FROM `users`", { dialect: "mysql" });
 
 - **A dialect it does not read returns nothing.** So does a statement it cannot parse. In both cases it does not guess from whatever words the text happens to contain.
 - **An unqualified field in a join is left out.** `SELECT id FROM users u JOIN orders o ON ...` does not show which table `id` is on, so the field is dropped and not attributed to both. A query written in place of a table counts as one of the sides, since it could have supplied the field too.
-- **An interpolated table or clause makes a statement unreadable.** ``sql`SELECT * FROM ${table}` `` cannot be settled without running it, so it produces nothing.
+- **An interpolated clause makes a statement unreadable.** ``sql`SELECT * FROM orders ${where}` `` doesn't parse without the clause, so it produces nothing. An interpolated column is left out, and the other columns are kept.
 
 ## Where it fits in suss
 
-`@suss/framework-drizzle` uses it for ``db.execute(sql`...`)``. Nothing else depends on it, and it depends on nothing inside suss, so it stays a plain function over a string.
-
-The grammars come from `node-sql-parser`. They are bundled into this package's build and not installed, which is why the package has no runtime dependencies. See THIRD-PARTY-NOTICES.md.
+`@suss/recognize` and the Ruby adapter pass it the statement a pack declares, such as `@suss/framework-pg`'s `pool.query` and `@suss/framework-drizzle`'s ``db.execute(sql`...`)``. From suss it uses only `@suss/ir-core`, for the way a name with holes is written. The grammars come from `node-sql-parser`. They are bundled into this package's build and not installed. See THIRD-PARTY-NOTICES.md.

@@ -3226,6 +3226,23 @@ describe("what a route table asks of the facts", () => {
     expect(returning()).toEqual([]);
   });
 
+  it("lists those calls from the call itself, and none for a call made on another", () => {
+    const returning = (site: string, ...calls: string[]) =>
+      opsAt(site, source({ writtenAsEach: () => calls }))
+        .returnedCalls?.()
+        .map((call) => call.site?.());
+    expect(returning("new", "send", "put")).toEqual(["send", "put"]);
+    expect(returning("new", "send")).toEqual([]);
+    expect(returning("set", "send", "put")).toEqual([]);
+    expect(opsAt("new").returnedCalls?.()).toEqual([]);
+  });
+
+  it("gives the module a call's function is imported from, and null where the adapter knows none", () => {
+    const importing = source({ importSpecifierOf: () => "docs" });
+    expect(opsAt("new", importing).calleeImportedFrom?.()).toBe("docs");
+    expect(opsAt("new").calleeImportedFrom?.()).toBeNull();
+  });
+
   it("gives each value in the collection a call returns, and nothing where the adapter settles none", () => {
     const returning = source({
       returnedItemsOf: (call) => (call === "send" ? ["a", "b"] : null),

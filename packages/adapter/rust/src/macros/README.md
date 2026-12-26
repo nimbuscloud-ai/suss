@@ -160,7 +160,8 @@ A macro no list mentions is read as an argument list when its tokens are in pare
 | `#[cfg_attr(feature = "x", derive(Serialize))]` | The attributes inside, read the same way. The condition isn't read here |
 | `#[cfg(..)]` | Not stated here. The module reader works out which builds include the item |
 | `#[doc = ".."]` and any other `name = value` | Not stated |
-| An attribute whose arguments don't parse | `decoratedWith` from the item to the whole attribute, a `writtenValue` |
+| `#[utoipa::path(get, responses((body = Vec<User>)))]` | A `call` with the arguments that parse, `get` here. `Vec<User>` is a type where Rust has a value. A position counts only the arguments that parse |
+| An attribute with no argument that parses | `decoratedWith` from the item to the whole attribute, a `writtenValue` |
 
 The item is the next one after the attribute, comments and other attributes skipped. That can be a `fn`, a type, a field, a variant, a parameter or a statement.
 
