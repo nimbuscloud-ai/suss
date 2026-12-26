@@ -38,6 +38,16 @@ interface Ending {
   readonly text: string;
   /** What has to be true for the path to end with this response, when the body doesn't test it itself. */
   readonly when?: string;
+  /** Set when the handler fails with it, so the status is the one its error is sent with. */
+  readonly isError?: true;
+}
+
+/** A place where the handler fails, for an error whose status suss couldn't read. */
+interface UnreadError {
+  readonly text: string;
+  readonly location: { start: number; end: number };
+  /** The conditions of each path that ends there. */
+  readonly paths: readonly (readonly RawCondition[])[];
 }
 
 /** The function whose statements run when a handler is called: the `async` block a closure gives, or the handler itself. */
@@ -81,6 +91,7 @@ function endingsAt(
     statuses: sent.ofFailure(value, sides?.err ?? null),
     body: null,
     text,
+    isError: true,
   });
   if (exit.kind === "try") {
     return [failure()];
@@ -100,7 +111,7 @@ function endingsAt(
   }
 
   if (outcome === "fails") {
-    return [ending(insideVariant(value), sides.err)];
+    return [{ ...ending(insideVariant(value), sides.err), isError: true }];
   }
   return [
     {
@@ -167,11 +178,8 @@ function branchesFor(
   conditions: readonly RawCondition[],
   location: { start: number; end: number },
 ): RawBranch[] {
-  const { statuses, body, text, when } = ending;
-  const tested = [
-    ...conditions,
-    ...(when === undefined ? [] : [untested(when)]),
-  ];
+  const { statuses, body, text } = ending;
+  const tested = testedBy(ending, conditions);
   if (statuses === null) {
     const statusCode = { type: "dynamic" as const, sourceText: text };
     return [
@@ -195,6 +203,52 @@ function branchesFor(
   );
 }
 
+function testedBy(
+  { when }: Ending,
+  conditions: readonly RawCondition[],
+): RawCondition[] {
+  return [...conditions, ...(when === undefined ? [] : [untested(when)])];
+}
+
+/**
+ * One branch for every error whose status suss couldn't read. A handler
+ * that asks a database ten questions has ten of them, and a branch for
+ * each would say ten times that the status isn't known.
+ */
+function unreadErrorsBranch(errors: readonly UnreadError[]): RawBranch[] {
+  const [first] = errors;
+  if (first === undefined) {
+    return [];
+  }
+
+  const { text, location, paths } = first;
+  const [conditions, ...morePaths] = paths;
+  const isOne = errors.length === 1 && morePaths.length === 0;
+  const places = [...new Set(errors.map((error) => error.text))];
+  const left = places.length - MAX_PLACES_SHOWN;
+  const named = places.slice(0, MAX_PLACES_SHOWN).map((one) => `\`${one}\``);
+  const shown = `${named.join(", ")}${left > 0 ? ` and ${left} more` : ""}`;
+  const fails =
+    places.length === 1
+      ? `the handler fails at ${text}`
+      : `the handler fails at one of ${places.length} places`;
+  return [
+    branchOf(
+      terminalOf("response", location, {
+        statusCode: { type: "dynamic", sourceText: text },
+        statusDoubt: `suss couldn't read which status the handler sends when it fails at ${shown}`,
+      }),
+      isOne && conditions !== undefined ? conditions : [untested(fails)],
+    ),
+  ];
+}
+
+const MAX_PLACES_SHOWN = 3;
+
+function isUnreadError({ isError, statuses }: Ending): boolean {
+  return isError === true && statuses === null;
+}
+
 /** The branches of the unit on `fn`, a function in `file` that a web library calls for a request. */
 export function rustResponseBranches(
   fn: RustNode,
@@ -210,21 +264,39 @@ export function rustResponseBranches(
   const sides = declared === null ? null : resultSidesOf(declared, run.db);
   const conditionsOf = (each: Conditions): RawCondition[] =>
     each.map(rawCondition);
-  const ending = paths.exits.flatMap((at) => {
+  const exits = paths.exits.map((at) => {
     const location = {
       start: firstLineOf(at.exit.node),
       end: lastLineOf(at.exit.node),
     };
+    const endings =
+      at.exit.kind === "panic" ? [] : endingsAt(at, { sent, declared, sides });
+    const errors = endings.filter(isUnreadError).map(
+      (one): UnreadError => ({
+        text: one.text,
+        location,
+        paths: at.paths.map((path) => testedBy(one, conditionsOf(path))),
+      }),
+    );
+    return { at, location, endings, errors };
+  });
+  const unread = exits.flatMap(({ errors }) => errors);
+  const ending = exits.flatMap(({ at, location, endings, errors }) => {
     if (at.exit.kind === "panic") {
       const terminal = terminalOf("throw", location, {
         exceptionType: "panic",
       });
       return at.paths.map((path) => branchOf(terminal, conditionsOf(path)));
     }
-    const endings = endingsAt(at, { sent, declared, sides });
-    return at.paths.flatMap((path) =>
-      endings.flatMap((one) => branchesFor(one, conditionsOf(path), location)),
-    );
+
+    const read = endings.filter((one) => !isUnreadError(one));
+    const isFirstUnread = errors[0] !== undefined && errors[0] === unread[0];
+    return [
+      ...at.paths.flatMap((path) =>
+        read.flatMap((one) => branchesFor(one, conditionsOf(path), location)),
+      ),
+      ...(isFirstUnread ? unreadErrorsBranch(unread) : []),
+    ];
   });
   const line = lastLineOf(running);
   const offTheEnd =

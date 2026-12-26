@@ -317,7 +317,7 @@ describe("the error a `?` sends", () => {
         '200 | not std::fs::read("x") failed',
       ],
       several: [
-        "response ? | pool.one().await failed",
+        "response ? maybe | pool.one().await failed",
         "200 | not pool.one().await failed",
       ],
       marked: [
@@ -367,7 +367,7 @@ describe("the error type a `?` converts to", () => {
     ).toEqual([
       ["stored", "507"],
       ["sent", "502"],
-      ["unlisted", "response ?"],
+      ["unlisted", "response ? maybe"],
     ]);
   });
 
@@ -391,9 +391,36 @@ describe("the error type a `?` converts to", () => {
         ),
       ),
     ).toEqual([
-      ["mapped", "response ?"],
-      ["passed", "response ?"],
+      ["mapped", "response ? maybe"],
+      ["passed", "response ? maybe"],
     ]);
+  });
+
+  it("is one response with a reason for all the places where the status of the error isn't known", async () => {
+    const { save } = await branchesOf(
+      [
+        ...FAULTS,
+        "async fn save(id: u32) -> Result<StatusCode, Fault> {",
+        "    if id == 0 { return Err(Fault::Missing); }",
+        "    lib::begin(id)?;",
+        "    lib::write(id)?;",
+        "    if id > 9 { lib::write(id)?; lib::audit(id)?; }",
+        "    lib::commit(id)?;",
+        "    Ok(StatusCode::ACCEPTED)",
+        "}",
+      ],
+      "save",
+    );
+
+    expect(save?.map((one) => shown(one).split(" | ").slice(0, 2))).toEqual([
+      ["404", "id == 0"],
+      ["response ? maybe", "the handler fails at one of 4 places"],
+      ["202", "not id == 0"],
+      ["202", "not id == 0"],
+    ]);
+    expect(save?.[1]?.terminal.statusDoubt).toBe(
+      "suss couldn't read which status the handler sends when it fails at `lib::begin(id)`, `lib::write(id)`, `lib::audit(id)` and 1 more",
+    );
   });
 });
 
