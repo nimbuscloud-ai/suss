@@ -17,6 +17,7 @@
  */
 
 import { answersIn, answersUnderSite } from "./answerRows.js";
+import { GIVEN_ANSWER, KNOWN } from "./mayBeGiven.js";
 
 import type { Database } from "@suss/datalog";
 
@@ -69,7 +70,7 @@ export function writtenAnswersFor(
   relation: string,
   key: string,
 ): string[] {
-  if (relation === WRITTEN_VALUES && hasUnreadArgument(db, key)) {
+  if (relation === WRITTEN_VALUES && mayBeGivenUnread(db, key)) {
     return [];
   }
   return eachWrittenAnswerFor(db, relation, key);
@@ -172,24 +173,17 @@ function hasUnsettledReturn(db: Database, key: string): boolean {
 }
 
 /**
- * Whether a parameter the value comes through has a caller passing an
- * argument the rules read as nothing. The callers whose arguments did
- * settle would otherwise speak for every caller, and `pick(200)` would
- * decide `pick`'s parameter for a caller passing a request field. An
- * argument that is the caller's own parameter makes no claim, since its
- * own callers are checked the same way.
+ * Whether the value may have been given something on the way that the
+ * rules read as nothing. The callers whose arguments did settle would
+ * otherwise speak for every caller, and `pick(200)` would decide `pick`'s
+ * parameter for a caller passing a request field.
  */
-function hasUnreadArgument(db: Database, key: string): boolean {
-  const passed = db.lookup("wantedArgumentPassed", 0, key);
-  if (passed.length === 0) {
-    return false;
-  }
+function mayBeGivenUnread(db: Database, key: string): boolean {
+  const rows = db.lookup(GIVEN_ANSWER, 0, key);
   const read = new Set(
-    ["wantedArgumentSettled", "wantedArgumentParam"].flatMap((relation) =>
-      db.lookup(relation, 0, key).map((row) => String(row[1])),
-    ),
+    rows.filter((row) => row[2] === KNOWN.read).map((row) => row[1]),
   );
-  return passed.some((row) => !read.has(String(row[1])));
+  return rows.some((row) => !read.has(row[1]));
 }
 
 /** Every answer policy, applied to one key's answers. */

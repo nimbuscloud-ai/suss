@@ -2370,21 +2370,26 @@ would take 200 for every caller. Written values follow the same rule as
 types. A value has no single written value when a parameter it comes
 through has a caller passing an argument that settles on nothing.
 
-`writtenThroughParameter(x, p)` lists the parameters an `isWrittenAs`
-answer for `x` can come through. It takes the value steps from `x`, and
-the step from a call into its function's returns, which are the two
-ways `isWrittenAs` reaches an answer. It stops at a call the walk
-reaches, as `isWrittenAs` does: that call is the answer, and a reader
-asks about it separately.
+`mayBeGiven(p, y)` says that some call passes `y` to the parameter `p`.
+`givenAt(p, y, known)` has a row with `given` for each of those, and a
+second row with `read` when the rules can read `y`, or when `y` is a
+parameter of the caller.
 
-Each written-as question then lists, for the value it asks about,
-every argument a call passes to one of those parameters
-(`wantedArgumentPassed`), the arguments the rules read as something
-(`wantedArgumentSettled`), and the arguments that are a parameter of the
-caller (`wantedArgumentParam`). `writtenAnswersFor` gives the value no
-answer when an argument is in the first and in neither of the others.
-The check is in the reader for the same reason as the check on a call's
-returns: the demand rewrite refuses the negation a rule would need.
+`givenThrough(x, y, known)` collects these rows from every place an
+`isWrittenAs` answer for `x` can come through. It takes the value steps
+from `x`, and the step from a call into its function's returns, which
+are the two ways `isWrittenAs` reaches an answer. It stops at a call the
+walk reaches, as `isWrittenAs` does: that call is the answer, and a
+reader asks about it separately. The rows of all the places are in one
+relation, so a value's way is followed once, and not once more for each
+thing that's known about an argument.
+
+Each written-as question keeps the rows of the value it asks about in
+`wantedGiven`. It asks for them only when the value has an answer, since
+there's nothing to refuse otherwise. `writtenAnswersFor` gives no answer
+when something has a `given` row and no `read` row. The check is in the
+reader for the same reason as the check on a call's returns: the demand
+rewrite refuses the negation a rule would need.
 
 A caller that passes on its own parameter makes no claim, as for types.
 The difference from types is that every parameter on the way is
