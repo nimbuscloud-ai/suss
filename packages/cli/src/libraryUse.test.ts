@@ -211,6 +211,41 @@ describe("whether a file serves requests", () => {
     ).toEqual({ pack: "express", file: server });
   });
 
+  it.each([
+    "/** @import { FastifyInstance } from 'fastify' */",
+    "/**\n * @import { FastifyPluginAsync } from 'fastify'\n */",
+    "/**\n * @import {\n *   FastifyInstance,\n * } from 'fastify'\n */",
+    '/** @param {ReturnType<typeof import("fastify")>} app */',
+    '/** @type {typeof import("fastify")} */',
+  ])(
+    "takes a file that only has a type of the library when no other shows more: %s",
+    async (comment) => {
+      const packs = await packsNamed("fastify");
+      const plugin = fileWith(
+        `${comment}\nexport default async function app(app) {}`,
+        "plugin.js",
+      );
+      const server = fileWith('import Fastify from "fastify";', "server.js");
+
+      expect(firstServingFile([plugin], "typescript", packs)?.file).toBe(
+        plugin,
+      );
+      expect(
+        firstServingFile([plugin, server], "typescript", packs)?.file,
+      ).toBe(server);
+    },
+  );
+
+  it("doesn't take a file for a server because a comment has an import in it", async () => {
+    const file = fileWith(
+      '// const app = require("fastify")();\n/** @import before use. */\n// from "fastify"',
+    );
+
+    expect(
+      firstServingFile([file], "typescript", await packsNamed("fastify")),
+    ).toBeNull();
+  });
+
   it("doesn't take a client for a server", async () => {
     const file = fileWith('import axios from "axios";');
 

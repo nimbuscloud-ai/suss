@@ -81,7 +81,12 @@ export function packsUsedIn(
   return used;
 }
 
-/** The first of `files` that serves HTTP requests through one of `packs`, or null when none shows that it does. */
+/**
+ * The first of `files` that serves HTTP requests through one of `packs`, or
+ * null when none shows that it does. A Fastify plugin written in JavaScript
+ * may only take a type from the library, in a comment. One of those counts
+ * when no file has more to show.
+ */
 export function firstServingFile(
   files: readonly string[],
   language: Language,
@@ -89,25 +94,43 @@ export function firstServingFile(
 ): ServingFile | null {
   const serving = packs.filter(servesHttp).map((pack) => ({
     pack: pack.name,
-    patterns:
+    code:
       pack.declares.servesWhen === undefined
         ? importsOf(pack, language)
         : [pack.declares.servesWhen],
+    comment:
+      pack.declares.servesWhen === undefined && language === "typescript"
+        ? librariesOf(pack, language).map(jsdocTypeOf)
+        : [],
   }));
   if (serving.length === 0) {
     return null;
   }
 
+  let typed: ServingFile | null = null;
   for (const file of files.slice(0, MATCH_FILES)) {
     const text = sourceText(file);
-    const found = serving.find(({ patterns }) =>
-      patterns.some((pattern) => pattern.test(text)),
-    );
-    if (found !== undefined) {
-      return { pack: found.pack, file };
+    const shownBy = (where: "code" | "comment"): string | undefined =>
+      serving.find((one) => one[where].some((pattern) => pattern.test(text)))
+        ?.pack;
+    const pack = shownBy("code");
+    if (pack !== undefined) {
+      return { pack, file };
+    }
+
+    const typedPack = shownBy("comment");
+    if (typedPack !== undefined) {
+      typed ??= { pack: typedPack, file };
     }
   }
-  return null;
+  return typed;
+}
+
+/** `@import { FastifyInstance } from "fastify"` or `{typeof import("fastify")}`. */
+function jsdocTypeOf(library: string): RegExp {
+  return new RegExp(
+    `(?:@import\\b[^"'/]*\\bfrom|\\{[^}\\n]*\\bimport\\s*\\()\\s*["']${inPattern(library)}(?:/[^"']*)?["']`,
+  );
 }
 
 function servesHttp({ declares }: NamedPack): boolean {
@@ -116,10 +139,14 @@ function servesHttp({ declares }: NamedPack): boolean {
   );
 }
 
-function importsOf({ declares }: NamedPack, language: Language): RegExp[] {
+function importsOf(pack: NamedPack, language: Language): RegExp[] {
+  return librariesOf(pack, language).map(IMPORT_OF[language]);
+}
+
+function librariesOf({ declares }: NamedPack, language: Language): string[] {
   return declares.dependencies
     .filter((one) => languageOfEcosystem(one.ecosystem) === language)
-    .map((one) => IMPORT_OF[language](one.name));
+    .map((one) => one.name);
 }
 
 /** A gem spells its constant its own way, as `httparty` is `HTTParty`, so only the capital at the front is fixed. */
