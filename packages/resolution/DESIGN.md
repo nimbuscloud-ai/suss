@@ -894,6 +894,30 @@ from `comesTo`, the rule set would stop being stratifiable. The
 on-demand rewrite refuses any negation anyway, before the engine gets as
 far as stratifying.
 
+A project often moves part of a query into a helper that takes the
+relation and gives back a narrower one:
+
+```ruby
+def filter_logs(logs, params)
+  logs.where(open: true).order(:id)
+end
+
+logs = filter_logs(Log.joins(:user), params)
+logs.to_a
+```
+
+Inside the helper `logs` has no class, since every caller passes its
+own. `queryOnParam(value, param, base)` therefore says only that `value`
+is a declared method called on the parameter, or on another such query.
+When the helper returns one, a call of it steps to the class of the
+argument at that parameter. Each call reads its own argument, so two
+callers with different models keep their own class. A helper that hands
+its parameter to another helper is followed the same way. So is one that
+ends in an `if` or a `case`, when one arm is such a query or the
+parameter itself. In Python,
+`query = filter_orders(session.query(Order), params)` goes through the
+same rules.
+
 SQLAlchemy and SQLModel take the class as an argument instead of as the
 receiver: `session.get(User, id)`, `session.query(User)`,
 `select(User)`. Two more pack facts cover that.

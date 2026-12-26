@@ -792,6 +792,66 @@ describe("the database work a Ruby body does", () => {
       expect(effects).toEqual([]);
     });
 
+    it.each([
+      ["a method of the same class", "narrowed(Order.where(open: true))"],
+      ["a query the caller kept in a local", "narrowed(orders)"],
+      ["another helper around it", "sorted(narrowed(orders))"],
+    ])(
+      "records the reads after a helper gave back a query on its argument, through %s",
+      async (_, call) => {
+        const effects = await writesIn(
+          "index",
+          [
+            "class OrdersController",
+            "  def index",
+            "    orders = Order.where(open: true)",
+            `    orders = ${call}`,
+            "    orders.where(late: true).count",
+            "  end",
+            "",
+            "  def narrowed(orders)",
+            "    orders = orders.where(total: params[:total]) if params[:total]",
+            "    orders",
+            "  end",
+            "",
+            "  def sorted(orders)",
+            "    orders.where(sorted: true)",
+            "  end",
+            "end",
+            "",
+          ].join("\n"),
+        );
+
+        expect(containerOf(effects.at(-1))).toBe("Order");
+        expect(accessOf(effects.at(-1))).toMatchObject({
+          kind: "read",
+          operation: "count",
+          selector: ["late"],
+        });
+      },
+    );
+
+    it("says nothing about a value a helper worked out from its argument", async () => {
+      const effects = await writesIn(
+        "index",
+        [
+          "class OrdersController",
+          "  def index",
+          "    totals = totals_of(Order.where(open: true))",
+          "    totals.first",
+          "  end",
+          "",
+          "  def totals_of(orders)",
+          "    orders.pluck(:total)",
+          "  end",
+          "end",
+          "",
+        ].join("\n"),
+      );
+
+      expect(effects.map((one) => accessOf(one)?.operation)).toEqual(["where"]);
+    });
+
     it("says nothing about a read on the same receiver", async () => {
       const effects = await writesIn(
         "show",

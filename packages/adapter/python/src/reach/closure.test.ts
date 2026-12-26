@@ -1410,6 +1410,37 @@ describe("a call on what a model query gave back", () => {
     );
   });
 
+  it("follows a method read off a query that a helper filtered", async () => {
+    writeItemModel();
+    write("app/main.py", [
+      ...APP_HEADER,
+      "from app.models import Item",
+      "",
+      "def filter_items(query, name=None):",
+      "    if name:",
+      "        query = query.filter(Item.name == name)",
+      "    return query",
+      "",
+      "def names_of(query):",
+      "    return [item.name for item in query.all()]",
+      "",
+      '@app.get("/items")',
+      "def read_item(session, name):",
+      "    query = session.query(Item)",
+      "    query = filter_items(query, name)",
+      "    query.first().deactivate()",
+      "    names = names_of(query)",
+      "    return names.deactivate()",
+    ]);
+
+    const summaries = await extractWithModels();
+    const route = unitNamed(summaries, "read_item");
+    expect(callTo(route, "query.first().deactivate")).toBe(
+      summaryIdentifier(unitNamed(summaries, "deactivate")),
+    );
+    expect(callTo(route, "names.deactivate")).toBe(undefined);
+  });
+
   it("follows a method read off what a condition or a helper looks up only sometimes", async () => {
     writeItemModel();
     write("app/main.py", [
