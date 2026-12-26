@@ -9,6 +9,7 @@
 import { peeledValue } from "../facts/keys.js";
 import { readRole } from "../facts/names.js";
 import { identifierName } from "../modules.js";
+import { rustConstantText } from "./constantText.js";
 import { holeNameOf, lowerExpression, originOf } from "./expressions.js";
 import { idOf, isDerived, parsedNodeOf, requiredField } from "./nodes.js";
 import { pathOfOrigin, readingCallsOf, rustRows } from "./rows.js";
@@ -139,6 +140,7 @@ export function rustLowering(
     freeNamesOf,
     holeNameOf,
     truthiness: rustTruthiness,
+    constantText: rustConstantText,
     rows,
   };
 }

@@ -922,6 +922,36 @@ describe("formatting", () => {
     expect(await literal("subject = String(3)")).toBe("3");
   });
 
+  it.each([
+    ["nil", ""],
+    ["true", "true"],
+    ["1", "1"],
+    ["1.0", "1.0"],
+    ["1.0 + 1", "2.0"],
+  ])("writes %s into a string as Ruby does", async (source, written) => {
+    const set = `v = ${source}\n`;
+    expect(await literal(`${set}subject = "/#{v}"`)).toBe(`/${written}`);
+    expect(await literal(`${set}subject = "/" + v.to_s`)).toBe(`/${written}`);
+    expect(await literal(`${set}subject = "/" + String(v)`)).toBe(
+      `/${written}`,
+    );
+    expect(await literal(`${set}subject = format("/%s", v)`)).toBe(
+      `/${written}`,
+    );
+    expect(await literal(`${set}subject = ["", v].join("/")`)).toBe(
+      `/${written}`,
+    );
+  });
+
+  it("leaves a hole where Ruby refuses a value that isn't a string", async () => {
+    expect(await literal('subject = "/" + nil')).toBeNull();
+    expect(await literal('p = "/"\np << nil\nsubject = p')).toBeNull();
+  });
+
+  it("joins an array without a separator into one word", async () => {
+    expect(await literal('subject = ["/a", "b"].join')).toBe("/ab");
+  });
+
   it("concatenates onto a string", async () => {
     expect(await literal('subject = "/a".concat("/b")')).toBe("/a/b");
   });
@@ -1847,6 +1877,7 @@ describe("functions", () => {
     expect(await subjectOf("subject = 1.5")).toEqual({
       kind: "constant",
       options: [1.5],
+      floats: "all",
     });
     expect(await literal('subject = %i[api v1].join("/")')).toBe("api/v1");
     expect(await literal("subject = parts[1, 2]")).toBeNull();

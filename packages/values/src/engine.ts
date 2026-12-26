@@ -19,6 +19,7 @@ import {
   type Catching,
   type Declaration,
   type Element,
+  type Expression,
   expressionBodyOf,
   type Failing,
   type Field,
@@ -26,7 +27,6 @@ import {
   type FunctionBody,
   type FunctionShape,
   type Handler,
-  type Literal,
   type Lowering,
   listsOfTry,
   type Parameter,
@@ -46,6 +46,7 @@ import {
   concat,
   constant,
   deferred,
+  float,
   force,
   hole,
   type Item,
@@ -1709,7 +1710,7 @@ export class Evaluator<N extends object> {
     }
     const shape = this.lowering.expression(node);
     if (shape.kind === "literal") {
-      return literalValue(shape.value);
+      return literalValue(shape);
     }
     if (shape.kind === "template") {
       return concat(
@@ -1718,6 +1719,7 @@ export class Evaluator<N extends object> {
             ? text(part.text)
             : this.expression(part.expression, state, depth),
         ),
+        this.lowering.constantText,
       );
     }
     if (shape.kind === "name") {
@@ -2819,8 +2821,16 @@ function forcedThrough(value: Value): Value {
   return forced;
 }
 
-function literalValue(value: Literal): Value {
-  return typeof value === "string" ? text(value) : constant(value);
+function literalValue<N>({
+  value,
+  isFloat,
+}: Extract<Expression<N>, { kind: "literal" }>): Value {
+  if (typeof value === "string") {
+    return text(value);
+  }
+  return typeof value === "number" && isFloat === true
+    ? float(value)
+    : constant(value);
 }
 
 function literalOfValue(value: Value): string | null {

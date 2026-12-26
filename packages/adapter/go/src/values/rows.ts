@@ -26,6 +26,7 @@ import {
   negationRow,
   operand,
   record,
+  STRINGS_ONLY,
   takesLeftWhenFalse,
   text,
   unbounded,
@@ -82,7 +83,7 @@ function goPlus(a: Value, b: Value): Value {
   if (left.kind === "constant" || right.kind === "constant") {
     return hole("value");
   }
-  return concat([left, right]);
+  return concat([left, right], STRINGS_ONLY);
 }
 
 /** `a + b` for a sound reader: strings only when one side is known to be one. */
@@ -90,7 +91,7 @@ function soundPlus(a: Value, b: Value): Value {
   const left = force(a);
   const right = force(b);
   if (left.kind === "string" || right.kind === "string") {
-    return concat([left, right]);
+    return concat([left, right], STRINGS_ONLY);
   }
   const lc = constantOf(left);
   const rc = constantOf(right);
@@ -414,7 +415,7 @@ function libraryRows(sound: boolean): Row[] {
     callee("fmt", "Errorf", newError),
     callee("errors", "New", newError),
     callee("strings", "Join", ({ args, contentOf }) =>
-      joined(contentOf(operand(args[0])), operand(args[1])),
+      joined(contentOf(operand(args[0])), operand(args[1]), STRINGS_ONLY),
     ),
     callee("path", "Join", ({ args }) => joinedPath(args, sound)),
     callee("path/filepath", "Join", ({ args }) => joinedPath(args, sound)),

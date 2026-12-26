@@ -108,6 +108,12 @@ describe("values built from parts", () => {
     expect(await sent("fn main() { send(404.to_string()); }")).toBe("404");
   });
 
+  it("writes a boolean and a number into format!, and leaves out the point of a whole float", async () => {
+    expect(
+      await sent('fn main() { send(format!("/{}/{}/{}", true, 404, 1.0)); }'),
+    ).toBe("/true/404/1");
+  });
+
   it("joins a path, with a part starting with / in place of the path", async () => {
     expect(
       await sent(

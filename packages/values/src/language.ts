@@ -10,6 +10,7 @@
  * language shares the engine. Only the lowering and the table change.
  */
 
+import type { ConstantText } from "./constantText.js";
 import type { ReadCounter } from "./reads.js";
 import type { Truthiness } from "./truthiness.js";
 import type { Value } from "./value.js";
@@ -56,7 +57,12 @@ export interface CallExpression<N> {
 }
 
 export type Expression<N> =
-  | { readonly kind: "literal"; readonly value: Literal }
+  | {
+      readonly kind: "literal";
+      readonly value: Literal;
+      /** For a number the language keeps as a float, `1.0`, when it writes one differently from an integer. */
+      readonly isFloat?: true;
+    }
   | {
       readonly kind: "template";
       readonly parts: readonly (
@@ -329,6 +335,8 @@ export interface Lowering<N> {
    * states its own and the engine never decides.
    */
   readonly truthiness: Truthiness;
+  /** What a template of the language writes for a number, a boolean or a missing value. */
+  readonly constantText: ConstantText;
   readonly rows: readonly Row[];
   /**
    * What a branch statement or a `?:` in `root` tests, for a run that

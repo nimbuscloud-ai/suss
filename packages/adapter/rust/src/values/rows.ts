@@ -30,10 +30,12 @@ import {
   readableFallback,
   readingMethods,
   record,
+  STRINGS_ONLY,
   takesLeftWhenFalse,
   text,
 } from "@suss/values";
 
+import { rustConstantText } from "./constantText.js";
 import { SAME } from "./expressions.js";
 import { STATUS_RANGE, STATUS_TYPES } from "./httpStatus.js";
 import { missing } from "./nodes.js";
@@ -57,7 +59,7 @@ function rustPlus(a: Value, b: Value): Value {
     const rc = numberOf(right);
     return lc !== null && rc !== null ? constant(lc + rc) : hole("value");
   }
-  return concat([left, right]);
+  return concat([left, right], STRINGS_ONLY);
 }
 
 function arithmetic(
@@ -312,13 +314,14 @@ const ERROR_SIDE: readonly string[] = [
 ];
 
 const METHODS: readonly Row[] = [
-  method("to_string", "constant", (receiver) => {
-    const value = constantOf(receiver);
-    return value === undefined ? hole("value") : text(String(value));
-  }),
+  method("to_string", "constant", (receiver) =>
+    concat([receiver], rustConstantText),
+  ),
   ...KEEPING.map((name) => method(name, "any", () => "receiver")),
   method("join", "string", (receiver, { args }) => joinedOn(receiver, args)),
-  method("join", "sequence", (receiver, { args }) => joined(receiver, args[0])),
+  method("join", "sequence", (receiver, { args }) =>
+    joined(receiver, args[0], rustConstantText),
+  ),
   ...FALLBACKS.flatMap((name) =>
     (["record", "hole"] as const).map((on) =>
       method(name, on, (receiver, { args }) =>

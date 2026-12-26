@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { join, joinAll, joinRange, sameValue, widen } from "./lattice.js";
 import {
   constant,
+  float,
   hole,
   holePiece,
   type Item,
@@ -123,6 +124,17 @@ describe("join", () => {
     });
     const many = joinAll(Array.from({ length: 9 }, (_, i) => constant(i)));
     expect(many).toEqual(hole("value"));
+  });
+
+  it("remembers whether the numbers it unions are floats on every path or on some", () => {
+    const floats = (value: Value) =>
+      value.kind === "constant" ? value.floats : "not a constant";
+    expect(floats(join(float(1), float(2)))).toBe("all");
+    expect(floats(join(float(1), constant(1)))).toBe("some");
+    expect(floats(join(constant(1), float(2)))).toBe("some");
+    expect(floats(join(float(1), constant(null)))).toBe("all");
+    expect(floats(join(constant(null), float(1)))).toBe("all");
+    expect(floats(join(constant(1), constant(2)))).toBeUndefined();
   });
 
   it("lines sequences up by position and marks extras optional", () => {
@@ -303,5 +315,6 @@ describe("sameValue", () => {
       true,
     );
     expect(sameValue(constant(1), constant(2))).toBe(false);
+    expect(sameValue(constant(1), float(1))).toBe(false);
   });
 });

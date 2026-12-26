@@ -27,6 +27,7 @@ import { propertyTakenBy, takenApartBy } from "../walk/bindingPattern.js";
 import { writesUndefined } from "../walk/undefinedValue.js";
 import { climbSyntax, peelSyntax, peelValue } from "../walk/unwrap.js";
 import { leavesArgumentsAlone } from "./argumentsLeftAlone.js";
+import { javascriptConstantText } from "./constantText.js";
 import { declaredValueOf, fieldsSpreadMaySet } from "./declaredType.js";
 import { failsAt } from "./failing.js";
 import { javascriptTruthiness } from "./truthiness.js";
@@ -177,6 +178,7 @@ export function typescriptLowering(options: LoweringOptions): Lowering<Node> {
     },
     declaredValueOf: (node) => declaredValueOf(peelValue(node)),
     truthiness: javascriptTruthiness,
+    constantText: javascriptConstantText,
     rows,
     reads: fileReads,
   };

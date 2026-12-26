@@ -113,7 +113,7 @@ function joinUnlike(a: Value, b: Value): Value {
     return joinStrings(a.pieces, b.pieces);
   }
   if (a.kind === "constant" && b.kind === "constant") {
-    return joinConstants(a.options, b.options);
+    return joinConstants(a, b);
   }
   if (a.kind === "sequence" && b.kind === "sequence") {
     return { kind: "sequence", items: joinItems(a.items, b.items) };
@@ -135,11 +135,32 @@ export function joinAll(values: readonly Value[]): Value {
   return rest.reduce((acc, value) => join(acc, value), first);
 }
 
-function joinConstants(a: readonly Constant[], b: readonly Constant[]): Value {
-  const options = [...new Set([...a, ...b])];
-  return options.length > CONSTANT_CAP
-    ? hole("value")
-    : { kind: "constant", options };
+type ConstantValue = Extract<Value, { kind: "constant" }>;
+
+function joinConstants(a: ConstantValue, b: ConstantValue): Value {
+  const options = [...new Set([...a.options, ...b.options])];
+  if (options.length > CONSTANT_CAP) {
+    return hole("value");
+  }
+  const floats = floatsOfEither(a, b);
+  return floats === undefined
+    ? { kind: "constant", options }
+    : { kind: "constant", options, floats };
+}
+
+/** A side without a number says nothing about whether the other side's are floats. */
+function floatsOfEither(
+  a: ConstantValue,
+  b: ConstantValue,
+): ConstantValue["floats"] {
+  if (a.floats === b.floats || !b.options.some(isNumber)) {
+    return a.floats;
+  }
+  return a.options.some(isNumber) ? "some" : b.floats;
+}
+
+function isNumber(option: Constant): boolean {
+  return typeof option === "number";
 }
 
 function isSequenceLike(
@@ -403,6 +424,7 @@ export function sameValue(left: Value, right: Value): boolean {
   }
   if (a.kind === "constant" && b.kind === "constant") {
     return (
+      a.floats === b.floats &&
       a.options.length === b.options.length &&
       a.options.every((option) => b.options.includes(option))
     );

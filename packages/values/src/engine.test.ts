@@ -16,6 +16,7 @@ import {
   element,
   expr,
   fieldsInOrder,
+  floatLit,
   fn,
   handler,
   lit,
@@ -113,6 +114,15 @@ describe("Evaluator", () => {
       const target = template("/users/", name("id"), "/posts");
       module([declare({ id: lit("42") }), expr(target)]);
       expect(literalOf(evaluate(target))).toBe("/users/42/posts");
+    });
+
+    it("writes a constant in a template with the lowering's text for it", () => {
+      const target = template("/", name("missing"), "/", name("version"));
+      module([
+        declare({ missing: lit(null), version: floatLit(2) }),
+        expr(target),
+      ]);
+      expect(literalOf(evaluate(target))).toBe("/none/2.0");
     });
 
     it("keeps a hole for a parameter, named after it", () => {

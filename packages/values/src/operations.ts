@@ -7,6 +7,12 @@
 
 import { posix } from "node:path";
 
+import {
+  type ConstantText,
+  STRINGS_ONLY,
+  textsOfConstant,
+  WHOLE_NUMBERS,
+} from "./constantText.js";
 import { join, joinAll } from "./lattice.js";
 import {
   type Constant,
@@ -14,6 +20,7 @@ import {
   constant,
   constantOf,
   environmentHole,
+  float,
   force,
   fromSamePlace,
   hole,
@@ -86,9 +93,14 @@ export function extended(sequence: Value, other: Value): Value {
 /**
  * The string a sequence makes when its elements are joined with a
  * separator. An element only one branch added becomes a piece that is
- * either that element with its separator or nothing.
+ * either that element with its separator or nothing. `written` is how
+ * the join writes a constant, which can differ from how a template does.
  */
-export function joined(sequence: Value, separator: Value | undefined): Value {
+export function joined(
+  sequence: Value,
+  separator: Value | undefined,
+  written: ConstantText,
+): Value {
   const content = force(sequence);
   const sep = separator === undefined ? "," : (literalOf(separator) ?? null);
   if (content.kind === "unbounded" || sep === null) {
@@ -101,7 +113,7 @@ export function joined(sequence: Value, separator: Value | undefined): Value {
   content.items.forEach((item, i) => {
     const value = force(item.value);
     const lead = i === 0 ? "" : sep;
-    const literal = literalOf(value) ?? constantText(value);
+    const literal = literalOf(value) ?? onlyTextOf(value, written);
     if (item.presence === "optional") {
       pieces.push(
         literal === null
@@ -131,24 +143,31 @@ function holeInPlaceOf(value: Value, range: Range): Piece {
   );
 }
 
-function constantText(value: Value): string | null {
-  const c = constantOf(value);
-  return c === undefined ? null : String(c);
+function onlyTextOf(value: Value, written: ConstantText): string | null {
+  const texts =
+    value.kind === "constant" ? textsOfConstant(value, written) : null;
+  return texts?.length === 1 ? (texts[0] ?? null) : null;
 }
 
 /** `a + b` when either side is a string; a sum when both are numbers. */
-export function plus(a: Value, b: Value): Value {
+export function plus(a: Value, b: Value, written: ConstantText): Value {
   const left = force(a);
   const right = force(b);
+  if (left.kind !== "constant" || right.kind !== "constant") {
+    return concat([left, right], written);
+  }
   const lc = constantOf(left);
   const rc = constantOf(right);
-  if (typeof lc === "number" && typeof rc === "number") {
-    return constant(lc + rc);
-  }
-  if (left.kind === "constant" && right.kind === "constant") {
+  if (typeof lc !== "number" || typeof rc !== "number") {
     return hole("value");
   }
-  return concat([left, right]);
+  if (left.floats === "all" || right.floats === "all") {
+    return float(lc + rc);
+  }
+  const floats = left.floats ?? right.floats;
+  return floats === undefined
+    ? constant(lc + rc)
+    : { kind: "constant", options: [lc + rc], floats };
 }
 
 /**
@@ -342,6 +361,7 @@ export function joinedPath(args: readonly Value[]): Value {
   }
   return concat(
     forced.flatMap((arg, i) => (i === 0 ? [arg] : [text("/"), arg])),
+    STRINGS_ONLY,
   );
 }
 
@@ -351,6 +371,7 @@ const PERCENT_PLACEHOLDER = /%[sdr]/g;
 export function percentFormatted(
   template: Value,
   args: readonly Value[],
+  written: ConstantText,
 ): Value {
   const literal = literalOf(template);
   if (literal === null) {
@@ -361,13 +382,13 @@ export function percentFormatted(
   let position = 0;
   for (const match of literal.matchAll(PERCENT_PLACEHOLDER)) {
     parts.push(text(literal.slice(last, match.index)));
-    const argument = args[position];
-    parts.push(argument === undefined ? hole("value") : concat([argument]));
+    const argument = args[position] ?? hole("value");
+    parts.push(concat([argument], match[0] === "%d" ? WHOLE_NUMBERS : written));
     position += 1;
     last = match.index + match[0].length;
   }
   parts.push(text(literal.slice(last)));
-  return concat(parts);
+  return concat(parts, written);
 }
 
 /** The single operand of a `%` format, or the items of a tuple or array operand. */

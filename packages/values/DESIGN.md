@@ -27,6 +27,7 @@ interface Lowering<N> {
   fieldsSpreadMaySet?(spread: N): ReadonlySet<string> | null;
   mayBeEnvironment?(node: N): (() => boolean) | null;
   readonly truthiness: Truthiness;
+  readonly constantText: ConstantText;
   readonly rows: readonly Row[];
 }
 ```
@@ -38,6 +39,15 @@ Languages disagree here: an empty dict is false in Python, `0` and `""`
 are true in Ruby. A lowering writes its rule as a `TruthTable`, one
 entry for each kind of value, and `truthinessFrom` turns it into the
 rule.
+
+`constantText` is what the language writes for a constant inside a
+string. A missing value is `None` in Python, empty in Ruby and `null` in
+JavaScript, and `1.0` keeps its point in the first two. The engine writes
+a template with this table. The rows that build a string take a table
+too, because a language can write the same value in two ways:
+JavaScript's `join` leaves `null` out. A null entry says the language
+refuses the value there, and the string gets a hole. `STRINGS_ONLY` has
+null everywhere, for `+` in Python and Ruby.
 
 `siteOf` returns the root and the path of statements from the root's
 body down to the one that contains the node. When the node's parent is
@@ -85,7 +95,7 @@ A row describes what one operator or library call does to abstract
 values. Rows are the only place where knowledge about libraries lives.
 
 ```ts
-{ kind: "operator", operator: "+", arity: 2, apply: ([a, b]) => plus(a, b) }
+{ kind: "operator", operator: "+", arity: 2, apply: ([a, b]) => plus(a, b, STRINGS_ONLY) }
 { kind: "method", method: "push", on: "sequence",
   apply: ({ receiver, args }) => ({ result: constant(0), receiver: appended(receiver, args) }) }
 { kind: "callee", origin: { module: "path", name: "join" },

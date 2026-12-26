@@ -12,7 +12,7 @@
 
 import { writtenValueRef } from "@suss/extractor";
 import { nodeOfKey, noteKeyRead } from "@suss/resolution";
-import { Evaluator, force, literalOf, writtenLiteralOf } from "@suss/values";
+import { Evaluator, force, literalOf, settledLiteralOf } from "@suss/values";
 
 import { enclosingFunction, field } from "../ast.js";
 import { BUILTINS_READING_ARGUMENTS } from "../facts/languageWords.js";
@@ -477,7 +477,7 @@ export function parameterDefaults(
   for (const parameter of parameterShapes(fn)) {
     const written = parameter.default;
     if (written !== null) {
-      const literal = writtenLiteralOf(evaluatedValue(written, db));
+      const literal = settledLiteralOf(evaluatedValue(written, db));
       found.set(parameter.name, writtenValueRef(literal, written.text));
     }
   }

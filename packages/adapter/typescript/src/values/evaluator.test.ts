@@ -248,6 +248,24 @@ describe("string and array methods", () => {
     );
   });
 
+  it.each([
+    ["null", "null", ""],
+    ["undefined", "undefined", ""],
+    ["true", "true", "true"],
+    ["1.0", "1", "1"],
+  ])(
+    "writes %s into a string as JavaScript does, and leaves a missing one out of a join",
+    (source, written, joined) => {
+      const withV = (subject: string): string | null =>
+        literal(`const v = ${source}; export const subject = ${subject};`);
+      expect(withV("`/${v}`")).toBe(`/${written}`);
+      expect(withV(`"/" + v`)).toBe(`/${written}`);
+      expect(withV(`"/" + String(v)`)).toBe(`/${written}`);
+      expect(withV(`"/".concat(v)`)).toBe(`/${written}`);
+      expect(withV(`["", v].join("/")`)).toBe(`/${joined}`);
+    },
+  );
+
   it("encodes a literal and keeps the name of anything else", () => {
     expect(
       literal('export const subject = `/f/${encodeURIComponent("a/b")}`;'),
@@ -1048,6 +1066,27 @@ describe("what a parameter takes when a caller passes nothing", () => {
       method: { type: "literal", value: "GET" },
       retries: { type: "literal", value: 3 },
       at: { type: "unresolved", sourceText: "Date.now()" },
+    });
+  });
+
+  it("quotes a default that only falls back to a literal, written there or in a function", () => {
+    const project = createTestProject();
+    const file = project.createSourceFile(
+      "/title.ts",
+      [
+        'const usualTheme = () => process.env.THEME ?? "light";',
+        'const usualFormat = () => "html";',
+        'export function title(theme = process.env.THEME || "light", other = usualTheme(), format = usualFormat()) {}',
+      ].join("\n"),
+    );
+    const title = file.getFunctionOrThrow("title");
+
+    expect(
+      Object.fromEntries(parameterDefaults(title, new ResolutionStore())),
+    ).toEqual({
+      theme: { type: "unresolved", sourceText: 'process.env.THEME || "light"' },
+      other: { type: "unresolved", sourceText: "usualTheme()" },
+      format: { type: "literal", value: "html" },
     });
   });
 });

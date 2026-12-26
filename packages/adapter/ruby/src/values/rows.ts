@@ -29,16 +29,19 @@ import {
   type Row,
   readableFallback,
   removingKeyRows,
+  STRINGS_ONLY,
   spreadInPlaceRows,
   storingKeyRows,
   stripped,
   takesLeftWhenFalse,
+  text,
   truthOf,
   type Value,
 } from "@suss/values";
 
 import { RECEIVER_RETURNS } from "../facts/languageWords.js";
 import { ENVIRONMENT } from "../stdlib/environment.js";
+import { rubyConstantText } from "./constantText.js";
 import { rubyTruthiness } from "./truthiness.js";
 
 function orRow(operator: string): Row {
@@ -77,7 +80,7 @@ const operatorRows: Row[] = [
     kind: "operator",
     operator: "+",
     arity: 2,
-    apply: ([a, b]) => plus(operand(a), operand(b)),
+    apply: ([a, b]) => plus(operand(a), operand(b), STRINGS_ONLY),
   },
   {
     kind: "operator",
@@ -90,7 +93,11 @@ const operatorRows: Row[] = [
     operator: "%",
     arity: 2,
     apply: ([a, b], contentOf) =>
-      percentFormatted(operand(a), formatArguments(contentOf(operand(b)))),
+      percentFormatted(
+        operand(a),
+        formatArguments(contentOf(operand(b))),
+        rubyConstantText,
+      ),
   },
   {
     kind: "operator",
@@ -117,7 +124,7 @@ function shifted(receiver: Value, value: Value): Value {
   if (receiver.kind === "sequence" || receiver.kind === "unbounded") {
     return appended(receiver, [value]);
   }
-  return plus(receiver, value);
+  return plus(receiver, value, STRINGS_ONLY);
 }
 
 function stripRow(method: string, side: "both" | "start" | "end"): Row {
@@ -148,7 +155,9 @@ const stringRows: Row[] = [
     kind: "method",
     method: "to_s",
     on: "any",
-    apply: ({ receiver }) => ({ result: concat([operand(receiver)]) }),
+    apply: ({ receiver }) => ({
+      result: concat([operand(receiver)], rubyConstantText),
+    }),
   },
   ...RECEIVER_RETURNS.map(
     (method): Row => ({
@@ -165,7 +174,7 @@ const stringRows: Row[] = [
       method,
       on: "string",
       apply: ({ receiver, args }) => ({
-        result: plus(operand(receiver), operand(args[0])),
+        result: plus(operand(receiver), operand(args[0]), STRINGS_ONLY),
       }),
     }),
   ),
@@ -202,7 +211,7 @@ const sequenceRows: Row[] = ["sequence", "unbounded"].flatMap((on): Row[] => [
     method: "join",
     on: on as "sequence" | "unbounded",
     apply: ({ receiver, args }) => ({
-      result: joined(operand(receiver), args[0]),
+      result: joined(operand(receiver), args[0] ?? text(""), rubyConstantText),
     }),
   },
   // Iterating a list returns it unchanged, so `KEYS.each { ... }` does
@@ -284,26 +293,36 @@ const calleeRows: Row[] = [
       kind: "callee",
       origin: { module: "Kernel", name },
       apply: ({ args }) => ({
-        result: percentFormatted(operand(args[0]), args.slice(1)),
+        result: percentFormatted(
+          operand(args[0]),
+          args.slice(1),
+          rubyConstantText,
+        ),
       }),
     }),
   ),
   {
     kind: "callee",
     origin: { module: "Kernel", name: "String" },
-    apply: ({ args }) => ({ result: concat([operand(args[0])]) }),
+    apply: ({ args }) => ({
+      result: concat([operand(args[0])], rubyConstantText),
+    }),
   },
   // To a reader of paths, a URI is the string it was parsed from. Both
   // spellings come from Ruby's standard library.
   {
     kind: "callee",
     origin: { module: "Kernel", name: "URI" },
-    apply: ({ args }) => ({ result: concat([operand(args[0])]) }),
+    apply: ({ args }) => ({
+      result: concat([operand(args[0])], STRINGS_ONLY),
+    }),
   },
   {
     kind: "callee",
     origin: { module: "URI", name: "parse" },
-    apply: ({ args }) => ({ result: concat([operand(args[0])]) }),
+    apply: ({ args }) => ({
+      result: concat([operand(args[0])], STRINGS_ONLY),
+    }),
   },
 ];
 
