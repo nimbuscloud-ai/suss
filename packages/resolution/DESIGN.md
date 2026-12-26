@@ -3323,6 +3323,14 @@ to the database says too little. The engine notes which row led to which
 instead, as `@suss/datalog`'s DESIGN.md describes, and the ledger
 follows those notes from the question's row.
 
+Work also depends on what its questions looked for and didn't find.
+Take `b.n` where nothing says yet that `b` is an import. The question
+where `b.n` comes from reads that its object is `b`, looks for an import
+of `b`, and derives nothing. When a later run finds `b` imported, the
+question has to be asked again, although `b` is in none of its rows. So
+a group with a ledger runs `notingLookups` of its program, which writes
+`b` down. A run without a cache doesn't pay for those rows.
+
 `askResolution` and `askResolutionUnder` tell the ledger where the notes
 of each question start. The ledger reads the rows behind them once, when
 the group closes or when the work is stored. A question asked a second
