@@ -236,6 +236,93 @@ describe("a route suss can't read all of", () => {
   });
 });
 
+/** The statuses each route sends, by the function that serves it, with a `?` for one suss can't settle. */
+function statusesOf(
+  summaries: readonly BehavioralSummary[],
+): Record<string, unknown[]> {
+  return Object.fromEntries(
+    summaries.map(({ identity, transitions }) => [
+      identity.name,
+      transitions.map(({ output }) =>
+        output.type === "response" && output.statusCode?.type === "literal"
+          ? output.statusCode.value
+          : "?",
+      ),
+    ]),
+  );
+}
+
+describe("a handler that calls a method through a trait", () => {
+  it("sends what the one type outside tests with an impl block for the trait gives", async () => {
+    const { summaries } = await reading({
+      "src/main.rs": [
+        "trait Shop {",
+        "    fn found(&self) -> StatusCode;",
+        "    fn added(&self) -> StatusCode { StatusCode::CREATED }",
+        "    fn removed(&self) -> StatusCode { StatusCode::OK }",
+        "}",
+        "struct Live;",
+        "impl Shop for Live {",
+        "    fn found(&self) -> StatusCode { StatusCode::ACCEPTED }",
+        "    fn removed(&self) -> StatusCode { StatusCode::NO_CONTENT }",
+        "}",
+        "#[cfg(test)]",
+        "struct Fake;",
+        "#[cfg(test)]",
+        "impl Shop for Fake { fn found(&self) -> StatusCode { StatusCode::IM_A_TEAPOT } }",
+        "async fn found(shop: std::sync::Arc<dyn Shop>) -> StatusCode { shop.found() }",
+        "async fn added(shop: std::sync::Arc<dyn Shop>) -> StatusCode { shop.added() }",
+        "async fn removed(shop: std::sync::Arc<dyn Shop>) -> StatusCode { shop.removed() }",
+        "fn app() -> Router {",
+        "    Router::new()",
+        '        .route("/a", get(found).post(added))',
+        '        .route("/b", get(removed))',
+        "}",
+      ],
+    });
+
+    expect(statusesOf(summaries)).toEqual({
+      found: [202],
+      added: [201],
+      removed: [204],
+    });
+  });
+
+  it("is found in a router that a method of the trait returns", async () => {
+    const { summaries } = await reading({
+      "src/main.rs": [
+        "trait Module { fn routes(&self) -> Router; }",
+        "struct Orders;",
+        "impl Module for Orders {",
+        '    fn routes(&self) -> Router { Router::new().route("/orders", get(list)) }',
+        "}",
+        "async fn list() -> StatusCode { StatusCode::OK }",
+        "fn app(module: &dyn Module) -> Router {",
+        '    Router::new().nest("/v1", module.routes())',
+        "}",
+      ],
+    });
+
+    expect(summaries.map(routeOf)).toEqual(["GET /v1/orders"]);
+  });
+
+  it("sends a status suss can't settle when two types have one", async () => {
+    const { summaries } = await reading({
+      "src/main.rs": [
+        "trait Shop { fn found(&self) -> StatusCode; }",
+        "struct Live;",
+        "impl Shop for Live { fn found(&self) -> StatusCode { StatusCode::ACCEPTED } }",
+        "struct Kept;",
+        "impl Shop for Kept { fn found(&self) -> StatusCode { StatusCode::OK } }",
+        "async fn found(shop: std::sync::Arc<dyn Shop>) -> StatusCode { shop.found() }",
+        'fn app() -> Router { Router::new().route("/a", get(found)) }',
+      ],
+    });
+
+    expect(statusesOf(summaries)).toEqual({ found: ["?"] });
+  });
+});
+
 describe("a run over a Rust project", () => {
   it("reports the files it walked and its time, and lists a file it couldn't parse", async () => {
     let walked = 0;
