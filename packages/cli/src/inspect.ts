@@ -3581,7 +3581,7 @@ export function inspectDir(options: DirOptions): void {
         );
       }
 
-      if (u.reason === "onReturnedValue") {
+      if (u.reason === "unknownMethods") {
         process.stdout.write(`  ${u.summary.identity.name}: ${u.detail}\n`);
       }
     }

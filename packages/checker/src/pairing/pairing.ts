@@ -47,7 +47,7 @@ export type UnpairableReason =
   | "unknownKind"
   | "testCode"
   | "unknownService"
-  | "onReturnedValue";
+  | "unknownMethods";
 
 export interface UnpairableSummary {
   summary: BehavioralSummary;
@@ -74,8 +74,8 @@ export interface PairingResult {
      * `unnamedBoundary` is a boundary the source never gave a name to,
      * and `unknownKind` is a summary read from disk with a kind this
      * build does not know, and `testCode` is a test or code in a test
-     * file. `onReturnedValue` is a call on what a package's function
-     * returns, when suss doesn't know the methods of that value. The
+     * file. `unknownMethods` is a call on a package's export, or on what
+     * it returns, when suss doesn't know the methods of that value. The
      * GraphQL pass adds `unknownService`, an operation whose client suss
      * could not tie to a service. A reader groups them by reason.
      */
@@ -479,17 +479,18 @@ export function pairSummaries(summaries: BehavioralSummary[]): PairingResult {
     const unmatched = consumers.summaries.filter(
       (consumer) => !matchedConsumers.has(consumer),
     );
-    const owner = returnedBy(consumers, providersByKey, withMembers);
+    const owner = ownerWithoutMembers(consumers, providersByKey, withMembers);
     if (owner === null) {
       unmatchedConsumers.push(...unmatched);
       continue;
     }
 
-    const detail = `it calls ${owner.member} on what ${owner.name} returns, and suss doesn't know that value's methods`;
+    // `openGroup.walk()` and `openGroup().walk()` have the same path.
+    const detail = `it calls ${owner.member} on ${owner.name} or on what ${owner.name} returns, and suss doesn't know that value's methods`;
     unpairable.push(
       ...unmatched.map((summary) => ({
         summary,
-        reason: "onReturnedValue" as const,
+        reason: "unknownMethods" as const,
         detail,
       })),
     );
@@ -543,11 +544,11 @@ function ownersOf(binding: BoundaryBinding): Owner[] {
 }
 
 /**
- * The function whose returned value a call goes to, when suss doesn't
- * know any method of that value. When it does know some, a call to
- * another one asks for a method the package doesn't have.
+ * The export in the run that a call's path goes through, when suss
+ * doesn't know any method of it or of what it returns. When it does know
+ * some, a call to another one asks for a method the package doesn't have.
  */
-function returnedBy(
+function ownerWithoutMembers(
   consumer: Bucket,
   providers: ReadonlyMap<string, Bucket>,
   withMembers: ReadonlySet<string>,

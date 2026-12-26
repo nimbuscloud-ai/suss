@@ -2566,7 +2566,7 @@ function renderDirHuman(
   }
 
   lines.push(...unknownServiceLines(unpairable, all));
-  lines.push(...returnedValueLines(unpairable, all));
+  lines.push(...unknownMethodLines(unpairable, all));
   lines.push(...findingLines(result, scope, since, coverage));
   return `${lines.join("\n")}\n`;
 }
@@ -2655,15 +2655,15 @@ function unknownServiceLines(
   );
 }
 
-/** Calls on what a package's function returns, when suss doesn't know the methods of that value. */
-function returnedValueLines(
+/** Calls on a package's export or on what it returns, when suss doesn't know the methods of that value. */
+function unknownMethodLines(
   unpairable: CheckAllResult["unmatched"]["unpairable"],
   all: boolean,
 ): string[] {
-  const unchecked = unpairable.filter((u) => u.reason === "onReturnedValue");
+  const unchecked = unpairable.filter((u) => u.reason === "unknownMethods");
   const one = unchecked.length === 1;
   return listUnchecked(
-    `${unchecked.length} call${one ? " on a value" : "s on values"} that a package's function returns ${one ? "was" : "were"} not checked:`,
+    `${unchecked.length} call${one ? " to a method" : "s to methods"} that suss doesn't know ${one ? "was" : "were"} not checked:`,
     unchecked.map((u) => `${u.id}: ${u.detail ?? "no reason recorded"}`),
     all,
   );

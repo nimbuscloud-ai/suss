@@ -663,7 +663,7 @@ The reasons a summary goes to `unmatched.unpairable`:
 |---|---|
 | `noBoundary` | the summary has no boundary binding at all |
 | `unnamedBoundary` | the binding's semantics doesn't declare a key |
-| `onReturnedValue` | the call is on what a package's function returns, as in `openGroup(..).walk()`, and suss doesn't know the methods of that value |
+| `unknownMethods` | the call is on what a package's function returns, as in `openGroup(..).walk()`, or on the function itself, and suss doesn't know the methods of that value |
 | `unknownKind` | the summary's kind isn't one `BOUNDARY_ROLE` knows. That guard stays until the zod IR migration makes it unreachable. |
 
 A consumer that several services all serve produces an `ambiguousProvider` finding instead of a pair, because pairing it with one of them would compare a caller against a handler it may never reach.

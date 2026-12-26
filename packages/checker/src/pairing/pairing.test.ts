@@ -935,7 +935,7 @@ describe("pairSummaries", () => {
     const openGroup = at(provider("openGroup", []), "openGroup");
     const walk = at(consumer("walkAll", []), "openGroup", "walk");
 
-    it("says a call is on what a function returns when suss knows none of that value's methods", () => {
+    it("says suss doesn't know a value's methods when the run has none of them", () => {
       const deeper = at(consumer("rows", []), "openGroup", "kept", "rows");
       const { pairs, unmatched } = pairSummaries([openGroup, walk, deeper]);
 
@@ -944,15 +944,15 @@ describe("pairSummaries", () => {
       expect(unmatched.unpairable).toEqual([
         {
           summary: walk,
-          reason: "onReturnedValue",
+          reason: "unknownMethods",
           detail:
-            "it calls walk on what openGroup returns, and suss doesn't know that value's methods",
+            "it calls walk on openGroup or on what openGroup returns, and suss doesn't know that value's methods",
         },
         {
           summary: deeper,
-          reason: "onReturnedValue",
+          reason: "unknownMethods",
           detail:
-            "it calls kept.rows on what openGroup returns, and suss doesn't know that value's methods",
+            "it calls kept.rows on openGroup or on what openGroup returns, and suss doesn't know that value's methods",
         },
       ]);
     });
