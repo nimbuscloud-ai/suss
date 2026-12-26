@@ -136,9 +136,16 @@ export function rubyLowering(options: LoweringOptions): Lowering<RbNode> {
     if (!isInlinableCall(node)) {
       return null;
     }
-    const resolved = context === null ? null : context.callable(node);
-    return resolved ?? sameFileCallable(node);
+    const resolved =
+      (context === null ? null : context.callable(node)) ??
+      sameFileCallable(node);
+    return resolved === null || isEmptyMethod(resolved) ? null : resolved;
   };
+  /** `@rows ||= {}`, where nothing else writes `@rows`, so what's there already is from the same line. */
+  const writtenOnlyHere = (read: Statement<RbNode>): boolean =>
+    read.kind === "assign" &&
+    read.operator === "||" &&
+    context?.evaluatedAs(read.target)?.id === peelValue(read.value).id;
 
   return {
     idOf: (node) => node.id,
@@ -150,10 +157,13 @@ export function rubyLowering(options: LoweringOptions): Lowering<RbNode> {
     },
     // A library's class macro reads what it is handed and leaves it as it
     // was, so a list handed to one keeps its items for the next reader.
-    statement: (node) =>
-      isClassMacro(node) && callable(node) === null
-        ? OPAQUE
-        : statementOf(node),
+    statement: (node) => {
+      if (isClassMacro(node) && callable(node) === null) {
+        return OPAQUE;
+      }
+      const read = statementOf(node);
+      return writtenOnlyHere(read) ? { ...read, operator: null } : read;
+    },
     siteOf,
     functionOf,
     writtenTo: (node, site) =>
@@ -614,7 +624,11 @@ const STATEMENT_TYPES: Record<string, (node: RbNode) => Statement<RbNode>> = {
 function statementOf(node: RbNode): Statement<RbNode> {
   const lower = STATEMENT_TYPES[node.type];
   if (lower !== undefined) {
-    return lower(node);
+    const read = lower(node);
+    // Otherwise a method that ends on it would seem to give `nil`.
+    return read.kind === "opaque" && isTailExpression(node)
+      ? { kind: "return", value: node }
+      : read;
   }
   const appending = appendingStatement(node);
   if (appending !== null) {
@@ -642,7 +656,7 @@ function appendingStatement(node: RbNode): Statement<RbNode> | null {
   if (left === null || !NAME_TYPES.has(left.type)) {
     return null;
   }
-  return { kind: "assign", target: left, operator: null, value: node };
+  return assigning(node, left, null, node);
 }
 
 /** `a = b` is an assignment; `a, b = c` declares each name with nothing readable behind it. */
@@ -652,15 +666,30 @@ function assignment(node: RbNode, operator: string | null): Statement<RbNode> {
     ["left", "right"],
     OPAQUE,
     (target, value) => {
-      if (target.type === "left_assignment_list") {
-        return {
-          kind: "declare",
-          bindings: patternNames(target).map((name) => ({ name, value: null })),
-        };
+      if (target.type !== "left_assignment_list") {
+        return assigning(node, target, operator, value);
       }
-      return { kind: "assign", target, operator, value };
+      return isTailExpression(node)
+        ? { kind: "return", value }
+        : {
+            kind: "declare",
+            bindings: patternNames(target).map((name) => ({
+              name,
+              value: null,
+            })),
+          };
     },
   );
+}
+
+function assigning(
+  statement: RbNode,
+  target: RbNode,
+  operator: string | null,
+  value: RbNode,
+): Statement<RbNode> {
+  const isResult = isTailExpression(statement);
+  return { kind: "assign", target, operator, value, isResult };
 }
 
 function patternNames(pattern: RbNode): string[] {
@@ -1018,6 +1047,11 @@ function functionOf(node: RbNode): FunctionShape<RbNode> | null {
 function bodyOf(block: RbNode): RbNode[] {
   const body = field(block, "body");
   return body === null ? [] : statementsIn(body);
+}
+
+/** A method without a line in it is usually there for a subclass to define, so its `nil` isn't what the call gives. */
+function isEmptyMethod(method: RbNode): boolean {
+  return METHOD_TYPES.has(method.type) && bodyOf(method).length === 0;
 }
 
 /**

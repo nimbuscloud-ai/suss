@@ -2051,6 +2051,11 @@ function isWriteTarget(node: RbNode, parent: RbNode): boolean {
   );
 }
 
+/** Whether an assignment writes this node without reading it. `@url ||= read_url` reads it first. */
+function isOnlyWritten(node: RbNode, parent: RbNode): boolean {
+  return parent.type === "assignment" && isWriteTarget(node, parent);
+}
+
 /**
  * An instance variable belongs to the object, so a read of one is
  * recorded as a property read off the class. `contains` already walks
@@ -2061,7 +2066,7 @@ function emitInstanceRead(
   node: RbNode,
   parent: RbNode,
 ): void {
-  if (emitter.selfKey === null || isWriteTarget(node, parent)) {
+  if (emitter.selfKey === null || isOnlyWritten(node, parent)) {
     return;
   }
   add(

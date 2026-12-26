@@ -366,6 +366,24 @@ describe("Evaluator", () => {
       module([helper, expr(target)]);
       expect(evaluate(target)).toEqual(hole("value"));
     });
+
+    it("gives what an assignment assigns when that's the function's result", () => {
+      const given = (operator: string | null, isResult: boolean) => {
+        const helper = fn(
+          [],
+          [
+            assign(name("code"), lit("a")),
+            assign(name("code"), lit("b"), operator, isResult),
+          ],
+        );
+        const target = call(null, "helper", [], { calls: helper });
+        module([helper, expr(target)]);
+        return evaluate(target);
+      };
+      expect(literalOf(given(null, true))).toBe("b");
+      expect(literalOf(given("+", true))).toBe("ab");
+      expect(given(null, false)).toEqual(constant(undefined));
+    });
   });
 
   describe("a try whose cleanup may leave", () => {

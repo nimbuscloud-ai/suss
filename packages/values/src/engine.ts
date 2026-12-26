@@ -1172,7 +1172,7 @@ export class Evaluator<N extends object> {
       return completes;
     }
     if (shape.kind === "assign") {
-      this.assign(
+      const assigned = this.assign(
         shape.target,
         shape.operator,
         shape.value,
@@ -1180,7 +1180,11 @@ export class Evaluator<N extends object> {
         root,
         depth,
       );
-      return completes;
+      if (shape.isResult !== true) {
+        return completes;
+      }
+      this.leave(state);
+      return { returns: [assigned], completes: false };
     }
     if (shape.kind === "expression") {
       this.expression(shape.value, state, depth);
@@ -1597,6 +1601,7 @@ export class Evaluator<N extends object> {
     );
   }
 
+  /** Runs an assignment and gives what the whole of it evaluates to. */
   private assign(
     target: N,
     operator: string | null,
@@ -1604,8 +1609,9 @@ export class Evaluator<N extends object> {
     state: State,
     root: N,
     depth: number,
-  ): void {
+  ): Value {
     const written = this.expression(valueNode, state, depth);
+    const assigned = operator === null ? written : hole("value");
     const shape = this.lowering.expression(target);
     if (shape.kind === "name") {
       const value =
@@ -1620,11 +1626,11 @@ export class Evaluator<N extends object> {
         shape.text,
         this.unlessNestedWrite(root, shape.text, value, state),
       );
-      return;
+      return value;
     }
     if (shape.kind === "member") {
       this.writeField(shape.object, shape.name, written, state, depth);
-      return;
+      return assigned;
     }
     if (shape.kind === "element") {
       const index = this.expression(shape.index, state, depth);
@@ -1635,10 +1641,11 @@ export class Evaluator<N extends object> {
         state,
         depth,
       );
-      return;
+      return assigned;
     }
     this.escape(written, state);
     this.widenHeapWhenSound(state);
+    return assigned;
   }
 
   /** A write to something the engine cannot follow, which a sound run takes to have changed any object. */

@@ -1110,19 +1110,102 @@ describe("branches and choices", () => {
     });
   });
 
-  it("reads a method that's called by its bare name", async () => {
+  it.each([
+    ["a rescue", ["load(1)", '"a"', "rescue KeyError", '"b"'], ["a", "b"]],
+    ["an ensure", ['return "a"', "ensure", 'return "b"'], ["b"]],
+    ["an early return", ['return "a" if flag', '"b"'], ["a", "b"]],
+  ])(
+    "reads a method with %s that's called by its bare name",
+    async (_form, lines, given) => {
+      const value = await subjectOf(
+        ["def pick", ...lines, "end", "subject = pick"].join("\n"),
+      );
+      expect(literalsIn(value)).toEqual(given);
+    },
+  );
+
+  describe.each(["pick", "pick()"])(
+    "what a method keeps, read by `%s`",
+    (call) => {
+      const kept = async (...lines: string[]) => {
+        const { parsed, db } = await projectValues({
+          "order.rb": `
+class Order
+  def show
+    subject = ${call}
+    subject
+  end
+
+  def other
+    "a"
+  end
+
+  def codes
+    @kept ||= { ok: "a" }
+  end
+
+  def pick
+    ${lines.join("\n    ")}
+  end
+end
+`,
+        });
+        const [order] = parsed;
+        const line = order && nodeWithText(order.root, `subject = ${call}`);
+        const read = line ? field(line, "right") : null;
+        return read === null ? null : literalsIn(evaluatedValue(read, db));
+      };
+
+      it("is what its last line assigns when nothing is there", async () => {
+        expect(await kept('@code ||= "a"')).toEqual(["a"]);
+        expect(await kept("@code ||= other")).toEqual(["a"]);
+        expect(await kept("return @code if @code", '@code = "a"')).toEqual([
+          "a",
+        ]);
+      });
+
+      it("has every entry of a hash its last line assigns", async () => {
+        expect(await kept('@codes ||= { ok: "a" }', "@codes[:ok]")).toEqual([
+          "a",
+        ]);
+        expect(await kept("codes[:ok]")).toEqual(["a"]);
+      });
+    },
+  );
+
+  it.each([
+    ["a name", ['code = "a"'], ["a"]],
+    ["an instance variable", ['@code = "a"'], ["a"]],
+    ["an attribute", ['self.code = "a"'], ["a"]],
+    ["a name after +=", ['code = "a"', 'code += "b"'], ["ab"]],
+    ["a string after <<", ['code = "a"', 'code << "b"'], ["ab"]],
+    [
+      "one arm of an if",
+      ["if flag", '  @code = "a"', "else", '  "b"', "end"],
+      ["a", "b"],
+    ],
+  ])("gives what the last line assigns to %s", async (_form, lines, given) => {
     const value = await subjectOf(
-      [
-        "def pick",
-        "  load(1)",
-        '  "a"',
-        "rescue KeyError",
-        '  "b"',
-        "end",
-        "subject = pick",
-      ].join("\n"),
+      ["def pick", ...lines, "end", "subject = pick()"].join("\n"),
     );
-    expect(literalsIn(value)).toEqual(["a", "b"]);
+    expect(literalsIn(value)).toEqual(given);
+  });
+
+  it.each([
+    ["@code ||= read(1)", "a value read once"],
+    ["first, second = read(1)", "several names"],
+    ["read(1) { |row| row }", "a call with a block"],
+    ["rows.first << read(1)", "what a << gives"],
+    ["def other; end", "a method it defines"],
+    ["# A subclass defines this", "a method with nothing in it"],
+  ])("doesn't know what `%s` gives (%s)", async (line) => {
+    for (const call of ["pick", "pick()"]) {
+      const value = await subjectOf(
+        ["def pick", `  ${line}`, "end", `subject = "/#{${call}}"`].join("\n"),
+      );
+      expect(pathOf(value)).not.toContain("undefined");
+      expect(literalOf(value)).toBeNull();
+    }
   });
 
   it("reads a name in a method's own ensure as each return left it", async () => {

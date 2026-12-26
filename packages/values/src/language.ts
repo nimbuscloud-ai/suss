@@ -99,6 +99,8 @@ export type Statement<N> =
       /** The binary operator of a compound assignment (`+` for `+=`), or null. */
       readonly operator: string | null;
       readonly value: N;
+      /** The function gives back what is assigned, as Ruby does for a last line `@url ||= read_url`. */
+      readonly isResult?: boolean;
     }
   | { readonly kind: "expression"; readonly value: N }
   | {

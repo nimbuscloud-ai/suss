@@ -254,7 +254,8 @@ export const assign = (
   target: TestNode,
   value: TestNode,
   operator: string | null = null,
-): TestNode => node({ kind: "assign", target, operator, value });
+  isResult = false,
+): TestNode => node({ kind: "assign", target, operator, value, isResult });
 export const expr = (value: TestNode): TestNode =>
   node({ kind: "expression", value });
 export const branch = (
