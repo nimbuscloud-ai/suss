@@ -317,7 +317,11 @@ import {
   interfaceDispatchRules,
 } from "./interfaceDispatch.js";
 import { INTERFACE_WRAPPER_QUESTIONS } from "./interfaceWrappers.js";
-import { MAY_BE_GIVEN_RULES, mayBeGivenQuestion } from "./mayBeGiven.js";
+import {
+  GIVEN_QUESTIONS,
+  MAY_BE_GIVEN_RULES,
+  mayBeGivenQuestions,
+} from "./mayBeGiven.js";
 import { METHOD_SET_QUESTIONS } from "./methodSets.js";
 import { PASSED_ON_RULES, USES_QUESTIONS } from "./passedOn.js";
 import { passedThroughQuestions } from "./passedThrough.js";
@@ -2728,7 +2732,7 @@ function writtenAnswers(asking: string): Rule[] {
       [lit(asking, v("x")), lit("isWrittenAs", v("x"), v("z"))],
     ),
     ...callReturnAnswers(asking),
-    mayBeGivenQuestion(asking),
+    ...mayBeGivenQuestions(asking),
     rule(
       "wantedFallbackBehind",
       [v("x"), v("f")],
@@ -2779,6 +2783,7 @@ export const RESOLUTION_QUESTIONS = [
   // A caller that reads only what a value is written as asks this way,
   // and the walks behind every other `wanted` answer are never derived.
   ...writtenAnswers("wantedWritten"),
+  ...GIVEN_QUESTIONS,
   // A call is given no `comesTo`, so this is the only way to ask what
   // object one arrives at, and a demand-driven run derives `objectOf`
   // nowhere without it. An allocation site is not one of the answers.

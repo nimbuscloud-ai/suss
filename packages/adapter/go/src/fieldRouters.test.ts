@@ -137,6 +137,39 @@ ${MAIN}`,
   });
 });
 
+describe("a route whose path is in a field", () => {
+  const withPaths = (
+    methods: string,
+  ): string => `type Paths struct { items string }
+
+func (p *Paths) init() { p.items = "/items" }
+
+func (p *Paths) register(r chi.Router) { r.Get(p.items, list) }
+
+${methods}
+
+func main() {
+	r := chi.NewRouter()
+	p := &Paths{}
+	p.init()
+	p.register(r)
+	http.ListenAndServe(":80", r)
+}`;
+
+  it("has the path that the only write gives the field", async () => {
+    expect(await routesOf(withPaths(""), { registers: "" })).toEqual([
+      "/items list",
+    ]);
+  });
+
+  it("has no path when another method may set the field to what it's passed", async () => {
+    const move = "func (p *Paths) move(at string) { p.items = at }";
+    expect(await routesOf(withPaths(move), { registers: "" })).toEqual([
+      "unexplained list",
+    ]);
+  });
+});
+
 const SHOW = "func show(w http.ResponseWriter, r *http.Request) {}";
 
 const ADD =

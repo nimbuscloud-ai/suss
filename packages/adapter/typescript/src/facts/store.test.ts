@@ -2103,6 +2103,60 @@ describe("a binding written more than once", () => {
     expect(written("url: string | undefined = undefined;")).toBe('"/orders"');
     expect(written("url?: string;")).toBe('"/orders"');
   });
+
+  /** What the function's `return` gives back, as text. */
+  function returned(source: string): string | null {
+    const read = projectOf({ "/mod.ts": source })
+      .getSourceFileOrThrow("/mod.ts")
+      .getDescendantsOfKind(SyntaxKind.ReturnStatement)[0]
+      ?.getExpressionOrThrow();
+    const written = new ResolutionStore().resolveWrittenValue(read as Node);
+    return written?.getText() ?? null;
+  }
+
+  it("has no single value for a field that a method gives something unread", () => {
+    expect(
+      returned(`
+        export class Orders {
+          url = "/orders";
+          configure(settings: { url: string }) {
+            this.url = settings.url;
+          }
+          list() {
+            return this.url;
+          }
+        }
+      `),
+    ).toBe(null);
+  });
+
+  it("has no single value for a property of an object that another write replaces", () => {
+    const withWrite = (write: string): string => `
+      declare const flag: boolean;
+      declare function given(): { url: string };
+      export function list() {
+        ${write}
+        return options.url;
+      }
+    `;
+
+    expect(
+      returned(
+        withWrite(`
+          let options = { url: "/orders" };
+          if (flag) options = given();
+        `),
+      ),
+    ).toBe(null);
+    expect(
+      returned(
+        withWrite(`
+          let options: { url: string } | null = null;
+          if (flag) options = { url: "/orders" };
+        `),
+      ),
+    ).toBe('"/orders"');
+  });
 });
 
 describe("reads of a local written more than once", () => {
@@ -2972,7 +3026,7 @@ describe("a class field", () => {
     ).toBeNull();
   });
 
-  it("reads a field's declared value past a method store that resolves to nothing", () => {
+  it("reads nothing from a field that a method writes its own parameter to", () => {
     const project = projectOf({
       "/dao.ts": `
         export class OrdersDao {
@@ -2988,11 +3042,10 @@ describe("a class field", () => {
     });
     const store = new ResolutionStore();
 
-    // Each body states its own store, and nothing calls rename, so what
-    // it writes resolves to nothing and the declaration's value is left.
-    expect(written(store, fieldValue(project, "/dao.ts", "tableName"))).toBe(
-      '"orders-v1"',
-    );
+    // Nothing here calls rename, but the class is exported.
+    expect(
+      written(store, fieldValue(project, "/dao.ts", "tableName")),
+    ).toBeNull();
   });
 
   it("reads nothing from a field two bodies write to different values", () => {

@@ -33,9 +33,11 @@ objectValue(o)              o is an object written out: a literal, or a
 writtenValue(x)             x is an expression written out in source
                             rather than a name for one
 placeholderValue(x)         x is a written value a later write is
-                            expected to replace, such as None or nil.
-                            answersFor reads it, and no rule does
-                            (Python, Ruby)
+                            expected to replace, such as None, nil or
+                            undefined
+nullValue(x)                x is a `null` that counts as a value of its
+                            own. A property read off it fails, so it
+                            gives such a read no value (TypeScript)
 holdsProperty(o, n, x)      object o has x under the name n. A Ruby
                             class or module has a class or module
                             nested in it under the nested one's name
@@ -2578,26 +2580,30 @@ would take 200 for every caller. Written values follow the same rule as
 types. A value has no single written value when a parameter it comes
 through has a caller passing an argument that settles on nothing.
 
-`mayBeGiven(p, y)` says that some call passes `y` to the parameter `p`.
-`givenAt(p, y, known)` has a row with `given` for each of those, and a
-second row with `read` when the rules can read `y`, or when `y` is a
-parameter of the caller.
+`placeBehind(x, at, name, needs)` lists the parameters on the way from
+`x` to its answers. A parameter is a place by itself, so `at` is the
+parameter and `name` is empty. Both columns are used for a property,
+which the next section is about. The rule takes the value steps from
+`x`, and the step from a call into its function's returns, which are the
+two ways `isWrittenAs` reaches an answer. It stops at a call the walk
+reaches, as `isWrittenAs` does: that call is the answer, and a reader
+asks about it separately.
 
-`givenThrough(x, p, y, known)` collects these rows from every place `p`
-an `isWrittenAs` answer for `x` can come through. It takes the value
-steps from `x`, and the step from a call into its function's returns,
-which are the two ways `isWrittenAs` reaches an answer. It stops at a
-call the walk reaches, as `isWrittenAs` does: that call is the answer,
-and a reader asks about it separately. The rows of all the places are in
-one relation, so a value's way is followed once, and not once more for
-each thing that's known about an argument.
+`mayBeGiven(at, name, y)` says that something gives `y` to a place, and
+`isKnownAs(y, read)` says that the rules can read `y`.
 
-Each written-as question keeps the rows of the value it asks about in
-`wantedGiven`. It asks for them only when the value has an answer, since
-there's nothing to refuse otherwise. `writtenAnswersFor` gives no answer
-when something has a `given` row and no `read` row. The check is in the
-reader for the same reason as the check on a call's returns: the demand
-rewrite refuses the negation a rule would need.
+A written-as question puts the places behind its value in
+`wantedPlaces`. For each of those places, `wantedGiven` has a row with
+`given` for everything given there, and a second row with `read` for what
+the rules can read, or what is a parameter of the caller. A place that
+many values come through is listed once for all of them. The question
+asks for the places only when the value has an answer, since there's
+nothing to refuse otherwise.
+
+`writtenAnswersFor` gives no answer when something at one of the places
+has a `given` row and no `read` row. The check is in the reader for the
+same reason as the check on a call's returns: the demand rewrite refuses
+the negation a rule would need.
 
 A caller that passes on its own parameter makes no claim, as for types.
 The difference from types is that every parameter on the way is
@@ -2645,10 +2651,10 @@ The read has `/orders` or whatever came with the request. Nothing says
 what `request.path` is written as, so `isWrittenAs` gives `/orders` as
 the only answer, and a single-answer reader would take it for every run.
 
-So `mayBeGiven(p, y)` has a row for each write of a name with several,
-beside the ones for arguments, and the rest of the check is the same. A
-placeholder counts as read here, because it's set aside once the name
-has another answer. `writtenValuesOf` still lists every answer.
+So a name with several writes is a place too, and `mayBeGiven` has a row
+for each write. The rest of the check is the same. A placeholder counts
+as read, because it's set aside once the name has another answer.
+`writtenValuesOf` still lists every answer.
 
 The same value can be a write of one name and an argument for a
 parameter, and only the argument may be the caller's own parameter. So
@@ -2659,6 +2665,52 @@ A parameter that its own function writes again, as in
 `if path is None: path = "/orders"`, is one of these writes. It counts
 as read once a call passes it something the rules can read, so without
 a known caller the read has no single value.
+
+A property has the same problem when several bodies write it:
+
+```python
+class Orders:
+    url = "/orders"
+
+    def configure(self, settings):
+        self.url = settings.orders_url
+
+    def list(self):
+        return client.get(self.url)
+```
+
+For `self.url` the place is the object together with the property's
+name, and `mayBeGiven(at, name, y)` has a row for each `y` that the
+object contains under that name. The object is part of the place because
+a member that a subclass overrides on one object can still be what the
+read gets from another. An overridden member counts as read, since the
+read doesn't get it. The rules don't ask whether anything calls
+`configure`.
+
+Most properties are written once, in a literal or a constructor. A read
+of one either has the answer of that write or none, so it is left out of
+`placeAt`. `writtenAgain(obj, name)` lists the properties with more than
+one write. A read that may get several objects is listed as well,
+because the property can be readable on one of them and not on another.
+
+```go
+type Server struct { router chi.Router }
+
+func (s *Server) init() { s.router = chi.NewRouter() }
+```
+
+`Server` contains its own declaration of `router` beside the router that
+`init` makes. A declaration writes nothing, which Go says with
+`noValue`, so it counts as read and `s.router` still has one value.
+
+The object can be one nobody can read, too. When `opts` is
+`{"url": "/orders"}` or whatever `given()` returned, `opts.url` has a
+value the rules know from the first object and nothing from the second.
+So the places behind `opts` are places behind `opts.url` as well, and
+`needs` is `known object` for them: everything given there has to be an
+object that `objectOf` finds. A text has no property to read, so it
+counts as unknown. A placeholder or a `null` counts as known, because
+the read fails there and gives no value.
 
 ## The anchor behind a receiver
 

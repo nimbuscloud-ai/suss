@@ -16,6 +16,7 @@ import {
   unpackHashes,
   WatchedMap,
 } from "./dependencyLedger.js";
+import { stateCallsOutsideTests } from "./handWrittenFacts.js";
 import {
   askResolution,
   askResolutionUnder,
@@ -144,6 +145,44 @@ describe("DependencyLedger", () => {
     expect(report.values).toContain(`${REPORTS}:1-9`);
     expect(report.values).not.toContain(`${BILLING}:10-40`);
   });
+
+  it.each([
+    ["the same group", () => {}],
+    ["a later group", closeGroup],
+  ])(
+    "charges a value with what each caller passes when another value of %s came through the same parameter",
+    (_group, between) => {
+      const db = new Database();
+      const [first, second] = [`${ORDERS}#first`, `${ORDERS}#second`];
+      const parameter = `${ORDERS}:10-40#code`;
+      db.add("func", [`${ORDERS}:10-40`]);
+      db.add("paramOf", [`${ORDERS}:10-40`, "0", parameter]);
+      db.add("binds", [first, parameter]);
+      db.add("binds", [second, parameter]);
+      for (const file of [BILLING, REPORTS]) {
+        db.add("call", [`${file}:1-20`, `${file}:1-4`]);
+        db.add("binds", [`${file}:1-4`, `${ORDERS}:10-40`]);
+        db.add("callArg", [`${file}:1-20`, "0", `${file}:5-8`]);
+        db.add("writtenValue", [`${file}:5-8`]);
+      }
+      stateCallsOutsideTests(db);
+      const ledger = new DependencyLedger([ORDERS, BILLING, REPORTS]);
+      observeDemand(db, ledger);
+      const later = noDependencies();
+
+      ledger.charging(noDependencies(), () =>
+        askResolution(db, [first], "wantedWritten"),
+      );
+      between(db);
+      ledger.charging(later, () =>
+        askResolution(db, [second], "wantedWritten"),
+      );
+      closeGroup(db);
+
+      expect(later.values).toContain(`${BILLING}:5-8`);
+      expect(later.values).toContain(`${REPORTS}:5-8`);
+    },
+  );
 
   it("charges nothing for a question asked while no work is being charged", () => {
     const db = boundProject();
