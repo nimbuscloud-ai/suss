@@ -820,7 +820,11 @@ export function answerAtBoundary(
     return ambiguousAnswer(shape, subject, ambiguous, summaries);
   }
 
-  const { touches, hints } = groundedTouchesAt(subject, summaries);
+  const { touches, hints } = groundedTouchesAt(
+    subject,
+    summaries,
+    LISTED_RELATIONS[shape],
+  );
   if (touches.length === 0) {
     return notHere(shape, subject, hints, loaded);
   }

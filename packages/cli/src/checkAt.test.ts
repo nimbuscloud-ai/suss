@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   restBinding,
@@ -204,6 +204,47 @@ describe("suss check --at", () => {
         calls: [expect.objectContaining({ call: "GET /editions/today" })],
       },
     ]);
+  });
+
+  it("lists a read of a table suss could not read, at its unit and for the whole run", () => {
+    const unreadTable: typeof dao = JSON.parse(
+      JSON.stringify(dao).replaceAll(
+        '"container":"editions"',
+        '"container":"{table}"',
+      ),
+    );
+    fs.writeFileSync(
+      path.join(dir, "app.json"),
+      JSON.stringify([unreadTable, route, routeClient]),
+    );
+    const line =
+      "  src/editions/dao.ts::byPublication reads aws.dynamodb:{table}#by-publication at line 30: suss couldn't read the name, and it may be editions";
+    const chunks: string[] = [];
+
+    expect(report("src/editions/dao.ts").output).toContain(line);
+    const atRead = JSON.parse(
+      report("src/editions/dao.ts", { json: true }).output,
+    );
+    expect(atRead.unchecked.stores).toEqual([
+      expect.objectContaining({
+        consumer: "src/editions/dao.ts::byPublication",
+        kind: "read",
+        store: "aws.dynamodb:{table}#by-publication",
+      }),
+    ]);
+    const atRoute = JSON.parse(
+      report("src/editions/routes.ts", { json: true }).output,
+    );
+    expect(atRoute.unchecked.stores).toEqual([]);
+
+    const write = vi
+      .spyOn(process.stdout, "write")
+      .mockImplementation((chunk) => chunks.push(String(chunk)) > 0);
+    checkDir({ dir });
+    write.mockRestore();
+    expect(chunks.join("")).toContain(
+      `1 read or write was not checked, because suss couldn't read which table or store it goes to:\n${line}`,
+    );
   });
 
   it("says the second unit in a file has nothing wrong with it", () => {

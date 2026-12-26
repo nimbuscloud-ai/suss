@@ -32,6 +32,7 @@ import type {
   GroundedStorageProvider,
   TargetTouch,
   TouchedBoundary,
+  UnreadStorageAccess,
 } from "@suss/checker";
 
 /** One deployed name an access grounds to, and who supplied it. */
@@ -64,8 +65,12 @@ export interface GroundedTouches {
 export function groundedTouchesAt(
   subject: string,
   summaries: ReadonlyArray<BehavioralSummary>,
+  /** What the question lists, so "what reads" gets no hint about a write. Every relation when absent. */
+  relations?: ReadonlyArray<TouchedBoundary["relation"]>,
 ): GroundedTouches {
-  const { accesses, providers } = groundStorageAccesses([...summaries]);
+  const isAsked = ({ kind }: { kind: "read" | "write" }): boolean =>
+    relations?.includes(`${kind}s`) ?? true;
+  const { accesses, providers, unread } = groundStorageAccesses([...summaries]);
   const byBinding = new Map(accesses.map((record) => [record.binding, record]));
 
   const matchedBindings = new Set<BoundaryBinding>();
@@ -152,13 +157,43 @@ export function groundedTouchesAt(
     keep(touches, answered, asTouchKey(touch), touch);
   }
 
+  const explained = accesses.filter(
+    (record) =>
+      record.ungrounded !== undefined &&
+      !matchedBindings.has(record.binding) &&
+      mentionsStorageSystem(subject, record.binding),
+  );
+  const unexplained = unread.filter(
+    (access) =>
+      isAsked(access) &&
+      !explained.some(({ binding }) => binding === access.binding) &&
+      access.mayBe.some((provider) => matchedProviders.has(provider)),
+  );
   return {
     touches,
     hints: [
-      ...inDoubt.map(readInPartHint),
-      ...ungroundedHints(subject, accesses, matchedBindings),
+      ...inDoubt.filter(isAsked).map(readInPartHint),
+      ...ungroundedHints(explained),
+      ...unreadHint(unexplained),
     ],
   };
+}
+
+/** One line for all the accesses that may be of any table, since a project can have many of them. */
+function unreadHint(unread: readonly UnreadStorageAccess[]): string[] {
+  const [first] = unread;
+  if (first === undefined) {
+    return [];
+  }
+
+  const others = unread.length - 1;
+  const more =
+    others === 0
+      ? ""
+      : `, and so may ${others} more read${others === 1 ? "" : "s"} or write${others === 1 ? "" : "s"} that suss check lists`;
+  return [
+    `${first.consumer} ${first.kind}s ${first.store} at line ${first.line}, and suss couldn't tell which one that is. It may be the one in this question${more}.`,
+  ];
 }
 
 /** Says that an access in the answer may be of another table, since its name has a gap in it. */
@@ -309,22 +344,16 @@ function supplierSpelling(groundedBy: GroundedBy): string {
 
 /**
  * For each ungrounded access, the input that would show whether it
- * matches the question. Only accesses on the storage system the question
- * mentions get a hint, so a DynamoDB question does not ask for a Redis
- * value.
+ * matches the question. The caller passes only accesses on the storage
+ * system the question mentions, so a DynamoDB question does not ask for
+ * a Redis value.
  */
 function ungroundedHints(
-  subject: string,
   accesses: ReadonlyArray<GroundedStorageAccess>,
-  matchedBindings: ReadonlySet<BoundaryBinding>,
 ): string[] {
   const hints: string[] = [];
   for (const record of accesses) {
-    if (
-      record.ungrounded === undefined ||
-      matchedBindings.has(record.binding) ||
-      !mentionsStorageSystem(subject, record.binding)
-    ) {
+    if (record.ungrounded === undefined) {
       continue;
     }
     const touch = boundariesTouchedBy(record.summary).find(
