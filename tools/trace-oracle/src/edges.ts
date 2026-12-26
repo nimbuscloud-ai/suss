@@ -241,9 +241,11 @@ function tablesIn(statement: string, dialect: string): string[] {
   const named = commonTableExpressions(statement);
   const tables = [
     ...new Set(
-      readSqlAccess(bound, { dialect })
-        .filter((access) => !named.has(access.table.toLowerCase()))
-        .map((access) => [...access.qualifier, access.table].join(".")),
+      readSqlAccess(bound, { dialect }).flatMap(({ table, qualifier }) =>
+        table === null || named.has(table.toLowerCase())
+          ? []
+          : [[...qualifier, table].join(".")],
+      ),
     ),
   ];
   PARSED.set(key, tables);

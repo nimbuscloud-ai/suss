@@ -4,6 +4,7 @@ import {
   boundaryNameString,
   fixedTextLength,
   hasNameHole,
+  nameMightBe,
   namePatternFromSub,
   namePatternKey,
   namesAgree,
@@ -185,6 +186,35 @@ describe("a name that says only where to look", () => {
 
   it("still agrees when both sides state the same fixed text", () => {
     expect(namesAgree("{stage}-orders", "staging-orders")).toBe(true);
+  });
+});
+
+describe("what a name read in part might be", () => {
+  it("might be any name with its fixed text in place", () => {
+    expect(nameMightBe("archive_{table}", "archive_orders")).toBe(true);
+    expect(nameMightBe("archive_{table}", "orders")).toBe(false);
+    expect(nameMightBe("{stage}_orders_{part}", "prod_orders_1")).toBe(true);
+    expect(nameMightBe("{stage}_orders_{part}", "prod_users_1")).toBe(false);
+    expect(nameMightBe("a.{x}", "abc")).toBe(false);
+  });
+
+  it("might have nothing in a gap", () => {
+    expect(nameMightBe("orders{where}", "orders")).toBe(true);
+    expect(namesAgree("orders{where}", "orders")).toBe(false);
+  });
+
+  it("might be another pattern when neither end rules it out", () => {
+    expect(nameMightBe("archive_{table}", "{Stage}-orders")).toBe(true);
+    expect(nameMightBe("{stage}-orders-{v}", "{Stage}-orders-v1")).toBe(true);
+    expect(nameMightBe("archive_{table}", "users_{Stage}")).toBe(false);
+    expect(nameMightBe("{stage}-users", "{Stage}-orders")).toBe(false);
+  });
+
+  it("might be anything when none of it was read, and only itself when all of it was", () => {
+    expect(nameMightBe("{table}", "orders")).toBe(true);
+    expect(nameMightBe("orders", "{TABLE}")).toBe(true);
+    expect(nameMightBe("orders", "orders")).toBe(true);
+    expect(nameMightBe("orders", "users")).toBe(false);
   });
 });
 

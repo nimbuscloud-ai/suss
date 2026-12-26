@@ -53,6 +53,8 @@ The wire format is the string. Summaries on disk contain `orders-v1`, `{stage}-o
 
 `namesAgree` decides whether two names are the same name. Two patterns agree when their fixed parts line up, since a hole on one side meets a hole on the other. A pattern and a literal agree when the fixed text is where the pattern puts it. That happens when one side hardcoded what the other parameterized. A reference agrees with nothing until something settles it, because one bare hole would otherwise agree with every name there is.
 
+`nameMightBe` asks the weaker question, for a name that suss read in part. `archive_{table}` might be `archive_orders`, and it can't be `orders`. A caller uses it to say what is in doubt, and never to compare two sides.
+
 A hole covers anything, because projects do not share a separator for names. A region is written `us-east-1`, and a hole that stopped at the first hyphen would miss it. The cost is that one name can be covered by two patterns: `orders-{suffix}` and `orders-blue-{suffix}` both cover `orders-blue-v1`. Choosing between them is the job of whichever pass picks a provider for an access. Such a pass ranks by `fixedTextLength`. The pattern that states more fixed text is the more specific one, and two patterns that state the same amount leave the choice open.
 
 ### References

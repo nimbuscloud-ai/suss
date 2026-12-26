@@ -30,6 +30,7 @@ export async function findOrder(id: string) {
 | `pool.query({ text, values })` | the same SQL read or write from a query config object |
 | `SELECT id, total FROM orders WHERE status = $1` | a read of `id` and `total` on `orders`, filtered by `status` (pairing with ORM or schema definitions for `orders`) |
 | `` pool.query(`SELECT id FROM ${ORDERS_TABLE} WHERE id = $1`, [id]) `` | resolves constant table names interpolated after `FROM`, `JOIN`, `INSERT INTO`, or `UPDATE` (including quoted identifiers) |
+| `` pool.query(`SELECT id FROM archive_${table}`) `` with `table` from a caller | a read of `id` on `archive_{table}`, with a hole for the part suss can't read |
 | `` client.query(sql`SELECT id FROM orders WHERE id = ${id}`) `` | tagged-template SQL passed to `.query(...)`, such as `pg-template-tag` |
 
 ## Options
@@ -38,7 +39,7 @@ This pack doesn't take any options.
 
 ## What it can't read
 
-- When a table name is interpolated from a runtime parameter (such as `` `SELECT * FROM ${table}` ``) or a statement doesn't touch a table (`BEGIN`, `COMMIT`, `SET`), suss skips recording a table access.
+- A statement that doesn't touch a table (`BEGIN`, `COMMIT`, `SET`) isn't recorded, and neither is one joined with `+`.
 - Bare tagged templates without `.query(...)` (such as `` sql`SELECT ...` `` from the `postgres` package) aren't read by this pack.
 - Every `pg` query in a run shares the default Postgres connection scope, even when an app opens pools against two separate databases.
 

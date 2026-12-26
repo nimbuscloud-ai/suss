@@ -42,7 +42,8 @@ This pack doesn't take any options.
 - `@google-cloud/bigquery` type declarations must be installed in `node_modules` so suss can verify that `query`, `dataset`, and `table` methods belong to the client library.
 - `table.insert(rows)` and `table.load(source)` record a whole-row write without inspecting individual property names on `rows`, and `table.copy(...)` or `table.extract(...)` aren't matched.
 - Calling `dataset("core").query("SELECT id FROM events")` with an unqualified table name records `gcp.bigquery:events` under the default scope rather than inheriting `"core"` from the `Dataset` receiver.
-- SQL statements loaded from external files at runtime, DDL or transaction control statements (`CREATE TABLE`, `BEGIN`, `COMMIT`), and queries whose table name can't be resolved statically don't produce table accesses.
+- SQL statements loaded from external files at runtime and DDL or transaction control statements (`CREATE TABLE`, `BEGIN`, `COMMIT`) don't produce table accesses.
+- A query whose table name can't be resolved statically is recorded with a hole for the part suss can't read, such as `fct_{table}`, or with no table at all.
 
 ## More
 

@@ -351,14 +351,14 @@
     {
       "case": "one-write-unread",
       "language": "python",
-      "verdict": "missing",
-      "detail": "orders read orders missing; unknown caller orders missing"
+      "verdict": "in doubt",
+      "detail": "orders read orders is unread"
     },
     {
       "case": "one-write-unread",
       "language": "ruby",
-      "verdict": "missing",
-      "detail": "orders read orders missing; unknown caller orders missing"
+      "verdict": "in doubt",
+      "detail": "orders read orders is unread"
     },
     {
       "case": "one-write-unread-in-a-loop",
@@ -369,32 +369,20 @@
     {
       "case": "one-write-unread-in-a-loop",
       "language": "python",
-      "verdict": "missing",
-      "detail": "orders read orders missing; unknown caller orders missing"
+      "verdict": "in doubt",
+      "detail": "orders read orders is unread"
     },
     {
       "case": "one-write-unread-in-a-loop",
       "language": "ruby",
-      "verdict": "missing",
-      "detail": "orders read orders missing; unknown caller orders missing"
+      "verdict": "in doubt",
+      "detail": "orders read orders is unread"
     },
     {
       "case": "address-starts-empty",
       "language": "typescript",
       "verdict": "in doubt",
       "detail": "orders read orders is unread"
-    },
-    {
-      "case": "table-unread-as-a-whole",
-      "language": "python",
-      "verdict": "missing",
-      "detail": "unknown caller orders missing"
-    },
-    {
-      "case": "table-unread-as-a-whole",
-      "language": "ruby",
-      "verdict": "missing",
-      "detail": "unknown caller orders missing"
     }
   ]
 }

@@ -42,7 +42,8 @@ This pack doesn't take any options.
 
 - Passing a `Table` or `TableReference` object (such as `client.dataset("core").table("events")`) instead of a `"project.dataset.table"` string to `get_table`, `list_rows`, `insert_rows*`, `delete_table`, or `load_table_from_*` isn't resolved to a table name.
 - Non-SQL table methods record the read or write on the table without extracting column names from DataFrames or JSON row payloads.
-- SQL statements whose table name comes from an unresolved runtime parameter, external `.sql` files read at runtime, and DDL or transaction statements (`CREATE TABLE`, `BEGIN`, `COMMIT`) don't produce table accesses.
+- External `.sql` files read at runtime and DDL or transaction statements (`CREATE TABLE`, `BEGIN`, `COMMIT`) don't produce table accesses.
+- A SQL statement whose table name comes from an unresolved runtime parameter is recorded with a hole for the part suss can't read, such as `fct_{table}`, or with no table at all.
 
 ## More
 

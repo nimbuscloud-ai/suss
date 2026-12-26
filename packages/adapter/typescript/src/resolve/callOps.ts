@@ -993,7 +993,12 @@ function anchorCallBehind(
  * values under them, and following a name it never reads costs a walk
  * out over the file's imports.
  */
-function valueOpsFor(value: Node, reading: ValueReading): ValueOps {
+function valueOpsFor(
+  value: Node,
+  reading: ValueReading,
+  /** The most `name` says about a name nothing settles. */
+  named: UnsettledName = "reference",
+): ValueOps {
   const { resolve } = reading;
   let settledValue: Node | undefined;
   const written = (): Node => {
@@ -1011,7 +1016,11 @@ function valueOpsFor(value: Node, reading: ValueReading): ValueOps {
 
   const ops: ValueOps = {
     text: () => literalText(written()),
-    name: (unsettled) => readName(written(), { resolve, unsettled }),
+    name: (unsettled) =>
+      readName(written(), {
+        resolve,
+        unsettled: named === "nothing" ? "nothing" : unsettled,
+      }),
     names: (cap) => stringValuesOf(value, reading.resolution, cap),
     flag: () => literalFlag(written()),
     entries: (unsettled) => entriesOf(shaped(), unsettled, reading),
@@ -1023,7 +1032,14 @@ function valueOpsFor(value: Node, reading: ValueReading): ValueOps {
     },
     parts: () => literalParts(shaped()),
     holes: () => templateHoles(shaped(), reading),
-    interpolated: () => interpolatedValues(shaped(), reading),
+    // A template another function returns interpolates that function's own
+    // parameters, which the callers of the unit with this call can't settle.
+    interpolated: () =>
+      interpolatedValues(
+        shaped(),
+        reading,
+        shaped() === written() ? "reference" : "nothing",
+      ),
     encoded: () => {
       const found = encodedIn(written());
       return found === null
@@ -1220,14 +1236,18 @@ function templateHoles(
 }
 
 /** What the source interpolated between those pieces, as values. */
-function interpolatedValues(value: Node, reading: ValueReading): ValueOps[] {
+function interpolatedValues(
+  value: Node,
+  reading: ValueReading,
+  named: UnsettledName,
+): ValueOps[] {
   const written = untagged(value);
   if (!Node.isTemplateExpression(written)) {
     return [];
   }
   return written
     .getTemplateSpans()
-    .map((span) => valueOpsFor(span.getExpression(), reading));
+    .map((span) => valueOpsFor(span.getExpression(), reading, named));
 }
 
 /**

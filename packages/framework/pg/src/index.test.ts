@@ -196,34 +196,68 @@ describe("a query on a node-postgres client", () => {
     });
   });
 
-  it("says nothing about a statement whose table nothing settles", () => {
-    expect(
-      effectsIn(`
-        ${POOL}
-        export async function all(table: string) {
-          return pool.query(\`SELECT id FROM \${table}\`);
-        }
-      `),
-    ).toEqual([]);
+  it("keeps a read of a table a caller passes, under the parameter's name", () => {
+    const [effect] = effectsIn(`
+      ${POOL}
+      export async function all(table: string) {
+        return pool.query(\`SELECT id FROM \${table}\`);
+      }
+    `);
+
+    expect(storageOf(effect).semantics.container).toBe("{table}");
+    expect(storageOf(effect).interaction).toMatchObject({
+      kind: "read",
+      fields: ["id"],
+    });
   });
 
-  it("says nothing about a table name with an unread suffix, and keeps a source dollar sign", () => {
-    expect(
-      effectsIn(`
-        ${POOL}
-        export async function archived(table: string, id: string) {
-          return pool.query(\`SELECT id FROM archive_\${table} WHERE id = $1\`, [id]);
-        }
-      `),
-    ).toEqual([]);
+  it("keeps the part it read of a table's name", () => {
+    const [effect] = effectsIn(`
+      ${POOL}
+      export async function archived(table: string, id: string) {
+        return pool.query(\`SELECT id FROM archive_\${table} WHERE id = $1\`, [id]);
+      }
+    `);
 
-    const dollarEffects = effectsIn(`
+    expect(storageOf(effect).semantics.container).toBe("archive_{table}");
+    expect(storageOf(effect).interaction).toMatchObject({ selector: ["id"] });
+  });
+
+  it("keeps a write to a table a call picks, with no name for the table", () => {
+    const [effect] = effectsIn(`
+      ${POOL}
+      declare function pick(): string;
+      export async function clear(id: string) {
+        return pool.query(\`DELETE FROM \${pick()} WHERE id = $1\`, [id]);
+      }
+    `);
+
+    expect(storageOf(effect).semantics.container).toBeNull();
+    expect(storageOf(effect).interaction).toMatchObject({ kind: "write" });
+  });
+
+  it("leaves out the parameters of a function that builds the statement", () => {
+    const [effect] = effectsIn(`
+      ${POOL}
+      function statement(source: string) {
+        return \`SELECT id FROM \${source}\`;
+      }
+      export async function all(source: string) {
+        return pool.query(statement(process.env.TABLE ?? source));
+      }
+    `);
+
+    expect(storageOf(effect).semantics.container).toBeNull();
+  });
+
+  it("keeps a dollar sign the source writes in a table's name", () => {
+    const effects = effectsIn(`
       ${POOL}
       export async function stats() {
         return pool.query('SELECT id FROM "pg$stats"');
       }
     `);
-    expect(storageOf(dollarEffects[0]).semantics.container).toBe("pg$stats");
+    expect(storageOf(effects[0]).semantics.container).toBe("pg$stats");
   });
 
   it("says nothing about a statement that touches no table", () => {

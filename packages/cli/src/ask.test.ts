@@ -1907,6 +1907,26 @@ describe("suss ask across a grounded name", () => {
     expect(output).toContain("is provided by");
   });
 
+  it("lists a write to a table read in part, and says it may be another one", () => {
+    const partly: BehavioralSummary = JSON.parse(
+      JSON.stringify(wrapper).replace("{location.table}", "prod-{table}"),
+    );
+    const orders: BehavioralSummary = JSON.parse(
+      JSON.stringify(provider).replaceAll("subscribers", "orders"),
+    );
+    const { output, code } = askGrounded(
+      "what writes aws.dynamodb:prod-subscribers-v1",
+      [partly, provider, orders],
+    );
+
+    expect(code).toBe(0);
+    expect(output).toContain("putRow (src/orderStore.ts:");
+    expect(output).toContain(
+      "writes aws.dynamodb:prod-{table}, and suss read only part of that name. It may be another one.",
+    );
+    expect(output).not.toContain("prod-orders-v1");
+  });
+
   it("says which input would connect a deployed name nothing grounds", () => {
     const { output, code } = askGrounded(
       "what writes aws.dynamodb:prod-subscribers-v1",

@@ -46,6 +46,9 @@
     "lint:fix": "biome check --write .",
     "typecheck": "tsc --noEmit"
   },
+  "dependencies": {
+    "@suss/ir-core": "0.42.6"
+  },
   "devDependencies": {
     "node-sql-parser": "^5.4.0",
     "tsup": "*",

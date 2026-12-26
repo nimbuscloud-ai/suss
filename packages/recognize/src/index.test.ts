@@ -1490,6 +1490,8 @@ describe("a rule that says which value it reads", () => {
         of: { at: 0 },
         by: ({ input }) => [
           ...(input.text() === null ? [] : ["text"]),
+          ...(input.name("nothing") === null ? [] : ["name"]),
+          ...(input.asArg() === null ? [] : ["asArg"]),
           ...(input.flag() === null ? [] : ["flag"]),
           ...(input.parts() === null ? [] : ["parts"]),
           ...input.holes().map(() => "hole"),
@@ -2163,10 +2165,16 @@ describe("a chain over statements written as SQL", () => {
     });
   });
 
-  it("leaves a hole from somewhere else the parameter it was", () => {
-    expect(
-      interpolating(["SELECT id FROM ", ""], [tableHole("other", "tapes")]),
-    ).toBeNull();
+  it("keeps the read when the hole's table comes from somewhere else, with no name for it", () => {
+    const effects = interpolating(
+      ["SELECT id FROM ", ""],
+      [tableHole("other", "tapes")],
+    );
+
+    expect(effects?.[0]).toMatchObject({
+      binding: { semantics: { container: null } },
+      interaction: { kind: "read", fields: ["id"] },
+    });
   });
 
   it("reads every hole where the pack says nowhere in particular", () => {

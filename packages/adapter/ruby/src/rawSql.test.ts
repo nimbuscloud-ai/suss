@@ -286,20 +286,67 @@ describe("a statement the code builds", () => {
     expect(access(effects[0]).selector).toEqual(["id"]);
   });
 
-  it("says nothing about a table name with an unread interpolation, and keeps a source dollar sign", async () => {
-    expect(
-      await effectsFor(
-        connected(
-          "table = params[:table]",
-          'conn.run("SELECT id FROM archive_#{table} WHERE id = $1")',
-        ),
+  it("keeps the part it read of a table's name, and what the statement does there", async () => {
+    const effects = await effectsFor(
+      connected(
+        "table = params[:table]",
+        'conn.run("SELECT id FROM archive_#{table} WHERE id = $1")',
       ),
-    ).toEqual([]);
+    );
 
-    const dollarEffects = await effectsFor(
+    expect(effects).toHaveLength(1);
+    expect(reached(effects[0]).container).toBe("archive_{}");
+    expect(access(effects[0])).toMatchObject({
+      kind: "read",
+      fields: ["id"],
+      selector: ["id"],
+    });
+  });
+
+  it("keeps a dollar sign the source writes in a table's name", async () => {
+    const effects = await effectsFor(
       connected(`conn.run('SELECT id FROM "pg$stats"')`),
     );
-    expect(reached(dollarEffects[0]).container).toBe("pg$stats");
+
+    expect(reached(effects[0]).container).toBe("pg$stats");
+  });
+
+  it("gives an interpolated parameter's name, so its callers can say which table it is", async () => {
+    const source = [
+      "class RollupJob",
+      "  def run(table)",
+      "    conn = Warehouse::Client.connect(ENV['URL'])",
+      '    conn.run("SELECT id FROM #{table}")',
+      '    conn.run("SELECT id FROM archive_#{table}")',
+      "  end",
+      "end",
+      "",
+    ].join("\n");
+
+    expect(
+      (await effectsFor(source)).map((effect) => reached(effect).container),
+    ).toEqual(["{table}", "archive_{table}"]);
+  });
+
+  it("keeps an interpolated name apart from the library's own bind values", async () => {
+    const source = [
+      "class RollupJob",
+      "  def run(id, table)",
+      "    conn = Warehouse::Client.connect(ENV['URL'])",
+      '    conn.run("SELECT id FROM accounts a JOIN #{table} t ON t.key = ? WHERE a.id = ?", 1, id)',
+      "  end",
+      "end",
+      "",
+    ].join("\n");
+    const effects = await effectsFor(source, {
+      ...STORE,
+      bindPlaceholder: "?",
+    });
+
+    expect(effects.map((effect) => reached(effect).container)).toEqual([
+      "accounts",
+      "{table}",
+    ]);
   });
 
   it("reads a table a constant in another file settles", async () => {
@@ -338,15 +385,19 @@ describe("a statement the code builds", () => {
     expect(reached(effects[0]).container).toBe("accounts");
   });
 
-  it("says nothing when the table itself is a value nobody settled", async () => {
-    const effects = await effectsFor(
-      connected(
-        "table = params[:table]",
-        'conn.run("SELECT id FROM #{table}")',
-      ),
-    );
+  it("keeps a read of a table a call returns, with no name for the table", async () => {
+    for (const table of ["params[:table]", "pick_table", "Tables.pick(1)"]) {
+      const effects = await effectsFor(
+        connected(`table = ${table}`, 'conn.run("SELECT id FROM #{table}")'),
+      );
 
-    expect(effects).toEqual([]);
+      expect(effects).toHaveLength(1);
+      expect(reached(effects[0]).container).toBeNull();
+      expect(access(effects[0])).toMatchObject({
+        kind: "read",
+        fields: ["id"],
+      });
+    }
   });
 
   it("says nothing when the whole statement is a value nobody settled", async () => {

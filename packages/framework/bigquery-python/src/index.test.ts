@@ -232,7 +232,7 @@ describe("a Python service reading BigQuery", () => {
     });
   });
 
-  it("says nothing about a statement whose table a caller supplies", async () => {
+  it("keeps a read of a table a caller supplies, under the parameter's name", async () => {
     write("app/__init__.py", "");
     write(
       "app/routes.py",
@@ -249,6 +249,12 @@ describe("a Python service reading BigQuery", () => {
       ].join("\n"),
     );
 
-    expect(await storageIn("read_rows")).toEqual([]);
+    const accesses = await storageIn("read_rows");
+    expect(accesses).toHaveLength(1);
+    expect(accesses[0]?.semantics).toMatchObject({ container: "{table}" });
+    expect(accesses[0]?.interaction).toMatchObject({
+      kind: "read",
+      fields: ["id"],
+    });
   });
 });

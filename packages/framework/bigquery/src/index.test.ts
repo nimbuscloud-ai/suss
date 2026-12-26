@@ -144,15 +144,19 @@ describe("a statement handed to a BigQuery client", () => {
     });
   });
 
-  it("says nothing about a statement whose table nothing settles", () => {
-    expect(
-      effectsIn(`
-        ${CLIENT}
-        export async function rows(table: string) {
-          return bigquery.query(\`SELECT id FROM \${table}\`);
-        }
-      `),
-    ).toEqual([]);
+  it("keeps a read of a table a caller passes, in the dataset the statement gives", () => {
+    const effects = effectsIn(`
+      ${CLIENT}
+      export async function rows(table: string) {
+        await bigquery.query(\`SELECT id FROM \${table}\`);
+        await bigquery.query(\`SELECT id FROM \\\`core.fct_\${table}\\\`\`);
+      }
+    `);
+
+    expect(effects.map((effect) => storageOf(effect).semantics)).toMatchObject([
+      { container: "{table}" },
+      { scope: "core", container: "fct_{table}" },
+    ]);
   });
 });
 

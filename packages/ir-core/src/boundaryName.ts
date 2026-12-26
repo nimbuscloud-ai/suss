@@ -180,14 +180,17 @@ function quote(text: string): string {
  * the first hyphen would miss it. When two patterns cover one name, the
  * checker prefers the one with more fixed text as it picks a container.
  */
-function admits(
-  pattern: Extract<BoundaryName, { type: "pattern" }>,
-  name: string,
-): boolean {
-  const source = pattern.parts
-    .map((part) => (part.type === "hole" ? ".+" : quote(part.text)))
+function admits(pattern: NamePattern, name: string): boolean {
+  return new RegExp(`^${sourceOf(pattern, ".+")}$`).test(name);
+}
+
+type NamePattern = Extract<BoundaryName, { type: "pattern" }>;
+
+/** A pattern as the source of a regular expression, with `hole` for each hole. */
+function sourceOf(pattern: NamePattern, hole: string): string {
+  return pattern.parts
+    .map((part) => (part.type === "hole" ? hole : quote(part.text)))
     .join("");
-  return new RegExp(`^${source}$`).test(name);
 }
 
 /**
@@ -217,6 +220,44 @@ export function namesAgree(a: string, b: string): boolean {
   }
 
   return a === b;
+}
+
+/**
+ * Whether a name read in part could turn out to be `name`. A hole can be
+ * empty here, unlike in `namesAgree`, because `orders${where}` may add a
+ * clause after the name and nothing to it. Two patterns that fit at both
+ * ends could be one name. A reference could be any name.
+ */
+export function nameMightBe(read: string, name: string): boolean {
+  const left = parseBoundaryName(read);
+  const right = parseBoundaryName(name);
+  if (left.type === "reference" || right.type === "reference") {
+    return true;
+  }
+
+  if (left.type === "literal") {
+    return read === name;
+  }
+
+  if (right.type === "literal") {
+    return new RegExp(`^${sourceOf(left, ".*")}$`).test(name);
+  }
+
+  const [head, tail] = endsOf(left);
+  const [otherHead, otherTail] = endsOf(right);
+  return (
+    (head.startsWith(otherHead) || otherHead.startsWith(head)) &&
+    (tail.endsWith(otherTail) || otherTail.endsWith(tail))
+  );
+}
+
+/** The fixed text a pattern starts with and ends with, each empty where it has a hole there. */
+function endsOf(pattern: NamePattern): [string, string] {
+  const [first, last] = [pattern.parts[0], pattern.parts.at(-1)];
+  return [
+    first?.type === "text" ? first.text : "",
+    last?.type === "text" ? last.text : "",
+  ];
 }
 
 /** A parsed reference: the value the code starts from, and the fields it reads inside it. */

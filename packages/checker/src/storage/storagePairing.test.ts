@@ -13,6 +13,7 @@ import type {
   BehavioralSummary,
   BoundaryBinding,
   Effect,
+  Finding,
   Transition,
 } from "@suss/behavioral-ir";
 import type { ComparedPair } from "../pairing/comparedPair.js";
@@ -2414,6 +2415,21 @@ describe("an access whose store the deployment sets a variable to", () => {
       expect(reached(reading("orders-{STAGE}"))).toEqual(["orders-{STAGE}"]);
     });
 
+    it("is certain when one deployment gives the whole name and another a part of it", () => {
+      const levels = (...summaries: BehavioralSummary[]) =>
+        checkStorage([
+          table("orders-dev"),
+          reading("orders-{STAGE}"),
+          ...summaries,
+        ]).map(({ confidence }) => confidence?.level ?? "high");
+      const preview = deployed("preview", { STAGE: "{opt:stage}" });
+      const dev = deployed("dev", { STAGE: "dev" });
+
+      expect(levels(preview)).toEqual(["low"]);
+      expect(levels(preview, dev)).toEqual(["high"]);
+      expect(levels(dev, preview)).toEqual(["high"]);
+    });
+
     it("says which deployment the name comes from", () => {
       const [access] = groundStorageAccesses([
         deployed("order-router", { STAGE: "prod" }),
@@ -2704,6 +2720,197 @@ describe("a name two declared tables could both be", () => {
     expect(compared.map((pair) => pair.key).sort()).toEqual([
       "aws.dynamodb:OrdersBlue",
       "aws.dynamodb:OrdersToo",
+    ]);
+  });
+});
+
+describe("an access whose table suss read in part", () => {
+  const columns = [{ name: "id" }, { name: "total" }];
+
+  function reading(container: string, fields: string[]) {
+    return makeAccessSummary({
+      name: "archived",
+      file: "src/archive.ts",
+      accesses: [{ container, kind: "read", fields, selector: ["id"] }],
+    });
+  }
+
+  it("doesn't check the columns of a table the name might be", () => {
+    const compared: ComparedPair[] = [];
+    const findings = checkStorage(
+      [
+        makeProvider({ container: "archive_orders", fields: columns }),
+        makeProvider({ container: "archive_users", fields: [{ name: "id" }] }),
+        reading("archive_{table}", ["amount"]),
+      ],
+      undefined,
+      compared,
+    );
+
+    expect(findings).toEqual([]);
+    expect(compared).toEqual([]);
+  });
+
+  function levelsOf(findings: Finding[]) {
+    return findings.map(({ kind, confidence }) => [
+      kind,
+      confidence?.level ?? "high",
+    ]);
+  }
+
+  it("checks the columns of the one table the name fits, at low confidence", () => {
+    const compared: ComparedPair[] = [];
+    const findings = checkStorage(
+      [
+        makeProvider({ container: "archive_orders", fields: columns }),
+        makeProvider({ container: "users", fields: columns }),
+        reading("archive_{table}", ["amount"]),
+      ],
+      undefined,
+      compared,
+    );
+
+    expect(compared.map((pair) => pair.key)).toEqual([
+      "postgresql:archive_orders",
+    ]);
+    expect(levelsOf(findings)).toEqual([
+      ["boundaryFieldUnknown", "low"],
+      ["boundaryFieldUnused", "low"],
+    ]);
+    expect(findings[0]?.confidence?.reasons).toEqual([
+      'suss read only part of the name, "archive_{table}", and no other declared postgresql name fits it',
+    ]);
+  });
+
+  it("counts a column that the one table's query reads as used", () => {
+    expect(
+      checkStorage([
+        makeProvider({ container: "archive_orders", fields: columns }),
+        reading("archive_{table}", ["id", "total"]),
+      ]),
+    ).toEqual([]);
+  });
+
+  it("is certain about a column when another query is surely on that table", () => {
+    const findings = checkStorage([
+      makeProvider({ container: "archive_orders", fields: columns }),
+      reading("archive_{table}", ["id"]),
+      reading("archive_orders", ["id"]),
+    ]);
+
+    expect(levelsOf(findings)).toEqual([["boundaryFieldUnused", "high"]]);
+  });
+
+  it("isn't certain that a column is written when only such a query writes it", () => {
+    const findings = checkStorage([
+      makeProvider({ container: "archive_orders", fields: columns }),
+      reading("archive_orders", ["id"]),
+      makeAccessSummary({
+        name: "archive",
+        file: "src/archive.ts",
+        accesses: [
+          { container: "archive_{table}", kind: "write", fields: ["total"] },
+        ],
+      }),
+    ]);
+
+    expect(levelsOf(findings)).toEqual([["boundaryFieldUnused", "low"]]);
+  });
+
+  it("counts a table declared twice as one", () => {
+    const compared: ComparedPair[] = [];
+    checkStorage(
+      [
+        makeProvider({ container: "archive_orders", fields: columns }),
+        makeProvider({
+          container: "ArchivedOrder",
+          physicalTable: "archive_orders",
+          fields: columns,
+        }),
+        reading("archive_{table}", ["id", "total"]),
+      ],
+      undefined,
+      compared,
+    );
+
+    expect(compared).toHaveLength(2);
+  });
+
+  it.each([
+    ["a name that is all gap", "{schema}{table}", "orders"],
+    ["a declared name suss read nothing of", "archive_{table}", "{Orders}"],
+  ])("doesn't check %s", (_case, read, declared) => {
+    const compared: ComparedPair[] = [];
+    const findings = checkStorage(
+      [
+        makeProvider({ container: declared, fields: columns }),
+        reading(read, ["amount"]),
+      ],
+      undefined,
+      compared,
+    );
+
+    expect(findings).toEqual([]);
+    expect(compared).toEqual([]);
+  });
+
+  it("pairs with a declared name that has the same gap", () => {
+    const compared: ComparedPair[] = [];
+    const findings = checkStorage(
+      [
+        makeProvider({ container: "{StageName}-orders", fields: columns }),
+        makeProvider({ container: "prod-orders", fields: columns }),
+        reading("{stage}-orders", ["amount"]),
+      ],
+      undefined,
+      compared,
+    );
+
+    expect(compared.map((pair) => pair.key)).toEqual([
+      "postgresql:{StageName}-orders",
+    ]);
+    expect(levelsOf(findings)).toContainEqual(["boundaryFieldUnknown", "high"]);
+  });
+
+  it("pairs by the name with the same gap when the store is declared under two", () => {
+    const compared: ComparedPair[] = [];
+    checkStorage(
+      [
+        makeProvider({
+          container: "the-prod-orders",
+          physicalTable: "{Stage}-orders",
+          fields: columns,
+        }),
+        reading("{stage}-orders", ["id", "total"]),
+      ],
+      undefined,
+      compared,
+    );
+
+    expect(compared).toHaveLength(1);
+  });
+
+  it("says which stores it might be, for a question about one of them", () => {
+    const { accesses } = groundStorageAccesses([
+      makeProvider({ container: "archive_orders", fields: columns }),
+      makeProvider({ container: "users", fields: columns }),
+      makeProvider({
+        container: "archive_orders",
+        storageSystem: "mysql",
+        fields: columns,
+      }),
+      reading("archive_{table}", ["id"]),
+      reading("users{where}", ["id"]),
+    ]);
+
+    expect(accesses.map(({ providers }) => providers)).toEqual([[], []]);
+    expect(
+      accesses.map(({ mayReach }) =>
+        mayReach.map(({ identity }) => identity.boundaryBinding?.semantics),
+      ),
+    ).toMatchObject([
+      [{ container: "archive_orders", storageSystem: "postgresql" }],
+      [{ container: "users" }],
     ]);
   });
 });
