@@ -439,6 +439,34 @@ describe("computePathConditions: sound degradation on declined shapes", () => {
       "path budget exceeded",
     );
   });
+
+  it("degrades a returned function without the one that returns it", () => {
+    const switches = Array.from(
+      { length: 6 },
+      (_, i) =>
+        `switch (k[${i}]) { case "a": one(); break; case "b": two(); break; case "c": three(); break; default: throw new Error(); }`,
+    ).join("\n");
+    const fn = getFunction(`
+      export function make(strict: boolean) {
+        if (!strict) return null;
+        return (k: string[]) => {
+          ${switches}
+          if (k.length > 6) { return "long"; }
+          return "short";
+        };
+      }
+    `);
+    const [, outer, long] = fn.getDescendantsOfKind(SyntaxKind.ReturnStatement);
+    const result = computePathConditions(fn, [outer, long]);
+    const textsOf = (terminal: Node) =>
+      (result.byTerminal.get(terminal) ?? []).map((path) =>
+        path.map(({ sourceText }) => sourceText),
+      );
+    expect(textsOf(outer)).toEqual([["!strict"]]);
+    expect(textsOf(long)).toEqual([
+      ["k.length > 6", expect.stringContaining("path budget exceeded")],
+    ]);
+  });
 });
 
 describe("computePathConditions: switch lowering", () => {

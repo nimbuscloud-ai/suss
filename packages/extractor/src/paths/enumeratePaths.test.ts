@@ -1417,6 +1417,27 @@ describe("enumerateStructuredPaths, callbacks a statement runs", () => {
     expect(result.fallthrough).toEqual([]);
   });
 
+  it("reads a function around one that it gives back and that has too many paths", () => {
+    const inner = ret();
+    const later = [...Array.from({ length: 6 }, threeWaySwitch), inner];
+    const outer: S = { ...ret(), later: [later] };
+    const result = enumerateStructuredPaths({
+      statements: [mkIf(cond("a"), [ret()], null), outer],
+      terminalsByStmt: new Map([
+        [inner, ["inner"]],
+        [outer, ["outer"]],
+      ]),
+    });
+    expect(pathSigs(result.byTerminal.get("outer"))).toEqual([
+      "negative:earlyReturn:a",
+    ]);
+    const reason = "path budget exceeded, more than 256 paths";
+    expect(result.unread).toEqual(new Map([["inner", reason]]));
+    expect(pathSigs(result.byTerminal.get("inner"))).toEqual([
+      `positive:explicit:unmodeled control flow (${reason})`,
+    ]);
+  });
+
   it("lets the enclosing flow continue past a return written in a callback", () => {
     const statements: S[] = [
       withCallbacks(opq(), [mkIf(cond("res.ok"), [ret()], null), opq()]),
