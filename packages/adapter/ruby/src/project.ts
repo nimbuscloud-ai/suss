@@ -114,7 +114,13 @@ import {
   type FileConstants,
 } from "./facts/constants.js";
 import { RUBY_PROGRAM } from "./facts/resolve.js";
-import { emitDefinedMethod, emitValueFacts, nodeId } from "./facts/values.js";
+import {
+  emitDefinedMethod,
+  emitValueFacts,
+  namesToStore,
+  nodeId,
+  useStoredNames,
+} from "./facts/values.js";
 import { emitRequireFacts } from "./facts.js";
 import { projectGemfileLock } from "./gemfileLock.js";
 import { jobDeclarationsIn } from "./jobs.js";
@@ -198,6 +204,7 @@ import type {
   Dependencies,
   StoredDependencies,
   StoredFacts,
+  StoredNames,
 } from "@suss/resolution";
 import type { BodyBlocks, Range } from "./ast.js";
 import type { DefinedMethod } from "./classBodies.js";
@@ -914,6 +921,9 @@ async function runRuby(
   const stateFile = async (file: string): Promise<void> => {
     const root = await trees.get(file);
     if (root !== null) {
+      if (previous?.plan.changed.has(file) === false) {
+        useStoredNames(root.tree, previous.records.get(file)?.names ?? null);
+      }
       log?.startFile();
       facts.addFile(file, root);
       log?.endFile(file);
@@ -1520,6 +1530,12 @@ async function runRuby(
                   changesSince,
                 ),
               ),
+              names: new Map(
+                parsed.map(({ file, root }) => [
+                  file,
+                  namesToStore(file, root.tree),
+                ]),
+              ),
             })),
         readByRun,
       });
@@ -1579,6 +1595,7 @@ function rubyAttribution(args: {
   reached: ReachedUnits;
   reuse: RubyEntryReuse | null;
   facts: ReadonlyMap<string, StoredFacts>;
+  names: ReadonlyMap<string, StoredNames | null>;
   ledger: DependencyLedger;
 }): CacheAttribution<RubyFileRecord> {
   const walkedByFile = walkRecordsByFile({
@@ -1605,6 +1622,7 @@ function rubyAttribution(args: {
         module: found.module,
         walked: walkedByFile.get(file) ?? [],
         facts: args.facts.get(file) ?? { own: "", joined: "" },
+        names: args.names.get(file) ?? null,
       },
     };
   });

@@ -35,6 +35,7 @@ import type {
   Changes,
   DependencyLedger,
   StoredFileRecord,
+  StoredNames,
   StoredWalkRecord,
 } from "@suss/resolution";
 import type { Ancestry, ReachedBody } from "./ancestry.js";
@@ -81,6 +82,8 @@ export interface RubyFileRecord
   extends StoredFileRecord<StoredScan, BehavioralSummary> {
   readonly units: readonly StoredUnit[];
   readonly module: StoredModule;
+  /** What gave each read of a rewritten local its value, or null for a file without such locals. */
+  readonly names: StoredNames | null;
 }
 
 /** Which of a stored entry's records a Ruby run can replay. */

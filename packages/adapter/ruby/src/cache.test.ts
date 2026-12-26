@@ -25,6 +25,11 @@ vi.mock("./version.js", async (importOriginal) => {
   };
 });
 
+vi.mock("./body/index.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./body/index.js")>();
+  return { ...actual, bodiesOf: vi.fn(actual.bodiesOf) };
+});
+
 import { readServedBesideMetadata } from "@suss/behavioral-ir";
 
 import { graphqlRubyTestPack } from "./__fixtures__/graphqlRubyPattern.js";
@@ -37,6 +42,7 @@ import {
   railsTestPack,
 } from "./__fixtures__/railsControllerPattern.js";
 import { rspecTestPack } from "./__fixtures__/rspecPattern.js";
+import { bodiesOf } from "./body/index.js";
 import { extractRubyProject, findRubyFiles } from "./project.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
@@ -1193,6 +1199,33 @@ describe("extractRubyProject's on-disk cache", () => {
         });
       },
     );
+
+    it("doesn't read the names of a file again when only another file changed", async () => {
+      const { files, packs } = shopProject();
+      const orders = write(
+        "app/controllers/orders_controller.rb",
+        "class OrdersController < ApplicationController\n  def index\n    found = Item.all\n    found = Order.find(1)\n    found.open?\n  end\nend\n",
+      );
+      const before = await bothRuns(files(), packs, []);
+      write(
+        "app/models/order.rb",
+        "class Order < ApplicationRecord\n  def open?\n    Item.all.any?\n  end\nend\n",
+      );
+      const options = { files: files(), packs, projectRoot: tmpDir };
+      vi.mocked(bodiesOf).mockClear();
+
+      const cached = await extractRubyProject(options);
+      const read = vi.mocked(bodiesOf).mock.calls.map(([, file]) => file);
+      const cold = await extractRubyProject({ ...options, cacheDir: null });
+
+      expect(cached.summaries).toEqual(cold.summaries);
+      expect(JSON.stringify(cold.summaries)).not.toBe(before.cold);
+      expect(read).not.toContain(orders);
+      expect(vi.mocked(bodiesOf)).toHaveBeenCalledWith(
+        expect.anything(),
+        orders,
+      );
+    });
 
     it("hits after a file is written again with the same content", async () => {
       const { files, packs } = shopProject();

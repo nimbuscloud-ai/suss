@@ -29,6 +29,7 @@ import {
   SELF_AS_INSTANCE_NAME,
   type SelfForm,
   SPREAD_ENTRY,
+  type StoredNames,
   startsAtName,
   type TemplatePiece,
   UNPLACED_STORE_NAME,
@@ -2878,6 +2879,7 @@ function namesOf(filePath: string, { rootNode }: PyNode["tree"]): NamesOfTree {
       written: [...written.values()],
       keyAt: (at) => nodeId(filePath, at),
       keepsEveryRead: treesWithEveryName.has(rootNode.tree),
+      stored: storedNames.get(rootNode.tree) ?? null,
     });
     const importedInside = importedNamesIn(
       imports.filter((one) => enclosingFunction(one) !== null),
@@ -2918,6 +2920,23 @@ export const rewrittenNamesOf = (
   filePath: string,
   tree: PyNode["tree"],
 ): RewrittenNames | null => namesOf(filePath, tree).rewritten;
+
+const storedNames = new WeakMap<object, StoredNames | null>();
+
+/** Gives a tree what the cache has from an earlier run over the same text. */
+export function useStoredNames(
+  { rootNode }: PyNode["tree"],
+  names: StoredNames | null,
+): void {
+  storedNames.set(rootNode.tree, names);
+}
+
+/** What `useStoredNames` takes in the next run, or null for a file where no name is written more than once. */
+export const namesToStore = (
+  filePath: string,
+  tree: PyNode["tree"],
+): StoredNames | null =>
+  rewrittenNamesOf(filePath, tree)?.reads.toStore() ?? null;
 
 const treesWithEveryName = new WeakSet<object>();
 

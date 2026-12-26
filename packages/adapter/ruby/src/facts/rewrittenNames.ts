@@ -2,10 +2,10 @@
  * What a local written more than once has at each place that reads it.
  *
  * The body of each method, block and lambda with such locals is read once,
- * when somebody asks, and so is the file's own. A read that no path gets to, such as one after
- * a `return`, isn't known here, and neither is a name under a syntax error.
- * The caller gives those the key of the whole name, which has every value
- * the name may take.
+ * when somebody asks, and so is the file's own. A read that no path gets
+ * to, such as one after a `return`, isn't known here, and neither is a
+ * name under a syntax error. The caller gives those the key of the whole
+ * name, which has every value the name may take.
  */
 
 import {
@@ -13,6 +13,7 @@ import {
   type AskedVariable,
   type NameWrite,
   ReadsOfNames,
+  type StoredNames,
   type WrittenPoints,
 } from "@suss/resolution";
 
@@ -28,17 +29,14 @@ import type { LocalWrite, NameWrites } from "./locals.js";
 
 /** The locals of a file that have a different value in different places. */
 export interface RewrittenNames {
+  /**
+   * By the key every mention of the name shares. Some of them can be under
+   * a syntax error, and `reads` doesn't have those.
+   */
+  readonly names: ReadonlyMap<string, NameWrites>;
   /** What they're called, to rule another identifier out before anybody reads the bodies. */
   readonly texts: ReadonlySet<string>;
   readonly reads: ReadsOfNames;
-  /** The variables behind them, found when somebody asks for the first time. */
-  readonly variables: () => VariablesOfNames;
-}
-
-export interface VariablesOfNames {
-  /** By the key every mention of the name shares. */
-  readonly names: ReadonlyMap<string, NameWrites>;
-  readonly askedIn: AskedInBodies;
   /** What gives a value at each point: a parameter by its variable, and any other write by its place. */
   readonly given: ReadonlyMap<string, Given>;
 }
@@ -62,6 +60,8 @@ export interface NamesOfFile extends KeysOfFile {
   /** Every name the file writes. */
   readonly written: readonly NameWrites[];
   readonly keepsEveryRead: boolean;
+  /** What an earlier run found in the same text, or null to read the bodies. */
+  readonly stored: StoredNames | null;
 }
 
 /** The locals a file writes more than once, or null for a file without any. */
@@ -75,31 +75,31 @@ export function rewrittenNamesIn(
   if (several.length === 0) {
     return null;
   }
-  let found: VariablesOfNames | null = null;
-  const variables = (): VariablesOfNames => {
-    found ??= variablesOf(several, root, file);
-    return found;
-  };
+  const names = new Map(several.map((one) => [file.keyOfName(one), one]));
   const source = root.text;
   const textAt = ({ startIndex, endIndex }: Offsets): string =>
     source.slice(startIndex - root.startIndex, endIndex - root.startIndex);
 
-  const reads = new ReadsOfNames(() => variables().askedIn, {
-    path: file.path,
-    keyOf: ({ start, end }, use, { name }) => {
-      const place = { startIndex: start, endIndex: end };
-      const key = file.keyOfNode(place);
-      if (textAt(place) === name) {
-        return key;
-      }
-      // A bare `super` reads every parameter at one place, and `=~` writes every group at one.
-      return use === "read" ? null : keyOfOneName(key, name);
+  const reads = new ReadsOfNames(
+    () => askedInEachBody(names, root, file),
+    {
+      path: file.path,
+      keyOf: ({ start, end }, use, { name }) => {
+        const place = { startIndex: start, endIndex: end };
+        const key = file.keyOfNode(place);
+        if (textAt(place) === name) {
+          return key;
+        }
+        // A bare `super` reads every parameter at one place, and `=~` writes every group at one.
+        return use === "read" ? null : keyOfOneName(key, name);
+      },
+      known: KNOWN_CALLS,
+      keepsEveryRead: file.keepsEveryRead,
     },
-    known: KNOWN_CALLS,
-    keepsEveryRead: file.keepsEveryRead,
-  });
+    file.stored,
+  );
   const texts = new Set(several.map((group) => group.name));
-  return { texts, reads, variables };
+  return { names, texts, reads, given: givenByEach(names, file) };
 }
 
 const keyOfOneName = (key: string, name: string | null): string =>
@@ -117,20 +117,36 @@ export function writtenNamesIn(root: RbNode): NameWrites[] {
 const isConstant = ({ writes }: NameWrites): boolean =>
   writes.some(({ target }) => target.type === "constant");
 
+/** A variable by one of its writes: by the parameter, if it is one, and by the first write otherwise. */
+const idOfVariable = (key: string, write: number): string => `${key} ${write}`;
+
+function givenByEach(
+  names: RewrittenNames["names"],
+  file: KeysOfFile,
+): ReadonlyMap<string, Given> {
+  const given = new Map<string, Given>();
+  for (const [key, { writes }] of names) {
+    for (const [index, write] of writes.entries()) {
+      given.set(keyOfWrite(write, file), { write, key });
+      if (write.fromParameter) {
+        given.set(idOfVariable(key, index), { write, key });
+      }
+    }
+  }
+  return given;
+}
+
 /** The variables behind each name. Two blocks that both write `row_id` each have one of their own, and the names share a key. */
-function variablesOf(
-  groups: readonly NameWrites[],
+function askedInEachBody(
+  names: RewrittenNames["names"],
   root: RbNode,
   file: KeysOfFile,
-): VariablesOfNames {
+): AskedInBodies {
   const bodies = bodiesOf(root, file.path);
   // What the parser couldn't place is in no body.
   const errors = root.descendantsOfType("ERROR");
-  const names = new Map<string, NameWrites>();
   const askedIn = new Map<Body, Map<Variable, AskedVariable>>();
-  const given = new Map<string, Given>();
-  for (const group of groups) {
-    const { name, writes } = group;
+  for (const [key, { name, writes }] of names) {
     const variables = writes.map(({ target }) => {
       const { startIndex, endIndex, type } = target;
       const at = type === "binary" ? endIndex : startIndex;
@@ -141,26 +157,23 @@ function variablesOf(
     if (variables.includes(null)) {
       continue;
     }
-    const key = file.keyOfName(group);
-    names.set(key, group);
-    for (const [index, write] of writes.entries()) {
-      const variable = variables[index] as Variable;
+    for (const variable of new Set(variables as Variable[])) {
       const { declaredBy } = variable;
       if (typeof declaredBy === "string") {
         continue;
       }
+      const passed = writes.findIndex(
+        (write, index) => write.fromParameter && variables[index] === variable,
+      );
+      const first = passed === -1 ? variables.indexOf(variable) : passed;
       const asked = askedIn.get(declaredBy) ?? new Map();
-      askedIn.set(declaredBy, asked);
-      const id =
-        asked.get(variable)?.id ?? `${key} ${variables.indexOf(variable)}`;
-      asked.set(variable, { id, key });
-      given.set(keyOfWrite(write, file), { write, key });
-      if (write.fromParameter) {
-        given.set(id, { write, key });
-      }
+      askedIn.set(
+        declaredBy,
+        asked.set(variable, { id: idOfVariable(key, first), key }),
+      );
     }
   }
-  return { names, askedIn, given };
+  return askedIn;
 }
 
 /** Two groups of one regular expression are written at the same node, so their key has the name too. */
@@ -184,10 +197,9 @@ export interface ValuesOfFile extends KeysOfFile {
 /** States what each read of the names has. */
 export function stateRewrittenReads(
   db: Database,
-  { reads, variables }: RewrittenNames,
+  { names, reads, given }: RewrittenNames,
   file: ValuesOfFile,
 ): void {
-  const { names, given } = variables();
   const written: WrittenPoints = {
     describe: (point) => {
       const write = given.get(point)?.write;

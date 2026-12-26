@@ -25,6 +25,11 @@ vi.mock("./version.js", async (importOriginal) => {
   };
 });
 
+vi.mock("./body/index.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./body/index.js")>();
+  return { ...actual, bodiesOf: vi.fn(actual.bodiesOf) };
+});
+
 import { readServedBesideMetadata } from "@suss/behavioral-ir";
 import { constructedFrom, global } from "@suss/recognize";
 
@@ -34,6 +39,7 @@ import {
 } from "./__fixtures__/fastapiPattern.js";
 import { flaskRestxTestRoutes } from "./__fixtures__/flaskRestxPattern.js";
 import { storageChains } from "./__fixtures__/storageChains.js";
+import { bodiesOf } from "./body/index.js";
 import { extractPythonProject, findPythonFiles } from "./project.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
@@ -843,6 +849,37 @@ describe("extractPythonProject's on-disk cache", () => {
       expect(cached).toBe(cold);
       expect(diagnostics[1]?.kind).toBe("partial");
       expect(files.length).toBeLessThan(withAuth.length);
+    });
+
+    it("doesn't read the names of a file again when only another file changed", async () => {
+      shopProject();
+      const orders = write(
+        "app/routes/orders.py",
+        ORDERS.replace(
+          'router = APIRouter(prefix="/orders")',
+          'prefix = "/orders"\nprefix = ORDERS_AT\nrouter = APIRouter(prefix=prefix)',
+        ).replace("import *", "import ORDERS_AT"),
+      );
+      write("app/helpers.py", 'ORDERS_AT = "/baskets"\n');
+      const files = findPythonFiles(tmpDir);
+      const before = await bothRuns(files, []);
+      write("app/helpers.py", 'ORDERS_AT = "/carts"\n');
+      const packs = [fastapiLike];
+      const options = { files, roots: [tmpDir], packs, projectRoot: tmpDir };
+      vi.mocked(bodiesOf).mockClear();
+
+      const cached = await extractPythonProject(options);
+      const read = vi.mocked(bodiesOf).mock.calls.map(([, file]) => file);
+      const cold = await extractPythonProject({ ...options, cacheDir: null });
+
+      expect(before.cold).toContain('"/api/baskets/"');
+      expect(JSON.stringify(cold.summaries)).toContain('"/api/carts/"');
+      expect(cached.summaries).toEqual(cold.summaries);
+      expect(read).not.toContain(orders);
+      expect(vi.mocked(bodiesOf)).toHaveBeenCalledWith(
+        expect.anything(),
+        orders,
+      );
     });
 
     it("hits after a file is written again with the same content", async () => {

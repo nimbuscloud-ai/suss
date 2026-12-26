@@ -312,6 +312,7 @@ export type {
   StepPhrase,
 } from "./explain.js";
 export type { Statement } from "./name-values/statements.js";
+export type { StoredNames } from "./name-values/storedNames.js";
 export type {
   ExplainResolvedKeyOptions,
   ExplainStats,
