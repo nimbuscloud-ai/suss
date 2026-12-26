@@ -314,6 +314,30 @@ describe("extractPythonProject's on-disk cache", () => {
       expect(diagnostics[1]?.partial?.rootsReextracted).toBe(2);
     });
 
+    it("calls a subscript's method after a class in another file starts to define it, and stops once it's gone", async () => {
+      const store = (method: string) =>
+        `class Store:\n    def ${method}(self, name):\n        return load(name)\n\n\ndef load(name):\n    return name\n\n\nstore = Store()\n`;
+      shopProject();
+      write("app/store.py", store("get"));
+      write(
+        "app/helpers.py",
+        'from app.store import store\n\n\ndef summarize():\n    return store["orders"]\n',
+      );
+      const files = findPythonFiles(tmpDir);
+      const diagnostics: CacheDiagnostic[] = [];
+      const before = await bothRuns(files, diagnostics);
+      write("app/store.py", store("__getitem__"));
+      const during = await bothRuns(files, diagnostics);
+      write("app/store.py", store("get"));
+      const after = await bothRuns(files, diagnostics);
+
+      expect(before.cold).not.toContain('"callee":"store.__getitem__"');
+      expect(during.cold).toContain('"callee":"store.__getitem__"');
+      expect(during.cached).toBe(during.cold);
+      expect(after.cached).toBe(after.cold);
+      expect(after.cold).toBe(before.cold);
+    });
+
     it("gives every route the list of what the app serves beside them, before and after a mount is added", async () => {
       const files = shopProject();
       const diagnostics: CacheDiagnostic[] = [];

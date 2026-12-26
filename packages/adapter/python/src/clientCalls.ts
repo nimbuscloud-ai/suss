@@ -40,9 +40,9 @@ import { claimsNamedAfter } from "./lambdaClaims.js";
 import { bodyTerminals, enumerateBodyBranches } from "./paths/bodyBranches.js";
 import {
   bodyCalls,
-  expressionInvocationEffects,
   type InvocationSite,
   invocationSites,
+  lambdaInvocationEffects,
   ownBodyCalls,
 } from "./paths/effects.js";
 import { operandsOf, predicateOf } from "./paths/predicates.js";
@@ -303,13 +303,7 @@ function callerBranches(
   // statement to test a status in.
   if (definition.type === "lambda") {
     return [
-      handsBack(
-        range,
-        expressionInvocationEffects(
-          ownBodyCalls(definition, reading.facts),
-          reading.facts,
-        ),
-      ),
+      handsBack(range, lambdaInvocationEffects(definition, reading.facts)),
     ];
   }
   const body = field(definition, "body");

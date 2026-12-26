@@ -648,12 +648,15 @@ The walk follows a callee only through a binding that records where it came from
 | `Handlers.on_get()` with `on_get = helper` in the class body | `helper` |
 | `self.method()` or `cls.method()` inside a method | the method on the enclosing class |
 | `Service().run()`, or `svc = Service()` then `svc.run()` | `run` on `Service` |
+| `svc[key]` or `self[key]`, on an instance of a class with a `__getitem__` of its own or of a base in the run | that `__getitem__` |
 | `Service()` | `Service.__init__` |
 | `helper()` with `from pkg.mod import *` and one module defining it | that definition |
 | a call written as an argument, or as the receiver of a chain | followed like any other, in the order it finishes |
 | a call inside a lambda | the enclosing function's call |
 | `inner()` with `def inner` nested in the body | `inner`, which gets a summary of its own with the calls its body makes |
 | `register(build_index)`, where `register(handler)` calls `handler()` | `build_index`, followed from wherever a caller in the run named it, through the parameter `register`'s own body calls |
+
+A subscript is a call only when it runs a method of the project, and then the effect's callee is `svc.__getitem__`, with the key as its argument. On a dict, a library's object or a value suss knows nothing about, `svc[key]` takes an entry out, and the body makes no call. `Service[key]`, on the class itself, runs `__class_getitem__` or a method of the metaclass, so it doesn't link to the `__getitem__` that instances have. The walk doesn't follow the `__setitem__` of a write or the `__delitem__` of a `del` yet. `subscriptCalls.ts` decides all this for the effects and the walk together. In a project that doesn't write a `__getitem__` anywhere, it finds that out with one lookup and never asks the rules about a subscript.
 
 A function passed by name into a call is followed one hop further than the call itself. `register(build_index)` records where `build_index` is declared, keyed to its position among `register`'s arguments. `register`'s own body calling `handler()` records which of its parameters that call goes through. A reader asking what calls `build_index` finds `register`, and what `register` reaches includes `build_index`, even though the join crosses two separate calls. Only a bare name counts. A lambda written inline and a variable bound to a function are both out of scope, the same as a callee written either way.
 

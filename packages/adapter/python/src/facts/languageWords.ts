@@ -170,6 +170,9 @@ export const BUILTIN_METHODS_LEAVING_VALUES_ALONE: ReadonlyMap<
 /** The builtin that reads an attribute by a name it is given. */
 export const ATTRIBUTE_GETTER = "getattr";
 
+/** The method that `object[key]` runs. */
+export const SUBSCRIPT_METHOD = "__getitem__";
+
 /** The builtins that change an attribute of their first argument. */
 export const ATTRIBUTE_WRITERS: ReadonlySet<string> = new Set([
   "setattr",
