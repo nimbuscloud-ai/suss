@@ -11,7 +11,9 @@ import {
   expressionBodyOf,
   type Field,
   type FunctionShape,
+  type Handler,
   type Lowering,
+  listsOfTry,
   type Parameter,
   parameter,
   type RewrittenParameter,
@@ -19,6 +21,7 @@ import {
   type Site,
   type Statement,
   statementsOf,
+  type Try,
 } from "./language.js";
 import {
   appended,
@@ -75,6 +78,8 @@ export interface TestNode {
   leavesArgumentsAlone?: boolean;
   /** Set on a spread to say which fields its declared type allows. */
   spreadFields?: string[];
+  /** Set on a throw to say which class its error has. */
+  throwsClass?: string;
   /** Set on a read to say what its declared type limits it to. */
   declared?: Value;
   mutatedNames?: string[];
@@ -262,9 +267,26 @@ export const ret = (value: TestNode | null): TestNode =>
   node({ kind: "return", value });
 export const block = (body: TestNode[]): TestNode =>
   node({ kind: "block", body });
-export const throws = (): TestNode => node({ kind: "throw" });
-export const attempt = (steps: TestNode[], cleanup: TestNode[]): TestNode =>
-  node({ kind: "try", steps, cleanup });
+/** A throw, of an error of the class when one is given. */
+export const throws = (throwsClass?: string): TestNode =>
+  node({ kind: "throw" }, throwsClass === undefined ? {} : { throwsClass });
+export const attempt = (
+  steps: TestNode[],
+  cleanup: TestNode[],
+  rest: Partial<Pick<Try<TestNode>, "handlers" | "otherwise">> = {},
+): TestNode =>
+  node({ kind: "try", steps, handlers: [], otherwise: [], cleanup, ...rest });
+/** A handler for the classes, or for every error when none are listed. */
+export const handler = (
+  steps: TestNode[],
+  ...classes: string[]
+): Handler<TestNode> => ({
+  takes:
+    classes.length === 0
+      ? { kind: "every" }
+      : { kind: "classes", classes: classes.map((one) => name(one)) },
+  steps,
+});
 /** Links every node to its parent and returns the module node. */
 export function module(body: TestNode[]): TestNode {
   const root = node({ kind: "opaque" }, { moduleBody: body });
@@ -348,7 +370,7 @@ function childrenOf(n: TestNode): TestNode[] {
     return: () =>
       shape.kind === "return" && shape.value !== null ? [shape.value] : [],
     block: () => (shape.kind === "block" ? [...shape.body] : []),
-    try: () => (shape.kind === "try" ? [...shape.steps, ...shape.cleanup] : []),
+    try: () => (shape.kind === "try" ? listsOfTry(shape).flat() : []),
   };
   return table[shape.kind]?.() ?? [];
 }
@@ -364,6 +386,13 @@ function isStatement(n: TestNode): boolean {
     "block",
     "try",
   ].includes(n.shape.kind);
+}
+
+/** The kinds of the expressions and of everything in them. */
+function kindsIn(nodes: readonly TestNode[]): Set<string> {
+  return new Set(
+    nodes.flatMap((n) => [n.shape.kind, ...kindsIn(childrenOf(n))]),
+  );
 }
 
 function isRoot(n: TestNode): boolean {
@@ -521,6 +550,23 @@ export const testLowering: Lowering<TestNode> = {
   followsWrites: (root, text) =>
     !(root.reboundNames?.includes(text) ?? false) &&
     !(root.mutatedNames?.includes(text) ?? false),
+  failsAt: (stmt) => {
+    const kinds = kindsIn(childrenOf(stmt).filter((n) => !isStatement(n)));
+    if (kinds.has("call")) {
+      return "call";
+    }
+    return kinds.has("member") ? "read" : null;
+  },
+  catches: (thrown, classes) => {
+    const thrownClass = thrown?.throwsClass;
+    if (thrownClass === undefined) {
+      return "maybe";
+    }
+    const listed = classes.map(({ shape }) =>
+      shape.kind === "name" ? shape.text : null,
+    );
+    return listed.includes(thrownClass) ? "yes" : "no";
+  },
   leavesArgumentsAlone: (n) => n.leavesArgumentsAlone === true,
   fieldsSpreadMaySet: (n) =>
     n.spreadFields === undefined ? null : new Set(n.spreadFields),

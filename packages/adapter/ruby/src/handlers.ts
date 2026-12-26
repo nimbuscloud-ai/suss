@@ -14,7 +14,11 @@ import type { RbNode } from "./parser.js";
 export const RESCUING_BODIES = new Set(["begin", "body_statement"]);
 
 /** The parts of a rescuing body that its own `rescue` clauses do not cover. */
-const AFTER_CATCH = new Set(["rescue", "else", "ensure"]);
+export const AFTER_CATCH: ReadonlySet<string> = new Set([
+  "rescue",
+  "else",
+  "ensure",
+]);
 
 /** A block counts as a loop, as the lowering walks the block of any call as one. */
 const LOOPS = new Set([

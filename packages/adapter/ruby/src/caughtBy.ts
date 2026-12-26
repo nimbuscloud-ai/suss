@@ -15,6 +15,7 @@ import {
 import {
   BLOCK_TYPES,
   children,
+  enclosingDefinition,
   field,
   isRaiseCall,
   LAMBDA_TYPE,
@@ -58,6 +59,7 @@ import type {
   RaiseAfter,
   RawBranch,
 } from "@suss/extractor";
+import type { Catching as Takes } from "@suss/values";
 import type {
   ExceptionClass,
   RaisedException,
@@ -460,6 +462,49 @@ function classesOrUnread(read: HandlerClasses): Array<RaisedException | null> {
     ...byName.values(),
     ...(read.someUnread || byName.size === 0 ? [null] : []),
   ];
+}
+
+/** The classes whose `rescue` takes what a call usually raises. */
+const TAKES_ORDINARY = new Set([DEFAULT_RESCUED, "Exception"]);
+
+/**
+ * Whether a `rescue` for these classes takes what `raise` raises, or any
+ * error a call may give when it's null. A `rescue` without a class list
+ * has an empty one.
+ */
+export function rescueTakes(
+  raise: RbNode | null,
+  classes: readonly RbNode[],
+  db: Database,
+): Takes {
+  const exceptions = runExceptionsOf(db);
+  const reading = {
+    exceptions,
+    nesting: classes[0] === undefined ? [] : nestingAt(classes[0]),
+    facts: db,
+  };
+  const rescued = caughtClassesOf(
+    classes.length === 0
+      ? defaultRescued(reading)
+      : classesListed(classes, reading),
+  );
+  const ordinary = rescued.catches?.some((name) => TAKES_ORDINARY.has(name))
+    ? "yes"
+    : catchMatch(rescued, UNREAD_CLASS);
+  const raised =
+    raise === null
+      ? [null]
+      : classesRaisedAt(
+          raise,
+          enclosingDefinition(raise) ?? raise.tree.rootNode,
+          exceptions,
+          db,
+        );
+  const takes = raised.map((one) =>
+    one === null ? ordinary : catchMatch(rescued, raisedClassOf(one)),
+  );
+  const [first = "maybe"] = takes;
+  return takes.every((one) => one === first) ? first : "maybe";
 }
 
 /**

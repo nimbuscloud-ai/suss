@@ -20,6 +20,7 @@ import {
   allChildren,
   BLOCK_TYPES,
   bodyStatements,
+  enclosingDefinition,
   field,
   hashKeySymbolName,
   isRaiseCall,
@@ -32,15 +33,19 @@ import {
   stringLiteralValue,
   symbolValue,
 } from "../ast.js";
-import { rescuesAround } from "../handlers.js";
+import { isBareCall } from "../facts/values.js";
+import { AFTER_CATCH, RESCUING_BODIES, rescuesAround } from "../handlers.js";
 import { ENVIRONMENT } from "../stdlib/environment.js";
+import { failsAt } from "./failing.js";
 import { rubyTruthiness } from "./truthiness.js";
 
 import type {
+  Catching,
   Element,
   Expression,
   Field,
   FunctionShape,
+  Handler,
   Lowering,
   Origin,
   Parameter,
@@ -67,6 +72,8 @@ export interface EvaluationContext {
   callable(call: RbNode): RbNode | null;
   /** Whether a call the engine can't follow only reads what it is given, as `Lowering.leavesArgumentsAlone` asks. */
   leavesArgumentsAlone?(call: RbNode): boolean;
+  /** Whether a `rescue` for these classes takes what `raise` raises, as `Lowering.catches` asks. An empty list is a `rescue` without one. */
+  catches?(raise: RbNode | null, classes: readonly RbNode[]): Catching;
 }
 
 export interface LoweringOptions {
@@ -135,7 +142,12 @@ export function rubyLowering(options: LoweringOptions): Lowering<RbNode> {
 
   return {
     idOf: (node) => node.id,
-    expression: expressionOf,
+    expression: (node) => {
+      const read = expressionOf(node);
+      return read.kind === "name" && callable(peelValue(node)) !== null
+        ? bareCall(read.text)
+        : read;
+    },
     // A library's class macro reads what it is handed and leaves it as it
     // was, so a list handed to one keeps its items for the next reader.
     statement: (node) =>
@@ -159,6 +171,8 @@ export function rubyLowering(options: LoweringOptions): Lowering<RbNode> {
     },
     leavesArgumentsAlone: (call) =>
       context?.leavesArgumentsAlone?.(peelValue(call)) === true,
+    failsAt,
+    catches: (raise, classes) => context?.catches?.(raise, classes) ?? "maybe",
     freeNamesOf,
     holeNameOf: placeholderName,
     mayBeEnvironment: (node) => {
@@ -393,6 +407,20 @@ function callExpression(node: RbNode): Expression<RbNode> {
   };
 }
 
+/** `status` on its own, where the project has a method of that name. Ruby reads it as `status()`. */
+function bareCall(name: string): Expression<RbNode> {
+  return {
+    kind: "call",
+    callee: {
+      receiver: null,
+      name,
+      origin: () => ({ module: "Kernel", name }),
+    },
+    args: [],
+    constructs: false,
+  };
+}
+
 /** `a << b` is a method call on `a`, so an array on the heap is written in place. */
 function shiftCall(left: RbNode, right: RbNode): Expression<RbNode> {
   return {
@@ -494,6 +522,9 @@ function pairName(key: RbNode): string | null {
 
 /** A call the engine can run the callee's body for: no `**opts`, and no block to yield to. */
 function isInlinableCall(call: RbNode): boolean {
+  if (call.type === "identifier") {
+    return isBareCall(call, enclosingDefinition(call));
+  }
   if (call.type !== "call" || blockOf(call) !== null) {
     return false;
   }
@@ -568,6 +599,11 @@ const STATEMENT_TYPES: Record<string, (node: RbNode) => Statement<RbNode>> = {
   }),
   begin: beginStatement,
   body_statement: beginStatement,
+  // The name a `rescue` gives its error, as the first step of its handler.
+  exception_variable: (node) => ({
+    kind: "declare",
+    bindings: patternNames(node).map((name) => ({ name, value: null })),
+  }),
   method: () => OPAQUE,
   singleton_method: () => OPAQUE,
   class: () => OPAQUE,
@@ -584,7 +620,7 @@ function statementOf(node: RbNode): Statement<RbNode> {
   if (appending !== null) {
     return appending;
   }
-  if (isRaiseCall(node) && !rescuedInSameFunction(node)) {
+  if (isRaiseCall(node)) {
     return { kind: "throw" };
   }
   return isTailExpression(node)
@@ -592,13 +628,8 @@ function statementOf(node: RbNode): Statement<RbNode> {
     : { kind: "expression", value: node };
 }
 
-/**
- * Whether a `rescue` in the same method or block surrounds the
- * statement. A `begin` lowers to its main statements and its `ensure`,
- * and leaves the `rescue` out, so a raise inside one stays opaque and
- * the statements after it still run.
- */
-function rescuedInSameFunction(node: RbNode): boolean {
+/** Whether a `rescue` in the same method or block surrounds the statement. */
+export function rescuedInSameFunction(node: RbNode): boolean {
   return rescuesAround(node, isRoot).length > 0;
 }
 
@@ -712,35 +743,50 @@ function returnedValue(node: RbNode): RbNode | null {
   return values.length === 1 ? (values[0] ?? null) : null;
 }
 
-/** The statements a `begin` runs first, before its `ensure`. A `rescue` arm runs only when something raised. */
+/** What a body runs first, before any clause of its own. */
 function mainStatements(node: RbNode): RbNode[] {
-  return named(node).filter(
-    (child) => child.type !== "rescue" && child.type !== "ensure",
-  );
+  return named(node).filter((child) => !AFTER_CATCH.has(child.type));
 }
 
-function ensureOf(node: RbNode): RbNode | undefined {
-  return named(node).find((child) => child.type === "ensure");
+function clausesOf(node: RbNode, type: string): RbNode[] {
+  return named(node).filter((child) => child.type === type);
 }
 
-/** What a method's or a block's body runs before its `ensure`. A `rescue` stays in, since the value it gives isn't read. */
-function stepsOfBody(body: RbNode): RbNode[] {
-  return named(body).filter((child) => child.type !== "ensure");
-}
-
-/** A `begin` evaluates to its last main statement. The `ensure` runs after it but does not give the value. */
 function beginStatement(node: RbNode): Statement<RbNode> {
-  const ensure = ensureOf(node);
   return {
     kind: "try",
-    steps: node.type === "begin" ? mainStatements(node) : stepsOfBody(node),
-    cleanup: ensure === undefined ? [] : named(ensure),
+    steps: mainStatements(node),
+    handlers: clausesOf(node, "rescue").map(handlerOf),
+    otherwise: clausesOf(node, "else").flatMap(named),
+    cleanup: clausesOf(node, "ensure").flatMap(named),
   };
 }
 
-/** The statements of a method or a block. One with an `ensure` of its own is a single statement, like a `begin`. */
+/** A `rescue` without a class list doesn't take every error, so it lowers to an empty list. */
+function handlerOf(clause: RbNode): Handler<RbNode> {
+  const listed = field(clause, "exceptions");
+  const caught = field(clause, "variable");
+  const body = field(clause, "body");
+  return {
+    takes: {
+      kind: "classes",
+      classes: listed === null ? [] : named(listed),
+    },
+    steps: [
+      ...(caught === null ? [] : [caught]),
+      ...(body === null ? [] : named(body)),
+    ],
+  };
+}
+
+/** Whether a body has a clause of its own, which makes it a single statement, like a `begin`. */
+function hasClauses(body: RbNode): boolean {
+  return named(body).some((child) => AFTER_CATCH.has(child.type));
+}
+
+/** The statements of a method or a block. */
 function statementsIn(body: RbNode): RbNode[] {
-  return ensureOf(body) === undefined ? named(body) : [body];
+  return hasClauses(body) ? [body] : named(body);
 }
 
 /** Statements whose arms or body end in tail position only when the statement itself is in tail position. */
@@ -782,23 +828,38 @@ export function isTailExpression(node: RbNode): boolean {
   if (parent.type === "elsif" || parent.type === "when") {
     return false;
   }
-  if (parent.type === "begin") {
-    return (
-      isLastStatement(node, mainStatements(parent)) && isTailExpression(parent)
-    );
-  }
   if (parent.type === "parenthesized_statements") {
     return isLastStatement(node, named(parent)) && isTailExpression(parent);
   }
-  if (!TAIL_BODY_TYPES.has(parent.type)) {
-    return false;
+  return (
+    (parent.type === "begin" || TAIL_BODY_TYPES.has(parent.type)) &&
+    givesValueOf(node, parent) &&
+    isTailBody(parent)
+  );
+}
+
+/** Whether a body evaluates to `node` when nothing in it raised. An `else` gives the value in place of the statement before it. */
+function givesValueOf(node: RbNode, body: RbNode): boolean {
+  return (
+    clausesOf(body, "else").length === 0 &&
+    isLastStatement(node, mainStatements(body))
+  );
+}
+
+/** Whether a body's value is what its method, lambda or block returns. */
+function isTailBody(body: RbNode): boolean {
+  if (body.type === "begin") {
+    return isTailExpression(body);
   }
-  if (!isLastStatement(node, stepsOfBody(parent))) {
-    return false;
-  }
-  const owner = parent.parent;
+  const owner = body.parent;
   if (owner === null) {
     return false;
+  }
+  if (owner.type === "rescue") {
+    return owner.parent !== null && isTailBody(owner.parent);
+  }
+  if (RESCUING_BODIES.has(owner.type)) {
+    return isTailBody(owner);
   }
   if (owner.type === "block" && owner.parent?.type === "lambda") {
     return true;
@@ -837,7 +898,10 @@ function isPathStatement(node: RbNode, parent: RbNode): boolean {
     return true;
   }
   if (node.type === "body_statement") {
-    return ensureOf(node) !== undefined;
+    return hasClauses(node);
+  }
+  if (RESCUING_BODIES.has(parent.type) && AFTER_CATCH.has(node.type)) {
+    return false;
   }
   if (parent.type === "if_modifier" || parent.type === "unless_modifier") {
     return field(parent, "body")?.id === node.id;
@@ -962,7 +1026,7 @@ function bodyOf(block: RbNode): RbNode[] {
  * assigned before `name.call(...)`.
  */
 function sameFileCallable(call: RbNode): RbNode | null {
-  const method = field(call, "method");
+  const method = call.type === "identifier" ? call : field(call, "method");
   const receiver = field(call, "receiver");
   if (method === null) {
     return null;

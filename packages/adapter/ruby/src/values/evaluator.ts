@@ -31,7 +31,12 @@ import {
   writtenOrFallbackOf,
   writtenValuesOf,
 } from "../facts/resolve.js";
-import { nodeId, parameterWrittenAgain, readKey } from "../facts/values.js";
+import {
+  calleeKeyOf,
+  nodeId,
+  parameterWrittenAgain,
+  readKey,
+} from "../facts/values.js";
 import { argumentsLeftAloneIn } from "./argumentsLeftAlone.js";
 import { forkTests } from "./forks.js";
 import { declaredParameters, rubyLowering } from "./lowering.js";
@@ -73,12 +78,14 @@ const definitionCounts = new WeakMap<Database, ReadonlyMap<string, number>>();
  * Registers the parsed project, so reads through `db` can follow the
  * facts back to nodes. `argumentsLeftAloneBy` are the request
  * recognizers whose packs mark some calls as leaving their arguments
- * alone.
+ * alone, and `catches` says which errors a `rescue` takes. Without it,
+ * any `rescue` may take any error.
  */
 export function bindEvaluator(
   db: Database,
   nodes: ProjectNodes,
   argumentsLeftAloneBy: readonly RequestRecognizer[] = [],
+  catches: NonNullable<EvaluationContext["catches"]> = () => "maybe",
 ): void {
   for (const entry of nodes.files) {
     filesByTree.set(entry.root.tree, entry.file);
@@ -89,6 +96,7 @@ export function bindEvaluator(
   );
   const context: EvaluationContext = {
     ...contextOver(db, nodes),
+    catches,
     leavesArgumentsAlone: argumentsLeftAloneIn(
       db,
       argumentsLeftAloneBy,
@@ -633,15 +641,13 @@ function contextOver(db: Database, nodes: ProjectNodes): EvaluationContext {
     },
     callable: (call) => {
       const file = fileOf(call);
-      const method = field(call, "method");
-      if (file === null || method === null) {
+      const key =
+        file === null
+          ? null
+          : calleeKeyOf(file, call, enclosingDefinition(call));
+      if (key === null) {
         return null;
       }
-      // The facts key a receiverless call by its name and a method call by the method node.
-      const key =
-        field(call, "receiver") === null
-          ? readKey(file, method, enclosingDefinition(call))
-          : nodeId(file, method);
       resolveValues(db, [key]);
       const settled = settledFunction(db, key);
       if (settled === null) {

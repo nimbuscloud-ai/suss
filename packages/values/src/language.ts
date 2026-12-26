@@ -109,18 +109,54 @@ export type Statement<N> =
   | { readonly kind: "loop"; readonly body: readonly N[] }
   | { readonly kind: "return"; readonly value: N | null }
   /**
-   * A throw that nothing in the same function catches. It ends the
-   * statement list it is in and gives the function no value.
+   * A throw. It ends the statement list it is in, and the run goes on in
+   * the handlers around it that may take it. One nothing in the function
+   * catches gives the function no value.
    */
   | { readonly kind: "throw" }
   | { readonly kind: "block"; readonly body: readonly N[] }
-  | {
-      readonly kind: "try";
-      readonly steps: readonly N[];
-      /** Runs however the steps ended. A `return` in it wins over an earlier one. */
-      readonly cleanup: readonly N[];
-    }
+  | Try<N>
   | { readonly kind: "opaque" };
+
+export interface Try<N> {
+  readonly kind: "try";
+  readonly steps: readonly N[];
+  readonly handlers: readonly Handler<N>[];
+  /** Runs when nothing failed. The handlers don't cover it. */
+  readonly otherwise: readonly N[];
+  /** Runs however the rest ended. A `return` in it wins over an earlier one. */
+  readonly cleanup: readonly N[];
+}
+
+export interface Handler<N> {
+  readonly takes: Takes<N>;
+  /** The first of them gives the error its name, where the handler has one. */
+  readonly steps: readonly N[];
+}
+
+/** Every list of statements a try may run, in the order they are written. */
+export function listsOfTry<N>(shape: Try<N>): readonly (readonly N[])[] {
+  return [
+    shape.steps,
+    ...shape.handlers.map(({ steps }) => steps),
+    shape.otherwise,
+    shape.cleanup,
+  ];
+}
+
+/** Which errors a handler takes. */
+export type Takes<N> =
+  | { readonly kind: "every" }
+  | { readonly kind: "classes"; readonly classes: readonly N[] };
+
+/** Whether a handler takes an error. */
+export type Catching = "yes" | "maybe" | "no";
+
+/**
+ * What in a statement may fail. A read of a field seldom does, so a
+ * handler only starts from one when the steps have no call.
+ */
+export type Failing = "call" | "read";
 
 /** A function's parameters and body, ready to inline or to walk. */
 export interface FunctionShape<N> {
@@ -226,6 +262,18 @@ export interface Lowering<N> {
    * this out.
    */
   followsWrites?(root: N, name: string): boolean;
+  /**
+   * What in `stmt` itself may fail, or null when nothing can. The
+   * statements inside it are asked about one by one, and a function in
+   * it runs later. Left out, only a throw gets to a handler.
+   */
+  failsAt?(stmt: N): Failing | null;
+  /**
+   * Whether a handler for `classes` takes what `thrown` throws. `thrown`
+   * is null for an error a call gave, whose class nothing says. Left
+   * out, a handler for classes may take any error.
+   */
+  catches?(thrown: N | null, classes: readonly N[]): Catching;
   /**
    * The names `stmt` uses in a way that may change the object behind
    * them, or give it to something that could change it later. The

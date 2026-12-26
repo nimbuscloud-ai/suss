@@ -19,6 +19,7 @@ import { isAssignedTo } from "../walk/nameWrites.js";
 import { peelSyntax } from "../walk/unwrap.js";
 import {
   assignmentStatementOf,
+  caughtInSameFunction,
   endOfClause,
   fallsThrough,
   statementOf,
@@ -86,6 +87,10 @@ function soundStatementOf(node: Node): Statement<Node> | null {
   }
   if (Node.isSwitchStatement(node)) {
     return soundSwitchOf(node);
+  }
+  // The `catch` it lands in may read what the steps before it changed.
+  if (Node.isThrowStatement(node) && caughtInSameFunction(node)) {
+    return { kind: "opaque" };
   }
   return Node.isTryStatement(node) ? soundTryOf(node) : null;
 }

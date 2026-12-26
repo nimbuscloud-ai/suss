@@ -16,6 +16,7 @@ import {
 } from "@suss/values";
 
 import { bodyStatements, children, field } from "../ast.js";
+import { rescueTakes } from "../caughtBy.js";
 import {
   collectFileConstants,
   emitConstantBindings,
@@ -81,6 +82,19 @@ async function literal(source: string): Promise<string | null> {
   return literalOf(await subjectOf(source));
 }
 
+function literalsIn(value: Value): string[] {
+  return [...(literalsOf(value, 9) ?? [])].sort();
+}
+
+/** Where a `rescue` or an `ensure` can be written, by what goes around the lines. */
+const BODIES_WITH_CLAUSES: [string, (lines: string[]) => string[]][] = [
+  [
+    "a begin's",
+    (lines) => ["  begin", ...lines.map((line) => `  ${line}`), "  end"],
+  ],
+  ["a method's own", (lines) => lines],
+];
+
 async function route(source: string): Promise<string | undefined> {
   return pathOf(await subjectOf(source));
 }
@@ -120,7 +134,9 @@ async function projectValues(files: Record<string, string>) {
   for (const { file, root } of parsed) {
     emitRequireFacts(db, file, root, known);
   }
-  bindEvaluator(db, { files: parsed, definitions });
+  bindEvaluator(db, { files: parsed, definitions }, [], (raise, classes) =>
+    rescueTakes(raise, classes, db),
+  );
   const subject = (name: string): Value => {
     const entry = parsed.find((candidate) => candidate.file.endsWith(name));
     if (entry === undefined) {
@@ -990,17 +1006,7 @@ describe("branches and choices", () => {
     ).toBe("/after");
   });
 
-  describe.each([
-    [
-      "a begin's",
-      (lines: string[]) => [
-        "  begin",
-        ...lines.map((line) => `  ${line}`),
-        "  end",
-      ],
-    ],
-    ["a method's own", (lines: string[]) => lines],
-  ])("%s ensure", (_, around) => {
+  describe.each(BODIES_WITH_CLAUSES)("%s ensure", (_, around) => {
     it.each([
       ["returns", ['return "a"'], ['return "b"'], ["b"]],
       ["ends on a value", ['"a"'], ['"b"'], ["a"]],
@@ -1030,6 +1036,93 @@ describe("branches and choices", () => {
         expect(literalsOf(value, 9)).toEqual(given);
       },
     );
+  });
+
+  describe.each(BODIES_WITH_CLAUSES)("%s rescue", (_, around) => {
+    it.each([
+      ["a call", ["load(1)", '"a"'], ["rescue KeyError", '  "b"'], ["a", "b"]],
+      [
+        "a call without arguments",
+        ["load", '"a"'],
+        ["rescue", '  "b"'],
+        ["a", "b"],
+      ],
+      ["nothing that may fail", ['"a"'], ["rescue", '  "b"'], ["a"]],
+      [
+        "a call, with an else",
+        ["load(1)"],
+        ["rescue KeyError => e", '  return "b"', "else", '  "a"'],
+        ["a", "b"],
+      ],
+      [
+        "a call, and gives each clause's value",
+        ["load(1)", '"a"'],
+        ["rescue KeyError", '  "b"', "rescue IOError, TypeError", '  "c"'],
+        ["a", "b", "c"],
+      ],
+      [
+        "the raise of its class",
+        ['raise KeyError, "off"'],
+        [
+          "rescue TypeError",
+          '  "a"',
+          "rescue IndexError",
+          '  "b"',
+          "rescue",
+          '  "c"',
+        ],
+        ["b"],
+      ],
+      [
+        "no raise of another class",
+        ["raise KeyError if flag", '"a"'],
+        ["rescue TypeError", '  "b"'],
+        ["a"],
+      ],
+      [
+        "no raise that isn't a StandardError",
+        ["raise NotImplementedError if flag", '"a"'],
+        ["rescue", '  "b"'],
+        ["a"],
+      ],
+      [
+        "a call, and raises again",
+        ["load(1)", '"a"'],
+        ["rescue KeyError", "  raise"],
+        ["a"],
+      ],
+      [
+        "a call, and retries before it gives up",
+        ["load(1)", '"a"'],
+        ["rescue KeyError", "  if flag", "    retry", "  end", '  "b"'],
+        ["a", "b"],
+      ],
+    ])("runs after %s", async (_label, steps, clauses, given) => {
+      const { subject } = await projectValues({
+        "app.rb": [
+          "def pick(flag)",
+          ...around([...steps.map((line) => `    ${line}`), ...clauses]),
+          "end",
+          "subject = pick(x)",
+        ].join("\n"),
+      });
+      expect(literalsIn(subject("app.rb"))).toEqual(given);
+    });
+  });
+
+  it("reads a method that's called by its bare name", async () => {
+    const value = await subjectOf(
+      [
+        "def pick",
+        "  load(1)",
+        '  "a"',
+        "rescue KeyError",
+        '  "b"',
+        "end",
+        "subject = pick",
+      ].join("\n"),
+    );
+    expect(literalsIn(value)).toEqual(["a", "b"]);
   });
 
   it("reads a name in a method's own ensure as each return left it", async () => {

@@ -77,6 +77,7 @@ import {
 } from "@suss/resolution";
 
 import { rangeOf } from "./ast.js";
+import { rescueTakes } from "./caughtBy.js";
 import { claimsSubUnits } from "./claims.js";
 import {
   askClassBodies,
@@ -427,6 +428,7 @@ export class RunFacts {
       this.db,
       { files: this.parsed, definitions: this.definitions },
       argumentsLeftAloneBy(this.packs),
+      (raise, classes) => rescueTakes(raise, classes, this.db),
     );
     bindResponseClasses(this.db, this.packs);
     if (this.testPatterns.length > 0) {

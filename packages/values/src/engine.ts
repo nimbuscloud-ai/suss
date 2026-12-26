@@ -16,20 +16,26 @@
 import {
   type CallExpression,
   type Callee,
+  type Catching,
   type Declaration,
   type Element,
   expressionBodyOf,
+  type Failing,
   type Field,
   type ForkTest,
   type FunctionBody,
   type FunctionShape,
+  type Handler,
   type Literal,
   type Lowering,
+  listsOfTry,
   type Parameter,
   type Row,
   type Site,
   type Statement,
   statementsOf,
+  type Takes,
+  type Try,
 } from "./language.js";
 import { join, joinAll, sameValue, widen } from "./lattice.js";
 import { type RecordContent, spreadOnto, withField } from "./operations.js";
@@ -111,9 +117,25 @@ interface State {
    * inlined call or an outer read is joined as it always is.
    */
   picks: Picks | null;
-  /** Set in the steps of a try: the state at each return and throw in them, which its cleanup starts from. */
-  left: State[] | null;
 }
+
+/** A try the run is inside, for whatever ends early or fails there. */
+type Trying<N> =
+  | {
+      readonly kind: "handled";
+      readonly handlers: readonly Handler<N>[];
+      /** Where each handler starts, by its place in the list. */
+      readonly starts: Record<Failing, State | null>[];
+      readonly outer: Trying<N> | null;
+    }
+  | {
+      readonly kind: "cleaned";
+      /** The state at each place the run left the try from, which the cleanup starts from. */
+      readonly left: State[];
+      /** Whether one of those places failed, so that an error goes on after the cleanup. */
+      failed: boolean;
+      readonly outer: Trying<N> | null;
+    };
 
 /** What a run that takes arms knows on the way to its target. */
 interface Picks {
@@ -320,6 +342,10 @@ export class Evaluator<N extends object> {
   private readonly computing = new Set<unknown>();
   /** The run that takes arms, while one is running. */
   private forkRun: ForkRun<N> | undefined;
+  /** The innermost try around the statement that runs, in the function it is in. */
+  private trying: Trying<N> | null = null;
+  /** How many times something that may fail ran inside a try. */
+  private failures = 0;
   /** What each fork tests, by `idOf`, worked out once. */
   private readonly forkTests = new Map<unknown, ForkTest | null>();
   /** The names each function reads from its enclosing scopes, by `idOf`, worked out once. */
@@ -513,7 +539,6 @@ export class Evaluator<N extends object> {
         parameters: new Set(),
         madeFrom: this.nextAllocation,
         picks: null,
-        left: null,
       };
       this.bindParameters(callee, args, inner, 0);
       const bound = new Map<string, Value>();
@@ -695,7 +720,9 @@ export class Evaluator<N extends object> {
       !picking && this.remembers(bindings)
         ? this.memo.stateAfterStatement
         : null;
-    return this.runPath(body, site.path, state, site.root, depth, memo);
+    return this.within(null, () =>
+      this.runPath(body, site.path, state, site.root, depth, memo),
+    );
   }
 
   /**
@@ -810,12 +837,8 @@ export class Evaluator<N extends object> {
       return this.runPath(shape.body, rest, state, root, depth, memo);
     }
     if (shape.kind === "try") {
-      const { steps, cleanup } = shape;
-      if (steps.some((one) => this.same(one, next))) {
-        return this.runPath(steps, rest, state, root, depth, memo);
-      }
-      const { atCleanup } = this.runSteps(steps, state, root, depth);
-      return this.runPath(cleanup, rest, atCleanup, root, depth, memo);
+      const part = this.partOf(shape, next, state, root, depth);
+      return this.runPath(part.body, rest, part.start, root, depth, memo);
     }
     if (this.sound) {
       // Whatever the opaque statement ran before the target is unknown.
@@ -843,49 +866,236 @@ export class Evaluator<N extends object> {
     return { returns, completes: true };
   }
 
-  /**
-   * The steps of a try, run, and the state its cleanup starts from: the
-   * one at their end joined with the one at each return and throw in
-   * them. When nothing left early, that's `state` itself.
-   */
-  private runSteps(
-    steps: readonly N[],
+  private within<T>(trying: Trying<N> | null, run: () => T): T {
+    const outer = this.trying;
+    this.trying = trying;
+    try {
+      return run();
+    } finally {
+      this.trying = outer;
+    }
+  }
+
+  /** The statement list of a try that `target` is in, and the state it starts from. */
+  private partOf(
+    shape: Try<N>,
+    target: N,
     state: State,
     root: N,
     depth: number,
-  ): { tried: Outcome; atCleanup: State } {
-    const around = state.left;
-    const left: State[] = [];
-    state.left = left;
-    const tried = this.run(steps, state, root, depth);
-    state.left = around;
-    const [first, ...rest] = left;
-    if (first === undefined) {
-      return { tried, atCleanup: state };
+  ): { body: readonly N[]; start: State } {
+    const { steps, handlers, otherwise, cleanup } = shape;
+    const isIn = (body: readonly N[]) =>
+      body.some((one) => this.same(one, target));
+    if (isIn(steps)) {
+      return { body: steps, start: state };
     }
-    const atCleanup = (tried.completes ? [state, ...rest] : rest).reduce(
-      (acc, other) => this.joinedStates(acc, other),
-      first,
-    );
-    atCleanup.left = around;
-    return { tried, atCleanup };
+    const handler = handlers.findIndex((one) => isIn(one.steps));
+    if (handler === -1 && !isIn(otherwise)) {
+      const { atCleanup } = this.runToCleanup(shape, state, root, depth);
+      return { body: cleanup, start: atCleanup };
+    }
+    const before = cloneState(state);
+    const { starts } = this.runSteps(shape, state, root, depth);
+    return handler === -1
+      ? { body: otherwise, start: state }
+      : {
+          body: handlers[handler]?.steps ?? [],
+          // A handler for errors nothing here seems to give still runs in some state.
+          start: starts[handler] ?? before,
+        };
   }
 
-  /**
-   * A try and its cleanup. Whatever the cleanup returns replaces what the
-   * steps returned, and joins it when the cleanup may also run to its end.
-   */
-  private runTry(
-    steps: readonly N[],
-    cleanup: readonly N[],
+  /** The steps of a try, run, and the state each handler starts from, or null for one that never runs. */
+  private runSteps(
+    { steps, handlers }: Try<N>,
+    state: State,
+    root: N,
+    depth: number,
+  ): { tried: Outcome; starts: (State | null)[] } {
+    if (handlers.length === 0) {
+      return { tried: this.run(steps, state, root, depth), starts: [] };
+    }
+    const trying: Trying<N> = {
+      kind: "handled",
+      handlers,
+      starts: handlers.map(() => ({ call: null, read: null })),
+      outer: this.trying,
+    };
+    const tried = this.within(trying, () =>
+      this.run(steps, state, root, depth),
+    );
+    return {
+      tried,
+      starts: trying.starts.map(({ call, read }) => call ?? read),
+    };
+  }
+
+  /** The steps of a try with its handlers, and `otherwise` once the steps got to their end. */
+  private runHandled(
+    shape: Try<N>,
     state: State,
     root: N,
     depth: number,
   ): Outcome {
-    if (cleanup.length === 0) {
-      return this.run(steps, state, root, depth);
+    const { tried, starts } = this.runSteps(shape, state, root, depth);
+    const after = tried.completes
+      ? this.run(shape.otherwise, state, root, depth)
+      : { returns: [], completes: false };
+    const returns = [...tried.returns, ...after.returns];
+    const completing = after.completes ? [state] : [];
+    const ended = after.completes ? [] : [state];
+    shape.handlers.forEach(({ steps }, index) => {
+      const start = starts[index] ?? null;
+      if (start === null) {
+        return;
+      }
+      const outcome = this.run(steps, start, root, depth);
+      returns.push(...outcome.returns);
+      (outcome.completes ? completing : ended).push(start);
+    });
+    const [first, ...rest] = completing;
+    const joined = this.metAfterFailing(first ?? state, rest);
+    this.keepWhatEnded(joined, ended);
+    if (joined !== state) {
+      replaceState(state, joined);
     }
-    const { tried, atCleanup } = this.runSteps(steps, state, root, depth);
+    return { returns, completes: first !== undefined };
+  }
+
+  /**
+   * Everything in a try before its cleanup, run, and the state the
+   * cleanup starts from: the one at the end joined with the one at each
+   * place the run left from. When it left from none, that's `state`.
+   */
+  private runToCleanup(
+    shape: Try<N>,
+    state: State,
+    root: N,
+    depth: number,
+  ): { tried: Outcome; atCleanup: State; failed: boolean } {
+    const trying: Trying<N> = {
+      kind: "cleaned",
+      left: [],
+      failed: false,
+      outer: this.trying,
+    };
+    const tried = this.within(trying, () =>
+      this.runHandled(shape, state, root, depth),
+    );
+    const [first, ...rest] = trying.left;
+    const atCleanup =
+      first === undefined
+        ? state
+        : this.metAfterFailing(
+            first,
+            tried.completes ? [state, ...rest] : rest,
+          );
+    return { tried, atCleanup, failed: trying.failed };
+  }
+
+  /**
+   * Where states meet when an error may have come before a name got its
+   * value. Reading a name without one fails, so it keeps the value the
+   * other states have.
+   */
+  private metAfterFailing(first: State, rest: readonly State[]): State {
+    const joined = rest.reduce(
+      (acc, other) => this.joinedStates(acc, other),
+      first,
+    );
+    if (this.sound || joined === first) {
+      return joined;
+    }
+
+    const states = [first, ...rest];
+    for (const [name] of joined.bindings) {
+      const given = states.flatMap((one) => one.bindings.get(name) ?? []);
+      if (given.length < states.length) {
+        joined.bindings.set(name, joinAll(given));
+      }
+    }
+    return joined;
+  }
+
+  /** Has the cleanup of the innermost try with one start from here, for a return. */
+  private leave(state: State): void {
+    let trying = this.trying;
+    while (trying !== null && trying.kind === "handled") {
+      trying = trying.outer;
+    }
+    trying?.left.push(cloneState(state));
+  }
+
+  /**
+   * Has whatever runs after an error start from here: each handler that
+   * may take it, from the inside out, until one surely does, and the
+   * first cleanup it gets to. `thrown` is null for an error whose class
+   * nothing says.
+   */
+  private fail(thrown: N | null, from: Failing, state: State): void {
+    this.failures += 1;
+    let trying = this.trying;
+    while (trying !== null) {
+      if (trying.kind === "handled") {
+        if (this.startHandlers(trying, thrown, from, state)) {
+          return;
+        }
+      } else if (from === "call") {
+        trying.left.push(cloneState(state));
+        trying.failed = true;
+        return;
+      }
+      trying = trying.outer;
+    }
+  }
+
+  /** Whether one of the handlers surely takes the error. */
+  private startHandlers(
+    { handlers, starts }: Extract<Trying<N>, { kind: "handled" }>,
+    thrown: N | null,
+    from: Failing,
+    state: State,
+  ): boolean {
+    for (const [index, { takes }] of handlers.entries()) {
+      const taken = this.takenBy(takes, thrown);
+      const start = starts[index];
+      if (taken === "no" || start === undefined) {
+        continue;
+      }
+      const before = start[from];
+      start[from] =
+        before === null
+          ? openArm(state)
+          : this.metAfterFailing(before, [state]);
+      if (taken === "yes") {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private takenBy(takes: Takes<N>, thrown: N | null): Catching {
+    return takes.kind === "every"
+      ? "yes"
+      : (this.lowering.catches?.(thrown, takes.classes) ?? "maybe");
+  }
+
+  /**
+   * A try and its cleanup. Whatever the cleanup returns replaces what the
+   * rest returned, and joins it when the cleanup may also run to its end.
+   */
+  private runTry(shape: Try<N>, state: State, root: N, depth: number): Outcome {
+    const { cleanup } = shape;
+    if (cleanup.length === 0) {
+      return this.runHandled(shape, state, root, depth);
+    }
+    const { tried, atCleanup, failed } = this.runToCleanup(
+      shape,
+      state,
+      root,
+      depth,
+    );
     const ended = this.run(cleanup, atCleanup, root, depth);
     const returns = ended.completes
       ? [...tried.returns, ...ended.returns]
@@ -895,8 +1105,14 @@ export class Evaluator<N extends object> {
       return { returns, completes };
     }
     if (ended.completes) {
-      // A cleanup around this one starts from here too.
-      state.left?.push(cloneState(atCleanup));
+      // A return or an error on its way out goes on from here.
+      if (tried.returns.length > 0) {
+        this.leave(atCleanup);
+      }
+
+      if (failed) {
+        this.fail(null, "call", atCleanup);
+      }
     }
     if (completes) {
       // What comes after the try only runs once the steps got to their end.
@@ -933,6 +1149,12 @@ export class Evaluator<N extends object> {
     }
     const shape = this.lowering.statement(stmt);
     const completes: Outcome = { returns: [], completes: true };
+    if (this.trying !== null && shape.kind !== "throw") {
+      const from = this.lowering.failsAt?.(stmt) ?? null;
+      if (from !== null) {
+        this.fail(null, from, state);
+      }
+    }
     if (shape.kind === "declare") {
       for (const binding of shape.bindings) {
         const value =
@@ -969,8 +1191,13 @@ export class Evaluator<N extends object> {
     }
     if (shape.kind === "loop") {
       const after = loopPass(state);
+      const failures = this.failures;
       const outcome = this.run(shape.body, after, root, depth);
       replaceState(state, this.afterLoop(state, after));
+      if (this.trying !== null && this.failures > failures) {
+        // What failed may have done so another time round.
+        this.fail(null, "call", state);
+      }
       return { returns: outcome.returns, completes: true };
     }
     if (shape.kind === "return") {
@@ -978,18 +1205,18 @@ export class Evaluator<N extends object> {
         shape.value === null
           ? constant(undefined)
           : this.expression(shape.value, state, depth);
-      state.left?.push(cloneState(state));
+      this.leave(state);
       return { returns: [returned], completes: false };
     }
     if (shape.kind === "throw") {
-      state.left?.push(cloneState(state));
+      this.fail(stmt, "call", state);
       return { returns: [], completes: false };
     }
     if (shape.kind === "block") {
       return this.run(shape.body, state, root, depth);
     }
     if (shape.kind === "try") {
-      return this.runTry(shape.steps, shape.cleanup, state, root, depth);
+      return this.runTry(shape, state, root, depth);
     }
     if (this.sound) {
       // The lowering could not say what this statement does, so it may
@@ -2253,7 +2480,6 @@ export class Evaluator<N extends object> {
       parameters: new Set(),
       madeFrom: this.nextAllocation,
       picks: null,
-      left: null,
     };
     this.bindParameters(shape, args, inner, depth);
     if (this.sound) {
@@ -2273,7 +2499,9 @@ export class Evaluator<N extends object> {
     if (returned !== null) {
       return this.expression(returned, inner, depth + 1);
     }
-    const outcome = this.run(statementsOf(shape.body), inner, fn, depth + 1);
+    const outcome = this.within(null, () =>
+      this.run(statementsOf(shape.body), inner, fn, depth + 1),
+    );
     if (outcome.completes) {
       outcome.returns.push(constant(undefined));
     }
@@ -2363,7 +2591,7 @@ export class Evaluator<N extends object> {
         return shape.arms.some((arm) => this.containsLoop(arm));
       }
       if (shape.kind === "try") {
-        return this.containsLoop([...shape.steps, ...shape.cleanup]);
+        return listsOfTry(shape).some((list) => this.containsLoop(list));
       }
       return shape.kind === "block" && this.containsLoop(shape.body);
     });
@@ -2622,7 +2850,6 @@ function emptyState(): State {
     parameters: new Set(),
     madeFrom: 0,
     picks: null,
-    left: null,
   };
 }
 
@@ -2637,7 +2864,6 @@ function cloneState(state: State): State {
     parameters: state.parameters,
     madeFrom: state.madeFrom,
     picks: state.picks === null ? null : copyPicks(state.picks),
-    left: state.left,
   };
 }
 
@@ -2806,7 +3032,6 @@ function combineStates(
     parameters: a.parameters,
     madeFrom: a.madeFrom,
     picks: meetPicks(a.picks, b.picks),
-    left: a.left,
   };
 }
 

@@ -72,23 +72,26 @@ const modulesByTree = new WeakMap<object, ModuleBinding>();
 /**
  * Register the parsed project, so reads through `db` can follow the
  * facts back to nodes. `leftAloneBy` says which calls the run's packs
- * mark as leaving their arguments alone.
+ * mark as leaving their arguments alone, and `catches` which errors an
+ * `except` takes. Without it, any `except` may take any error.
  */
 export function bindEvaluator(
   db: Database,
   nodes: ProjectNodes,
   leftAloneBy: ArgumentsLeftAloneBy = NOTHING_LEFT_ALONE,
   packConstants: Readonly<Record<string, number>> = {},
+  catches: NonNullable<EvaluationContext["catches"]> = () => "maybe",
 ): void {
   for (const entry of nodes.files) {
     modulesByTree.set(entry.root.tree, entry.module);
   }
-  const bound = projectOver(
+  const project = projectOver(
     db,
     nodes,
     leftAloneBy,
     libraryConstants({ ...packConstants, ...HTTP_STATUS }),
   );
+  const bound = { ...project, context: { ...project.context, catches } };
   projects.set(db, bound);
   startEvaluators(db, bound);
 }

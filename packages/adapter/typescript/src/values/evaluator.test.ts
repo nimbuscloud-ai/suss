@@ -51,6 +51,10 @@ function literal(source: string, fixture?: Fixture): string | null {
   return literalOf(subjectOf(source, fixture));
 }
 
+function literalsIn(value: Value): string[] {
+  return [...(literalsOf(value, 9) ?? [])].sort();
+}
+
 function constant(source: string, fixture?: Fixture) {
   return constantOf(subjectOf(source, fixture));
 }
@@ -475,6 +479,66 @@ describe("statements", () => {
       export const subject = pick(input);
     `);
     expect(literalsOf(value, 9)).toEqual(given);
+  });
+
+  it.each([
+    ["a call", `try { load(); return "a"; } catch { return "b"; }`, ["a", "b"]],
+    [
+      "a constructor",
+      `try { new URL(text); return "a"; } catch { return "b"; }`,
+      ["a", "b"],
+    ],
+    [
+      "a read, when there's no call",
+      `try { const id = row.id; return "a"; } catch { return "b"; }`,
+      ["a", "b"],
+    ],
+    [
+      "a throw under a test",
+      `try { if (flag) { throw new Error(); } return "a"; } catch { return "b"; }`,
+      ["a", "b"],
+    ],
+    ["nothing", `try { return "a"; } catch { return "b"; }`, ["a"]],
+    [
+      "a throw alone",
+      `try { throw new Error(); } catch { return "b"; }`,
+      ["b"],
+    ],
+    [
+      "a call in a function it makes",
+      `try { const later = () => load(); return "a"; } catch { return "b"; }`,
+      ["a"],
+    ],
+    [
+      "a call before a name is set",
+      `let code = "b"; try { load(); code = "a"; } catch {} return code;`,
+      ["a", "b"],
+    ],
+    [
+      "a call after a name is set",
+      `let code = "b"; try { code = "a"; load(); } catch {} return code;`,
+      ["a"],
+    ],
+    [
+      "a call, and the catch throws again",
+      `try { try { load(); return "a"; } catch (error) { throw error; } } catch { return "b"; }`,
+      ["a", "b"],
+    ],
+    [
+      "a call, and the catch gives its error a taken name",
+      `const error = "b"; try { load(); return error; } catch (error) { return "c"; }`,
+      ["b", "c"],
+    ],
+  ])("runs a catch after %s", (_, body, given) => {
+    const value = subjectOf(`
+      declare const input: boolean;
+      declare const text: string;
+      declare const row: { id: string };
+      declare function load(): void;
+      function pick(flag: boolean) { ${body} }
+      export const subject = pick(input);
+    `);
+    expect(literalsIn(value)).toEqual(given);
   });
 
   it("reads destructured names as unknown", () => {

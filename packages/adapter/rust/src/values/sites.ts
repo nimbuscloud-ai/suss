@@ -11,6 +11,8 @@
  * a value with each argument in its field.
  */
 
+import { listsOfTry } from "@suss/values";
+
 import { fileEnd, fileStart, fileTreeOf } from "../facts/keys.js";
 import { enclosingFunction, valuesIn } from "../facts/values.js";
 import { variantField, writtenVariant } from "../facts/variants.js";
@@ -76,7 +78,7 @@ const INNER: Record<
   block: (shape) => (shape.kind === "block" ? [shape.body] : []),
   loop: (shape) => (shape.kind === "loop" ? [shape.body] : []),
   branch: (shape) => (shape.kind === "branch" ? shape.arms : []),
-  try: (shape) => (shape.kind === "try" ? [shape.steps, shape.cleanup] : []),
+  try: (shape) => (shape.kind === "try" ? listsOfTry(shape) : []),
   declare: () => [],
   assign: () => [],
   expression: () => [],

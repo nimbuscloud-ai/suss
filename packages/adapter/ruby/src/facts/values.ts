@@ -345,7 +345,7 @@ function isReceiverOfCall(node: RbNode, parent: RbNode | null): boolean {
  * scope binds it. A receiver counts too: in `connection.get(url)`, where
  * `connection` is a method, the receiver is a call.
  */
-function isBareCall(node: RbNode, enclosing: RbNode | null): boolean {
+export function isBareCall(node: RbNode, enclosing: RbNode | null): boolean {
   return (
     readAsType(node) === "identifier" &&
     bareNameIsCall(node, node.parent, enclosing)

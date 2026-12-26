@@ -40,6 +40,7 @@ export function exceptsAround(
 /** The classes an `except` lists, and the name it gives what it caught. */
 export function exceptParts(clause: PyNode): {
   listed: PyNode[];
+  target: PyNode | null;
   name: string | null;
 } {
   const written = children(clause).filter(
@@ -47,11 +48,12 @@ export function exceptParts(clause: PyNode): {
   );
   const [only] = written;
   if (only?.type !== "as_pattern") {
-    return { listed: written, name: null };
+    return { listed: written, target: null, name: null };
   }
   const [value, target] = children(only);
   return {
     listed: value === undefined ? [] : [value],
+    target: target ?? null,
     name: target?.text ?? null,
   };
 }

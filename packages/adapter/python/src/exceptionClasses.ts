@@ -8,7 +8,7 @@
  * no pack lists is one whose parents the run did not read.
  */
 
-import { classLibrariesOf } from "@suss/extractor";
+import { catchMatch, classLibrariesOf } from "@suss/extractor";
 
 import { children, field } from "./ast.js";
 import {
@@ -36,7 +36,7 @@ import type {
 } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
 import type { FrameworkCatches } from "@suss/extractor";
-import type { Origin } from "@suss/values";
+import type { Catching, Origin } from "@suss/values";
 import type {
   PyStatusCall,
   PyStatusHandlers,
@@ -507,6 +507,27 @@ export function classesListed(
     ...caughtClassesOf(classes),
     ...(classes.length < listed.length ? { mayCatchAny: true } : {}),
   };
+}
+
+/**
+ * Whether an `except` for these classes takes what `raise` raises, or
+ * any error a call may give when it's null. A bare `raise` raises again
+ * an error whose class this doesn't know.
+ */
+export function exceptTakes(
+  raise: PyNode | null,
+  classes: readonly PyNode[],
+  db: Database,
+): Catching {
+  const listed = classesListed(classes, db);
+  const raised = raise?.namedChild(0) ?? null;
+  const exception = raised === null ? null : classRaisedAt(raised, db);
+  if (exception !== null) {
+    return catchMatch(listed, exception);
+  }
+  return listed.catches?.some((name) => ORDINARY.some((one) => one === name))
+    ? "yes"
+    : catchMatch(listed, { exceptionType: null });
 }
 
 /** What an error handler's registration says it is for: the classes, and the status when it was registered for one. */
