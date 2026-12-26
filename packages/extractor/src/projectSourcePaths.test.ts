@@ -80,6 +80,10 @@ describe("filesOfOneProject", () => {
     ).toEqual(["package.json", "src/app.js"]);
   });
 
+  it("finds nothing in a folder that can't be listed", () => {
+    expect([...filesOfOneProject(path.join(dir, "missing"), [])]).toEqual([]);
+  });
+
   it("goes a fixed number of folders down", () => {
     const below = (folders: number): string =>
       [...Array<string>(folders).fill("a"), "app.js"].join("/");
