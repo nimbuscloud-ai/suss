@@ -250,6 +250,16 @@ describe("what a handler in Python stops", () => {
     ).toBe("maybe");
   });
 
+  it.each(["continue", "break"])(
+    "lets one out of an except that keeps the error and leaves with %s",
+    async (jump) => {
+      const loop = `for x in items:\n  try:\n    read()\n  except Exception as e:\n    err = e\n    ${jump}`;
+      expect(await leaves(`err = None\n${loop}\nif err:\n  raise err`)).toBe(
+        "maybe",
+      );
+    },
+  );
+
   it.each([
     ["yes", "err = e\nraise err", "", ""],
     ["yes", "err = e", "if err is not None:\n  raise err", ""],

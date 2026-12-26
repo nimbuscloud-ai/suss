@@ -383,6 +383,8 @@ function raisedAgainInBlock(
       ...statementsOfHandler(block, [...again, ...otherEnds]),
       again,
       otherEnds,
+      goesOn: (end) =>
+        Node.isBreakStatement(end) || Node.isContinueStatement(end),
       unsure: (end) => unsure.has(end) || caughtInside(end, block),
       testOf: (condition) => caughtTestOf(condition, name),
       kept,

@@ -65,6 +65,7 @@ function body(
     terminalsByStmt: new Map([...again, ...others].map((one) => [one, [one]])),
     again,
     otherEnds: others,
+    goesOn: (end) => end.kind === "exit" && end.exit === "leave",
     unsure: (end) => unsure.includes(end),
     testOf,
   };
@@ -268,6 +269,13 @@ describe("raisesAgainOf, for a handler that keeps what it caught for a raise aft
 
   it("marks those paths conditional when the raise after the handler may not run", () => {
     expect(raisesAgainOf(keeping([opaque()], [], true))).toEqual([
+      { tests: [], conditional: true },
+    ]);
+  });
+
+  it("raises again perhaps on a path that jumps, which goes on to the raise too", () => {
+    const next: S = { kind: "exit", exit: "leave", exitKind: null };
+    expect(raisesAgainOf(keeping([next], [next], false))).toEqual([
       { tests: [], conditional: true },
     ]);
   });
