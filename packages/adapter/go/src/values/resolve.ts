@@ -1,45 +1,23 @@
 /**
  * The questions the Go evaluator asks the shared resolution rules: what
  * a value was written as, with or without an allocation site, and which
- * function a callee runs. A question asked while an evaluation under a
- * site is running goes through the program with the site questions in
- * it, so the context-free program doesn't start over between them.
+ * function a callee runs.
  */
 
 import {
   askResolution,
   askResolutionUnder,
   evaluatedValueOf,
-  resolutionProgram,
-  resolutionUnderProgram,
   settledFunction,
   writtenValueOf,
   writtenValuesOf,
   writtenValueUnder,
 } from "@suss/resolution";
 
-import type { Database, OnDemandRules } from "@suss/datalog";
-
-const evaluationsUnderSite = new WeakMap<Database, number>();
-
-/** Runs `read`, an evaluation under an allocation site. */
-export function evaluatingUnderSite<T>(db: Database, read: () => T): T {
-  evaluationsUnderSite.set(db, (evaluationsUnderSite.get(db) ?? 0) + 1);
-  try {
-    return read();
-  } finally {
-    evaluationsUnderSite.set(db, (evaluationsUnderSite.get(db) ?? 1) - 1);
-  }
-}
-
-function programFor(db: Database): OnDemandRules {
-  return (evaluationsUnderSite.get(db) ?? 0) > 0
-    ? resolutionUnderProgram()
-    : resolutionProgram();
-}
+import type { Database } from "@suss/datalog";
 
 function writtenAsker(db: Database): (keys: readonly string[]) => void {
-  return (keys) => askResolution(db, keys, "wantedWritten", programFor(db));
+  return (keys) => askResolution(db, keys, "wantedWritten");
 }
 
 /** The one expression a value was written as, among the answers `keep` lets through. */
@@ -118,6 +96,6 @@ export function mayGiveNil(db: Database, call: string, depth = 0): boolean {
 
 /** The one function a callee runs, or null when the rules settle on none or on several. */
 export function calledFunctionKey(db: Database, key: string): string | null {
-  askResolution(db, [key], "wanted", programFor(db));
+  askResolution(db, [key]);
   return settledFunction(db, key);
 }

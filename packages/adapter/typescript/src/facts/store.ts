@@ -17,13 +17,10 @@ import { createHash } from "node:crypto";
 import { Node } from "ts-morph";
 
 import {
-  clearRelations,
   Database,
   evaluate,
-  noteReads,
   type OnDemandRules,
   proofOf,
-  type ReadsNoted,
   tupleKey,
   tupleKeyParts,
   witnesses,
@@ -52,7 +49,6 @@ import {
   PASSED_THROUGH_ANSWER,
   PASSED_THROUGH_QUESTION,
   proofRules,
-  queryFacts,
   RESOLUTION_QUESTIONS,
   readCallsLeadingTo,
   readCallsRun,
@@ -62,7 +58,6 @@ import {
   readHeldUses,
   readUses,
   resolutionProgram,
-  resolutionUnderProgram,
   restEntryKeys,
   RESOLUTION_RULES as SHARED_RULES,
   type SourceLeaf,
@@ -108,7 +103,6 @@ import {
   extractExportFacts,
   extractFileFacts,
   factKeyOf,
-  importedModuleKeys,
   loadsProjectFile,
   NO_RUNTIME_SPELLINGS,
   type NodeTable,
@@ -140,8 +134,9 @@ import {
   loadsBehind,
   type ModuleLoad,
 } from "./moduleLoads.js";
+import { exportRowsInOrder, OpenQuestion } from "./openQuestion.js";
 
-import type { Atom, Proof } from "@suss/datalog";
+import type { Atom, Proof, Tuple } from "@suss/datalog";
 import type {
   CallLeavingArgumentsAlone,
   PackTally,
@@ -168,21 +163,15 @@ const RESOLUTION_PROGRAM: OnDemandRules = resolutionProgram();
  */
 const WITNESS_RULES = proofRules(SHARED_RULES);
 
-/** Every relation some variant of the program derives, or asks with. */
+/**
+ * Every relation the rules derive or a question is asked with. The rest
+ * are facts read from source, which are only ever added, so their count
+ * changes exactly when the facts do.
+ */
 const NOT_BASE_FACTS = new Set([
   ...[...SHARED_RULES, ...RESOLUTION_QUESTIONS].map((r) => r.head.relation),
   ...RESOLUTION_PROGRAM.rules.map((r) => r.head.relation),
   ...ASKING_RELATIONS,
-]);
-
-/**
- * Every relation either program derives. The rest are facts read from
- * source, which are only ever added, so their count changes exactly
- * when the facts do.
- */
-const DERIVED_RELATIONS = new Set([
-  ...NOT_BASE_FACTS,
-  ...resolutionUnderProgram().rules.map((r) => r.head.relation),
 ]);
 
 type Question =
@@ -204,6 +193,7 @@ type Question =
   | typeof PASSED_THROUGH_QUESTION
   | "wantedSubject"
   | "wantedUses"
+  | "wantedExportsOf"
   | typeof HOLDERS_QUESTION
   | typeof TAKEN_OUT_QUESTION
   | SourceQuestion;
@@ -224,16 +214,6 @@ export interface SourceFound {
   /** The function a parameter the walk ended at belongs to. */
   parameterOf: Node | null;
 }
-
-/**
- * Dropped once a query's result has been read, so the next query does
- * not re-derive over every question asked before it. The answer
- * relations stay, and a repeated query reads its result from those.
- */
-const QUERY_FACTS: readonly string[] = queryFacts(RESOLUTION_PROGRAM);
-
-/** A question derives these again from nothing, so a remembered answer's reads leave them out. */
-const DERIVED_AGAIN: ReadonlySet<string> = new Set(QUERY_FACTS);
 
 /**
  * A rule consults another module through its export table, so a demand
@@ -273,6 +253,9 @@ const CALLER_DEMANDS: readonly string[] = RESOLUTION_PROGRAM.demands
 const SUBCLASS_DEMANDS: readonly string[] = RESOLUTION_PROGRAM.demands
   .filter((one) => one.relation === "overriddenIn" && one.bound[0] === true)
   .map((one) => one.demand);
+
+/** For either one the store reads the files that import the function's or the class's own file. */
+const CALLEE_DEMANDS = [...CALLER_DEMANDS, ...SUBCLASS_DEMANDS];
 
 export interface GivenApp {
   /** What makes the app, or the parameter of a plugin that gets one of its own. */
@@ -434,6 +417,7 @@ export function runtimeSpellingsOf(
 
 export class ResolutionStore {
   private readonly db = new Database();
+  private readonly question = new OpenQuestion(this.db, RESOLUTION_PROGRAM);
   private readonly table: NodeTable;
   private readonly fullyExtracted = new Set<string>();
   /** Files whose export statements alone are stated, for `declarationExportedAs`. */
@@ -479,7 +463,8 @@ export class ResolutionStore {
     {
       answer: unknown;
       walked: Reads;
-      check: ReadsNoted | number;
+      /** See `sourceFactCount`. */
+      facts: number;
       settled: boolean;
     }
   >();
@@ -691,24 +676,16 @@ export class ResolutionStore {
   }
 
   /**
-   * A question asked again, when no fact its derivation looked up has
-   * arrived since, reads the same files and derives the same answer, so
-   * the store gives back the one it found before. The files that answer
-   * read still count as read. A settled answer stays true for the run.
-   *
-   * Noting the lookups costs the question a share of its time, and most
-   * questions are asked once, so a question notes them only once it has
-   * had to be asked again. Until then, as without demand, only an
-   * unchanged fact count says the answer is the same. Without demand the
-   * rules keep every conclusion between questions, so a question's own
-   * lookups miss what earlier questions derived for it. A question that
-   * started on another question's leftovers gets the count too.
+   * A question asked again, when no fact has arrived since, reads the same
+   * files and derives the same answer, so the store gives back the one it
+   * found before. The files that answer read still count as read. A
+   * settled answer stays true for the run.
    */
   private remembered<T>(key: string, ask: () => T): T {
     const known = this.answers.get(key);
     if (
       known !== undefined &&
-      (known.settled || this.stillDerives(known.check))
+      (known.settled || known.facts === this.sourceFactCount())
     ) {
       recordReads(known.walked);
       this.lastQueryWalked = known.walked;
@@ -720,14 +697,11 @@ export class ResolutionStore {
       return known.answer as T;
     }
     const callerReads = this.callerReads;
-    const { value, reads } =
-      known === undefined || QUERY_FACTS.length === 0
-        ? { value: ask(), reads: null }
-        : noteReads(this.db, DERIVED_AGAIN, ask);
+    const value = ask();
     this.answers.set(key, {
       answer: value,
       walked: this.lastQueryWalked,
-      check: reads ?? this.sourceFactCount(),
+      facts: this.sourceFactCount(),
       settled: this.settledSince(callerReads),
     });
     return value;
@@ -772,18 +746,6 @@ export class ResolutionStore {
   }
 
   /**
-   * Facts added since the last derivation have not reached the relations
-   * the rules keep between questions, so the reads cannot say yet what
-   * those facts change.
-   */
-  private stillDerives(check: ReadsNoted | number): boolean {
-    if (typeof check === "number") {
-      return check === this.sourceFactCount();
-    }
-    return !this.stale && check.unchangedIn(this.db);
-  }
-
-  /**
    * How many facts the store has read from source. They are only ever
    * added, so work that asked the store questions and found this number
    * unchanged afterwards would get the same answers asking again.
@@ -791,7 +753,7 @@ export class ResolutionStore {
   sourceFactCount(): number {
     let count = 0;
     for (const relation of this.db.relationNames()) {
-      if (!DERIVED_RELATIONS.has(relation)) {
+      if (!NOT_BASE_FACTS.has(relation)) {
         count += this.db.size(relation);
       }
     }
@@ -1045,16 +1007,14 @@ export class ResolutionStore {
   private evaluateUnder(target: Node, site: string): Node | null {
     const key = nodeId(target);
     // The value's own file has to be read before the question, the way
-    // `askAbout` reads it, and the under program runs over everything
+    // `askAbout` reads it. A question under a site runs over everything
     // the store already has rather than following its own demand.
     this.askAbout(target, "wanted", () => undefined);
     const outcome = askResolutionUnder(
       this.db,
       [[key, site]],
-      resolutionUnderProgram(),
+      RESOLUTION_PROGRAM,
     );
-    // The under program cleared what the context-free one had derived.
-    this.stale = true;
     // A question nobody could finish is cached as no answer, so a second
     // caller asking about the same pair does not start the walk again.
     if (outcome === "abandoned") {
@@ -1062,7 +1022,7 @@ export class ResolutionStore {
     }
 
     const ask = (pairs: ReadonlyArray<readonly [string, string]>): void => {
-      askResolutionUnder(this.db, pairs, resolutionUnderProgram());
+      askResolutionUnder(this.db, pairs, RESOLUTION_PROGRAM);
     };
     const answer = writtenValueUnder(this.db, key, site, ask);
     const written = this.expressionAt(answer, target);
@@ -1264,13 +1224,8 @@ export class ResolutionStore {
       return false;
     }
     emitContainerWrites(this.db, this.table, node);
-    const objects = this.nodesFor(
-      this.db.lookup("containerOf", 0, container).map((row) => String(row[1])),
-    );
     const files = new Set(
-      [...declarationsBehind(node), ...objects].map((one) =>
-        one.getSourceFile(),
-      ),
+      declarationsBehind(node).map((one) => one.getSourceFile()),
     );
     for (const file of files) {
       this.readPossibleCallersOf(file);
@@ -2827,14 +2782,12 @@ export class ResolutionStore {
     // Stating a caller's calls can leave every file it needs read already,
     // and the rules still have to run over what was stated.
     while (pending.length > 0 || this.stale) {
-      const readThisRound: SourceFile[] = [];
       for (const sourceFile of pending) {
         const filePath = sourceFile.getFilePath();
         if (read.has(filePath)) {
           continue;
         }
         read.add(filePath);
-        readThisRound.push(sourceFile);
         // Even an empty answer read these files: their content decided
         // there was nothing to find, so a change to any of them can
         // change the answer.
@@ -2844,7 +2797,8 @@ export class ResolutionStore {
       this.derive();
 
       pending = [];
-      for (const moduleKey of this.demandedModules(readThisRound)) {
+      const { modules, callees } = this.waitedFor();
+      for (const moduleKey of modules) {
         if (considered.has(moduleKey)) {
           continue;
         }
@@ -2854,7 +2808,7 @@ export class ResolutionStore {
           pending.push(sourceFile);
         }
       }
-      for (const target of this.demandedCallees(readThisRound)) {
+      for (const target of callees) {
         const targetPath = target.getFilePath();
         if (callersRead.has(targetPath)) {
           continue;
@@ -2866,49 +2820,34 @@ export class ResolutionStore {
   }
 
   /**
-   * Module keys the rules are waiting on. Demand facts are cleared
-   * between queries, so the demand relations contain this query's
-   * alone; the unrestricted program has none, and follows the imports
-   * of the files read this round instead.
+   * What the rules need read before they can go on with this question:
+   * the modules by their keys, and the files of the functions whose
+   * callers they ask about and of the classes whose subclasses they do.
    */
-  private demandedModules(readThisRound: readonly SourceFile[]): string[] {
-    if (RESOLUTION_PROGRAM.demands.length === 0) {
-      return readThisRound.flatMap(importedModuleKeys);
-    }
-    return MODULE_DEMANDS.flatMap((relation) =>
-      this.db.facts(relation).map((tuple) => String(tuple[0])),
-    );
+  private waitedFor(): { modules: string[]; callees: SourceFile[] } {
+    const waiting = this.question.waitingOn([
+      ...MODULE_DEMANDS,
+      ...CALLEE_DEMANDS,
+    ]);
+    const behind = (relations: readonly string[]): string[] =>
+      relations.flatMap((relation) => waiting.get(relation) ?? []);
+    return {
+      modules: behind(MODULE_DEMANDS),
+      callees: this.nodesFor(behind(CALLEE_DEMANDS)).map((node) =>
+        node.getSourceFile(),
+      ),
+    };
   }
 
   /**
-   * The files of the functions whose callers the rules are waiting on,
-   * and of the classes whose subclasses they are waiting on. The
-   * unrestricted program says nothing about which those are, so every
-   * file read this round is one.
-   */
-  private demandedCallees(readThisRound: readonly SourceFile[]): SourceFile[] {
-    if (RESOLUTION_PROGRAM.demands.length === 0) {
-      return [...readThisRound];
-    }
-    return [...CALLER_DEMANDS, ...SUBCLASS_DEMANDS].flatMap((relation) =>
-      this.db.facts(relation).flatMap((tuple) => {
-        const callee = this.table.byId.get(String(tuple[0]));
-        return callee === undefined ? [] : [callee.getSourceFile()];
-      }),
-    );
-  }
-
-  /**
-   * The question and the chain that settled it are dropped. The files
-   * the query extracted stay, since the next query reads the same facts.
-   * Nothing is left half-done, so the store is not stale afterwards.
+   * The question is over. Its rows stay for the next one until there are
+   * too many. A row or a fact that nothing was derived from yet still
+   * waits for the next derivation then, unless the rows went.
    */
   private forgetQuery(): void {
-    if (QUERY_FACTS.length === 0) {
-      return;
+    if (this.question.finish()) {
+      this.stale = false;
     }
-    clearRelations(this.db, RESOLUTION_PROGRAM.rules, QUERY_FACTS);
-    this.stale = false;
   }
 
   private wantValue(question: Question, value: Node): void {
@@ -2917,32 +2856,20 @@ export class ResolutionStore {
 
   /** For a question seeded with a fact key the store read out of the database. */
   private wantKey(question: Question, key: string): void {
-    if (this.db.add(question, [key]) === "added") {
+    if (this.question.ask(question, key)) {
       this.stale = true;
     }
   }
 
-  private wantExportsOf(filePath: string): void {
-    if (this.db.add("wantedExportsOf", [filePath]) === "added") {
-      this.stale = true;
-    }
-  }
-
-  /**
-   * Discovery walks the table in order, and the rounds derive it in
-   * the order files arrived. Deriving it again from the demand alone,
-   * over the loaded closure, orders it by the file's own statements.
-   */
-  private rederiveExportsOf(filePath: string): void {
-    if (QUERY_FACTS.length === 0) {
-      return;
-    }
-    this.db.retract("wantedModuleExport", [
-      ...this.db.lookup("wantedModuleExport", 0, filePath),
-    ]);
-    this.forgetQuery();
-    this.wantExportsOf(filePath);
-    this.derive();
+  /** A module's export rows, once the files behind them are stated. Discovery walks the table in order. */
+  private exportRowsOf(
+    sourceFile: SourceFile,
+    state?: (sourceFile: SourceFile) => void,
+  ): readonly Tuple[] {
+    const filePath = sourceFile.getFilePath();
+    this.wantKey("wantedExportsOf", filePath);
+    this.extractDemanded([sourceFile], state);
+    return exportRowsInOrder(this.db, filePath, this.waitedFor().modules);
   }
 
   /**
@@ -3259,31 +3186,21 @@ export class ResolutionStore {
    * ahead of a file's values reach no other reader.
    */
   declarationExportedAs(sourceFile: SourceFile, name: string): Node[] {
-    const filePath = sourceFile.getFilePath();
     try {
-      this.wantExportsOf(filePath);
-      this.extractDemanded([sourceFile], (file) => this.stateExports(file));
-      this.rederiveExportsOf(filePath);
-      return this.db
-        .lookup("wantedModuleExport", 0, filePath)
-        .filter((row) => row[1] === name)
-        .flatMap((row) => {
-          const node = this.table.byId.get(String(row[2]));
-          return node === undefined ? [] : [node];
-        });
+      const rows = this.exportRowsOf(sourceFile, (file) =>
+        this.stateExports(file),
+      );
+      return this.nodesFor(
+        rows.filter((row) => row[1] === name).map((row) => String(row[2])),
+      );
     } finally {
       this.forgetQuery();
     }
   }
 
   private collectExports(sourceFile: SourceFile): Map<string, Node[]> {
-    const filePath = sourceFile.getFilePath();
-    this.wantExportsOf(filePath);
-    this.extractDemanded([sourceFile]);
-    this.rederiveExportsOf(filePath);
-
     const exports = new Map<string, Node[]>();
-    for (const tuple of this.db.lookup("wantedModuleExport", 0, filePath)) {
+    for (const tuple of this.exportRowsOf(sourceFile)) {
       const node = this.table.byId.get(String(tuple[2]));
       if (node === undefined) {
         continue;
@@ -3325,7 +3242,7 @@ export class ResolutionStore {
       return;
     }
     this.stale = false;
-    evaluate(this.db, RESOLUTION_PROGRAM.rules);
+    this.question.derive();
   }
 
   private answersFor(relation: string, value: string): string[] {

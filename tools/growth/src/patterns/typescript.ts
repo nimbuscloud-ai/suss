@@ -62,7 +62,7 @@ export const TYPESCRIPT_PATTERNS: readonly Pattern[] = [
     description:
       "Two helpers returning their argument wrapped around one value, called from N functions as `options = withDefaults(withHeaders(options))`.",
     packs: ["fetch"],
-    baseN: 50,
+    baseN: 75,
     expects: (n) => ({ clients: n, clientsWithPath: n }),
     generate: (n) => {
       const lines = [
@@ -153,6 +153,37 @@ export const TYPESCRIPT_PATTERNS: readonly Pattern[] = [
       for (const i of range(n)) {
         lines.push(
           `app.get("/r/${i}", (_req, res) => { res.status(200).json({ id: ${i} }); });`,
+        );
+      }
+      lines.push("export default app;");
+      return tsProject({ "src/main.ts": `${lines.join("\n")}\n` });
+    },
+  },
+  {
+    id: "same-method-name/typescript",
+    family: "same-method-name",
+    language: "typescript",
+    description:
+      "One Express app passed to `register` of 9N objects, where N of them register a route on it.",
+    packs: ["express"],
+    baseN: 30,
+    expects: (n) => ({ routes: n }),
+    generate: (n) => {
+      const lines = [
+        'import express from "express";',
+        "const app = express();",
+        "",
+      ];
+      for (const i of range(n)) {
+        lines.push(
+          `const plugin${i} = { register(target: any) { target.get("/r/${i}", (_req: any, res: any) => { res.status(200).json({ id: ${i} }); }); } };`,
+          `plugin${i}.register(app);`,
+        );
+      }
+      for (const i of range(8 * n)) {
+        lines.push(
+          `const idle${i} = { register(_target: any) {} };`,
+          `idle${i}.register(app);`,
         );
       }
       lines.push("export default app;");

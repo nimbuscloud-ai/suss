@@ -64,6 +64,8 @@ export interface Demand {
    * columns' values, in the relation's column order.
    */
   demand: string;
+  /** The relation the rewritten rules put the rows that were asked for in. */
+  fills: string;
 }
 
 /** A rewritten rule set, and which of its relations demand restricts. */
@@ -193,12 +195,15 @@ export function deriveOnDemand(
 
   for (const adorned of asked.values()) {
     if (anyBound(adorned.adornment)) {
-      demandDriven.add(nameOf(adorned.relation, adorned.adornment));
-      demandDriven.add(demandOn(adorned.relation, adorned.adornment));
+      const fills = nameOf(adorned.relation, adorned.adornment);
+      const demand = demandOn(adorned.relation, adorned.adornment);
+      demandDriven.add(fills);
+      demandDriven.add(demand);
       demands.push({
         relation: adorned.relation,
         bound: adorned.adornment,
-        demand: demandOn(adorned.relation, adorned.adornment),
+        demand,
+        fills,
       });
     }
     for (const written of rulesByHead.get(adorned.relation) ?? []) {

@@ -15,7 +15,6 @@ import { RESOLUTION_QUESTIONS, RESOLUTION_RULES, VALUE_STEP } from "./index.js";
 import {
   ASKING_RELATIONS,
   askResolution,
-  queryFacts,
   resolutionProgram,
 } from "./program.js";
 
@@ -336,14 +335,6 @@ describe("askResolution", () => {
     return db;
   };
 
-  it("leaves the question and everything derived under it behind", () => {
-    const db = asked();
-    for (const relation of queryFacts(resolutionProgram())) {
-      expect([relation, db.facts(relation).length]).toEqual([relation, 0]);
-    }
-    expect(db.facts("wantedComesTo")).toEqual([["run", "load"]]);
-  });
-
   it("keeps the answer to a question asked twice, and settles a new one", () => {
     const db = asked();
     askResolution(db, ["run"]);
@@ -355,7 +346,6 @@ describe("askResolution", () => {
       kind: "function",
       key: "load",
     });
-    expect(db.facts("wanted")).toEqual([]);
   });
 
   it("asks with the relation the caller names", () => {

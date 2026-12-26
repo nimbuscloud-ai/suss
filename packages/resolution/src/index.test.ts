@@ -16,7 +16,6 @@ import {
   isWrittenAsUnder,
   RESOLUTION_RULES,
   resolutionProgram,
-  resolutionUnderProgram,
 } from "./index.js";
 
 /**
@@ -537,13 +536,15 @@ describe("an argument reaching a parameter", () => {
     }
     stateCallsOutsideTests(db);
     askResolution(db, ["get#o"], "wanted", resolutionProgram());
-    const walked = db
+    const walkedFrom = db
       .relationNames()
       .filter((name) =>
         /^wanted:(reaches|objectOf|comesTo|allocates)/.test(name),
       )
-      .filter((name) => db.size(name) > 0);
-    expect(walked).toEqual([]);
+      .flatMap((name) => db.facts(name).map((row) => String(row[0])));
+    expect(walkedFrom).toContain("get#o");
+    expect(walkedFrom).not.toContain("getRead");
+    expect(walkedFrom).not.toContain("made");
   });
 });
 
@@ -1164,10 +1165,7 @@ describe("a construction as an object of its own", () => {
       // Asking objectOf about every name that writes the property, or
       // walking back from the object to every name for it, ran a large
       // Ruby project out of memory.
-      const seeds = [
-        ...resolutionProgram().rules,
-        ...resolutionUnderProgram().rules,
-      ].filter(
+      const seeds = resolutionProgram().rules.filter(
         (r) =>
           r.head.relation.startsWith("wanted:") &&
           r.body.some((l) => l.relation.startsWith("wanted:contains")) &&
@@ -1768,7 +1766,7 @@ describe("a value read under the site its receiver was made at", () => {
         .sort();
     const before = writtenAs();
 
-    askResolutionUnder(db, [["base", "v1Site"]], resolutionUnderProgram());
+    askResolutionUnder(db, [["base", "v1Site"]]);
 
     expect(writtenAs()).toEqual(before);
     expect(isWrittenAsUnder(db, "base", "v1Site")).toEqual(["urlA"]);

@@ -4,17 +4,15 @@
 
 import { describe, expect, it } from "vitest";
 
-import { resolutionProgram, resolutionUnderProgram } from "./program.js";
+import { resolutionProgram } from "./program.js";
 
 const READ_BY_OPS_ONLY = ["callPairArg"];
 
 describe("the facts only the ops read", () => {
   it("appear in the body of no rule", () => {
     const read = new Set(
-      [resolutionProgram(), resolutionUnderProgram()].flatMap((program) =>
-        program.rules.flatMap((rule) =>
-          rule.body.map((literal) => literal.relation),
-        ),
+      resolutionProgram().rules.flatMap((rule) =>
+        rule.body.map((literal) => literal.relation),
       ),
     );
     expect(read.size).toBeGreaterThan(0);

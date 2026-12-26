@@ -1217,13 +1217,12 @@ every caller. Conditions are not evaluated either, so
 `comesToUnder` and `objectOfUnder` read the answers. `objectOfUnder`
 returns a site, because a context is a site, and `objectOf` does not.
 
-The three questions run on their own program, `resolutionUnderProgram`.
-Because the ordinary program does not have to answer them, the rewrite
-drops every rule behind them there, and a run that never mentions a
-context derives none of the second closure. This matters because the
-engine reads every rule once a round. The thousand rules the rewrite
-makes of `reachesUnder` took two and a half times the wall time of a
-whole extraction when they were measured.
+The three questions are part of the same program as all the others, so
+a language has one program. A run that never mentions a context pays
+nothing for the second closure, since the engine only runs a rule when
+one of the relations it reads has new rows. Two programs over one
+database would each derive the same rows, because a program knows
+nothing about what the other one derived.
 
 The closure is written with the walk so far first and the next hop after
 it: `reaches(x, z) <- reaches(x, y), stepsTo(y, z)`. The order matters
@@ -1383,8 +1382,7 @@ about is among them.
 
 Following those calls is what makes asking where a name came from
 expensive. `callsInto` walks every call the function makes, then every
-call those functions make, and a question's walk is cleared once it is
-answered, so the next question walks it again. `wantedOrigin` derives
+call those functions make. `wantedOrigin` derives
 it for the TypeScript store, which reads which library a project's own
 decorator calls into. A reader that wants only where the name came from
 and what it comes to asks `wantedNameOrigin`, which gives the same
@@ -2402,6 +2400,39 @@ functions take a `describe` callback that turns an atom into source
 terms. `renderExplanation` turns the flattened chain into printable
 lines. `suss ask 'why does … reach …'` runs this whole pipeline.
 
+## Questions share their rows
+
+A question about `run` and one about `again` in the code below walk the
+same alias to the same function:
+
+```ts
+const run = load;
+const again = run;
+```
+
+The second question finds the walk from `run` already derived and adds
+one hop to it. Most questions of a run overlap this way, since a helper
+or a base class is behind many values.
+
+The rows can't stay for a whole run, because a large project would need
+many times its memory for them. So the questions come in groups.
+`askResolution` puts a question into the open group and closes the group
+once it has `GROUP_ROWS` rows. Closing clears every relation in
+`queryFacts` and leaves the answers, apart from one that another rule
+reads. It happens between two questions only, so a question that needs
+more rows than that still gets its whole answer.
+
+The limit weighs time against memory. A smaller group derives the same
+rows more often, and a larger one keeps rows that nobody asks about any
+more. A question under an allocation site also has a budget. One that
+runs out of it takes back the rows it added and leaves the others.
+
+An adapter that reads files while a question is open, as the TypeScript
+store does, finds out which files the rules wait for by following the
+notes from the question's own row. The demand relations also contain
+what earlier questions waited for, and reading those files again would
+make an answer depend on what was asked before it.
+
 ## What a piece of work depended on
 
 A cache that keeps one file's results after another file changes has
@@ -2410,19 +2441,25 @@ that out from the questions the work asked. An adapter registers it on
 the database with `observeDemand` and runs each piece of work, one
 file's discovery or one function's scan, inside `charging`.
 
-After each evaluation, and before the clear, `askResolution` and
-`askResolutionUnder` hand the ledger every value in the relations the
-question derived for itself, and every value in the rows it added to
-the answers. The relations derived for the question include the
-`wanted:` demand relations the on-demand rewrite adds, which is where
-the demand that travels down from a question ends up. The asking
-relations only ever contain the caller's own keys.
+Work depends on every value in the rows its questions led to: the
+question's own row, the `wanted:` demand rows the on-demand rewrite
+derives from it, the rows those ask for, and the answers. A question may
+find some of these already there from an earlier one, so what it added
+to the database says too little. The engine notes which row led to which
+instead, as `@suss/datalog`'s DESIGN.md describes, and the ledger
+follows those notes from the question's row.
+
+`askResolution` and `askResolutionUnder` tell the ledger where the notes
+of each question start. The ledger reads the rows behind them once, when
+the group closes or when the work is stored. A question asked a second
+time starts from the same note. When a group closes, the ledger writes
+down the keys behind each of its questions, and work that asks one of
+them later is charged with those. It reads the rows question by question
+for that, so it leaves out a question with more than 1,000 noted rows.
+Such a question is asked again in the open group if some work needs it.
 
 Every key a tree-sitter adapter writes starts with its file, so the
-ledger keeps the values that are keys and drops names. A question asked
-a second time is answered from the database without evaluating
-anything, so the ledger keeps what each asked key touched and charges
-it again to whoever asks next.
+ledger keeps the values that are keys and drops names.
 
 Three kinds of read go around the rules, and the adapter charges them
 itself:
@@ -2450,7 +2487,9 @@ inside `Api::V1` changes, so the work that asked about one of those
 references runs again. The other keys in a row are hashed without their
 offsets, so an edit that shifts the rest of a file leaves the digest of
 an untouched key alone. Work that used a key which moved has that key
-among its own values, and is checked on it.
+among its own values, and is checked on it. An adapter may ask questions
+before every joining row is in. The digests leave out what those
+questions derived, because the rows of a group are not facts.
 
 `EntryReuse` puts these together. A stored record is replayed when none
 of its files changed, none of its keys' facts changed, and every lookup
@@ -2504,11 +2543,11 @@ The order of a rule's body decides where its demand comes from. The
 on-demand rewrite passes demand down a body from the literals before
 each derived one. In a rule for an answer relation, which has no demand
 of its own, those literals can all be facts read from source, and then
-the demand they produce comes from no question. Every adapter clears
-the demand relations after each question, and the next evaluation
+the demand they produce comes from no question. The demand relations are
+cleared when a group of questions closes, and the next evaluation
 resumes from the facts added since, so those rows come back only while
-the facts behind them are new. The first question to read a file sees
-them, and every later question goes without.
+the facts behind them are new. The first group to read a file sees
+them, and every later group goes without.
 
 The namespace-member rules of `wantedCallOriginPair` used to start at
 `imports`:
@@ -2519,22 +2558,31 @@ mod.readFile(path);
 ```
 
 Asking where `mod.readFile` comes from gave `readFile` from
-`./reader.js` when it was the first question about the file, and
-nothing once any other question had read the file first. Those rules
-now start at `callOriginChain`, which only the question fills.
-`resolutionProgram` refuses to build a program in which a relation that
-is cleared after each question can be derived from facts read from
-source alone, and the error says which relation it is.
+`./reader.js` until the first clear after the file was read, and nothing
+from then on. Those rules now start at `callOriginChain`, which only the
+question fills. `resolutionProgram` refuses to build a program in which
+a relation that is cleared can be derived from facts read from source
+alone, and the error says which relation it is.
 
 The same thing goes wrong the other way round, when a relation that
 keeps its rows feeds one that is cleared. `callOriginChain` starts at
 the question and passes demand on to `nameHop`. If the chain kept its
-rows, asking about the same callee again after the store had read
-another file would derive the chain's first row a second time, which
-is no change, so the demand on `nameHop` would never come back and the
-answer would miss the file. `queryFacts` therefore clears every
+rows, asking about the same callee again after a clear, once the store
+had read another file, would derive the chain's first row a second time,
+which is no change, so the demand on `nameHop` would never come back and
+the answer would miss the file. `queryFacts` therefore lists every
 relation a question fills that a cleared relation reads, and the
-answers the callers read are the only rows a question leaves behind.
+answers the callers read are the only rows a closed group leaves behind.
+
+The order also decides what a new fact costs. A group keeps its demand,
+so the facts of every file read later are joined with it. The rule for
+a method called off an object, `client.get(o)`, used to read
+`holdsProperty` before `refersToObject`. For each property in a new
+file it then went through every read of that name in the project, and
+looked up last whether the two are about the same object. With
+`refersToObject` first, it goes from the receiver to its object and
+looks the property up there. So put a literal that shares a value
+before one that shares only a name.
 
 ## What is not modelled
 

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  closeGroup,
   DependencyLedger,
   noDependencies,
   observeDemand,
@@ -1592,6 +1593,7 @@ func Refuse(w http.ResponseWriter) { http.Error(w, "no", 403) }
         branchesOf(project, "app/app.go", `func ${handler}`, NET_HTTP, WRITER),
       );
       expect(sent(branches)).toEqual(["403 when always"]);
+      closeGroup(project.db);
       return new Set([
         ...charged.files,
         ...[...charged.values].map((value) => ledger.fileOf(value)),

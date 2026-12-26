@@ -33,8 +33,6 @@ export interface Relation {
    * kept up to date the same way as `columns`.
    */
   combined: Map<number, CombinedIndex>;
-  /** How many facts have ever been retracted, which `ReadsNoted` checks before trusting a count. */
-  removed: number;
 }
 
 /**

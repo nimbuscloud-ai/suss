@@ -5,22 +5,28 @@
  * An adapter runs each piece of work, one file's discovery or one
  * function's scan, inside `charging`. Every question the work puts to the
  * rules is charged to it as the values the question demanded, derived or
- * answered. A question asked a second time is answered from the database,
- * so what it touched the first time is kept per key and charged again.
+ * answered. Those rows stay for the questions after it, so the charge is
+ * a note of where the question starts, read once before the rows go.
  * Syntax read straight out of another file is charged as that file, and a
  * lookup in an index built over every file is charged with what it gave
  * back. `FactLog` then says whose facts changed between two runs.
  */
 
 import { ANSWER_RELATIONS } from "./index.js";
+import { queryFacts, resolutionProgram } from "./program.js";
 
-import type { Database, Tuple } from "@suss/datalog";
+import type { Database, Lead, Tuple } from "@suss/datalog";
+import type { Question, QuestionGroup } from "./questionGroup.js";
 
 /** What one piece of work depended on. */
 export interface Dependencies {
   /** Files whose syntax the work read directly. */
   readonly files: Set<string>;
-  /** Values the rules asked about, derived or answered for the work, and keys it placed on a summary. */
+  /**
+   * Values the rules asked about, derived or answered for the work, and
+   * keys it placed on a summary. A question of a group that is still open
+   * is missing until the ledger settles or stores the work.
+   */
   readonly values: Set<string>;
   /** Lookups in indexes built over every file, by what was looked up, with a hash of what came back. */
   readonly checks: Map<string, number>;
@@ -37,13 +43,30 @@ export function noDependencies(): Dependencies {
   };
 }
 
-const NO_VALUES: ReadonlySet<string> = new Set();
+/**
+ * The most noted rows a question may lead to for its keys to be kept when
+ * its group closes. Every question is followed one by one there, and for
+ * a larger one that costs more than asking it again if somebody does.
+ */
+const REMEMBERED_ROWS = 1_000;
+
+const NO_KEYS: readonly string[] = [];
 
 export class DependencyLedger {
   private readonly files: ReadonlySet<string>;
   private readonly fileByValue = new Map<string, string | null>();
-  private readonly valuesByAsked = new Map<string, ReadonlySet<string>>();
+  private readonly listByKey = new Map<string, readonly string[]>();
   private readonly active: Dependencies[] = [];
+
+  /** The open group, once it has a question. */
+  private group: QuestionGroup | null = null;
+  /** Where the notes of each question in the open group start. */
+  private readonly leadByAsked = new Map<string, Lead>();
+  /** The questions of the open group that each piece of work asked. */
+  private readonly openLeads = new Map<Dependencies, Set<Lead>>();
+  private readonly givenUp = new Set<string>();
+  /** What the questions of closed groups depended on, for work that asks one of them again. */
+  private readonly keysByAsked = new Map<string, readonly string[]>();
 
   /**
    * `asStored` writes the paths in a value the way the cache stores them,
@@ -128,6 +151,7 @@ export class DependencyLedger {
 
   /** Dependencies as a cache stores them. */
   store(dependencies: Dependencies): StoredDependencies {
+    this.settle(dependencies);
     const hash = (value: string): number => this.hashOf(value);
     return {
       files: packHashes([...dependencies.files].map(hash)),
@@ -161,8 +185,14 @@ export class DependencyLedger {
 
   /** Charge a key whose facts the work's result depends on without asking about it, such as a callee whose span goes on a summary. */
   touchKey(key: string): void {
+    this.touchKeys([key]);
+  }
+
+  private touchKeys(keys: readonly string[]): void {
     for (const charge of this.active) {
-      charge.values.add(key);
+      for (const key of keys) {
+        charge.values.add(key);
+      }
     }
   }
 
@@ -181,47 +211,162 @@ export class DependencyLedger {
     }
   }
 
-  /**
-   * The keys one evaluation asked about for the first time, and every
-   * value the rules asked about or derived on the way to the answer.
-   */
-  evaluated(
+  /** These questions were asked in `group`, and `leads` is where the notes of each one start. */
+  asked(
+    group: QuestionGroup,
     asking: string,
-    keys: readonly string[],
-    values: ReadonlySet<string>,
+    questions: readonly Question[],
+    leads: readonly Lead[],
   ): void {
-    // Only a key's facts are compared between runs, so names are dropped.
-    const touched = new Set<string>();
-    for (const value of values) {
-      if (this.fileOf(value) !== null) {
-        touched.add(value);
-      }
-    }
-    for (const key of keys) {
-      this.valuesByAsked.set(`${asking} ${key}`, touched);
-    }
-    this.chargeValues(touched);
+    this.group = group;
+    questions.forEach(({ key }, at) => {
+      this.leadByAsked.set(askedAs(asking, key), leads[at] as Lead);
+    });
+    this.chargeLeads(leads);
   }
 
-  /** Keys asked about again, whose answers are already in the database. */
-  reasked(asking: string, keys: readonly string[]): void {
+  /** These questions ran out of budget, so there is only the key they asked about to depend on. */
+  gaveUp(asking: string, questions: readonly Question[]): void {
+    for (const { key, row } of questions) {
+      this.givenUp.add(askedAs(asking, key));
+      this.chargeKeysOf(row);
+    }
+  }
+
+  /**
+   * Charge questions that were asked before. The ones returned have to be
+   * asked again, because their rows went with an earlier group and there
+   * were too many of them to remember what the question depended on.
+   */
+  askedAgain(asking: string, questions: readonly Question[]): Question[] {
     if (this.active.length === 0) {
+      return [];
+    }
+    const leads: Lead[] = [];
+    const uncharged: Question[] = [];
+    for (const question of questions) {
+      const asked = askedAs(asking, question.key);
+      const lead = this.leadByAsked.get(asked);
+      const keys = this.keysByAsked.get(asked);
+      if (lead !== undefined) {
+        leads.push(lead);
+      } else if (keys !== undefined) {
+        this.touchKeys(keys);
+      } else if (this.givenUp.has(asked)) {
+        this.chargeKeysOf(question.row);
+      } else {
+        uncharged.push(question);
+      }
+    }
+    this.chargeLeads(leads);
+    return uncharged;
+  }
+
+  private chargeLeads(leads: readonly Lead[]): void {
+    for (const charge of this.active) {
+      let open = this.openLeads.get(charge);
+      if (open === undefined) {
+        open = new Set();
+        this.openLeads.set(charge, open);
+      }
+      for (const lead of leads) {
+        open.add(lead);
+      }
+    }
+  }
+
+  private chargeKeysOf(row: Tuple): void {
+    this.touchKeys(this.keysIn([row]));
+  }
+
+  /** The open group is about to drop its rows, so read what each piece of work needs from them. */
+  settleGroup(): void {
+    for (const charge of this.openLeads.keys()) {
+      this.settle(charge);
+    }
+    this.rememberKeys();
+    this.leadByAsked.clear();
+    this.group = null;
+  }
+
+  private rememberKeys(): void {
+    const { group } = this;
+    if (group === null) {
       return;
     }
-    for (const key of keys) {
-      this.chargeValues(
-        this.valuesByAsked.get(`${asking} ${key}`) ?? NO_VALUES,
+    for (const [asked, lead] of this.leadByAsked) {
+      const keys = new Set<string>();
+      const complete = group.walk(
+        [lead],
+        (one) => {
+          for (const key of this.keysBehind(group, one)) {
+            keys.add(key);
+          }
+        },
+        REMEMBERED_ROWS,
       );
-    }
-  }
-
-  private chargeValues(values: ReadonlySet<string>): void {
-    for (const charge of this.active) {
-      for (const value of values) {
-        charge.values.add(value);
+      if (complete) {
+        this.keysByAsked.set(asked, [...keys]);
       }
     }
   }
+
+  /** Charge the keys in every row that this work's questions led to. */
+  private settle(charge: Dependencies): void {
+    const { group } = this;
+    const leads = this.openLeads.get(charge);
+    if (group === null || leads === undefined) {
+      return;
+    }
+    group.walk(leads, (lead) => {
+      for (const key of this.keysBehind(group, lead)) {
+        charge.values.add(key);
+      }
+    });
+    this.openLeads.delete(charge);
+  }
+
+  private keysBehind(group: QuestionGroup, lead: Lead): readonly string[] {
+    const rows = group.rowsBehind(lead);
+    // A fact that arrived since can have added rows behind the same note.
+    if (lead.ownRows !== rows.length) {
+      lead.own = this.keysIn(rows);
+      lead.ownRows = rows.length;
+    }
+    return lead.own as readonly string[];
+  }
+
+  /** The keys in these rows. Names are left out, since only a key's facts are compared between runs. */
+  private keysIn(rows: readonly Tuple[]): readonly string[] {
+    const keys = new Set<string>();
+    for (const row of rows) {
+      for (const atom of row) {
+        if (typeof atom === "string" && this.fileOf(atom) !== null) {
+          keys.add(atom);
+        }
+      }
+    }
+    const [first] = keys;
+    if (first === undefined) {
+      return NO_KEYS;
+    }
+    return keys.size === 1 ? this.listOf(first) : [...keys];
+  }
+
+  /** Most rows have one key, and many of them the same one, so they share its list. */
+  private listOf(key: string): readonly string[] {
+    let list = this.listByKey.get(key);
+    if (list === undefined) {
+      list = [key];
+      this.listByKey.set(key, list);
+    }
+    return list;
+  }
+}
+
+/** What a question is remembered by, across the relations that ask one. */
+function askedAs(asking: string, key: string): string {
+  return `${asking} ${key}`;
 }
 
 /**
@@ -449,6 +594,10 @@ export class FactLog {
   private readonly ranges = new Map<string, [Marks, Marks]>();
   private readonly joinedRanges: [Marks, Marks][] = [];
   private opened: Marks = new Map();
+  private readonly filledByQuestions: ReadonlySet<string> = new Set([
+    ...ANSWER_RELATIONS,
+    ...queryFacts(resolutionProgram()),
+  ]);
 
   constructor(
     private readonly db: Database,
@@ -478,11 +627,10 @@ export class FactLog {
     return this.ledger.fileOf(atom);
   }
 
-  /** Every row added in a stretch, skipping the answers a question adds, which are not facts. */
+  /** Every row added in a stretch, skipping what a question asked there added, which are not facts. */
   private *rowsIn(from: Marks, to: Marks): Generator<[string, Tuple]> {
-    const answers = new Set<string>(ANSWER_RELATIONS);
     for (const [relation, end] of to) {
-      if (answers.has(relation)) {
+      if (this.filledByQuestions.has(relation)) {
         continue;
       }
       const rows = this.db.facts(relation);

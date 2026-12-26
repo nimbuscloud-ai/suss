@@ -15,7 +15,6 @@ import {
   createNodeTable,
   environmentObjectsIn,
   extractFileFacts,
-  importedModuleKeys,
   importSpecifierOf,
 } from "./extract.js";
 
@@ -65,24 +64,22 @@ function rows(db: Database, table: NodeTable, relation: string): string[][] {
 
 describe("the modules a file imports", () => {
   it("keys each import and re-export by its file, and a package nothing installs by its specifier", () => {
-    const project = new Project({ useInMemoryFileSystem: true });
-    project.createSourceFile("/orders.ts", "export const orders = 1;\n");
-    project.createSourceFile("/accounts.ts", "export const accounts = 1;\n");
-    const mod = project.createSourceFile(
-      "/mod.ts",
-      [
+    const { db } = factsFor({
+      "/orders.ts": "export const orders = 1;\n",
+      "/accounts.ts": "export const accounts = 1;\n",
+      "/mod.ts": [
         'import { orders } from "./orders";',
         'import { report } from "@acme/reports";',
         'export { accounts } from "./accounts";',
-        "export const local = orders;",
-        "export { local as renamed };",
+        "export const both = [orders, report];",
         "",
       ].join("\n"),
-    );
+    });
 
-    expect(importedModuleKeys(mod)).toEqual([
-      "/orders.ts",
-      "@acme/reports",
+    expect(db.facts("imports").map((row) => String(row[1]))).toEqual(
+      expect.arrayContaining(["/orders.ts", "@acme/reports"]),
+    );
+    expect(db.facts("reExports").map((row) => String(row[2]))).toEqual([
       "/accounts.ts",
     ]);
   });

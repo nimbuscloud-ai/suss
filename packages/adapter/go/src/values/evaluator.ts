@@ -33,7 +33,6 @@ import { derived, isDerived, peelParens } from "./nodes.js";
 import {
   calledFunctionKey,
   evaluatedAs,
-  evaluatingUnderSite,
   everyWrittenAs,
   mayGiveNil,
   writtenAs,
@@ -197,13 +196,11 @@ export function evaluatedValue(
     withoutFacts,
     plainEvaluatorOver,
   );
-  const taking = arms === undefined ? {} : { arms };
-  if (site === undefined) {
-    return spelled(force(evaluator.evaluate(node, taking)));
-  }
-  const underSite = (): Value =>
-    spelled(force(evaluator.evaluate(node, { site, ...taking })));
-  return db === undefined ? underSite() : evaluatingUnderSite(db, underSite);
+  const taking = {
+    ...(site === undefined ? {} : { site }),
+    ...(arms === undefined ? {} : { arms }),
+  };
+  return spelled(force(evaluator.evaluate(node, taking)));
 }
 
 /** Every value `node` can have when the program runs, or a hole where the sound evaluator can't cover every run. */

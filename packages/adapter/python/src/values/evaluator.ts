@@ -20,7 +20,6 @@ import {
   constructionSites,
   evaluatedAsOf,
   evaluatedAsUnder,
-  evaluatingUnderSite,
   originsOf,
   resolveCalls,
   settledFunction,
@@ -403,15 +402,11 @@ export function evaluatedValue(
   site?: string,
   arms?: ReadonlyMap<string, number>,
 ): Value {
-  const evaluator = evaluatorFor(node, db);
-  const taking = arms === undefined ? {} : { arms };
-  if (site === undefined) {
-    return force(evaluator.evaluate(node, taking));
-  }
-
-  const underSite = (): Value =>
-    force(evaluator.evaluate(node, { site, ...taking }));
-  return db === undefined ? underSite() : evaluatingUnderSite(db, underSite);
+  const taking = {
+    ...(site === undefined ? {} : { site }),
+    ...(arms === undefined ? {} : { arms }),
+  };
+  return force(evaluatorFor(node, db).evaluate(node, taking));
 }
 
 /**

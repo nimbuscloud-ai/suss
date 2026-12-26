@@ -414,7 +414,7 @@ Here's what that saves, measured on the `createUser` question at the top of this
 | derived by the rules as written | 535 |
 | derived by the rewritten rules | 45 |
 
-Setting `SUSS_RESOLUTION_ON_DEMAND=0` runs the rules unrewritten, which is how that comparison was taken. Both settings give the same answer to every question. They differ in how much never gets computed.
+Both give the same answer to every question. A test in `packages/resolution/src/onDemand.test.ts` compares them over generated facts. They differ in how much never gets computed.
 
 ## Witnesses and proofs
 

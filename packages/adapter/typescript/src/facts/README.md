@@ -174,9 +174,15 @@ question reads.
 `exportsOf` is the one answer whose order is visible, since discovery
 walks the table and emits summaries as it goes. The rounds derive the
 table in the order the files arrived. So once the closure is loaded, the
-store drops that table and derives it once more from the demand alone.
-The order then follows the file's own statements, whatever was read
-before.
+store derives the table once more in a database that has the export
+statements of those modules and nothing else. The order then follows the
+file's own statements, whatever was read before.
+
+The rows a question derived stay for the next ones, and the resolution
+DESIGN.md says for how long. So the demand relations also contain what
+earlier questions waited for. The store follows the notes from its own
+question to tell those apart, which keeps the files a question reads
+the same.
 
 `exportsOf` gives the same table for a CommonJS file as for an ES module,
 so a reader that finds a unit by its export never asks which one a file
@@ -213,18 +219,12 @@ Several values can go into one question. `resolveWrittenValues`,
 `resolveCallables`, `resolveCalledFunctions` and `importOriginsOfMany`
 ask about every value at once, read the files any of them demands,
 derive once, and then read each answer. Most of what a question costs
-is the engine's rounds and the clear afterwards, which is about the same
-for one value as for a few hundred. So a caller that has a file's
+is the engine's rounds, which take about the same time for one value as
+for a few hundred. So a caller that has a file's
 receivers or a body's arguments in hand asks about them together. The
 answer for each value is then read over every file the question read,
 which can be more files than that value alone would have led to. The
 single-value methods ask the same question with one value in it.
-
-`SUSS_RESOLUTION_ON_DEMAND=0` runs the rules without the rewrite. With
-no demand facts to read, the store follows every import of every file
-it extracts. That reads the whole import closure of the value's file,
-which is more than the question needs and slow on a large project, but
-the answers are the same.
 
 Nearly every file in the project gets asked the gate question, so suss
 works it out for all of them at once. `moduleGraph.ts` resolves each

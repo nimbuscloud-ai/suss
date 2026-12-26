@@ -19,7 +19,6 @@ import {
   INSTANCE_STEP,
   readUses,
   resolutionProgram,
-  resolutionUnderProgram,
   SELF_AS_CLASS,
   SELF_AS_INSTANCE,
   writtenValueOf as sharedWrittenValueOf,
@@ -207,10 +206,9 @@ export function evaluatedAsUnder(
   if (written === null) {
     return null;
   }
-  const program = resolutionUnderProgram(RUBY_RULES);
   return (
     fallbackAroundOneUnder(db, key, site, (pairs) => {
-      askResolutionUnder(db, pairs, program);
+      askResolutionUnder(db, pairs, RUBY_PROGRAM);
     }) ?? written
   );
 }
@@ -241,12 +239,11 @@ export function writtenValueUnder(
   key: string,
   site: string,
 ): string | null {
-  const program = resolutionUnderProgram(RUBY_RULES);
-  if (askResolutionUnder(db, [[key, site]], program) === "abandoned") {
+  if (askResolutionUnder(db, [[key, site]], RUBY_PROGRAM) === "abandoned") {
     return null;
   }
   return sharedWrittenValueUnder(db, key, site, (pairs) => {
-    askResolutionUnder(db, pairs, program);
+    askResolutionUnder(db, pairs, RUBY_PROGRAM);
   });
 }
 

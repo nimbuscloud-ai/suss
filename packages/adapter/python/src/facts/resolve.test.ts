@@ -14,7 +14,6 @@ import { bindModule } from "../scope.js";
 import {
   constructionSites,
   containedValues,
-  evaluatingUnderSite,
   objectReturnedBy,
   originsOf,
   resolveCalls,
@@ -842,37 +841,6 @@ describe("reading a value under one construction", () => {
     const { facts } = await factsFor({ "app.py": RESOURCE.join("\n") });
 
     expect(constructionSites(facts, classKeyOf(facts))).toEqual([]);
-  });
-
-  it("gives a question asked during a site evaluation the answer it gets outside one, and keeps the site program's progress", async () => {
-    const source = [
-      ...RESOURCE,
-      'users = Resource("/users")',
-      'orders = Resource("/orders")',
-      "listed = users.list()",
-    ].join("\n");
-    const sitesThenQuestion = async (during: boolean) => {
-      const { facts, dir } = await factsFor({ "app.py": source });
-      const read = readInList(facts);
-      const callee = attributeRead(facts, "list");
-      const [first, second] = constructionSites(facts, classKeyOf(facts));
-      const askAll = () => [
-        writtenValueUnder(facts, read, first as string),
-        resolvedAfterAsking(facts, callee),
-        writtenValueUnder(facts, read, second as string),
-      ];
-      const { result, profile } = profileEvaluation(() =>
-        during ? evaluatingUnderSite(facts, askAll) : askAll(),
-      );
-      const inProject = JSON.stringify(result).replaceAll(dir, "");
-      return { result: inProject, rows: profile.examined };
-    };
-
-    const outside = await sitesThenQuestion(false);
-    const during = await sitesThenQuestion(true);
-    expect(outside.result).toContain("app.py");
-    expect(during.result).toEqual(outside.result);
-    expect(during.rows).toBeLessThan(outside.rows);
   });
 });
 
