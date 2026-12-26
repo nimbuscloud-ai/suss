@@ -257,6 +257,8 @@ const WHY_UNPAIRED: Record<string, string> = {
   unknownKind: "its kind is one this version does not know",
   testCode: "it is test code, which is left out of pairing",
   unknownService: "suss could not tell which service its client talks to",
+  onReturnedValue:
+    "it calls a method of what a package's function returns, and suss doesn't know that value's methods",
 };
 
 function renderScoped(target: ResolvedTarget, view: ScopedView): string {

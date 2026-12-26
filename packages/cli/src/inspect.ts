@@ -3580,6 +3580,10 @@ export function inspectDir(options: DirOptions): void {
           `  ${u.summary.identity.name} crosses a boundary without a name to pair on\n`,
         );
       }
+
+      if (u.reason === "onReturnedValue") {
+        process.stdout.write(`  ${u.summary.identity.name}: ${u.detail}\n`);
+      }
     }
     const internalCount = unpairable.filter(
       (u) => u.reason === "noBoundary" || u.reason === "unknownKind",
