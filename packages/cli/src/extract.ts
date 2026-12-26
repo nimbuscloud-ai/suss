@@ -1595,13 +1595,20 @@ function runWith<P>(
 
 /** What the adapters that take a list of files and keep a cache are told about the run. */
 function cachedReadOptions(runOptions: LanguageRunOptions) {
-  const { options, root, cachePlace } = runOptions;
+  const { options, root } = runOptions;
   return {
     projectRoot: root,
     modules: projectModules(root),
     skipFailedFiles: skipsFailedFiles(options),
-    ...cacheSettingFor(cachePlace),
-    ...cacheListenersOf(runOptions, root),
+    ...cacheOptionsOf(runOptions),
+  };
+}
+
+/** Where a run's cache goes, and who hears about it. */
+function cacheOptionsOf(runOptions: LanguageRunOptions) {
+  return {
+    ...cacheSettingFor(runOptions.cachePlace),
+    ...cacheListenersOf(runOptions, runOptions.root),
   };
 }
 
@@ -1698,7 +1705,8 @@ interface ProjectAdapter<Project extends FoundProject, P> {
   ) => Project;
   readonly withoutTestFiles: (project: Project) => Project;
   readonly extract: (
-    input: AdapterInput<P> & { readonly project: Project },
+    input: AdapterInput<P> &
+      ReturnType<typeof cacheOptionsOf> & { readonly project: Project },
   ) => Promise<Pick<LanguageRun, "summaries" | "unread" | "unreadFiles">>;
   /** Which files it reads, for the message about a file it doesn't. */
   readonly reads: string;
@@ -1719,7 +1727,11 @@ function readProject<Project extends FoundProject, P>(
     }
 
     return {
-      ...(await adapter.extract({ ...input, project })),
+      ...(await adapter.extract({
+        ...input,
+        ...cacheOptionsOf(runOptions),
+        project,
+      })),
       filesRead: project.files.length,
       unreadManifests: project.unread,
       testFilesLeftOut: asked.files.length - project.files.length,

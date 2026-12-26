@@ -913,10 +913,10 @@ it follows routers further than the runner does:
   over every file. What a call in a test file says about a router that
   production makes is left out. When a table looks for the project functions a
   router is handed to, it first asks what the callees of every call in
-  the program come to, in one question. A replay cache would charge
-  each of those callees with every file that question read. The CLI has
-  no replay cache for Go yet. Once it has one, ask for each callee by
-  itself.
+  the program come to, in one question. A cache that replays one file's
+  summaries would charge each of those callees with every file that
+  question read. The cache for Go only has whole runs. Once it can
+  replay part of one, ask for each callee by itself.
 - `goDeclaredUnits(file, packs, db)` runs the declared discovery
   patterns.
 - `goRequestsAt(call, file, packs, db)` runs the request hooks at a
@@ -2236,7 +2236,9 @@ What this leaves out:
   never parsed. A run without them can't say that a test calls a
   function. The adapter reads whatever list it is given, so a pack for a
   testing library can still get those files.
-- Every run reads the whole project again.
+- After any edit, a run reads the whole project again. The extraction
+  cache only has the result of the whole run, which comes back when
+  nothing has changed.
 
 ## Using the parts yourself
 
