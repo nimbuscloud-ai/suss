@@ -357,6 +357,7 @@ jobs:
     if: needs.guard.outputs.tested != 'true' && needs.guard.outputs.behaved != 'true'
     permissions:
       contents: read
+      pull-requests: read
     outputs:
       dogfood_counts: ${{ steps.dogfood_check.outcome }}
     steps:
@@ -382,7 +383,10 @@ jobs:
       - name: Dogfood count check
         id: dogfood_check
         if: steps.prepare.outputs.docs_only != 'true'
-        run: npm run check:dogfood -- --base "origin/${{ github.event.pull_request.base.ref }}" --record-dir "$RUNNER_TEMP/dogfood-counts"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: npm run check:dogfood -- --base "origin/${{ github.event.pull_request.base.ref }}" --record-dir "$RUNNER_TEMP/dogfood-counts" ${PR_NUMBER:+--pr "$PR_NUMBER"}
 
       - name: Upload the dogfood counts
         if: steps.dogfood_check.outcome == 'success'

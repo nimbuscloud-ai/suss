@@ -1,14 +1,14 @@
 /**
  * dogfoodCompare.mjs: compare this tree's dogfood counts with the counts
  * of the commit it branched from, and work out which moves a commit
- * message has to declare.
+ * message or the pull request text has to declare.
  *
  * Every count is a floor except the ceilings below. A count of what suss
  * saw should not fall, and a count of what it could not see should not
- * rise. A branch that moves one on purpose says so with a line in one of
- * its commit messages, `Dogfood: @suss/cli internal -12`. A move further
- * than the line allows still fails, so a recognizer that stops firing
- * shows up even beside a deletion someone declared.
+ * rise. A branch that moves one on purpose says so with a line in a
+ * commit message or the pull request text, `Dogfood: @suss/cli internal -12`.
+ * A move further than the line allows still fails, so a recognizer that
+ * stops firing shows up even beside a deletion someone declared.
  */
 
 import { formatDelta } from "./baselineCompare.mjs";
@@ -56,6 +56,74 @@ export function parseDeclarations(messages) {
   return declared;
 }
 
+/** The count field named by a declaration label, such as `internal` in `@suss/cli internal`. */
+function fieldOfLabel(label) {
+  const space = label.lastIndexOf(" ");
+  return space === -1 ? label : label.slice(space + 1);
+}
+
+/** Pick the larger allowance of two declarations for one count, keeping `gone` from either. */
+function maxDeclaration(label, first, second) {
+  if (first === undefined) {
+    return { ...second };
+  }
+  if (second === undefined) {
+    return { ...first };
+  }
+  const field = fieldOfLabel(label);
+  const firstAllowance = declaredAllowance(field, first);
+  const secondAllowance = declaredAllowance(field, second);
+  return {
+    change: secondAllowance > firstAllowance ? second.change : first.change,
+    gone: first.gone || second.gone,
+  };
+}
+
+/**
+ * The moves the pull request text declares, by count label. The text
+ * states the whole change from the base, so two lines for one count in
+ * the text never add up (for instance when one is quoted in prose or a
+ * code block and repeated at the end); the largest allowance wins.
+ */
+export function parsePullRequestDeclarations(text) {
+  const declared = new Map();
+  if (typeof text !== "string" || text.length === 0) {
+    return declared;
+  }
+  for (const line of text.split("\n")) {
+    const match = DECLARATION.exec(line.trim());
+    if (match === null) {
+      continue;
+    }
+    const [, label, change] = match;
+    const next = {
+      change: change === "gone" ? 0 : Number(change),
+      gone: change === "gone",
+    };
+    declared.set(label, maxDeclaration(label, declared.get(label), next));
+  }
+  return declared;
+}
+
+/**
+ * Combine declarations from commit messages with declarations from the
+ * pull request text. Lines for the same count across commits already
+ * added up; a commit line and a pull request line do not add up, because
+ * the squash commit takes its message from the pull request text. For
+ * each count, the larger allowance of the two wins.
+ */
+export function mergeDeclarations(fromCommits, fromPullRequest) {
+  const merged = new Map();
+  const labels = new Set([...fromCommits.keys(), ...fromPullRequest.keys()]);
+  for (const label of labels) {
+    merged.set(
+      label,
+      maxDeclaration(label, fromCommits.get(label), fromPullRequest.get(label)),
+    );
+  }
+  return merged;
+}
+
 /** How far a count moved the wrong way: down for a floor, up for a ceiling. */
 function loss(field, before, after) {
   return CEILINGS.has(field) ? after - before : before - after;
@@ -70,9 +138,20 @@ function declaredAllowance(field, declaration) {
 /**
  * Judge one count. `allowance` is loss accepted before any declaration.
  * Returns the line to print and, when the count moved further than
- * allowed, the regression with the line that would declare the rest.
+ * allowed, the regression with both lines that would declare it:
+ * `declare` for a new commit message (on top of `commitDeclaration`),
+ * and `declareTotal` for the pull request text (the whole move from the
+ * base after `allowance`).
  */
-function judge({ label, field, before, after, allowance, declaration }) {
+function judge({
+  label,
+  field,
+  before,
+  after,
+  allowance,
+  declaration,
+  commitDeclaration,
+}) {
   if (typeof before !== "number") {
     return {
       line:
@@ -86,30 +165,32 @@ function judge({ label, field, before, after, allowance, declaration }) {
     if (declaration?.gone === true) {
       return { line };
     }
+    const declare = `Dogfood: ${label} gone`;
     return {
       line,
       regression: {
         label,
         detail: `${before} at the base, and this run produced no such count`,
-        declare: `Dogfood: ${label} gone`,
+        declare,
+        declareTotal: declare,
       },
     };
   }
   const line = formatDelta(label, before, after);
-  const short =
-    loss(field, before, after) -
-    allowance -
-    declaredAllowance(field, declaration);
+  const totalShort = loss(field, before, after) - allowance;
+  const short = totalShort - declaredAllowance(field, declaration);
   if (short <= 0) {
     return { line };
   }
+  const commitShort = totalShort - declaredAllowance(field, commitDeclaration);
   const sign = CEILINGS.has(field) ? "+" : "-";
   return {
     line,
     regression: {
       label,
       detail: `${before} → ${after}`,
-      declare: `Dogfood: ${label} ${sign}${short}`,
+      declare: `Dogfood: ${label} ${sign}${commitShort}`,
+      declareTotal: `Dogfood: ${label} ${sign}${totalShort}`,
     },
   };
 }
@@ -180,12 +261,18 @@ function labelsOf({ totals, packages }) {
  * the totals and for each package, the regressions, and the declared
  * labels that named no count at the base.
  */
-export function compareCounts({ base, head, declared }) {
+export function compareCounts({ base, head, declared, fromCommits }) {
+  const commitDeclarations = fromCommits ?? declared;
   if (isPartial(head)) {
-    return compareRequested({ base, head, declared });
+    return compareRequested({
+      base,
+      head,
+      declared,
+      fromCommits: commitDeclarations,
+    });
   }
   return {
-    ...compareAll({ base, head, declared }),
+    ...compareAll({ base, head, declared, fromCommits: commitDeclarations }),
     notCompared: [],
     lost: [],
   };
@@ -195,10 +282,10 @@ export function compareCounts({ base, head, declared }) {
  * Compare only what a partial run was asked for. `lost` lists packages
  * without counts, which a complete run shows as a fall in the totals.
  */
-function compareRequested({ base, head, declared }) {
+function compareRequested({ base, head, declared, fromCommits }) {
   const requested = countsOf(head.requested, base);
   const known = labelsOf(base);
-  const result = compareAll({ base: requested, head, declared });
+  const result = compareAll({ base: requested, head, declared, fromCommits });
   return {
     ...result,
     notCompared: result.unmatched.filter((label) => known.has(label)),
@@ -209,7 +296,7 @@ function compareRequested({ base, head, declared }) {
   };
 }
 
-function compareAll({ base, head, declared }) {
+function compareAll({ base, head, declared, fromCommits }) {
   const results = { totals: [], packages: [] };
   const packageLines = [];
   const packageLoss = new Map();
@@ -226,6 +313,7 @@ function compareAll({ base, head, declared }) {
       after,
       allowance,
       declaration: declared.get(label),
+      commitDeclaration: fromCommits.get(label),
     });
   };
 

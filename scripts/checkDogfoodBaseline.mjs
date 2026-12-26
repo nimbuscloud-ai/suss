@@ -1,7 +1,8 @@
 /**
  * checkDogfoodBaseline.mjs: compare a fresh dogfood run's counts with the
  * counts of the commit this branch left main at, and fail when one moved
- * the wrong way and no commit message on the branch says it should.
+ * the wrong way and neither a commit message on the branch nor the pull
+ * request text says it should.
  *
  * Nothing is committed, so two branches never conflict over a count. The
  * base's counts come from a record CI pushed to `refs/dogfood/<tree>`,
@@ -11,6 +12,7 @@
  *   node scripts/checkDogfoodBaseline.mjs                    after npm run dogfood
  *   node scripts/checkDogfoodBaseline.mjs --base origin/x    against another branch
  *   node scripts/checkDogfoodBaseline.mjs --record-dir <dir> also write counts by tree
+ *   node scripts/checkDogfoodBaseline.mjs --pr <number>      also read the pull request text
  */
 
 import { spawnSync } from "node:child_process";
@@ -26,7 +28,12 @@ import {
   readCommittedBaseline,
   readCounts,
 } from "./dogfoodBaseline.mjs";
-import { compareCounts, parseDeclarations } from "./dogfoodCompare.mjs";
+import {
+  compareCounts,
+  mergeDeclarations,
+  parseDeclarations,
+  parsePullRequestDeclarations,
+} from "./dogfoodCompare.mjs";
 import { COUNTS_REL_PATH } from "./dogfoodOutputs.mjs";
 import { COUNTS_IN_RECORD, recordRef } from "./dogfoodRecords.mjs";
 import { ROOT } from "./workspacePackages.mjs";
@@ -36,6 +43,8 @@ const { values } = parseArgs({
   options: {
     base: { type: "string", default: "origin/main" },
     "record-dir": { type: "string" },
+    pr: { type: "string" },
+    repo: { type: "string" },
     help: { type: "boolean", short: "h" },
   },
 });
@@ -46,6 +55,8 @@ if (values.help === true) {
 
   --base <ref>        the branch this one merges into, default origin/main
   --record-dir <dir>  write the counts this run measured to <dir>/<tree>.json
+  --pr <number>       also read Dogfood lines from this pull request's text
+  --repo <owner/name> repository for --pr, default GITHUB_REPOSITORY
 `,
   );
   process.exit(0);
@@ -141,6 +152,65 @@ function record(dir, tree, file) {
   fs.copyFileSync(file, path.join(dir, `${tree}.json`));
 }
 
+/**
+ * Fetch the live pull request text from GitHub, so a rerun sees edits made
+ * after the workflow event was recorded. Never passes the text to a shell;
+ * callers match it only against the declaration pattern.
+ */
+async function readPullRequestBody(prArg, repoArg) {
+  if (prArg === undefined || prArg === "") {
+    return null;
+  }
+  if (!/^\d+$/.test(prArg)) {
+    console.log(
+      `Ignoring pull request number "${prArg}"; continuing with commit messages alone.`,
+    );
+    return null;
+  }
+  const repo = repoArg ?? process.env.GITHUB_REPOSITORY ?? "";
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) {
+    console.log(
+      `Could not read the text of pull request #${prArg} from GitHub (repository is not set); continuing with commit messages alone.`,
+    );
+    return null;
+  }
+  const apiBase = (
+    process.env.GITHUB_API_URL || "https://api.github.com"
+  ).replace(/\/+$/, "");
+  const token = process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN ?? "";
+  const headers = {
+    Accept: "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28",
+    "User-Agent": "suss-dogfood-check",
+    ...(token === "" ? {} : { Authorization: `Bearer ${token}` }),
+  };
+  try {
+    const response = await fetch(`${apiBase}/repos/${repo}/pulls/${prArg}`, {
+      headers,
+    });
+    if (!response.ok) {
+      console.log(
+        `Could not read the text of pull request #${prArg} from GitHub (HTTP ${response.status}); continuing with commit messages alone.`,
+      );
+      return null;
+    }
+    const payload = await response.json();
+    if (payload === null || typeof payload !== "object") {
+      console.log(
+        `Could not read the text of pull request #${prArg} from GitHub (unexpected response); continuing with commit messages alone.`,
+      );
+      return null;
+    }
+    return typeof payload.body === "string" ? payload.body : "";
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    console.log(
+      `Could not read the text of pull request #${prArg} from GitHub (${detail}); continuing with commit messages alone.`,
+    );
+    return null;
+  }
+}
+
 const head = readCounts();
 if (!head.found) {
   fail(`${COUNTS_REL_PATH} is missing. Run \`npm run dogfood\` first.`);
@@ -202,15 +272,31 @@ const messages = gitOrFail(
   ["log", "--format=%B%x00", `${mergeBase}..HEAD`],
   `Cannot read the commits between ${mergeBase} and HEAD.`,
 ).split("\0");
-const declared = parseDeclarations(messages);
-const result = compareCounts({ base: base.counts, head: head.value, declared });
+const fromCommits = parseDeclarations(messages);
+const pullRequestBody = await readPullRequestBody(values.pr, values.repo);
+const fromPullRequest = parsePullRequestDeclarations(pullRequestBody);
+const declared = mergeDeclarations(fromCommits, fromPullRequest);
+const result = compareCounts({
+  base: base.counts,
+  head: head.value,
+  declared,
+  fromCommits,
+});
 
 console.log(
   `Comparing with ${short}, where this branch left ${values.base}, read from ${base.source}.`,
 );
 for (const [label, declaration] of declared) {
   const change = declaration.gone ? "gone" : declaration.change;
-  console.log(`  declared in a commit message: ${label} ${change}`);
+  const inCommits = fromCommits.has(label);
+  const inPr = fromPullRequest.has(label);
+  const where =
+    inCommits && inPr
+      ? "a commit message and the pull request text"
+      : inPr
+        ? "the pull request text"
+        : "a commit message";
+  console.log(`  declared in ${where}: ${label} ${change}`);
 }
 const measured = Object.keys(head.value.packages).length;
 const packagesInBase = Object.keys(base.counts.packages).length;
@@ -230,20 +316,26 @@ for (const line of result.packageLines) {
 }
 for (const label of result.notCompared) {
   console.log(
-    `\nA commit message declares a move of "${label}", which this partial run did not measure.`,
+    `\nA commit message or the pull request text declares a move of "${label}", which this partial run did not measure.`,
   );
 }
 for (const label of result.unmatched) {
   console.log(
-    `\nA commit message declares a move of "${label}", and ${short} has no count by that name. Name a count the way the lines above print it.`,
+    `\nA commit message or the pull request text declares a move of "${label}", and ${short} has no count by that name. Name a count the way the lines above print it.`,
   );
 }
 
-const declarations = result.regressions.map((r) => `  ${r.declare}`).join("\n");
+const commitLines = result.regressions.map((r) => `  ${r.declare}`).join("\n");
+const totalLines = result.regressions
+  .map((r) => `  ${r.declareTotal}`)
+  .join("\n");
+const hintBody = result.regressions.some((r) => r.declareTotal !== r.declare)
+  ? `If the change is what you meant, such as a deleted export or an inlined helper, add what is still missing to a new commit message:\n\n${commitLines}\n\nOr state the whole move from the base in the pull request text:\n\n${totalLines}\n\nAfter editing the pull request text, \`gh run rerun <run> --failed\` is enough to recheck without pushing again. Lines add up across commits; the pull request text states the whole change, and when both declare a count, the larger allowance wins.`
+  : `If the change is what you meant, such as a deleted export or an inlined helper, add these lines to a commit message on this branch or to the pull request text, where a reviewer reads them:\n\n${commitLines}\n\nAfter editing the pull request text, \`gh run rerun <run> --failed\` is enough to recheck without pushing again. Lines add up across commits; the pull request text states the whole change, and when both declare a count, the larger allowance wins.`;
 const failed = reportRegressions({
   title: `suss sees less of this tree than it saw of ${short}, where this branch left ${values.base}:`,
   regressions: result.regressions,
-  hint: `Either a recognizer stopped firing, or the code these counted changed. \`unfollowedCalls\` and \`findingErrors\` fail on a rise rather than a drop, because they count what suss could not see. If the change is what you meant, such as a deleted export or an inlined helper, add these lines to a commit message on this branch, where a reviewer reads them:\n\n${declarations}\n\nLines for the same count add up across commits.`,
+  hint: `Either a recognizer stopped firing, or the code these counted changed. \`unfollowedCalls\` and \`findingErrors\` fail on a rise rather than a drop, because they count what suss could not see. ${hintBody}`,
 });
 
 if (failed) {
