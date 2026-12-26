@@ -32,6 +32,10 @@ describe("unfollowed calls", () => {
       unreadAroundRoute: true,
       unreadOnError: true,
       unlistedInPack: true,
+      tooManyTypes: true,
+      unreadType: true,
+      tooManyPassed: true,
+      unsettledArgument: true,
     };
     for (const [reason, expected] of Object.entries(recorded)) {
       expect(worthRecording(reason as UnfollowedReason)).toBe(expected);
@@ -64,12 +68,17 @@ describe("unfollowed calls", () => {
       unreadAroundRoute: "change what the handler sends",
       unreadOnError: "runs when this route throws",
       unlistedInPack: "may respond in ways its pack doesn't list",
+      tooManyTypes: "any of 3 types, and suss follows up to 2",
+      unreadType: "a type suss didn't read",
+      tooManyPassed: "any of the 3 functions callers pass in",
+      unsettledArgument: "passes on a function suss couldn't work out",
     };
     for (const [reason, fragment] of Object.entries(sentences)) {
       const gap = unfollowedCallGap({
         callee: "svc.run",
         reason: reason as UnfollowedReason,
         candidates: 3,
+        limit: 2,
       });
       expect(gap).toMatchObject({
         type: "unfollowedCall",

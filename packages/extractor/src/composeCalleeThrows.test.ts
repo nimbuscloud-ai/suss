@@ -22,13 +22,15 @@ import type {
   WrapperReference,
 } from "@suss/behavioral-ir";
 
+type Invocation = Extract<Effect, { type: "invocation" }>;
+
 const guard = (sourceText: string): Predicate => ({
   type: "opaque",
   sourceText,
   reason: "complexExpression",
 });
 
-function calls(callee: string, summary: string, line: number): Effect {
+function calls(callee: string, summary: string, line: number): Invocation {
   return {
     type: "invocation",
     callee,
@@ -196,6 +198,33 @@ describe("composeCalleeThrows", () => {
       { type: "literal", value: 410 },
     ]);
   });
+
+  it.each(["the route", "a helper"])(
+    "adds nothing for what a task raises that %s starts",
+    (starter) => {
+      const prune = unit("prune", "library", [
+        ending("prune:throw:404", respondsWith(404)),
+      ]);
+      const task: Effect = {
+        ...calls("prune", "app.py::prune", 5),
+        startsTask: true,
+      };
+      const schedule = unit("schedule", "library", [
+        ending("schedule:return", returns, [task]),
+      ]);
+      const direct = unit("read_orchard", "handler", [
+        ending("ok", respondsWith(200), [task]),
+      ]);
+
+      const [composed] = composeCalleeThrows([
+        starter === "the route" ? direct : route("schedule"),
+        schedule,
+        prune,
+      ]);
+
+      expect(outputsOf(composed)).toEqual([{ type: "literal", value: 200 }]);
+    },
+  );
 
   it("sends the framework's status for a throw where the route has no error handler, and leaves it to one that has", () => {
     const helper = unit("load", "library", [

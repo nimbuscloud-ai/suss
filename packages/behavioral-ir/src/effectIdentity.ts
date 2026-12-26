@@ -2,15 +2,15 @@
  * When two effects are the same effect, and how repeats are folded.
  *
  * A transition lists each effect once, so a schema validator called
- * thirteen times on one path is one effect with `count: 13`. The count
- * is the only place that multiplicity is kept, and a reader that needs
- * it reads the field rather than counting entries.
+ * thirteen times on one path is one effect with `count: 13`. A reader
+ * that needs how often it ran reads that field.
  *
- * Four fields stay out of the key. `groupId`, `location` and `caughtBy`
- * say which site produced an effect rather than what the effect is, and
- * `count` is the result of the fold. The folded effect keeps the first
- * site's `location`, and the handlers around every site. Only the top
- * level is filtered, since an argument may have a field called `count`.
+ * Some fields stay out of the key. `groupId`, `location` and `caughtBy`
+ * say which site produced an effect, `count` is the result of the fold,
+ * and `receiverTypes` can move while the call runs one of the same
+ * functions. The folded effect keeps the first site's `location`, and the
+ * handlers around every site. Only the top level is filtered, since an
+ * argument may have a field called `count`.
  */
 
 import type { Effect } from "./index.js";
@@ -20,6 +20,7 @@ const NOT_IN_KEY: ReadonlySet<string> = new Set([
   "count",
   "location",
   "caughtBy",
+  "receiverTypes",
 ]);
 
 /**

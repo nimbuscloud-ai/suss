@@ -5,8 +5,8 @@
  * the top of a project, so it needs a file's path from there. This
  * measures an absolute path from the top of each project the file is
  * in: the run's root, and every directory between the root and the file
- * with a package.json, pyproject.toml, setup.py, setup.cfg, Gemfile or
- * gemspec. A file is test code when its path from any of them is, so
+ * with a package.json, pyproject.toml, setup.py, setup.cfg, Gemfile,
+ * gemspec or go.mod. A file is test code when its path from any is, so
  * `packages/api/test/app.js` is test code in a run over the repository,
  * and so is a sample app with its own package.json under `test/`. A file
  * outside the root counts every such directory above it, up to the top
@@ -25,6 +25,7 @@ const MANIFESTS = new Set([
   "setup.py",
   "setup.cfg",
   "Gemfile",
+  "go.mod",
 ]);
 
 /** What a directory says about where projects start. */

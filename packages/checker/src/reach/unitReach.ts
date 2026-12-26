@@ -88,9 +88,14 @@ export function surestFirst(
 
 /**
  * A call that picks its function at run time may never pick the one this
- * path goes through, and an enqueued job runs later, so those hops say so.
+ * path goes through, and an enqueued job or a started task runs later, so
+ * those hops say so.
  */
 export function hopSpelling(hop: CallHop, facts: CallFacts): string {
+  if (hop.inBackground === true) {
+    return `${hop.callee} (runs in the background)`;
+  }
+
   const picked = hop.to === null ? undefined : facts.units.get(hop.to)?.[0];
   if (picked === undefined) {
     return hop.callee;

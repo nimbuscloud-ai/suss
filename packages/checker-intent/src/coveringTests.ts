@@ -25,6 +25,7 @@ import type {
   CallPath,
   FunctionKey,
   Reached,
+  ReachOptions,
   ReachTarget,
 } from "@suss/checker";
 import type {
@@ -85,6 +86,8 @@ type Verdict =
   | { kind: "finding"; finding: IntentFinding }
   | { kind: "unchecked"; unchecked: UncheckedIntent };
 
+const DURING_THE_TEST: ReachOptions = { certainOnly: true, withoutTasks: true };
+
 /**
  * One verdict per claim, in the order given. A claim whose test and
  * subject both resolve waits for the reach question, which runs once
@@ -139,11 +142,12 @@ export function checkCoveringTests(
     return verdicts.map((verdict) => verdict ?? { kind: "covered" });
   }
 
-  // A call that may run one of several functions is not a claim the test
-  // runs any one of them, so coverage counts only the calls the source settles.
+  // A call that may run one of several functions is not a claim the test runs
+  // any one of them, and a test may end before a task it started has run. So
+  // coverage counts only the calls that surely run while the test does.
   const honouring = lookup.facts.reachedFromEach(
     waiting.map((one) => one.test),
-    { pastMocks: true, certainOnly: true },
+    { pastMocks: true, ...DURING_THE_TEST },
   );
   const missed = waiting.filter(
     (one) =>
@@ -155,7 +159,7 @@ export function checkCoveringTests(
       ? new Map<FunctionKey, Reached>()
       : lookup.facts.reachedFromEach(
           missed.map((one) => one.test),
-          { certainOnly: true },
+          DURING_THE_TEST,
         );
   const possibly =
     missed.length === 0
@@ -246,8 +250,9 @@ function notChecked(
 
 /**
  * A test that reaches its subject only through a call that picks its
- * function at run time, from a table or by a computed name. It may run
- * the subject, and suss cannot say it does, so it is reported as unchecked.
+ * function at run time, from a table or by a computed name, or through a
+ * task that may still be running when the test ends. suss cannot say the
+ * test runs the subject, so it is reported as unchecked.
  */
 function reachesOnlyMaybe(
   claim: CoveringTestClaim,
@@ -255,6 +260,20 @@ function reachesOnlyMaybe(
   path: CallPath,
 ): Verdict {
   const choosing = path.find((hop) => hop.recorded === "possible");
+  const starting = path.find((hop) => hop.inBackground === true);
+  if (choosing === undefined && starting !== undefined) {
+    return {
+      kind: "unchecked",
+      unchecked: {
+        intent: claim.prd.title,
+        reason: "backgroundCall",
+        scenario: claim.label,
+        coveredBy: claim.spelled.spelledAs,
+        detail: `Scenario ${claim.label} lists the test "${claim.spelled.spelledAs}": it reaches ${subject.label} only through ${starting.callee}, which runs in the background, so the test may end before ${subject.label} runs (${callSpellings(path).join(" -> ")}).`,
+      },
+    };
+  }
+
   return {
     kind: "unchecked",
     unchecked: {

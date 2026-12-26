@@ -74,6 +74,11 @@ export interface CallHop {
   /** Null when the call is to an export nothing here provides. */
   to: FunctionKey | null;
   recorded: CallRecord;
+  /**
+   * Set when the call starts a task beside the caller, as Go's
+   * `go refresh()` does. The caller may be done before the task runs.
+   */
+  inBackground?: true;
 }
 
 /** The calls from one function to another, in the order they are made. */
@@ -121,6 +126,11 @@ export interface ReachOptions {
    */
   certainOnly?: boolean;
   /**
+   * Leave out what runs in a task a call starts, which may not have run
+   * by the time the start is done.
+   */
+  withoutTasks?: boolean;
+  /**
    * With `false`, say which functions each start reaches and leave every
    * path empty. Keeping the best path for every pair costs most of
    * the question, and a caller that only charges a function does not
@@ -149,7 +159,7 @@ export interface ReachTarget {
   at?: ReadonlyArray<FunctionKey>;
 }
 
-export interface CallEdge {
+export interface CallEdge extends CallHop {
   from: FunctionKey;
   to: FunctionKey;
   /** The call as the caller's source writes it, which a printed chain shows. */
@@ -174,13 +184,12 @@ export function readCallFacts(
   );
   const chain = wrapperIndex(summaries);
   const units = new Map<FunctionKey, BehavioralSummary[]>();
-  const invocation: Array<[FunctionKey, FunctionKey, string]> = [];
+  const waited = noCalls();
+  const started = noCalls();
   const possible: Array<[FunctionKey, FunctionKey, string]> = [];
   const wraps: Array<[FunctionKey, FunctionKey, string]> = [];
   const boundTo: Array<[FunctionKey, string, string]> = [];
   const provides: Array<[FunctionKey, string]> = [];
-  const passes: Array<[FunctionKey, FunctionKey, number, FunctionKey]> = [];
-  const callsParameter: Array<[FunctionKey, number, string]> = [];
   const channels: ChannelFacts = { sends: [], receives: [] };
   const mocks: MockFacts = { module: [], name: [], member: [] };
   const placed: PlaceFacts = { inModule: [], named: [], memberNamed: [] };
@@ -206,8 +215,9 @@ export function readCallFacts(
         }
         const to =
           effect.summary === undefined ? undefined : byId.get(effect.summary);
+        const made = effect.startsTask === true ? started : waited;
         if (to !== undefined) {
-          invocation.push([fn, functionOf(to), effect.callee]);
+          made.invocation.push([fn, functionOf(to), effect.callee]);
         }
         for (const id of effect.possibleSummaries ?? []) {
           const maybe = byId.get(id);
@@ -216,7 +226,7 @@ export function readCallFacts(
           }
         }
         if (effect.calleeParameter !== undefined) {
-          callsParameter.push([
+          made.callsParameter.push([
             fn,
             effect.calleeParameter,
             `${summary.identity.name}, which calls it as ${effect.callee}`,
@@ -230,7 +240,7 @@ export function readCallFacts(
         )) {
           const passedTo = byId.get(summaryId);
           if (passedTo !== undefined) {
-            passes.push([
+            made.passes.push([
               fn,
               functionOf(to),
               Number(position),
@@ -259,10 +269,22 @@ export function readCallFacts(
 
   // Each question adds its own facts before evaluating, so each one gets
   // a fresh database loaded with the same base facts.
-  const database = (certainOnly = false): Database => {
+  const database = ({
+    certainOnly = false,
+    withoutTasks = false,
+  }: ReachOptions = {}): Database => {
     const db = new Database();
-    for (const fact of invocation) {
+    for (const fact of waited.invocation) {
       db.add("invocation", fact);
+    }
+    for (const fact of waited.passes) {
+      db.add("passes", fact);
+    }
+    for (const fact of waited.callsParameter) {
+      db.add("callsParameter", fact);
+    }
+    if (!withoutTasks) {
+      addStarted(db, started);
     }
     for (const fact of certainOnly ? [] : possible) {
       db.add("possible", fact);
@@ -275,12 +297,6 @@ export function readCallFacts(
     }
     for (const fact of provides) {
       db.add("provides", fact);
-    }
-    for (const fact of passes) {
-      db.add("passes", fact);
-    }
-    for (const fact of callsParameter) {
-      db.add("callsParameter", fact);
     }
     for (const fact of certainOnly ? [] : channels.sends) {
       db.add("sends", fact);
@@ -322,7 +338,7 @@ export function readCallFacts(
     reaching: (target) => reachingFunctions(database(), target),
     reachedFrom: (start) => reachedFunctions(database(), start),
     reachedFromEach: (starts, options) => {
-      const db = database(options?.certainOnly === true);
+      const db = database(options);
       return reachedFromEachStart(
         options?.pastMocks === true ? pastMocks(db) : db,
         starts,
@@ -336,6 +352,29 @@ interface MockFacts {
   module: Array<[FunctionKey, string]>;
   name: Array<[FunctionKey, string]>;
   member: Array<[FunctionKey, string, string]>;
+}
+
+/** The calls written in the summaries that link to a function, or that pass or call a parameter. */
+interface WrittenCalls {
+  invocation: Array<[FunctionKey, FunctionKey, string]>;
+  passes: Array<[FunctionKey, FunctionKey, number, FunctionKey]>;
+  callsParameter: Array<[FunctionKey, number, string]>;
+}
+
+function noCalls(): WrittenCalls {
+  return { invocation: [], passes: [], callsParameter: [] };
+}
+
+function addStarted(db: Database, calls: WrittenCalls): void {
+  for (const fact of calls.invocation) {
+    db.add("starts", fact);
+  }
+  for (const fact of calls.passes) {
+    db.add("passesToTask", fact);
+  }
+  for (const fact of calls.callsParameter) {
+    db.add("startsParameter", fact);
+  }
 }
 
 /** Where each function and bound export lives, which is what a mock is matched against. */
@@ -535,6 +574,25 @@ const CALLS: Rule[] = [
   ),
   rule(
     "calls",
+    [F, G, L, constant("started")],
+    [lit("starts", F, G, L)],
+    "calls-started",
+  ),
+  // The task is what B runs, or what B starts itself, or both.
+  ...[
+    ["passesToTask", "callsParameter"],
+    ["passes", "startsParameter"],
+    ["passesToTask", "startsParameter"],
+  ].map(([passes, callsParameter]) =>
+    rule(
+      "calls",
+      [F, G, L, constant("passedToTask")],
+      [lit(passes, F, B, I, G), lit(callsParameter, B, I, L)],
+      "calls-passed-to-task",
+    ),
+  ),
+  rule(
+    "calls",
     [F, G, L, constant("possible")],
     [lit("possible", F, G, L)],
     "calls-possible",
@@ -658,15 +716,26 @@ const REACHED_EACH: Rule[] = [
   ),
 ];
 
-/** The `CallRecord` for a `calls` fact's kind slot. Unknown kinds fall back to "written". */
-const CALL_RECORD_OF: Record<string, CallRecord> = {
-  written: "written",
-  bound: "bound",
-  passed: "passed",
-  wraps: "wraps",
-  possible: "possible",
-  sent: "sent",
+type Recorded = Pick<CallHop, "recorded" | "inBackground">;
+
+const WRITTEN: Recorded = { recorded: "written" };
+
+/** How a call was recorded, by a `calls` fact's kind slot. */
+const RECORDED_AS: Record<string, Recorded> = {
+  written: WRITTEN,
+  bound: { recorded: "bound" },
+  passed: { recorded: "passed" },
+  wraps: { recorded: "wraps" },
+  possible: { recorded: "possible" },
+  sent: { recorded: "sent" },
+  started: { recorded: "written", inBackground: true },
+  passedToTask: { recorded: "passed", inBackground: true },
 };
+
+/** Unknown kinds fall back to "written". */
+function recordedAs(kind: unknown): Recorded {
+  return RECORDED_AS[String(kind)] ?? WRITTEN;
+}
 
 /** The hop recorded by the `calls` fact at `index` in a rule body. */
 function callAt(body: readonly BodyMatch[], index: number): CallHop {
@@ -677,7 +746,7 @@ function callAt(body: readonly BodyMatch[], index: number): CallHop {
   return {
     callee: String(match.tuple[2]),
     to: String(match.tuple[1]),
-    recorded: CALL_RECORD_OF[String(match.tuple[3])] ?? "written",
+    ...recordedAs(match.tuple[3]),
   };
 }
 
@@ -698,6 +767,8 @@ const PATH_OF: Record<
   "calls-written": () => [],
   "calls-bound": () => [],
   "calls-passed": () => [],
+  "calls-started": () => [],
+  "calls-passed-to-task": () => [],
   "calls-wraps": () => [],
   "calls-possible": () => [],
   "calls-sent": () => [],
@@ -819,11 +890,11 @@ function callEdges(db: Database): CallEdge[] {
       from: String(tuple[0]),
       to: String(tuple[1]),
       callee: String(tuple[2]),
-      recorded: CALL_RECORD_OF[String(tuple[3])] ?? "written",
+      ...recordedAs(tuple[3]),
     };
     const key = `${edge.from} ${edge.to} ${edge.callee}`;
     const already = edges.get(key);
-    if (already !== undefined && !MAY_NOT_RUN_HERE.has(already.recorded)) {
+    if (already !== undefined && surelyRunsHere(already)) {
       continue;
     }
     edges.set(key, edge);
@@ -833,6 +904,10 @@ function callEdges(db: Database): CallEdge[] {
 
 /** The records of a call that may run something else, or that runs later. */
 const MAY_NOT_RUN_HERE: ReadonlySet<CallRecord> = new Set(["possible", "sent"]);
+
+function surelyRunsHere({ recorded, inBackground }: Recorded): boolean {
+  return inBackground !== true && !MAY_NOT_RUN_HERE.has(recorded);
+}
 
 /**
  * One entry per caller function and call spelling. A caller already found

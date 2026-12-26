@@ -281,10 +281,17 @@ function raisedIn(
   );
 }
 
+/**
+ * Whether an effect is a call whose callee can end the caller's request.
+ * One that starts a task goes on before the task runs, so what the task
+ * raises never comes back to it.
+ */
+export function canEndCaller(effect: Effect): effect is Invocation {
+  return effect.type === "invocation" && effect.startsTask !== true;
+}
+
 function invocationsOf(summary: BehavioralSummary): Invocation[] {
   return summary.transitions.flatMap((transition) =>
-    transition.effects.filter(
-      (effect): effect is Invocation => effect.type === "invocation",
-    ),
+    transition.effects.filter(canEndCaller),
   );
 }

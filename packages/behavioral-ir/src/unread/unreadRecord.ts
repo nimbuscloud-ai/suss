@@ -215,6 +215,10 @@ const RECORDED_PARTS = [
   part("folderLeftOut", { packs: z.array(z.string()), reason: z.string() }),
   /** Files in a format suss does not read, such as `.vue`. */
   part("formatNotRead", { format: z.string(), count: z.number() }),
+  /** The test files of a language whose tests suss does not read yet, so a test that uses something is not listed as a caller. */
+  part("testFilesNotRead", { count: z.number() }),
+  /** A source file that could not be opened or parsed, listed in `files`. */
+  part("sourceNotRead", { reason: z.string() }),
   /** A library the project depends on that suss does not have a pack for. */
   part("libraryWithoutPack", { library: z.string() }),
   /** A manifest suss read only in part. */

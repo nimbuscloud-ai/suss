@@ -232,6 +232,7 @@ export {
   raisesAgainOf,
   raisesOnceKept,
 } from "./raisesAgain.js";
+export { type ReachedUnit, reachedUnits } from "./reach/reachedUnits.js";
 export {
   absentReading,
   ambiguousReading,
@@ -449,6 +450,13 @@ export type {
   ProjectHelpers,
 } from "./projectHelpers.js";
 export type {
+  BodyPlaces,
+  ReachedCode,
+  ReachRoot,
+  RecognizedEffect,
+  WrittenCall,
+} from "./reach/reachedCode.js";
+export type {
   ChosenReading,
   DefaultedReading,
   Reading,
@@ -628,6 +636,17 @@ export type EffectArg =
   | { kind: "call"; callee: string; args: EffectArg[] }
   | null;
 
+/** What a call's effect says about the functions behind it, for an adapter that knows when it builds the effect. */
+export type CallLinks = Pick<
+  Extract<Effect, { type: "invocation" }>,
+  | "declaredAt"
+  | "possibleDeclaredAt"
+  | "receiverTypes"
+  | "argsDeclaredAt"
+  | "calleeParameter"
+  | "startsTask"
+>;
+
 export type RawEffect = { location?: { start: number; end: number } } & (
   | {
       type: "mutation";
@@ -643,6 +662,7 @@ export type RawEffect = { location?: { start: number; end: number } } & (
       preconditions?: RawCondition[];
       /** The handlers the call is written under, innermost first. */
       caughtBy?: CaughtBy[];
+      links?: CallLinks;
     }
   | { type: "emission"; event: string }
   | { type: "stateChange"; variable: string }
@@ -1805,6 +1825,7 @@ const effectConverters: EffectConverters = {
     const invocation: Extract<Effect, { type: "invocation" }> = {
       type: "invocation",
       callee: e.callee,
+      ...e.links,
       args: e.args,
       async: e.async,
     };
