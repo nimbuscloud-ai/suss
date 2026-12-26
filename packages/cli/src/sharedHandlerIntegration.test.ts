@@ -47,7 +47,13 @@ interface Program {
   loadLines: string;
   /** The file `handle` is written in. */
   handleIn: string;
+  /** The test on 422 in `handle`, and what replaces it to give `handle` more paths than a client takes on. */
+  manyPaths: [test: string, replacement: string];
 }
+
+/** A line for each of 17 flags. */
+const perFlag = (line: (flag: string) => string): string =>
+  Array.from({ length: 17 }, (_, at) => line(`f${at}`)).join("\n");
 
 const PROGRAMS: Program[] = [
   {
@@ -100,6 +106,14 @@ export async function loadLines(id: string) {
     },
     loadLines: "loadLines",
     handleIn: "src/handle.ts",
+    manyPaths: [
+      `  if (response.status === 422) {
+    return null;
+  }`,
+      `  if (response.status === 404) {
+${perFlag((flag) => `    if (flags.${flag}) { throw new Error("${flag}"); }`)}
+  }`,
+    ],
   },
   {
     language: "python",
@@ -144,6 +158,12 @@ def load_lines(order_id):
     },
     loadLines: "load_lines",
     handleIn: "handle.py",
+    manyPaths: [
+      `    if response.status_code == 422:
+        return None`,
+      `    if response.status_code == 404:
+${perFlag((flag) => `        if flags["${flag}"]:\n            raise RuntimeError("${flag}")`)}`,
+    ],
   },
   {
     language: "ruby",
@@ -196,6 +216,12 @@ end
     },
     loadLines: "load_lines",
     handleIn: "lib/orders_client.rb",
+    manyPaths: [
+      "    return nil if response.status == 422",
+      `    if response.status == 404
+${perFlag((flag) => `      raise "${flag}" if flags[:${flag}]`)}
+    end`,
+    ],
   },
 ];
 
@@ -246,8 +272,15 @@ async function addDocument({ out }: Run): Promise<void> {
   ).toBe(0);
 }
 
-/** Each finding about a status the consumer tests, as the function and the status. */
-async function statusFindings({ out }: Run): Promise<string[]> {
+/** Each finding of these kinds, as the function and the status. The default is the kinds about a status the consumer tests. */
+async function statusFindings(
+  { out }: Run,
+  ...kinds: string[]
+): Promise<string[]> {
+  const wanted =
+    kinds.length > 0
+      ? kinds
+      : ["deadConsumerBranch", "consumerContractViolation"];
   const report = path.join(out, "..", "report.json");
   await quietly(["check", "--dir", out, "--json", "-o", report]);
   const { findings, pairs } = JSON.parse(fs.readFileSync(report, "utf8")) as {
@@ -256,9 +289,7 @@ async function statusFindings({ out }: Run): Promise<string[]> {
   };
   expect(pairs.length).toBeGreaterThanOrEqual(2);
   return findings
-    .filter(({ kind }) =>
-      ["deadConsumerBranch", "consumerContractViolation"].includes(kind),
-    )
+    .filter(({ kind }) => wanted.includes(kind))
     .map(
       ({ kind, consumer, description }) =>
         `${kind} ${consumer.summary.split("::").pop()} ${description.match(/\d{3}/)?.[0]}`,
@@ -278,7 +309,7 @@ function testsInHelpers(run: Run, client: string): string[] {
   const lines = tested.flatMap(({ from, conditions }) =>
     conditions.map((condition) => {
       const status = formatCondition(condition).match(/\d{3}/)?.[0];
-      return `${status} in ${from.name} (${from.file})`;
+      return `${status ?? "others"} in ${from.name} (${from.file})`;
     }),
   );
   return [...new Set(lines)].sort();
@@ -336,6 +367,71 @@ describe.each(PROGRAMS)("a handler that $language clients share", (program) => {
       `422 in handle (${program.handleIn})`,
     ]);
   });
+});
+
+/** The program's client, with more paths through `handle` than a client takes on. */
+function withManyPaths({ client, handleIn, manyPaths }: Program) {
+  const written = client[handleIn] as string;
+  expect(written).toContain(manyPaths[0]);
+  return { ...client, [handleIn]: written.replace(...manyPaths) };
+}
+
+describe.each(PROGRAMS)(
+  "a $language handler with more paths than a client takes on",
+  (program) => {
+    it("keeps the status the handler tests, and says that other tests are left out", async () => {
+      const run = await extract(program, withManyPaths(program));
+
+      expect(testsInHelpers(run, program.loadLines)).toEqual([
+        `404 in handle (${program.handleIn})`,
+        `others in handle (${program.handleIn})`,
+      ]);
+    });
+  },
+);
+
+describe("more paths than a client takes on, next to a server", () => {
+  const program = PROGRAMS[0] as Program;
+  const requestHelper = `
+async function get(path: string) {
+  const response = await fetch(path);
+${program.manyPaths[1]}
+  return response.json();
+}
+export async function loadOrder(id: string) {
+  return get(\`/orders/\${id}\`);
+}
+`;
+
+  it.each([
+    ["a handler", withManyPaths(program), ["loadOrder"]],
+    [
+      "a request helper",
+      { ...program.client, "src/client.ts": requestHelper },
+      ["get", "loadOrder"],
+    ],
+  ])(
+    "gives a finding for the status %s doesn't handle, and none for the one it does",
+    async (_what, client, inFunctions) => {
+      const run = await extract(program, {
+        ...client,
+        "src/server.ts": `
+import express from "express";
+const app = express();
+app.get("/orders/:id", (req, res) => {
+  if (req.query.gone) { return res.status(404).json({}); }
+  if (req.query.busy) { return res.status(503).json({}); }
+  res.json({ id: req.params.id });
+});
+app.get("/orders/:id/lines", (req, res) => { res.json([]); });
+`,
+      });
+
+      expect(await statusFindings(run, "unhandledProviderCase")).toEqual(
+        inFunctions.map((name) => `unhandledProviderCase ${name} 503`),
+      );
+    },
+  );
 });
 
 describe("a request helper that passes the response to a handler", () => {

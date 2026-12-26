@@ -13,14 +13,7 @@
  * the same in every language, so it lives here.
  */
 
-import {
-  isOptionalShape,
-  optionalShape,
-  predicateRefs,
-  replacePredicateRefs,
-  shapeWhereSent,
-} from "@suss/behavioral-ir";
-import { ownValue, setOwnValue } from "@suss/ir-core";
+import { predicateRefs, replacePredicateRefs } from "@suss/behavioral-ir";
 
 import {
   conditionKey,
@@ -31,17 +24,12 @@ import {
   inLoopAround,
   unstatedGuards,
 } from "./effectGuards.js";
+import { pathsForCaller } from "./helperPaths.js";
+import { mergeReadShapes } from "./mergedReads.js";
 import { unmodeledFlowCondition } from "./paths/enumeratePaths.js";
-import { mergedReadsWithDefault } from "./readsWithDefault.js";
 
-import type { Predicate, TypeShape, ValueRef } from "@suss/behavioral-ir";
+import type { Predicate, ValueRef } from "@suss/behavioral-ir";
 import type { RawBranch, RawCondition, RawTerminal } from "./index.js";
-
-/**
- * Past this many paths a helper is doing more than reading a response,
- * and multiplying every caller path by it would bury the caller's own.
- */
-export const MAX_HELPER_PATHS = 16;
 
 /** Past this many ways through the calls to helpers that send, the copies the split makes are past what it can list. */
 const MAX_WAYS = 16;
@@ -145,54 +133,6 @@ function withoutTheCall(
       negated(guard),
     ],
   }));
-}
-
-/**
- * The fields two readers of one response read between them, as the
- * records of field names a branch's `expectedInput` lists. A record
- * stays null-safe only when both read it that way, since one plain read
- * throws on a null value, and a field stays optional only when both can
- * do without it.
- */
-export function mergeReadShapes(
-  a: TypeShape | null,
-  b: TypeShape | null,
-): TypeShape | null {
-  return a === null || b === null ? (a ?? b) : mergedShape(a, b);
-}
-
-function mergedShape(a: TypeShape, b: TypeShape): TypeShape {
-  const merged = mergedWhereSent(shapeWhereSent(a), shapeWhereSent(b));
-  return isOptionalShape(a) && isOptionalShape(b)
-    ? optionalShape(merged)
-    : merged;
-}
-
-function mergedWhereSent(a: TypeShape, b: TypeShape): TypeShape {
-  if (a.type !== "record" || b.type !== "record") {
-    return a.type === "record" ? a : b;
-  }
-  const properties: Record<string, TypeShape> = { ...a.properties };
-  for (const [name, shape] of Object.entries(b.properties)) {
-    const known = ownValue(properties, name);
-    setOwnValue(
-      properties,
-      name,
-      known === undefined ? shape : mergedShape(known, shape),
-    );
-  }
-  const requiredAnyOf = [a, b]
-    .flatMap((shape) => shape.requiredAnyOf ?? [])
-    .filter(({ keys }) =>
-      keys.every((key) => isOptionalShape(properties[key])),
-    );
-  return {
-    type: "record",
-    properties,
-    ...(requiredAnyOf.length > 0 ? { requiredAnyOf } : {}),
-    ...mergedReadsWithDefault(a, b),
-    ...(a.nullSafe === true && b.nullSafe === true ? { nullSafe: true } : {}),
-  };
 }
 
 /**
@@ -549,8 +489,8 @@ function withoutCopies(branches: readonly RawBranch[]): RawBranch[] {
 /**
  * A helper's paths with each test on a parameter it was handed turned
  * into a test on the caller's variable, keyed parameter to variable.
- * Null when no path tests what it was handed, or when there are too many
- * paths to splice. This is for an adapter that writes a variable's value
+ * Null when no path has a test on what the helper was handed, whatever
+ * else it tests. This is for an adapter that writes a variable's value
  * as a dependency on the variable's name, the way the caller's own tests
  * on it are written.
  */
@@ -563,7 +503,6 @@ export function helperPathsOnVariables(
     ...branch,
     conditions: branch.conditions.map((condition) => ({
       ...condition,
-      from: helper,
       structured:
         condition.structured === null
           ? null
@@ -571,16 +510,9 @@ export function helperPathsOnVariables(
     })),
   }));
   const variables = new Set(passed.values());
-  const testsWhatItGot = renamed.some((branch) =>
-    branch.conditions.some(
-      (condition) =>
-        condition.structured !== null &&
-        predicateRefs(condition.structured).some((ref) =>
-          variables.has(rootName(ref) ?? ""),
-        ),
-    ),
+  return pathsForCaller(renamed, helper, (test) =>
+    predicateRefs(test).some((ref) => variables.has(rootName(ref) ?? "")),
   );
-  return testsWhatItGot && renamed.length <= MAX_HELPER_PATHS ? renamed : null;
 }
 
 function onCallerVariables(
