@@ -46,6 +46,7 @@ import {
   INCLUDE_CALL,
   isLambdaArgument,
   LAMBDA_TYPE,
+  lastStatement,
   METHOD_TYPES,
   methodsDefinedAt,
   methodsDefinedInBranches,
@@ -1987,10 +1988,9 @@ const BEGIN_CLAUSES = new Set(["rescue", "else", "ensure"]);
 
 /** A `begin` is its last statement, or its `else` clause's. Each `rescue` states its own. */
 function beginBranches(node: RbNode): RbNode[] {
-  const statements = children(node).filter(
-    (child) => !BEGIN_CLAUSES.has(child.type),
+  const last = lastStatement(
+    children(node).filter((child) => !BEGIN_CLAUSES.has(child.type)),
   );
-  const last = statements[statements.length - 1];
   const otherwise = children(node).find((child) => child.type === "else");
   return [
     ...(last === undefined ? [] : [last]),
@@ -2435,10 +2435,11 @@ export function implicitReturn(body: RbNode): RbNode | null {
 
 /** `implicitReturn` for a body's statements given as a list. */
 function implicitReturnOf(written: readonly RbNode[]): RbNode | null {
-  const statements = written.filter(
-    (child) => child.type !== "rescue" && child.type !== "ensure",
+  const last = lastStatement(
+    written.filter(
+      (child) => child.type !== "rescue" && child.type !== "ensure",
+    ),
   );
-  const last = statements[statements.length - 1];
   if (last === undefined || last.type === "return") {
     return null;
   }

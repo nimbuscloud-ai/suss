@@ -383,6 +383,16 @@ export function statementsWritten(code: RbNode): RbNode[] {
     : children(body).filter((child) => child.type !== "comment");
 }
 
+const AFTER_LAST_STATEMENT = new Set(["comment", "heredoc_body"]);
+
+/**
+ * The last of these that runs. A comment can come after it, and so can
+ * the text of a heredoc it starts, which the tree lists as a statement.
+ */
+export function lastStatement(written: readonly RbNode[]): RbNode | undefined {
+  return written.filter((one) => !AFTER_LAST_STATEMENT.has(one.type)).at(-1);
+}
+
 /**
  * Whether a definition inside `body` defines a class method, because it
  * is inside a declared body block that defines class methods.

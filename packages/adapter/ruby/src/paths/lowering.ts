@@ -12,6 +12,7 @@ import {
   children,
   field,
   isRaiseCall,
+  lastStatement,
   METHOD_TYPES,
   NodeMap,
   NodeSet,
@@ -649,9 +650,9 @@ class Lowerer {
     const last =
       this.body === null
         ? undefined
-        : children(this.body)
-            .filter((child) => !CLAUSES.has(child.type))
-            .at(-1);
+        : lastStatement(
+            children(this.body).filter((child) => !CLAUSES.has(child.type)),
+          );
     return (
       node.type === "return" ||
       last?.id === node.id ||

@@ -831,6 +831,46 @@ describe("the database work a Ruby body does", () => {
       },
     );
 
+    it.each([
+      [
+        "a `case` with its argument in one arm",
+        [
+          "case params[:status]",
+          "when nil then orders",
+          "when 'open' then orders.recent",
+          "else raise ArgumentError",
+          "end",
+        ],
+      ],
+      ["a heredoc", ["orders.where(<<~SQL)", "  total > 10", "SQL"]],
+    ])(
+      "records the reads after a helper that ends in %s",
+      async (_, helperBody) => {
+        const effects = await writesIn(
+          "index",
+          [
+            "class OrdersController",
+            "  def index",
+            "    orders = narrowed(Order.where(open: true))",
+            "    orders.where(late: true).count",
+            "  end",
+            "",
+            "  def narrowed(orders)",
+            ...helperBody.map((line) => `    ${line}`),
+            "  end",
+            "end",
+            "",
+          ].join("\n"),
+        );
+
+        expect(containerOf(effects.at(-1))).toBe("Order");
+        expect(accessOf(effects.at(-1))).toMatchObject({
+          operation: "count",
+          selector: ["late"],
+        });
+      },
+    );
+
     it("says nothing about a value a helper worked out from its argument", async () => {
       const effects = await writesIn(
         "index",

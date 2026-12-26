@@ -24,6 +24,7 @@ import {
   hashKeySymbolName,
   isRaiseCall,
   isShorthandKey,
+  lastStatement,
   NESTING_TYPES,
   numberLiteralValue,
   pairValue,
@@ -805,8 +806,7 @@ export function isTailExpression(node: RbNode): boolean {
 }
 
 function isLastStatement(node: RbNode, statements: readonly RbNode[]): boolean {
-  const last = statements[statements.length - 1];
-  return last !== undefined && last.id === node.id;
+  return lastStatement(statements)?.id === node.id;
 }
 
 /** A block handed to a call runs as its own scope; the block inside a `-> {}` is the lambda's. */

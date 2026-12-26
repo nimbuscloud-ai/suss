@@ -117,6 +117,30 @@ describe("ruby value facts", () => {
     );
   });
 
+  it.each([
+    ["the text of a heredoc", "  run(<<~SQL)\n    SELECT 1\n  SQL\n"],
+    ["a comment", "  run(<<~SQL)\n    SELECT 1\n  SQL\n  # done\n"],
+    [
+      "both, in an arm of a conditional",
+      "  if ready\n    run(<<~SQL)\n      SELECT 1\n    SQL\n    # done\n  end\n",
+    ],
+    [
+      "the text of a heredoc, in a `begin`",
+      "  begin\n    run(<<~SQL)\n      SELECT 1\n    SQL\n  rescue\n    nil\n  end\n",
+    ],
+  ])(
+    "takes the last expression as the return with %s after it",
+    async (_, body) => {
+      const source = `def handler\n${body}end\n`;
+      const db = await factsFor(source);
+      const givenBack = [
+        ...rows(db, "returnsValue"),
+        ...rows(db, "conditionalBranch"),
+      ].map((row) => row[1]);
+      expect(givenBack).toContain(keyOf(source, "run(<<~SQL)"));
+    },
+  );
+
   it("says a lambda is a function, with its parameters and what it returns", async () => {
     const source = "GET = ->(key) { ENV.fetch(key) }\n";
     const db = await factsFor(source);
