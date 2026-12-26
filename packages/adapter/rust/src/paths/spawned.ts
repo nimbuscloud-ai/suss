@@ -7,6 +7,7 @@
  * caller that discovers units can make each task a unit of its own.
  */
 
+import { valuesIn } from "../facts/values.js";
 import { lastSegmentOf, originsOf } from "./nameReading.js";
 import { ownNodesOfType } from "./syntax.js";
 
@@ -72,9 +73,7 @@ export function spawnedCallsOf(
     if (!startsTask(call, reading)) {
       return [];
     }
-    const [first] = (
-      call.childForFieldName("arguments")?.namedChildren ?? []
-    ).filter((argument) => argument.type !== "line_comment");
+    const [first] = valuesIn(call.childForFieldName("arguments"));
     const task = first !== undefined && TASKS.has(first.type) ? first : null;
     return [{ call, task }];
   });

@@ -531,14 +531,15 @@ describe("raw identifiers", () => {
     expect(app.rows("readsProperty", read)).toEqual([
       `${app.key("src/main.rs", "query.r#where", "identifier")} where`,
     ]);
+    const query = app.key("src/main.rs", "query;", "identifier");
     expect(
       app.rows("readsProperty", app.key("src/main.rs", "kind }", "identifier")),
-    ).toEqual([`${app.key("src/main.rs", "query;", "identifier")} type`]);
+    ).toEqual([`${query} Query::type`, `${query} type`]);
   });
 });
 
 describe("structs, enums and aliases", () => {
-  it("states fields by name and position, variants, and the type each field is", async () => {
+  it("states fields by name and position, variants with their fields under the variant's name, and the type each field is", async () => {
     const app = await project({
       "src/main.rs": lines(
         "struct Order { owner: Owner, lines: Vec<u32> }",
@@ -570,10 +571,12 @@ describe("structs, enums and aliases", () => {
     ).toEqual(["Cancelled", "Idle", "Placed"]);
     const placed = app.key("src/main.rs", "Placed(Owner)", "enum_variant");
     const cancelled = app.key("src/main.rs", "Cancelled {", "enum_variant");
-    expect(app.rows("holdsProperty", placed)).toEqual([`0 ${placed}#0`]);
+    expect(app.rows("holdsProperty", placed)).toEqual([
+      `Placed::0 ${placed}#0`,
+    ]);
     expect(
       app.rows("holdsProperty", cancelled).map((row) => row.split(" ")[0]),
-    ).toEqual(["reason"]);
+    ).toEqual(["Cancelled::reason"]);
     const idle = app.key("src/main.rs", "Idle }", "enum_variant");
     expect(
       app.comesTo(app.key("src/main.rs", "Event::Idle", "scoped_identifier")),

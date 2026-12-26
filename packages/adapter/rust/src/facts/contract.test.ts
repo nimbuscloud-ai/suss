@@ -101,8 +101,6 @@ const SOURCES: Record<string, CaseFiles> = {
 
 /** The cases Rust's facts do not satisfy, each with why. */
 const KNOWN_GAPS: Record<string, string> = {
-  "a class constructed with an argument":
-    "a struct literal sets fields by name and passes no argument, and a tuple struct's fields are not yet stated as the parameters of the function its name is",
   "a name declared as a fallback":
     "Rust writes a fallback as a method call, cached.unwrap_or(build()), so the source has two calls and the case takes the first, which is the fallback rather than its branch",
   "a table of functions called by a key worked out at run time":

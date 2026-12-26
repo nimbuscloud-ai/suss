@@ -13,7 +13,8 @@
 
 import { IdSet } from "@suss/extractor";
 
-import { tailOf } from "../facts/values.js";
+import { stepsOf } from "../blockSteps.js";
+import { valuesIn } from "../facts/values.js";
 import { armCondition, defaultArmOf, patternParts } from "./matchArms.js";
 import {
   bodyOf,
@@ -26,7 +27,6 @@ import {
   jumpTargetOf,
   lastLineOf,
   leavesThroughMatch,
-  runIn,
   runsInBlock,
   walkOwnBody,
 } from "./syntax.js";
@@ -38,6 +38,7 @@ import type {
   StatementBlock,
   StructuredStatement,
 } from "@suss/extractor";
+import type { BlockStep } from "../blockSteps.js";
 import type { RustNode } from "../parser.js";
 import type { RustExit } from "./exits.js";
 
@@ -158,10 +159,7 @@ function conditionText(condition: RustNode): string {
   }
 
   if (condition.type === "let_chain") {
-    return condition.namedChildren
-      .filter((part) => part.type !== "line_comment")
-      .map(conditionText)
-      .join(" && ");
+    return valuesIn(condition).map(conditionText).join(" && ");
   }
   return condition.text;
 }
@@ -344,12 +342,36 @@ class Lowerer {
   }
 
   lowerBlock(block: RustNode, at: Position): Piece[] {
-    const statements = runIn(block);
-    const tail = at === "tail" ? tailOf(block) : null;
-    const last = statements.length - 1;
-    return statements.flatMap((statement, index) =>
-      this.lower(statement, tail !== null && index === last ? "tail" : "value"),
+    return stepsOf(block).flatMap((step) => this.lowerStep(step, at));
+  }
+
+  /** The statements a `cfg` picks between are an `if` on it and its `else`s. A condition is left off the last when every build runs one. */
+  private lowerStep(
+    { arms, always }: Pick<BlockStep, "arms" | "always">,
+    at: Position,
+  ): Piece[] {
+    const [arm, ...later] = arms;
+    if (arm === undefined) {
+      return [];
+    }
+    const thenBody = this.lower(
+      arm.statement,
+      arm.tail === null ? "value" : at,
     );
+    if (always && later.length === 0) {
+      return thenBody;
+    }
+    const elseBody =
+      later.length === 0 ? null : this.lowerStep({ arms: later, always }, at);
+    return [
+      {
+        kind: "if",
+        condition: handleOf(null, arm.cfg),
+        thenBody,
+        elseBody,
+        exitKind: combinedExit([exitOfBlock(thenBody), exitOfBlock(elseBody)]),
+      },
+    ];
   }
 
   private lowerIf(node: RustNode, at: Position): Piece[] {

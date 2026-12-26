@@ -12,12 +12,11 @@
  * values of a key a target has one of, such as `target_os`.
  */
 
-import type { RustNode } from "./parser.js";
+import { literalValue, stringLiteralValue } from "./facts/literals.js";
+import { tokenGroups } from "./macros/tokens.js";
+import { COMMENTS } from "./parser.js";
 
-export const COMMENTS: ReadonlySet<string> = new Set([
-  "line_comment",
-  "block_comment",
-]);
+import type { RustNode } from "./parser.js";
 
 export type CfgPredicate =
   | { readonly kind: "all"; readonly of: readonly CfgPredicate[] }
@@ -278,7 +277,7 @@ function openOut(
   );
   const path = end === -1 ? tokens : tokens.slice(0, end);
   const after = tokens[end];
-  const args = after?.type === "token_tree" ? argumentsIn(after) : [];
+  const args = after?.type === "token_tree" ? (tokenGroups(after) ?? []) : [];
   const name = path.map((token) => token.text).join("");
   if (name !== "cfg_attr") {
     const value = after?.type === "=" ? (tokens[end + 1] ?? null) : null;
@@ -291,22 +290,6 @@ function openOut(
   }
   const under = [...when, writtenCfg(predicate)];
   return added.flatMap((attribute) => openOut(attribute, under));
-}
-
-/** The comma-separated groups inside a `(..)` token tree. */
-function argumentsIn(tree: RustNode): RustNode[][] {
-  const groups: RustNode[][] = [[]];
-  for (const token of tree.children.slice(1, -1)) {
-    if (token.type === ",") {
-      groups.push([]);
-      continue;
-    }
-
-    if (!COMMENTS.has(token.type)) {
-      groups[groups.length - 1]?.push(token);
-    }
-  }
-  return groups.filter((group) => group.length > 0);
 }
 
 function writtenCfg(tokens: readonly RustNode[]): WrittenCfg {
@@ -332,13 +315,13 @@ const COMBINATORS = new Map<string, Combine>([
 function predicateOf(tokens: readonly RustNode[]): CfgPredicate {
   const [head, inner] = tokens;
   if (tokens.length === 1 && head?.type === "boolean_literal") {
-    return { kind: "literal", value: head.text === "true" };
+    return { kind: "literal", value: literalValue(head) === true };
   }
 
   const combine = COMBINATORS.get(head?.text ?? "");
   const combined =
     tokens.length === 2 && inner?.type === "token_tree"
-      ? combine?.(argumentsIn(inner).map(predicateOf))
+      ? combine?.((tokenGroups(inner) ?? []).map(predicateOf))
       : null;
   return combined ?? { kind: "option", text: textOf(tokens) };
 }
@@ -395,7 +378,8 @@ export function modPlaces(attributes: readonly ItemAttribute[]): ModPlace[] {
   const places: ModPlace[] = [];
   const earlier: CfgPredicate[] = [];
   for (const { name, value, when } of attributes) {
-    const path = name === "path" ? stringValue(value) : null;
+    const path =
+      name === "path" && value !== null ? stringLiteralValue(value) : null;
     if (path === null) {
       continue;
     }
@@ -411,25 +395,6 @@ export function modPlaces(attributes: readonly ItemAttribute[]): ModPlace[] {
     earlier.push(noneAdded(when));
   }
   return [...places, { path: null, predicates: earlier, cfg: [] }];
-}
-
-const ESCAPES: ReadonlyMap<string, string> = new Map([
-  ["\\\\", "\\"],
-  ['\\"', '"'],
-  ["\\'", "'"],
-]);
-
-/** The text of a string literal, with the escapes a file path can have read back. */
-function stringValue(literal: RustNode | null): string | null {
-  if (
-    literal?.type !== "string_literal" &&
-    literal?.type !== "raw_string_literal"
-  ) {
-    return null;
-  }
-  return literal.namedChildren
-    .map((part) => ESCAPES.get(part.text) ?? part.text)
-    .join("");
 }
 
 /** `#[test]` and the test attributes of async runtimes, such as `#[tokio::test]`, compile a function only for tests. */

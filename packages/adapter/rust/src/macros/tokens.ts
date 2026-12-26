@@ -1,7 +1,7 @@
 /** Reads a token tree, the tokens tree-sitter leaves inside a macro call or an attribute, by its delimiters and commas. */
 
-import { COMMENTS } from "../attributes.js";
 import { fileStart } from "../facts/keys.js";
+import { COMMENTS } from "../parser.js";
 
 import type { RustNode } from "../parser.js";
 import type { TakenText } from "./reparse.js";

@@ -10,16 +10,16 @@
  * `subject matches P`. A guard after the pattern must also be true.
  */
 
+import { LITERAL_TYPES } from "../facts/literals.js";
+import { valuesIn } from "../facts/values.js";
+import { COMMENTS } from "../parser.js";
+import { lastSegmentOf } from "./nameReading.js";
+
 import type { RustNode } from "../parser.js";
 
 /** The literal patterns an arm tests with `==`. */
 const LITERAL_PATTERNS: ReadonlySet<string> = new Set([
-  "integer_literal",
-  "float_literal",
-  "string_literal",
-  "raw_string_literal",
-  "char_literal",
-  "boolean_literal",
+  ...LITERAL_TYPES,
   "negative_literal",
 ]);
 
@@ -39,9 +39,7 @@ export function patternParts(arm: RustNode): {
   const written = arm.childForFieldName("pattern");
   const guard = written?.childForFieldName("condition") ?? null;
   const pattern =
-    written?.namedChildren.find(
-      (child) => child.id !== guard?.id && child.type !== "line_comment",
-    ) ?? null;
+    valuesIn(written).find((child) => child.id !== guard?.id) ?? null;
   return { pattern, guard };
 }
 
@@ -50,7 +48,7 @@ function unwrapped(pattern: RustNode): RustNode {
   if (!WRAPPERS.has(pattern.type)) {
     return pattern;
   }
-  const inner = pattern.namedChildren.at(-1);
+  const inner = valuesIn(pattern).at(-1);
   return inner === undefined || inner.id === pattern.id
     ? pattern
     : unwrapped(inner);
@@ -69,7 +67,7 @@ export function matchesAll(pattern: RustNode | null): boolean {
   }
   const inner = unwrapped(pattern);
   if (inner.type === "tuple_pattern") {
-    return inner.namedChildren.every(matchesAll);
+    return valuesIn(inner).every(matchesAll);
   }
   return binds(inner) || inner.type === "remaining_field_pattern";
 }
@@ -90,7 +88,7 @@ function variantOf(pattern: RustNode): string | null {
   ) {
     return null;
   }
-  const last = path.text.split("::").at(-1)?.trim() ?? "";
+  const last = lastSegmentOf(path);
   return /^[A-Z]/.test(last) && /[a-z]/.test(last) ? last : null;
 }
 
@@ -101,7 +99,7 @@ function partsOf(pattern: RustNode): RustNode[] {
     (child) =>
       (child.isNamed || child.type === "_") &&
       child.id !== type?.id &&
-      child.type !== "line_comment",
+      !COMMENTS.has(child.type),
   );
 }
 

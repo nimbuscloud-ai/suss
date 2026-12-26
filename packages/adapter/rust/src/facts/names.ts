@@ -29,6 +29,7 @@ import {
 import {
   boundName,
   canReach,
+  identifierName,
   itemNamesIn,
   itemReach,
   pathSegments,
@@ -760,7 +761,7 @@ function namesOf(bindings: readonly RustNode[]): Map<string, RustNode[]> {
 }
 
 function inlineChild(module: RustModule, item: RustNode): RustModule[] {
-  const name = (item.childForFieldName("name")?.text ?? "").replace(/^r#/, "");
+  const name = identifierName(item.childForFieldName("name")?.text ?? "");
   return (module.children.get(name) ?? []).filter(
     (child) => child.start === item.startIndex && child.file === module.file,
   );
@@ -1244,7 +1245,8 @@ export function typeNameNode(type: RustNode | null): RustNode | null {
 /** Pointers a method is called through as if on the value they point to. */
 const TRANSPARENT_TYPES: ReadonlySet<string> = new Set(["Box", "Arc", "Rc"]);
 
-const NAMED_TYPES: ReadonlySet<string> = new Set([
+/** The node types of a type written as a name or a path. */
+export const NAMED_TYPES: ReadonlySet<string> = new Set([
   "type_identifier",
   "scoped_type_identifier",
 ]);

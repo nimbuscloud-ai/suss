@@ -17,18 +17,21 @@ import { addEntryRows, SPREAD_ENTRY, VALUE_ENTRY } from "@suss/resolution";
 import {
   attributesOf,
   buildsUnder,
-  COMMENTS,
   cfgPredicates,
+  couldAllBeTrue,
   EVERY_BUILD,
   isTestAttribute,
   outerAttributeItems,
 } from "../attributes.js";
 import { identifierName } from "../modules.js";
+import { COMMENTS } from "../parser.js";
 import { nodeKey, outerOf, peeledValue, valueKeyOf } from "./keys.js";
 import { LITERAL_TYPES, stringLiteralValue } from "./literals.js";
+import { emitSuccessRead, variantField, writtenVariant } from "./variants.js";
 
 import type { Database } from "@suss/datalog";
 import type { AddRow, WrittenEntry } from "@suss/resolution";
+import type { CfgPredicate } from "../attributes.js";
 import type { MacroDeclaration } from "../macros/forms.js";
 import type { RustNode } from "../parser.js";
 import type { FileMacroTargets } from "./macroTargets.js";
@@ -86,24 +89,28 @@ function blockOf(node: RustNode): RustNode | null {
 
 /**
  * The expressions whose value is the one they end with, which a value key
- * doesn't look through: `x?`, a block's tail, and `unsafe { x }`.
+ * doesn't look through: a block, and `unsafe { x }`.
  */
 const PASS_THROUGH: Readonly<
-  Record<string, (node: RustNode) => RustNode | null>
+  Record<string, (node: RustNode) => readonly RustNode[]>
 > = {
-  try_expression: (node) => valuesIn(node)[0] ?? null,
-  block: (node) => tailOf(node),
+  block: (node) => tailsOf(node),
   unsafe_block: (node) => {
     const block = blockOf(node);
-    return block === null ? null : tailOf(block);
+    return block === null ? [] : tailsOf(block);
   },
 };
 
-/** The expression a value is written as, with every wrapper a value passes through taken off. */
+/** What the value of a block or an `unsafe` block can be, one for each way it can end, or nothing for any other node. */
+function passedValues(node: RustNode): readonly RustNode[] {
+  return PASS_THROUGH[node.type]?.(node) ?? [];
+}
+
+/** The expression a value is written as, with every wrapper a value passes through taken off, down to a block that can end in several. */
 function valueNodeOf(node: RustNode): RustNode {
   const peeled = peeledValue(node);
-  const inner = PASS_THROUGH[peeled.type]?.(peeled) ?? null;
-  return inner === null ? peeled : valueNodeOf(inner);
+  const [only, ...more] = passedValues(peeled);
+  return only === undefined || more.length > 0 ? peeled : valueNodeOf(only);
 }
 
 /** The node types written as a block's statements rather than as its value. */
@@ -117,14 +124,36 @@ const STATEMENT_TYPES: ReadonlySet<string> = new Set([
   "inner_attribute_item",
 ]);
 
-/** The expression a block ends with and gives as its value, or null when it ends with a statement. */
-export function tailOf(block: RustNode): RustNode | null {
-  const last = valuesIn(block).at(-1);
-  if (
-    last === undefined ||
-    STATEMENT_TYPES.has(last.type) ||
-    last.type.endsWith("_item")
-  ) {
+/**
+ * Each expression a block can end with in a normal build. One under
+ * `#[cfg(feature = "mcp")]` is missing from a build without the feature,
+ * which ends with the expression before it.
+ */
+export function tailsOf(block: RustNode): RustNode[] {
+  const tails: RustNode[] = [];
+  const without: CfgPredicate[] = [];
+  for (const child of valuesIn(block).reverse()) {
+    const cfgs = cfgPredicates(attributesOf(outerAttributeItems(child)));
+    const isLast = buildsUnder([...cfgs, ...without], EVERY_BUILD).normal;
+    const tail = isLast ? tailIn(child) : null;
+    if (tail !== null) {
+      tails.unshift(tail);
+    }
+
+    if (cfgs.length > 0) {
+      without.push({ kind: "not", of: { kind: "all", of: cfgs } });
+    }
+
+    if (cfgs.length === 0 || !couldAllBeTrue(without)) {
+      return tails;
+    }
+  }
+  return tails;
+}
+
+/** The value a block gives when `last` is what it ends with, or null for a statement. */
+export function tailIn(last: RustNode): RustNode | null {
+  if (STATEMENT_TYPES.has(last.type) || last.type.endsWith("_item")) {
     return null;
   }
 
@@ -158,20 +187,23 @@ const DIVERGING_TYPES: ReadonlySet<string> = new Set([
 /**
  * The key of the value a branch, an arm or a body gives, or null when it
  * gives none: a block that ends with a statement, or a `return`, `break`,
- * `continue` or `panic!` that leaves instead.
+ * `continue` or `panic!` that leaves instead. A block that can end in
+ * several expressions is the value, and states each of them.
  */
 export function givenValueOf(
   ctx: ExpressionContext,
   node: RustNode | null,
 ): string | null {
   const value = node === null ? null : valueNodeOf(node);
-  if (
-    value === null ||
-    value.type === "block" ||
-    value.type === "unsafe_block" ||
-    DIVERGING_TYPES.has(value.type)
-  ) {
+  if (value === null || DIVERGING_TYPES.has(value.type)) {
     return null;
+  }
+
+  if (value.type === "block" || value.type === "unsafe_block") {
+    // Each way it can end may be a `return`, which leaves the block with no value.
+    return passedValues(value).some((one) => givenValueOf(ctx, one) !== null)
+      ? nodeKey(ctx.path, value)
+      : null;
   }
   const macro = value.type === "macro_invocation" ? macroName(value) : null;
   return macro !== null && ENDING_MACROS.has(macro)
@@ -258,9 +290,11 @@ function isTestOnlyItem(item: RustNode): boolean {
 
 /** Whether a node is test code: in a test file, or inside an item that only a test build has. */
 export function inTestCode(ctx: ExpressionContext, node: RustNode): boolean {
-  if (ctx.inTests) {
-    return true;
-  }
+  return ctx.inTests || inTestOnlyItem(node);
+}
+
+/** Whether a node is inside an item that only a test build has, such as a `#[cfg(test)]` module or a `#[test]` function. */
+export function inTestOnlyItem(node: RustNode): boolean {
   for (let at = outerOf(node); at !== null; at = outerOf(at)) {
     if (at.type.endsWith("_item") && isTestOnlyItem(at)) {
       return true;
@@ -349,13 +383,67 @@ const FALLBACKS: Record<
   unwrap_or_default: () => null,
 };
 
+/** A method call on a `Result` or an `Option` that gives the value inside it: the call, its key, and the receiver's key. */
+interface InsideRead {
+  readonly call: RustNode;
+  readonly key: string;
+  readonly receiver: string;
+  readonly args: readonly RustNode[];
+}
+
 /**
- * `x.unwrap_or(d)` is a fallback whose branches are x and d. A fallback
- * the source does not write is the call's argument list, a written value
- * nothing more is known about, so the evaluator never settles on x alone.
- * Returns whether the call is one of these.
+ * `x.unwrap_or(d)` is a fallback whose branches are the value inside x
+ * and d. The first branch is a read of its own, keyed off the call, since
+ * the source writes no expression for it. A fallback the source does not
+ * write is the call's argument list, a written value nothing more is
+ * known about, so the evaluator never settles on the inside alone.
  */
 function emitFallback(
+  ctx: ExpressionContext,
+  read: InsideRead,
+  fallback: (
+    ctx: ExpressionContext,
+    args: readonly RustNode[],
+  ) => string | null,
+): void {
+  const { db } = ctx;
+  const inside = `${read.key}#inside`;
+  emitSuccessRead(db, inside, read.receiver);
+  db.add("fallbackBranch", [read.key, inside]);
+  const written = fallback(ctx, read.args);
+  if (written !== null) {
+    db.add("fallbackBranch", [read.key, written]);
+    return;
+  }
+  const unknown = nodeKey(
+    ctx.path,
+    read.call.childForFieldName("arguments") ?? read.call,
+  );
+  db.add("writtenValue", [unknown]);
+  db.add("fallbackBranch", [read.key, unknown]);
+}
+
+const READS_INSIDE = (ctx: ExpressionContext, read: InsideRead): void => {
+  emitSuccessRead(ctx.db, read.key, read.receiver);
+};
+
+/** The methods whose call gives the value inside its receiver, or one of a fallback's branches, rather than a value of its own. */
+const INSIDE_READS: Readonly<
+  Record<string, (ctx: ExpressionContext, read: InsideRead) => void>
+> = {
+  unwrap: READS_INSIDE,
+  expect: READS_INSIDE,
+  ...Object.fromEntries(
+    Object.entries(FALLBACKS).map(([method, fallback]) => [
+      method,
+      (ctx: ExpressionContext, read: InsideRead) =>
+        emitFallback(ctx, read, fallback),
+    ]),
+  ),
+};
+
+/** States what a method call reading inside its receiver gives, and returns whether the call is one. */
+function emitInsideRead(
   ctx: ExpressionContext,
   call: RustNode,
   key: string,
@@ -363,30 +451,18 @@ function emitFallback(
   args: readonly RustNode[],
 ): boolean {
   const method = identifierName(callee.childForFieldName("field")?.text ?? "");
-  const fallback = Object.hasOwn(FALLBACKS, method)
-    ? FALLBACKS[method]
+  const emit = Object.hasOwn(INSIDE_READS, method)
+    ? INSIDE_READS[method]
     : undefined;
   const receiver = callee.childForFieldName("value");
   if (
     callee.type !== "field_expression" ||
-    fallback === undefined ||
+    emit === undefined ||
     receiver === null
   ) {
     return false;
   }
-  const { db } = ctx;
-  db.add("fallbackBranch", [key, valueKeyOf(ctx.path, receiver)]);
-  const written = fallback(ctx, args);
-  if (written !== null) {
-    db.add("fallbackBranch", [key, written]);
-    return true;
-  }
-  const unknown = nodeKey(
-    ctx.path,
-    call.childForFieldName("arguments") ?? call,
-  );
-  db.add("writtenValue", [unknown]);
-  db.add("fallbackBranch", [key, unknown]);
+  emit(ctx, { call, key, receiver: valueKeyOf(ctx.path, receiver), args });
   return true;
 }
 
@@ -421,22 +497,46 @@ function isPreludeVariant(
   return segments.length === 1 || segments.at(-2) === variants[name];
 }
 
-/** The one value `Ok(x)`, `Err(e)` or `Some(x)` wraps, or null for any other call. */
-function wrappedValueOf(
+/** Whether a path is the prelude's `Ok`, `Err` or `Some`. */
+export function isWrappingVariant(path: RustNode): boolean {
+  return isPreludeVariant(path, WRAPPING_VARIANTS);
+}
+
+/** Whether a path is the prelude's `None`. */
+export function isNoneVariant(path: RustNode): boolean {
+  return isPreludeVariant(path, NONE_VARIANT);
+}
+
+/**
+ * `Ok(x)`, `Err(e)` and `Some(x)`: an object of the variant, with the
+ * value inside as the variant's field `0`. Returns whether the call is
+ * one of these.
+ */
+function emitWrappingVariant(
+  ctx: ExpressionContext,
+  call: RustNode,
   callee: RustNode,
   args: readonly RustNode[],
-): RustNode | null {
-  return args.length === 1 && isPreludeVariant(callee, WRAPPING_VARIANTS)
-    ? (args[0] ?? null)
-    : null;
+): boolean {
+  const [inside, ...rest] = args;
+  if (inside === undefined || rest.length > 0 || !isWrappingVariant(callee)) {
+    return false;
+  }
+  const key = nodeKey(ctx.path, call);
+  ctx.db.add("objectValue", [key]);
+  ctx.db.add("holdsProperty", [
+    key,
+    variantField(writtenVariant(callee) ?? "", "0"),
+    valueKeyOf(ctx.path, inside),
+  ]);
+  return true;
 }
 
 /**
  * `f(x)`, `Client::new()`, `client.get(url)` and `Json(user)`: each a call
- * of what the callee is written as. A call of the `unwrap_or` family gives
- * one of its branches rather than a value of its own. `Ok(x)`, `Err(e)`
- * and `Some(x)` aren't calls: each passes on the value it wraps, as a
- * fallback with one branch.
+ * of what the callee is written as. `x.unwrap()` gives the value inside x,
+ * and a call of the `unwrap_or` family one of its branches, rather than a
+ * value of its own. `Ok(x)`, `Err(e)` and `Some(x)` aren't calls.
  */
 export function emitCall(ctx: ExpressionContext, call: RustNode): void {
   const callee = call.childForFieldName("function");
@@ -444,12 +544,7 @@ export function emitCall(ctx: ExpressionContext, call: RustNode): void {
     return;
   }
   const args = valuesIn(call.childForFieldName("arguments"));
-  const wrapped = wrappedValueOf(peeledValue(callee), args);
-  if (wrapped !== null) {
-    ctx.db.add("fallbackBranch", [
-      nodeKey(ctx.path, call),
-      valueKeyOf(ctx.path, wrapped),
-    ]);
+  if (emitWrappingVariant(ctx, call, peeledValue(callee), args)) {
     return;
   }
   const key = stateCallFacts(
@@ -459,7 +554,7 @@ export function emitCall(ctx: ExpressionContext, call: RustNode): void {
     { positional: args, keyword: [] },
     args.length,
   );
-  if (!emitFallback(ctx, call, key, peeledValue(callee), args)) {
+  if (!emitInsideRead(ctx, call, key, peeledValue(callee), args)) {
     ctx.db.add("writtenValue", [key]);
   }
 }
@@ -497,7 +592,7 @@ function isWrittenAsValue(path: RustNode): boolean {
  * `None` matched in a pattern isn't a value.
  */
 function emitNone(ctx: ExpressionContext, path: RustNode): void {
-  if (!isPreludeVariant(path, NONE_VARIANT) || !isWrittenAsValue(path)) {
+  if (!isNoneVariant(path) || !isWrittenAsValue(path)) {
     return;
   }
   const key = nodeKey(ctx.path, path);
@@ -521,22 +616,43 @@ const BLOCK_OWNERS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * `x?`, `unsafe { x }` and a block written as a value, `let w = { x };`,
- * give the value of x, as a fallback with one branch and no value of its
- * own, the way Python states `(x)`. A block a function, a branch or a
- * loop runs is read where it is run.
+ * `unsafe { x }` and a block written as a value, `let w = { x };`, give
+ * the value of x, as a fallback with one branch and no value of its own,
+ * the way Python states `(x)`. A block a function, a branch or a loop
+ * runs is read where it is run, unless a `cfg` lets it end in several
+ * ways, and then each value it can end with is a branch.
  */
 function emitPassThrough(ctx: ExpressionContext, node: RustNode): void {
-  const owned =
-    node.type === "block" && BLOCK_OWNERS.has(node.parent?.type ?? "");
-  const value = owned ? null : (PASS_THROUGH[node.type]?.(node) ?? null);
-  if (value === null) {
+  const values = passedValues(node);
+  const [only, ...more] = values;
+  const key = nodeKey(ctx.path, node);
+  if (more.length > 0) {
+    for (const value of values) {
+      const given = givenValueOf(ctx, value);
+      if (given !== null) {
+        ctx.db.add("fallbackBranch", [key, given]);
+      }
+    }
     return;
   }
-  ctx.db.add("fallbackBranch", [
-    nodeKey(ctx.path, node),
-    valueKeyOf(ctx.path, value),
-  ]);
+
+  const owned =
+    node.type === "block" && BLOCK_OWNERS.has(node.parent?.type ?? "");
+  if (only !== undefined && !owned) {
+    ctx.db.add("fallbackBranch", [key, valueKeyOf(ctx.path, only)]);
+  }
+}
+
+/** `x?` gives the value inside x when x is an `Ok` or a `Some`, and leaves the function otherwise. */
+function emitTry(ctx: ExpressionContext, node: RustNode): void {
+  const [value] = valuesIn(node);
+  if (value !== undefined) {
+    emitSuccessRead(
+      ctx.db,
+      nodeKey(ctx.path, node),
+      valueKeyOf(ctx.path, value),
+    );
+  }
 }
 
 /** A key written out as a string or a decimal number, which an entry is read under by that text. */
@@ -823,7 +939,7 @@ export const VALUE_VISITORS: Readonly<Record<string, Visitor>> = {
   call_expression: emitCall,
   identifier: emitNone,
   scoped_identifier: emitNone,
-  try_expression: emitPassThrough,
+  try_expression: emitTry,
   block: emitPassThrough,
   unsafe_block: emitPassThrough,
   index_expression: emitIndex,

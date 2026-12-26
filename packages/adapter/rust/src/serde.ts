@@ -15,6 +15,7 @@ import { stringLiteralValue } from "./facts/literals.js";
 import { valuesIn } from "./facts/values.js";
 import { attributesOn } from "./macros/attributes.js";
 import { pathText } from "./macros/tokens.js";
+import { identifierName } from "./modules.js";
 
 import type { TypeShape } from "@suss/behavioral-ir";
 import type { RustNode } from "./parser.js";
@@ -242,7 +243,7 @@ function keyOf(
   rule: Rename,
 ): string {
   return (
-    word(words, "rename")?.value[direction] ?? rule(written.replace(/^r#/, ""))
+    word(words, "rename")?.value[direction] ?? rule(identifierName(written))
   );
 }
 

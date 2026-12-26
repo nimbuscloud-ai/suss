@@ -65,6 +65,13 @@ beforeAll(async () => {
       "    if id == 0 { return (Err(Problem)); }",
       "    Ok(id)",
       "}",
+      "fn noted(id: u8) -> KennelResult<u8> {",
+      "    if id == 0 { return (/* none left */ Err(Problem)); }",
+      "    Ok::<u8, Problem>(id)",
+      "}",
+      "fn launch(job: Job) {",
+      "    tokio::spawn(/* in the background */ async move { job.walk().await });",
+      "}",
       "fn wait(stop: Stop) -> KennelResult<()> {",
       "    tokio::select! { _ = stop => return Ok(()), }",
       "    Ok(())",
@@ -145,6 +152,13 @@ describe("an exit's outcome", () => {
     expect(outcomes("wrapped")).toEqual([
       "return return (Err(Problem)): fails",
       "return Ok(id): succeeds",
+    ]);
+  });
+
+  it("reads a variant after a block comment, and one written with its types", () => {
+    expect(outcomes("noted")).toEqual([
+      "return return (/* none left */ Err(Problem)): fails",
+      "return Ok::<u8, Problem>(id): succeeds",
     ]);
   });
 
@@ -236,6 +250,12 @@ describe("the tasks a function starts", () => {
     const outside = at.node("src/lib.rs", "job.total()", "call_expression");
     expect(spawnedCallAt(inside, read.spawned)?.task?.type).toBe("async_block");
     expect(spawnedCallAt(outside, read.spawned)).toBe(null);
+  });
+
+  it("are found after a block comment", () => {
+    expect(
+      pathsOf("launch").read.spawned.map((one) => one.task?.type ?? null),
+    ).toEqual(["async_block"]);
   });
 
   it("lists each unwrap the paths leave out", () => {

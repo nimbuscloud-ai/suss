@@ -40,6 +40,7 @@ Rust writes control flow inside expressions, so the lowering goes into any expre
 | `panic!`, `unreachable!`, `todo!`, `unimplemented!`, with any path before the name | An exit with `exit: "throw"`, of kind `panic`, wherever it is written |
 | `.unwrap()`, `.expect(..)` | An opaque statement. `rustBodyPaths` lists them in `unwraps` |
 | `if c { .. } else { .. }`, `else if` | An `if` on `c`, with an `if` in the else arm |
+| `#[cfg(a)] x; #[cfg(not(a))] y;` | An `if` on `cfg(a)`, with `y` in the else arm since every build runs one of the two. A statement with a `cfg` and no such neighbor is an `if` with no else. Either one can be the block's tail |
 | `if let P = v { .. }` | An `if` on `v matches P`. A chain reads `v matches P && c` |
 | `let P = v else { .. };` | `v`, then an `if` on `!(v matches P)` whose body is the else block |
 | `match v { .. }` | `v`, then a `switch` with one group per arm. Every group has `hasTrailingBreak: true` |
@@ -94,7 +95,7 @@ A task started with `tokio::spawn`, `tokio::task::spawn`, `spawn_local`, `spawn_
 
 - After a `loop` that only a `break` leaves, the path past the loop has the conditions from before the loop, without the condition the `break` was under. The engine continues every loop that way.
 - A `break` out of a labeled block, a `?` or a jump in a match guard, and a `?` or a jump in a macro's arguments give up on the whole function. The exits in a guard are still listed, each under the opaque condition.
-- A `#[cfg(..)]` on a statement or a match arm is not read, so code compiled only for tests or for one feature is lowered as if it always ran. The arms after a catch-all are left out, which drops a `#[cfg(test)] _ =>` arm written after a `#[cfg(not(test))] _ =>` one.
+- A `#[cfg(..)]` on a match arm is not read, so an arm compiled only for tests or for one feature is lowered as if every build had it. The arms after a catch-all are left out, which drops a `#[cfg(test)] _ =>` arm written after a `#[cfg(not(test))] _ =>` one.
 - The tail of a closure with no return type is read as returned, even when its value is `()`, unless it is an assignment, a `while` or a `for`.
 - A library macro that returns, such as anyhow's `bail!` and `ensure!`, is an ordinary call. The path goes on past it, without the condition that it did not return.
 - A returned value built by a library, such as `anyhow!(..).into()`, is unsettled. `Err(anyhow!(..))` fails.

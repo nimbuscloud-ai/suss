@@ -15,7 +15,7 @@
 import { addEntryRows, addTemplateRows, VALUE_ENTRY } from "@suss/resolution";
 
 import { attributedItem, attributesIn } from "../macros/attributes.js";
-import { formatPieces } from "../macros/format.js";
+import { capturedName, formatParts } from "../macros/format.js";
 import { macroPathOf, readMacro } from "../macros/forms.js";
 import { readJson } from "../macros/json.js";
 import { reparse } from "../macros/reparse.js";
@@ -36,7 +36,6 @@ import type {
   AttributeReading,
   WrittenAttribute,
 } from "../macros/attributes.js";
-import type { FormatHole } from "../macros/format.js";
 import type {
   MacroDeclaration,
   MacroReading,
@@ -115,99 +114,32 @@ function macroCallee(ctx: ExpressionContext, invocation: RustNode): string {
 }
 
 /**
- * The key a format string's `{name}` reads when no argument is written
- * under that name: the variable of that name, read where the macro is
- * called. The name is parsed at its place in the string so it has a node.
- * A string with an escape before the name is left unread.
+ * The template `format!("/users/{id}")` writes, with each hole the value
+ * of what it reads. A `{name}` with no argument of that name reads the
+ * variable where the macro is called, parsed out of the string, and the
+ * name walk reads that node too.
  */
-function capturedKey(
-  ctx: ExpressionContext,
-  format: RustNode,
-  hole: Extract<FormatHole, { kind: "name" }>,
-): string | null {
-  const quote = format.text.indexOf('"');
-  if (!format.text.slice(quote + 1).startsWith(hole.name, hole.at)) {
-    return null;
-  }
-  const root = reparse(
-    { text: hole.name, at: fileStart(format) + quote + 1 + hole.at },
-    { before: "", after: ";" },
-    format,
-  );
-  const name = root.namedChildren[0]?.namedChildren[0];
-  if (name?.type !== "identifier") {
-    return null;
-  }
-  ctx.reparsed.push(name);
-  return nodeKey(ctx.path, name);
-}
-
-/** The key of the value one `{..}` writes, or null when it isn't written as this reader reads. */
-function holeKey(
-  ctx: ExpressionContext,
-  format: RustNode,
-  hole: FormatHole,
-  argument: RustNode | undefined,
-): string | null {
-  if (argument !== undefined) {
-    return valueKeyOf(ctx.path, argument);
-  }
-  return hole.kind === "name" ? capturedKey(ctx, format, hole) : null;
-}
-
-/** The keys of the values each `{..}` writes, or null when one of them isn't read. */
-function holeKeys(
-  ctx: ExpressionContext,
-  format: RustNode,
-  holes: readonly FormatHole[],
-  args: CallArguments,
-): string[] | null {
-  const named = new Map(args.keyword);
-  const positional = args.positional.slice(1);
-  let next = 0;
-  const keys: string[] = [];
-  for (const hole of holes) {
-    const argument =
-      hole.kind === "name"
-        ? named.get(hole.name)
-        : positional[hole.kind === "index" ? hole.index : next];
-    next += hole.kind === "next" ? 1 : 0;
-    const key = holeKey(ctx, format, hole, argument);
-    if (key === null) {
-      return null;
-    }
-    keys.push(key);
-  }
-  return keys;
-}
-
-/** The template `format!("/users/{id}")` writes, with each hole the value of what it reads. */
 function formatTemplate(
   ctx: ExpressionContext,
   args: CallArguments,
 ): TemplatePiece[] | null {
-  const [format] = args.positional;
-  const text = format === undefined ? null : stringLiteralValue(format);
-  const pieces = text === null ? null : formatPieces(text);
-  if (format === undefined || pieces === null) {
-    return null;
-  }
-  const holes = pieces.flatMap((piece) =>
-    "hole" in piece ? [piece.hole] : [],
+  const [format, ...rest] = args.positional;
+  const parts = formatParts(
+    format,
+    { positional: rest, keyword: args.keyword },
+    (written, hole) => {
+      const name = capturedName(written, hole);
+      if (name !== null) {
+        ctx.reparsed.push(name);
+      }
+      return name;
+    },
   );
-  const keys = holeKeys(ctx, format, holes, args);
-  if (keys === null) {
-    return null;
-  }
-  let at = 0;
-  return pieces.map((piece) => {
-    if ("text" in piece) {
-      return piece;
-    }
-    const hole = keys[at] as string;
-    at += 1;
-    return { hole };
-  });
+  return (
+    parts?.map((part) =>
+      "text" in part ? part : { hole: valueKeyOf(ctx.path, part.value) },
+    ) ?? null
+  );
 }
 
 /** `concat!("a", x, 1)` writes each literal as text and each other value as a hole. */

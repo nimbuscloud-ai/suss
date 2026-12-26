@@ -20,6 +20,12 @@ const RUST = treeSitterGrammar({
   from: import.meta.url,
 });
 
+/** The node types the grammar gives a comment, which it can put between any two tokens. */
+export const COMMENTS: ReadonlySet<string> = new Set([
+  "line_comment",
+  "block_comment",
+]);
+
 /** Where the grammar file is expected, for an error or a health report that gives its path. */
 export const RUST_GRAMMAR_PATH = RUST.path;
 

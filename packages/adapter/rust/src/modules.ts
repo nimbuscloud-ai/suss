@@ -19,7 +19,6 @@ import path from "node:path";
 import {
   attributesOf,
   buildsUnder,
-  COMMENTS,
   cfgPredicates,
   cfgTexts,
   couldAllBeTrue,
@@ -29,7 +28,7 @@ import {
   modPlaces,
   outerAttributeItems,
 } from "./attributes.js";
-import { parseRust } from "./parser.js";
+import { COMMENTS, parseRust } from "./parser.js";
 import { crateNameOf, isTestTarget } from "./project.js";
 
 import type { Builds, CfgPredicate, ModPlace } from "./attributes.js";

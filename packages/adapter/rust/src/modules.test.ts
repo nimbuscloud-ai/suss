@@ -257,6 +257,32 @@ describe("crateModules", () => {
     });
   });
 
+  it("reads every escape a #[path] can have", async () => {
+    write({
+      "Cargo.toml": lines("[package]", 'name = "shop"'),
+      "src/lib.rs": lines(
+        '#[path = "\\x72outes.rs"]',
+        "mod api;",
+        '#[path = "caf\\u{e9}.rs"]',
+        "mod menu;",
+        '#[cfg_attr(unix, path = "unix/\\',
+        '    disk.rs")]',
+        "mod store;",
+      ),
+      "src/routes.rs": "",
+      "src/café.rs": "",
+      "src/unix/disk.rs": "",
+    });
+    const project = discoverRustProject(root);
+    const crate = await crateModules(targetOf(project, "lib"));
+
+    expect(moduleFiles(crate)).toMatchObject({
+      "crate::api": "src/routes.rs",
+      "crate::menu": "src/café.rs",
+      "crate::store": "src/unix/disk.rs",
+    });
+  });
+
   it("marks modules under a cfg that is true only when compiling tests, and the modules below them", async () => {
     write({
       "Cargo.toml": lines("[package]", 'name = "shop"'),

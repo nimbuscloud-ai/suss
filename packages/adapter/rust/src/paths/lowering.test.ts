@@ -66,6 +66,39 @@ async function lower(source: string, type = "function_item"): Promise<Lowered> {
   };
 }
 
+describe("statements a cfg picks between", () => {
+  it("returns from each one, under its cfg", async () => {
+    const at = await lower(`fn store() -> Store {
+    #[cfg(feature = "s3")]
+    { return bucket(); }
+    #[cfg(not(feature = "s3"))]
+    { disk() }
+}`);
+    expect(at.exits()).toEqual([
+      'return return bucket(): cfg(feature = "s3")',
+      'return disk(): not cfg(feature = "s3")',
+    ]);
+    expect(at.fallthrough()).toEqual([]);
+  });
+
+  it("goes on past one a build may leave out, and puts one only a test build runs under its cfg", async () => {
+    const at = await lower(`fn store() -> Store {
+    #[cfg(feature = "s3")]
+    return bucket();
+    #[cfg(test)]
+    prepare();
+    disk()
+}`);
+    expect(at.exits()).toEqual([
+      'return return bucket(): cfg(feature = "s3")',
+      'return disk(): not cfg(feature = "s3")',
+    ]);
+    expect(at.pathsTo("prepare", "expression_statement")).toEqual([
+      'not cfg(feature = "s3"), cfg(test)',
+    ]);
+  });
+});
+
 describe("a tail expression", () => {
   it("returns from each arm of a tail match", async () => {
     const at = await lower(`fn show(found: Result<Pet, Gone>) -> Reply {

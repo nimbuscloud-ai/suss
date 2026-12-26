@@ -17,7 +17,7 @@ import {
   testCodeIn,
   usePathsOf,
 } from "../modules.js";
-import { parseRust } from "../parser.js";
+import { COMMENTS, parseRust } from "../parser.js";
 import { emitCallbackElements, emitLoopElements } from "./elements.js";
 import {
   emitAssignment,
@@ -115,8 +115,7 @@ const SKIPPED: ReadonlySet<string> = new Set([
   "macro_definition",
   "use_declaration",
   "visibility_modifier",
-  "line_comment",
-  "block_comment",
+  ...COMMENTS,
 ]);
 
 const TYPE_READS: ReadonlySet<string> = new Set([
@@ -174,7 +173,7 @@ function visitName(ctx: RustFactContext, node: RustNode): void {
   ) {
     return;
   }
-  const name = node.text.replace(/^r#/, "");
+  const name = identifierName(node.text);
   record(ctx, node, emitNameRead(ctx, node, name), pattern);
 }
 

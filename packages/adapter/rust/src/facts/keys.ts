@@ -10,7 +10,7 @@
  * and a walk that climbs out of it reaches the code around the macro.
  */
 
-import { COMMENTS } from "../attributes.js";
+import { COMMENTS } from "../parser.js";
 
 import type { RustNode, RustTree } from "../parser.js";
 
@@ -59,7 +59,7 @@ function lineStartsOf(tree: RustTree): readonly number[] {
 }
 
 /** The tree of the file a node is in, past every tree parsed again around it. */
-function fileTreeOf(node: RustNode): RustTree {
+export function fileTreeOf(node: RustNode): RustTree {
   let tree = node.tree;
   for (let from = REPARSED.get(tree); from !== undefined; ) {
     tree = from.outer.tree;

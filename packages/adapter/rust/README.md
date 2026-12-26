@@ -50,15 +50,37 @@ The names in the source become facts for the shared resolution rules:
 
 ```ts
 import { Database } from "@suss/datalog";
-import { askResolution } from "@suss/resolution";
+import { askResolution, resolvedFunctions } from "@suss/resolution";
 
 import { emitRustFacts, readRustFiles } from "@suss/adapter-rust";
 
 const read = await readRustFiles(project); // read.unread: files that failed, with why
 const db = new Database();
 emitRustFacts(db, project, read);
-askResolution(db, [callKey], "wanted");
-db.lookup("wantedResolves", 0, callKey); // the function `cart.total()` runs
+askResolution(db, [calleeKey], "wanted");
+resolvedFunctions(db, calleeKey); // the function `cart.total` in `cart.total()` runs
+```
+
+A pack declared with [`@suss/recognize`](../../recognize) runs over those
+facts:
+
+```ts
+import {
+  bindRustProject,
+  rustPackWords,
+  rustRequestsAt,
+  rustRouteSets,
+} from "@suss/adapter-rust";
+
+const facts = emitRustFacts(db, project, read);
+const words = rustPackWords(packs); // the wrappers and result methods the packs declare
+bindRustProject(db, { files: read.files, facts, words });
+
+const files = read.files
+  .filter(({ testCode }) => testCode === null)
+  .map((parsed) => ({ parsed, displayPath: parsed.path }));
+rustRouteSets(files, packs, db); // each pack's routes, with the handler and path of each
+rustRequestsAt(callNode, file, packs, db); // the requests a call sends
 ```
 
 The adapter reads source and Cargo files and never runs cargo or a build
@@ -68,8 +90,8 @@ compiled to WASM, from the tree-sitter-rust v0.24.2 release;
 and how to fetch it again.
 
 [DESIGN.md](./DESIGN.md) gives the rules for which packages and files
-are read, which are test code, how a `use` path resolves, and which
-declaration a name refers to.
+are read, which are test code, how a `use` path resolves, which
+declaration a name refers to, and what a pack can read.
 
 Docs: <https://suss.sh>. Source and issues:
 <https://github.com/nimbuscloud-ai/suss>.
