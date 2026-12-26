@@ -260,7 +260,8 @@ export const ret = (value: TestNode | null): TestNode =>
 export const block = (body: TestNode[]): TestNode =>
   node({ kind: "block", body });
 export const throws = (): TestNode => node({ kind: "throw" });
-
+export const attempt = (steps: TestNode[], cleanup: TestNode[]): TestNode =>
+  node({ kind: "try", steps, cleanup });
 /** Links every node to its parent and returns the module node. */
 export function module(body: TestNode[]): TestNode {
   const root = node({ kind: "opaque" }, { moduleBody: body });
@@ -344,6 +345,7 @@ function childrenOf(n: TestNode): TestNode[] {
     return: () =>
       shape.kind === "return" && shape.value !== null ? [shape.value] : [],
     block: () => (shape.kind === "block" ? [...shape.body] : []),
+    try: () => (shape.kind === "try" ? [...shape.steps, ...shape.cleanup] : []),
   };
   return table[shape.kind]?.() ?? [];
 }
@@ -357,6 +359,7 @@ function isStatement(n: TestNode): boolean {
     "loop",
     "return",
     "block",
+    "try",
   ].includes(n.shape.kind);
 }
 

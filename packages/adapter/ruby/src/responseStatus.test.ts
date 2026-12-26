@@ -678,7 +678,7 @@ describe("responseBranches, the clauses of a begin and of a method", () => {
         "ensure",
         CREATED,
       ],
-      ["201", "201 catch loud?", "201 catch !loud?"],
+      ["201", "201 catch"],
     ],
     [
       "a rescue in a block",

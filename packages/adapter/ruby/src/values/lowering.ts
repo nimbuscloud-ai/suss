@@ -550,7 +550,8 @@ const STATEMENT_TYPES: Record<string, (node: RbNode) => Statement<RbNode>> = {
     kind: "return",
     value: returnedValue(node),
   }),
-  begin: (node) => ({ kind: "block", body: beginStatements(node) }),
+  begin: beginStatement,
+  body_statement: beginStatement,
   method: () => OPAQUE,
   singleton_method: () => OPAQUE,
   class: () => OPAQUE,
@@ -702,13 +703,28 @@ function mainStatements(node: RbNode): RbNode[] {
   );
 }
 
+function ensureOf(node: RbNode): RbNode | undefined {
+  return named(node).find((child) => child.type === "ensure");
+}
+
+/** What a method's or a block's body runs before its `ensure`. A `rescue` stays in, since the value it gives isn't read. */
+function stepsOfBody(body: RbNode): RbNode[] {
+  return named(body).filter((child) => child.type !== "ensure");
+}
+
 /** A `begin` evaluates to its last main statement. The `ensure` runs after it but does not give the value. */
-function beginStatements(node: RbNode): RbNode[] {
-  const ensure = named(node).find((child) => child.type === "ensure");
-  return [
-    ...mainStatements(node),
-    ...(ensure === undefined ? [] : named(ensure)),
-  ];
+function beginStatement(node: RbNode): Statement<RbNode> {
+  const ensure = ensureOf(node);
+  return {
+    kind: "try",
+    steps: node.type === "begin" ? mainStatements(node) : stepsOfBody(node),
+    cleanup: ensure === undefined ? [] : named(ensure),
+  };
+}
+
+/** The statements of a method or a block. One with an `ensure` of its own is a single statement, like a `begin`. */
+function statementsIn(body: RbNode): RbNode[] {
+  return ensureOf(body) === undefined ? named(body) : [body];
 }
 
 /** Statements whose arms or body end in tail position only when the statement itself is in tail position. */
@@ -761,7 +777,7 @@ export function isTailExpression(node: RbNode): boolean {
   if (!TAIL_BODY_TYPES.has(parent.type)) {
     return false;
   }
-  if (!isLastStatement(node, named(parent))) {
+  if (!isLastStatement(node, stepsOfBody(parent))) {
     return false;
   }
   const owner = parent.parent;
@@ -804,6 +820,9 @@ export function isRoot(node: RbNode): boolean {
 function isPathStatement(node: RbNode, parent: RbNode): boolean {
   if (node.type === "elsif") {
     return true;
+  }
+  if (node.type === "body_statement") {
+    return ensureOf(node) !== undefined;
   }
   if (parent.type === "if_modifier" || parent.type === "unless_modifier") {
     return field(parent, "body")?.id === node.id;
@@ -907,19 +926,19 @@ function functionOf(node: RbNode): FunctionShape<RbNode> | null {
       return { parameters, body: [] };
     }
     return body.type === "body_statement"
-      ? { parameters, body: named(body) }
+      ? { parameters, body: statementsIn(body) }
       : { parameters, body: { expression: body } };
   }
   if (OWN_ROOT_TYPES.has(node.type)) {
     const body = field(node, "body");
-    return { parameters: [], body: body === null ? [] : named(body) };
+    return { parameters: [], body: body === null ? [] : statementsIn(body) };
   }
   return null;
 }
 
 function bodyOf(block: RbNode): RbNode[] {
   const body = field(block, "body");
-  return body === null ? [] : named(body);
+  return body === null ? [] : statementsIn(body);
 }
 
 /**

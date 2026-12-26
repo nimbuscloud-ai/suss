@@ -1078,6 +1078,7 @@ export function responseBranches(
   const enumerated = enumerateWithCalls({
     body: outsideStatements(body),
     own: [...responses, ...returns, ...raises],
+    sent: responses,
     asked: [...returns, ...raises],
     calls: handOffs.map(({ call }) => call),
     marks: writes.map((write) => write.node),

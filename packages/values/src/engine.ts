@@ -107,6 +107,8 @@ interface State {
    * inlined call or an outer read is joined as it always is.
    */
   picks: Picks | null;
+  /** Set in the steps of a try: the state at each return and throw in them, which its cleanup starts from. */
+  left: State[] | null;
 }
 
 /** What a run that takes arms knows on the way to its target. */
@@ -504,6 +506,7 @@ export class Evaluator<N extends object> {
         parameters: new Set(),
         madeFrom: this.nextAllocation,
         picks: null,
+        left: null,
       };
       this.bindParameters(callee, args, inner, 0);
       const bound = new Map<string, Value>();
@@ -799,6 +802,14 @@ export class Evaluator<N extends object> {
     if (shape.kind === "block") {
       return this.runPath(shape.body, rest, state, root, depth, memo);
     }
+    if (shape.kind === "try") {
+      const { steps, cleanup } = shape;
+      if (steps.some((one) => this.same(one, next))) {
+        return this.runPath(steps, rest, state, root, depth, memo);
+      }
+      const { atCleanup } = this.runSteps(steps, state, root, depth);
+      return this.runPath(cleanup, rest, atCleanup, root, depth, memo);
+    }
     if (this.sound) {
       // Whatever the opaque statement ran before the target is unknown.
       const inside = cloneState(state);
@@ -823,6 +834,71 @@ export class Evaluator<N extends object> {
       }
     }
     return { returns, completes: true };
+  }
+
+  /**
+   * The steps of a try, run, and the state its cleanup starts from: the
+   * one at their end joined with the one at each return and throw in
+   * them. When nothing left early, that's `state` itself.
+   */
+  private runSteps(
+    steps: readonly N[],
+    state: State,
+    root: N,
+    depth: number,
+  ): { tried: Outcome; atCleanup: State } {
+    const around = state.left;
+    const left: State[] = [];
+    state.left = left;
+    const tried = this.run(steps, state, root, depth);
+    state.left = around;
+    const [first, ...rest] = left;
+    if (first === undefined) {
+      return { tried, atCleanup: state };
+    }
+    const atCleanup = (tried.completes ? [state, ...rest] : rest).reduce(
+      (acc, other) => this.joinedStates(acc, other),
+      first,
+    );
+    atCleanup.left = around;
+    return { tried, atCleanup };
+  }
+
+  /**
+   * A try and its cleanup. Whatever the cleanup returns replaces what the
+   * steps returned, and joins it when the cleanup may also run to its end.
+   */
+  private runTry(
+    steps: readonly N[],
+    cleanup: readonly N[],
+    state: State,
+    root: N,
+    depth: number,
+  ): Outcome {
+    if (cleanup.length === 0) {
+      return this.run(steps, state, root, depth);
+    }
+    const { tried, atCleanup } = this.runSteps(steps, state, root, depth);
+    const ended = this.run(cleanup, atCleanup, root, depth);
+    const returns = ended.completes
+      ? [...tried.returns, ...ended.returns]
+      : ended.returns;
+    const completes = ended.completes && tried.completes;
+    if (atCleanup === state) {
+      return { returns, completes };
+    }
+    if (ended.completes) {
+      // A cleanup around this one starts from here too.
+      state.left?.push(cloneState(atCleanup));
+    }
+    if (completes) {
+      // What comes after the try only runs once the steps got to their end.
+      this.run(cleanup, state, root, depth);
+      this.keepWhatEnded(state, [atCleanup]);
+    } else {
+      replaceState(state, atCleanup);
+    }
+    return { returns, completes };
   }
 
   /**
@@ -891,20 +967,22 @@ export class Evaluator<N extends object> {
       return { returns: outcome.returns, completes: true };
     }
     if (shape.kind === "return") {
-      return {
-        returns: [
-          shape.value === null
-            ? constant(undefined)
-            : this.expression(shape.value, state, depth),
-        ],
-        completes: false,
-      };
+      const returned =
+        shape.value === null
+          ? constant(undefined)
+          : this.expression(shape.value, state, depth);
+      state.left?.push(cloneState(state));
+      return { returns: [returned], completes: false };
     }
     if (shape.kind === "throw") {
+      state.left?.push(cloneState(state));
       return { returns: [], completes: false };
     }
     if (shape.kind === "block") {
       return this.run(shape.body, state, root, depth);
+    }
+    if (shape.kind === "try") {
+      return this.runTry(shape.steps, shape.cleanup, state, root, depth);
     }
     if (this.sound) {
       // The lowering could not say what this statement does, so it may
@@ -1004,11 +1082,7 @@ export class Evaluator<N extends object> {
       first === undefined
         ? state
         : rest.reduce((acc, other) => this.joinedStates(acc, other), first);
-    if (this.sound) {
-      this.keepWhatArmsReturned(joined, ended);
-    } else {
-      this.keepWhatArmsMade(joined, ended);
-    }
+    this.keepWhatEnded(joined, ended);
     if (first === undefined) {
       return { returns, completes: false };
     }
@@ -1157,6 +1231,15 @@ export class Evaluator<N extends object> {
       root === null ? null : (this.lowering.forkTest?.(fork, root) ?? null);
     this.forkTests.set(id, test);
     return test;
+  }
+
+  /** Keeps the objects a return may refer to from the states of the paths that ended at one. */
+  private keepWhatEnded(target: State, ended: readonly State[]): void {
+    if (this.sound) {
+      this.keepWhatArmsReturned(target, ended);
+    } else {
+      this.keepWhatArmsMade(target, ended);
+    }
   }
 
   /**
@@ -2056,6 +2139,7 @@ export class Evaluator<N extends object> {
       parameters: new Set(),
       madeFrom: this.nextAllocation,
       picks: null,
+      left: null,
     };
     this.bindParameters(shape, args, inner, depth);
     if (this.sound) {
@@ -2163,6 +2247,9 @@ export class Evaluator<N extends object> {
       }
       if (shape.kind === "branch") {
         return shape.arms.some((arm) => this.containsLoop(arm));
+      }
+      if (shape.kind === "try") {
+        return this.containsLoop([...shape.steps, ...shape.cleanup]);
       }
       return shape.kind === "block" && this.containsLoop(shape.body);
     });
@@ -2413,6 +2500,7 @@ function emptyState(): State {
     parameters: new Set(),
     madeFrom: 0,
     picks: null,
+    left: null,
   };
 }
 
@@ -2427,6 +2515,7 @@ function cloneState(state: State): State {
     parameters: state.parameters,
     madeFrom: state.madeFrom,
     picks: state.picks === null ? null : copyPicks(state.picks),
+    left: state.left,
   };
 }
 
@@ -2595,6 +2684,7 @@ function combineStates(
     parameters: a.parameters,
     madeFrom: a.madeFrom,
     picks: meetPicks(a.picks, b.picks),
+    left: a.left,
   };
 }
 

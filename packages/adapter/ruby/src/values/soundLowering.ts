@@ -20,6 +20,7 @@ import {
   METHOD_TYPES,
   symbolValue,
 } from "../ast.js";
+import { RESCUING_BODIES } from "../handlers.js";
 import { isRoot, isTailExpression, rubyLowering } from "./lowering.js";
 import { rubySoundRows } from "./rows.js";
 
@@ -117,7 +118,7 @@ function soundStatementOf(node: RbNode): Statement<RbNode> | null {
   }
   // A `return` in an `ensure` replaces whatever the body returned.
   if (
-    node.type === "begin" &&
+    RESCUING_BODIES.has(node.type) &&
     children(node).some(
       (part) =>
         part.type === "rescue" || (part.type === "ensure" && returnsFrom(part)),

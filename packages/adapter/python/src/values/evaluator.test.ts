@@ -346,6 +346,42 @@ describe("branches and choices", () => {
     ).toBe("/a/b");
   });
 
+  it.each([
+    ["returns", ['return "a"'], ['return "b"'], ["b"]],
+    [
+      "returns on some paths",
+      ['return "a"'],
+      ["if flag:", '    return "b"'],
+      ["a", "b"],
+    ],
+    ["returns after a raise", ["raise ValueError()"], ['return "b"'], ["b"]],
+    [
+      "returns a name the body sets",
+      ['code = "c"', "return code"],
+      ["return code"],
+      ["c"],
+    ],
+    ["sets a name the body returned", ["return code"], ['code = "b"'], ["a"]],
+  ])(
+    "gives what a function returns when its finally %s",
+    async (_, steps, cleanup, given) => {
+      const { subject } = await projectValues({
+        "app.py": [
+          "def pick(flag):",
+          '    code = "a"',
+          "    try:",
+          ...steps.map((line) => `        ${line}`),
+          "    finally:",
+          ...cleanup.map((line) => `        ${line}`),
+          "",
+          "subject = pick(x)",
+          "",
+        ].join("\n"),
+      });
+      expect(literalsOf(subject("app.py"), 9)).toEqual(given);
+    },
+  );
+
   it("runs the body of a with", async () => {
     expect(
       await literal('with open("f") as fh:\n    p = "/a"\nsubject = p + "/b"'),

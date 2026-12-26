@@ -154,9 +154,9 @@ export type StructuredStatement<Cond = unknown> =
        */
       readonly clauseLines?: readonly LineRange[];
       /**
-       * Cleanup the engine does not walk, unless it exits or contains one
-       * of the caller's terminals. Then it is walked after the try when
-       * nothing before it can leave, and otherwise the unit degrades.
+       * What runs whichever way a path leaves the try. The engine walks it
+       * when it may leave or contains one of the caller's terminals, and
+       * an exit in it replaces the one that was on its way out.
        */
       readonly finallyBody: StatementBlock<Cond> | null;
       /** The language's own node for the try, which a throw's `caughtIn` refers to it by. */

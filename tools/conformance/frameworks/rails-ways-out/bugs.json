@@ -8,7 +8,7 @@
       },
       "adds": { "statuses": ["unread"] },
       "removes": { "statuses": [202] },
-      "bug": "pick_override_status returns 200 in the body and 202 in ensure, so Rails sends 202. suss reports unread and misses 202."
+      "bug": "pick_override_status returns 202 in its ensure, so Rails sends 202. For a method called by its bare name suss only reads the last line, so it reports unread and misses 202."
     },
     {
       "row": {

@@ -4,29 +4,6 @@
       "row": {
         "kind": "route",
         "method": "GET",
-        "path": "/cleanup-returns/override"
-      },
-      "adds": { "statuses": [200] },
-      "removes": { "statuses": [202] },
-      "bug": "cleanupOverrideStatus returns 200 in try and 202 in finally, so Express sends 202. suss reports 200 and misses 202."
-    },
-    {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "deadConsumerBranch",
-        "boundary": "GET /cleanup-returns/override",
-        "severity": "warning",
-        "confidence": "high",
-        "unit": "getCleanupOverride",
-        "statuses": [202]
-      },
-      "bug": "Because suss misses the 202 returned by finally, it warns at high confidence that getCleanupOverride's 202 branch is dead."
-    },
-    {
-      "row": {
-        "kind": "route",
-        "method": "GET",
         "path": "/error-becomes-another/cause"
       },
       "adds": { "statuses": [409, 500, 502, 503] },
