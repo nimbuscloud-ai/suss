@@ -350,13 +350,14 @@ ask how something is written: whether a call is chained on another one in
 place, or whether an argument is a name. For such a question the answer is
 still the local.
 
-`suss ask why` shows the step through every local, so its session keeps a
-key and a `binds` for each of them (`keepEveryName`).
+When a function or a module writes a name more than once, the reads after
+the same write share a key, which binds to what the name has there. The
+answer comes from the function's body. The resolution package's DESIGN.md
+describes the walk that works it out.
 
-Each read of a name that a function or a module writes more than once is
-a key of its own, and binds to what the name has there. The answer comes
-from the function's body. The resolution package's DESIGN.md describes
-the walk that works it out.
+`suss ask why` shows the step through every name, so its session keeps a
+key and a `binds` for each local and for each of those reads
+(`keepEveryName`).
 
 - A method can run from the first mention of its class on, and a
   function or a lambda from the first mention of its name. One with a

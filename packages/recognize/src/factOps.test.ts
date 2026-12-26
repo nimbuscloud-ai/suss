@@ -2264,7 +2264,7 @@ describe("a local that has the key of its value, over the facts", () => {
       ["comparesWith", "paid", "t.total", ">", "zero"],
       ["readsProperty", "paid", "t", "total"],
     ];
-    const asked = (localOf: FactSource["localOf"]) => {
+    const asked = (localOf: (key: string) => string | null) => {
       const facts = builder({ localOf }, rows);
       const paid = factValueOps("paid", facts);
       return [

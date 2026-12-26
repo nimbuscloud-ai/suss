@@ -2,7 +2,7 @@
  * The facts that say what a name has where it is read, for a name
  * written more than once.
  *
- * Each read is a key of its own. A read one write reaches binds to that
+ * The caller says which key a read has. A read one write reaches binds to that
  * write's value. A read several writes may reach binds to the join they
  * meet at, and the join has a `mayHold` for each thing it brings
  * together, a write's value or another join. The rules follow both the

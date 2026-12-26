@@ -16,8 +16,8 @@ node's start and end offsets. The TypeScript adapter keys a name that
 way too, and links each reference to its declaration with `binds`. The
 Python and Ruby adapters key a name on the scope that declares it plus
 the name, so every read of a name written once is the same key and needs
-no `binds` row. Each read of a name written more than once is keyed on
-its node, except a Ruby constant's. `refersToParam`
+no `binds` row. A read of a name written more than once is keyed on the
+node of the first read with the same value, except a Ruby constant's. `refersToParam`
 accepts both spellings of a parameter read. A position or a count is
 written as a decimal string.
 
@@ -183,7 +183,9 @@ binds(x, y)                 the name x is declared as y, or x is a
 readsName(r, x)             the read r of a name written more than once
                             is a read of x. No rule follows it, since r
                             binds to one of x's values.
-                            declarationKeysOf reads it (TypeScript)
+                            declarationKeysOf reads it. Python and Ruby
+                            state it for a name of the file only, which
+                            another file can import
 endsHolding(x, y)           the name x is written more than once and
                             is left with y once the writes have run.
                             valueLeftByWrites picks y
@@ -1041,9 +1043,15 @@ log(url); // other
 ```
 
 A name written more than once has a different value in different places,
-so each read of it is a key of its own. The code in `name-values/` walks
+so its reads don't share one key. The code in `name-values/` walks
 a body once and says where each read got its value. That is one write, or
 a join, which is the point where paths that wrote different values meet.
+
+In TypeScript each read has a key of its own, and an adapter states facts
+about the reads that a question gets to. Python and Ruby state the facts
+of a whole file at once, so there `ReadsOfNames` gives the reads after
+one write, or after one join, the key of the first of them. A read of what
+the caller passed has the parameter's key and no fact.
 
 ```
 binds(fetch's url, join)    mayHold(join, base)

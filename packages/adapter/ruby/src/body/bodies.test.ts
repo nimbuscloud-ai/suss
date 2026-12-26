@@ -802,6 +802,170 @@ end
       ~ return x
 `,
   },
+
+  "parameters nobody named, passed on": {
+    source: `
+def all(...)
+  other(...)
+  later { other(...) }
+end
+
+def some(*, **, &)
+  other(*, **, &)
+  row = { **, id: 1 }
+end
+
+def none(**nil)
+  1
+end
+`,
+    listing: `
+  write all = function
+    function (* by otherPositions, ** by otherNames, & by block)
+        run self.other(**, ****, &&)
+      ~ return self.later(&function)
+          function ()
+            ~ return self.other(**, ****, &&)
+  write some = function
+    function (* by otherPositions, ** by otherNames, & by block)
+        run self.other(**, ****, &&)
+      ~ write t1 = {...**, [id]: 1}
+        write row = t1
+      ~ return t1
+  write none = function
+    function ()
+      ~ return 1
+`,
+  },
+
+  "numbers, a class variable, and one of two values as an argument": {
+    source: `
+debt = -3
+price = 1_000.5
+less = -price
+known = defined?(price)
+@@count = 1
+total = @@count
+run(a || b)
+run(!(a && b))
+row = { Status:, id: 1 }
+`,
+    listing: `
+  write debt = -3
+  write price = 1000.5
+  write less = -(price)
+  write known = unknown()
+  write self.@@count = 1
+  write total = self.@@count
+~ write t1 = self.a()
+~ if not t1 is true
+  ~ write t1 = self.b()
+  run self.run(t1)
+~ write t2 = self.a()
+~ if t2 is true
+  ~ write t2 = self.b()
+  run self.run((not t2 is true))
+  write row = {[Status]: Status, [id]: 1}
+`,
+  },
+
+  "a break whose call is over, and one after a call that may not run": {
+    source: `
+later = proc { |row| break row if row }
+other = Proc.new do
+  break
+end
+found = rows&.find { |row| break row if row.ok? }
+rows&.each { |row| break if row.ok? }
+`,
+    listing: `
+  write later = function
+    function (row by position 0)
+        if row is true
+          throw new LocalJumpError()
+        otherwise
+        ~ return nil
+  write other = function
+    function ()
+        throw new LocalJumpError()
+~ write t2 = self.rows()
+~ if t2 is nothing
+  ~ write t1 = nil
+  otherwise
+  ~ block A
+    ~ write t3 = t2.find(&function)
+        function (row by position 0)
+            if row.ok?() is true
+            ~ write t3 = row
+              leave A
+            otherwise
+            ~ return nil
+  ~ write t1 = t3
+  write found = t1
+~ write t4 = self.rows()
+~ if t4 is nothing
+  otherwise
+  ~ block B
+      run t4.each(&function)
+        function (row by position 0)
+            if row.ok?() is true
+              leave B
+            otherwise
+            ~ return nil
+`,
+  },
+
+  "what runs before the file, patterns in brackets, and several results": {
+    source: `
+log(1)
+BEGIN { log(2) }
+case status
+in (200 | 201)
+  1
+in Integer | _
+  2
+end
+def pair
+  return id: 1, name: "a" if ok?
+  return *rows, 1
+end
+`,
+    listing: `
+  run self.log(2)
+  run self.log(1)
+~ write t1 = self.status()
+  switch
+    when (t1 equals 200 or t1 equals 201)
+    whatever is left
+      write _ = t1
+  write pair = function
+    function ()
+        if self.ok?() is true
+          return {[id]: 1, [name]: "a"}
+        return [...self.rows(), 1]
+`,
+  },
+
+  "a text that starts with a value, and a write under a syntax error": {
+    source: `
+a = <<~TEXT
+  #{one}
+    two
+TEXT
+x = = 2
+class
+  y = 1
+end
+`,
+    listing: `
+  write a = \`{self.one()}
+  two
+\`
+  write x = 2
+  unknown
+    run self.y()
+`,
+  },
 };
 
 describe("the body of a Ruby file", () => {

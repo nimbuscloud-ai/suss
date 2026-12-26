@@ -272,7 +272,7 @@ orders = orders.where(paid: false) # its receiver has the open orders
 orders.each { |order| remind(order) } # the unpaid ones
 ```
 
-Each read of a local that is written more than once is a key of its own, and binds to what the local has there. The answer comes from the body of the method, or of the file. The resolution package's DESIGN.md describes the walk that works it out.
+When a local is written more than once, the reads after the same write share a key, which binds to what the local has there. A session of `suss ask why` keeps a key for each read, to show the step through it. The answer comes from the body of the method, or of the file. The resolution package's DESIGN.md describes the walk that works it out.
 
 - A block given to `each`, `map`, `tap` and the other methods in `RUNS_BLOCK_IN_PLACE` runs where the call is, any number of times. Any other block, and a lambda, can run from there on.
 - Two blocks that both write `row` for the first time each have a `row` of their own. The key of the whole name is still one for both.

@@ -68,7 +68,7 @@ export async function pythonLinesListed(source: string): Promise<LinesSeen> {
     ({ key, parameter }) => (parameter === null ? [] : [key]),
   );
   return linesListed(source, {
-    points: rewritten.points,
+    points: rewritten.reads.points,
     parameters: new Set(parameters),
   });
 }
@@ -82,9 +82,11 @@ export async function rubyLinesListed(source: string): Promise<LinesSeen> {
   if (rewritten === null) {
     return new Map();
   }
+  const { points } = rewritten.reads;
+  const { given } = rewritten.variables();
   const parameters = new Set<string>();
   const placeOf = (point: string): string => {
-    const write = rewritten.given.get(point)?.write;
+    const write = given.get(point)?.write;
     if (write?.fromParameter !== true) {
       return point;
     }
@@ -95,10 +97,10 @@ export async function rubyLinesListed(source: string): Promise<LinesSeen> {
     }
     return place;
   };
-  const reads = [...rewritten.points.reads].map(
+  const reads = [...points.reads].map(
     ([read, point]) => [read, point === null ? null : placeOf(point)] as const,
   );
-  const joins = [...rewritten.points.joins].map(
+  const joins = [...points.joins].map(
     ([join, inputs]) => [join, inputs.map(placeOf)] as const,
   );
   return linesListed(source, {

@@ -346,6 +346,26 @@ describe("a read of a local written more than once", () => {
     ).toEqual(["1", "2"]);
   });
 
+  it("has the key of the whole name when a write is under a syntax error", async () => {
+    const { root } = await factsOf("x = 1\nsee(x)\nrows.each do |r|\nx = 2\n");
+    const read = seenReadIn(root);
+    expect(readKey(FILE, read, enclosingDefinition(read))).toBe(`${FILE}#x`);
+  });
+
+  it("shares its key with the next read of the same value", async () => {
+    const { db, root } = await factsOf(
+      "x = 1\nsee(x)\nlog(x)\nx = 2\nsee(x)\n",
+    );
+    const [first, second, last] = root
+      .descendantsOfType("argument_list")
+      .map((list) => list.namedChildren[0] as RbNode);
+    const keyOf = (read: RbNode | undefined) =>
+      read === undefined ? null : readKey(FILE, read, null);
+    expect(keyOf(second)).toBe(keyOf(first));
+    expect(keyOf(last)).not.toBe(keyOf(first));
+    expect(db.lookup("binds", 0, String(keyOf(first)))).toHaveLength(1);
+  });
+
   it("still says which name it reads", async () => {
     const { db, root } = await factsOf("x = 1\nsee(x)\nx = 2\n");
     expect(db.facts("readsName")).toEqual([
