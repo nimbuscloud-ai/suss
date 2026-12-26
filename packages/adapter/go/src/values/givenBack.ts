@@ -1,13 +1,13 @@
 /**
  * The values a `return` inside an `if`, a `switch` or a loop gives back
- * that the plain reader can't read. The value engine's plain run drops
- * the objects an arm that returns leaves behind, and reads what that arm
- * returned in the state of the arms that go on. A struct, map or slice a
- * function builds for a local is one object for the whole function, so
- * a write in the returning arm goes missing, and a write after the
- * branch shows up in what the arm gave back. The plain reader leaves
- * such a value unknown. The sound reader keeps what each arm returned,
- * so it reads the value as the arm left it.
+ * that the plain reader can't read. The value engine's plain run keeps
+ * only the objects an arm that returns made itself, and reads an object
+ * from before the branch in the state of the arms that go on. A struct,
+ * map or slice a function builds for a local is one object for the
+ * whole function, so a write in the returning arm goes missing, and a
+ * write after the branch shows up in what the arm gave back. The plain
+ * reader leaves such a value unknown. The sound reader keeps what each
+ * arm returned, so it reads the value as the arm left it.
  */
 
 import { ownNodesOfType, statementsOf } from "../paths/syntax.js";

@@ -751,6 +751,40 @@ describe("functions", () => {
     expect(methodOf(subject("app.py"))).toBe("DELETE");
     expect(methodOf(subject("app.py"))).toBe("DELETE");
   });
+
+  it("reads a key of a dictionary a call returns with the call's own arguments", async () => {
+    const { subject } = await projectValues({
+      "app.py": [
+        "def options_for(method):",
+        '    return {"method": method}',
+        "",
+        'other = options_for("GET")',
+        'made = options_for("PUT")',
+        'subject = made["method"]',
+        "",
+      ].join("\n"),
+    });
+    expect(literalOf(subject("app.py"))).toBe("PUT");
+  });
+
+  it("keeps a dictionary a function returns from inside an if", async () => {
+    const { subject } = await projectValues({
+      "app.py": [
+        "def options_for(fresh):",
+        "    if fresh:",
+        '        return {"method": "POST"}',
+        '    return {"method": "GET"}',
+        "",
+        "subject = options_for(flag)",
+        "",
+      ].join("\n"),
+    });
+    const value = subject("app.py");
+    expect(
+      value.kind === "record" &&
+        literalsOf(value.fields.get("method")?.value ?? hole("method"), 4),
+    ).toEqual(["GET", "POST"]);
+  });
 });
 
 describe("a parameter annotated as a few strings", () => {

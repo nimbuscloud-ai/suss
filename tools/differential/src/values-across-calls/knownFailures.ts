@@ -77,11 +77,7 @@ export const FAILURE_CAUSES: readonly FailureCause[] = [
     example: "field of an object that a function made",
     byLanguage: {
       javascript: {
-        cases: [
-          "field of an object that a function made",
-          "a function makes a new object each time and also keeps the last one",
-          "a function gives the same object each time",
-        ],
+        cases: ["a function gives the same object each time"],
       },
       ruby: {
         cases: [
