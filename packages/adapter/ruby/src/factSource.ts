@@ -62,6 +62,7 @@ import {
 import { writtenArgument } from "./facts/values.js";
 import { argOf } from "./paths/effects.js";
 import { noteClassesInRun } from "./reuse.js";
+import { rubyConstantText } from "./values/constantText.js";
 import {
   constructionSitesOf,
   evaluatedValue,
@@ -575,10 +576,9 @@ function callArgumentNodes(call: RbNode): RbNode[] {
  */
 function hostWithPort(host: Value, port: Value | null): string | undefined {
   return hostOf(
-    concat([
-      text("http://"),
-      host,
-      ...(port === null ? [] : [text(":"), port]),
-    ]),
+    concat(
+      [text("http://"), host, ...(port === null ? [] : [text(":"), port])],
+      rubyConstantText,
+    ),
   );
 }

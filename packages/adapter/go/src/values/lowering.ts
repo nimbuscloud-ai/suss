@@ -12,6 +12,7 @@ import {
   declaresType,
   localDeclarationFor,
 } from "./bindings.js";
+import { goConstantText } from "./constantText.js";
 import { holeNameOf, lowerExpression } from "./expressions.js";
 import { changesArguments } from "./handedOn.js";
 import {
@@ -160,6 +161,7 @@ export function goLowering(options: LoweringOptions): Lowering<GoValueNode> {
     freeNamesOf,
     holeNameOf,
     truthiness: goTruthiness,
+    constantText: goConstantText,
     rows,
   };
 }

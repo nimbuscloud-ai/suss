@@ -30,6 +30,7 @@ import {
 } from "../handlers.js";
 import { takesReceiver, writtenReceiver } from "../receivers.js";
 import { ENVIRONMENT } from "../stdlib/environment.js";
+import { pythonConstantText } from "./constantText.js";
 import { declaredValueOf } from "./declaredType.js";
 import { failsAt } from "./failing.js";
 import { pythonTruthiness } from "./truthiness.js";
@@ -161,9 +162,16 @@ const numberLiteral = (node: PyNode): Expression<PyNode> => {
   return value === null ? { kind: "opaque" } : { kind: "literal", value };
 };
 
+const floatLiteral = (node: PyNode): Expression<PyNode> => {
+  const value = numberLiteralValue(node);
+  return value === null
+    ? { kind: "opaque" }
+    : { kind: "literal", value, isFloat: true };
+};
+
 const LITERAL_TYPES: Record<string, (node: PyNode) => Expression<PyNode>> = {
   integer: numberLiteral,
-  float: numberLiteral,
+  float: floatLiteral,
   true: () => ({ kind: "literal", value: true }),
   false: () => ({ kind: "literal", value: false }),
   none: () => ({ kind: "literal", value: null }),
@@ -226,6 +234,7 @@ export function pythonLowering(options: LoweringOptions): Lowering<PyNode> {
     },
     declaredValueOf: (node) => declaredValueOf(peelValue(node), writtenAs),
     truthiness: pythonTruthiness,
+    constantText: pythonConstantText,
     rows,
   };
 }

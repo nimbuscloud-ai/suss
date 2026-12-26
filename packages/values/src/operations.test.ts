@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { STRINGS_ONLY } from "./constantText.js";
 import { type Row, readingMethods } from "./language.js";
 import { join } from "./lattice.js";
 import {
@@ -36,12 +37,13 @@ import {
   isPresent as takesLeftWhenPresent,
 } from "./operations.js";
 import { requestUrlOf } from "./routePath.js";
-import { testTruthiness } from "./testLowering.js";
+import { testConstantText, testTruthiness } from "./testLowering.js";
 import {
   concat,
   constant,
   constantOf,
   defaultTakenOver,
+  float,
   hole,
   holePiece,
   literalOf,
@@ -92,18 +94,24 @@ describe("appended and extended", () => {
 
 describe("joined", () => {
   it("joins literals with the separator", () => {
-    expect(literalOf(joined(sequence([text("a"), text("b")]), text("/")))).toBe(
-      "a/b",
-    );
-    expect(literalOf(joined(sequence([text("a"), text("b")]), undefined))).toBe(
-      "a,b",
-    );
+    const parts = sequence([text("a"), text("b")]);
+    expect(literalOf(joined(parts, text("/"), STRINGS_ONLY))).toBe("a/b");
+    expect(literalOf(joined(parts, undefined, STRINGS_ONLY))).toBe("a,b");
   });
 
-  it("renders a constant element as its text", () => {
-    expect(
-      literalOf(joined(sequence([text("v"), constant(2)]), text(""))),
-    ).toBe("v2");
+  it("writes a constant element with the text it is handed, and leaves a hole for one without a text", () => {
+    const parts = sequence([text("v"), constant(2), constant(null)]);
+    expect(literalOf(joined(parts, text("/"), testConstantText))).toBe(
+      "v/2/none",
+    );
+    expect(joined(parts, text("/"), STRINGS_ONLY)).toEqual(
+      string([
+        textPiece(["v/"]),
+        holePiece("value"),
+        textPiece(["/"]),
+        holePiece("value"),
+      ]),
+    );
   });
 
   it("keeps a hole and the pieces of a string element", () => {
@@ -115,6 +123,7 @@ describe("joined", () => {
           string([holePiece("x"), textPiece(["y"])]),
         ]),
         text("/"),
+        STRINGS_ONLY,
       ),
     ).toEqual(
       string([
@@ -139,6 +148,7 @@ describe("joined", () => {
           ],
         },
         text("/"),
+        STRINGS_ONLY,
       ),
     ).toEqual(
       string([
@@ -150,22 +160,39 @@ describe("joined", () => {
   });
 
   it("gives up on an unbounded sequence or an unknown separator", () => {
-    expect(joined(unbounded(text("a")), text("/"))).toEqual(
+    expect(joined(unbounded(text("a")), text("/"), STRINGS_ONLY)).toEqual(
       string([holePiece("value", "any")]),
     );
-    expect(joined(sequence([text("a")]), hole("sep"))).toEqual(
+    expect(joined(sequence([text("a")]), hole("sep"), STRINGS_ONLY)).toEqual(
       string([holePiece("value", "any")]),
     );
-    expect(joined(hole("x"), text("/"))).toEqual(hole("value"));
+    expect(joined(hole("x"), text("/"), STRINGS_ONLY)).toEqual(hole("value"));
   });
 });
 
 describe("plus", () => {
   it("adds numbers and concatenates otherwise", () => {
-    expect(plus(constant(1), constant(2))).toEqual(constant(3));
-    expect(literalOf(plus(text("/a"), text("/b")))).toBe("/a/b");
-    expect(literalOf(plus(text("/v"), constant(1)))).toBe("/v1");
-    expect(plus(constant(true), constant(null))).toEqual(hole("value"));
+    expect(plus(constant(1), constant(2), STRINGS_ONLY)).toEqual(constant(3));
+    expect(literalOf(plus(text("/a"), text("/b"), STRINGS_ONLY))).toBe("/a/b");
+    expect(literalOf(plus(text("/v"), constant(1), testConstantText))).toBe(
+      "/v1",
+    );
+    expect(plus(constant(true), constant(null), testConstantText)).toEqual(
+      hole("value"),
+    );
+  });
+
+  it("leaves a hole for a constant in a language that adds only strings to a string", () => {
+    expect(plus(text("/v"), constant(1), STRINGS_ONLY)).toEqual(
+      string([textPiece(["/v"]), holePiece("value")]),
+    );
+  });
+
+  it("gives a float when either side is one, and says when only one path has a float", () => {
+    expect(plus(constant(1), float(2), STRINGS_ONLY)).toEqual(float(3));
+    expect(
+      plus(join(constant(1), float(1)), constant(2), STRINGS_ONLY),
+    ).toEqual({ kind: "constant", options: [3], floats: "some" });
   });
 });
 
@@ -201,6 +228,9 @@ describe("equals and negated", () => {
 });
 
 describe("startsWith", () => {
+  const thenAnId = (known: string): Value =>
+    concat([text(known), hole("id")], STRINGS_ONLY);
+
   it("settles yes when the whole value is known and matches", () => {
     expect(startsWith(text("/api/items"), "/api")).toEqual(constant(true));
   });
@@ -214,27 +244,18 @@ describe("startsWith", () => {
   });
 
   it("settles no when a short settled head already mismatches, tail or not", () => {
-    expect(startsWith(concat([text("/o"), hole("id")]), "/api")).toEqual(
-      constant(false),
-    );
+    expect(startsWith(thenAnId("/o"), "/api")).toEqual(constant(false));
   });
 
   it("decides from a settled head long enough to answer, with an unknown tail", () => {
-    expect(startsWith(concat([text("/api/"), hole("id")]), "/api")).toEqual(
-      constant(true),
-    );
-    expect(startsWith(concat([text("/other/"), hole("id")]), "/api")).toEqual(
-      constant(false),
-    );
+    expect(startsWith(thenAnId("/api/"), "/api")).toEqual(constant(true));
+    expect(startsWith(thenAnId("/other/"), "/api")).toEqual(constant(false));
   });
 
   it("is unknown when the head is too short to decide and a hole could still complete it", () => {
-    expect(startsWith(concat([hole("prefix"), text("api")]), "/api")).toEqual(
-      hole("value"),
-    );
-    expect(startsWith(concat([text("/a"), hole("id")]), "/api")).toEqual(
-      hole("value"),
-    );
+    const afterHole = concat([hole("prefix"), text("api")], STRINGS_ONLY);
+    expect(startsWith(afterHole, "/api")).toEqual(hole("value"));
+    expect(startsWith(thenAnId("/a"), "/api")).toEqual(hole("value"));
   });
 
   it("is unknown for a value that never settles to a string", () => {
@@ -357,10 +378,10 @@ describe("environmentRead", () => {
   });
 
   it("keeps the mark in a string built from the default, and in its URL", () => {
-    const url = concat([
-      environmentRead([text("BASE"), text("")]),
-      text("/teams"),
-    ]);
+    const url = concat(
+      [environmentRead([text("BASE"), text("")]), text("/teams")],
+      STRINGS_ONLY,
+    );
 
     expect(literalOf(url)).toBe("/teams");
     expect(takenOverUnread(url)).toBe(true);
@@ -474,13 +495,15 @@ describe("row helpers", () => {
   it("names the unread value a default was taken over, and keeps the name in a string built from one such default", () => {
     const overBase = readableFallback(hole("BASE_PATH"), text(""), isPresent);
     expect(defaultTakenOver(overBase)).toBe("BASE_PATH");
-    expect(defaultTakenOver(concat([text("/"), overBase]))).toBe("BASE_PATH");
+    expect(defaultTakenOver(concat([text("/"), overBase], STRINGS_ONLY))).toBe(
+      "BASE_PATH",
+    );
     expect(defaultTakenOver(environmentRead([hole("key"), text("")]))).toBe(
       "value",
     );
 
     const overOther = readableFallback(hole("OTHER"), text("/x"), isPresent);
-    const both = concat([overBase, overOther]);
+    const both = concat([overBase, overOther], STRINGS_ONLY);
     expect(takenOverUnread(both)).toBe(true);
     expect(defaultTakenOver(both)).toBeUndefined();
     expect(defaultTakenOver(text(""))).toBeUndefined();
@@ -500,16 +523,32 @@ describe("row helpers", () => {
     expect(joinedPath([text("/a"), hole("x")])).toEqual(
       string([textPiece(["/a/"]), holePiece("x")]),
     );
+    expect(joinedPath([text("/a"), constant(null)])).toEqual(
+      string([textPiece(["/a/"]), holePiece("value")]),
+    );
   });
 
   it("fills percent placeholders in order and leaves the rest as holes", () => {
-    expect(
-      literalOf(percentFormatted(text("/%s/%d"), [text("a"), constant(2)])),
-    ).toBe("/a/2");
-    expect(percentFormatted(text("/%s/x"), [])).toEqual(
+    const filled = (format: Value, args: Value[]): Value =>
+      percentFormatted(format, args, testConstantText);
+    expect(literalOf(filled(text("/%s/%d"), [text("a"), constant(2)]))).toBe(
+      "/a/2",
+    );
+    expect(filled(text("/%s/x"), [])).toEqual(
       string([textPiece(["/"]), holePiece("value"), textPiece(["/x"])]),
     );
-    expect(percentFormatted(hole("t"), [text("a")])).toEqual(hole("value"));
+    expect(filled(hole("t"), [text("a")])).toEqual(hole("value"));
+  });
+
+  it("writes a constant after %s as the language does, and a whole number after %d", () => {
+    const filled = (format: string, arg: Value): Value =>
+      percentFormatted(text(format), [arg], testConstantText);
+    expect(literalOf(filled("/%s", constant(null)))).toBe("/none");
+    expect(literalOf(filled("/%s", float(1)))).toBe("/1.0");
+    expect(literalOf(filled("/%d", float(1.5)))).toBe("/1");
+    expect(filled("/%d", constant(null))).toEqual(
+      string([textPiece(["/"]), holePiece("value")]),
+    );
   });
 
   it("takes format arguments off a tuple or as the one operand", () => {

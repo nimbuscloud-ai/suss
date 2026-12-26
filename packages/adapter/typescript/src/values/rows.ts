@@ -33,6 +33,7 @@ import {
   withSlashesEscaped,
 } from "@suss/values";
 
+import { javascriptConstantText, javascriptListText } from "./constantText.js";
 import { javascriptTruthiness } from "./truthiness.js";
 
 const PATH_MODULES = ["path", "node:path", "path/posix", "node:path/posix"];
@@ -49,7 +50,7 @@ const operatorRows: Row[] = [
     kind: "operator",
     operator: "+",
     arity: 2,
-    apply: ([a, b]) => plus(operand(a), operand(b)),
+    apply: ([a, b]) => plus(operand(a), operand(b), javascriptConstantText),
   },
   {
     kind: "operator",
@@ -121,14 +122,16 @@ const stringRows: Row[] = [
     kind: "method",
     method: "toString",
     on: "constant",
-    apply: ({ receiver }) => ({ result: concat([operand(receiver)]) }),
+    apply: ({ receiver }) => ({
+      result: concat([operand(receiver)], javascriptConstantText),
+    }),
   },
   {
     kind: "method",
     method: "concat",
     on: "string",
     apply: ({ receiver, args }) => ({
-      result: concat([operand(receiver), ...args]),
+      result: concat([operand(receiver), ...args], javascriptConstantText),
     }),
   },
   ...caseRows("toLowerCase", "toUpperCase"),
@@ -160,7 +163,7 @@ const sequenceRows: Row[] = ["sequence", "unbounded"].flatMap((on): Row[] => [
     method: "join",
     on: on as "sequence" | "unbounded",
     apply: ({ receiver, args }) => ({
-      result: joined(operand(receiver), args[0]),
+      result: joined(operand(receiver), args[0], javascriptListText),
     }),
   },
 ]);
@@ -196,13 +199,13 @@ function recoded(name: string, literal: string): string {
 function textOf(name: string, value: Value): Value {
   const literal = literalOf(value);
   if (literal === null) {
-    const unread = concat([value]);
+    const unread = concat([value], javascriptConstantText);
     return name === "encodeURIComponent" ? withSlashesEscaped(unread) : unread;
   }
   try {
     return text(recoded(name, literal));
   } catch {
-    return concat([value]);
+    return concat([value], javascriptConstantText);
   }
 }
 

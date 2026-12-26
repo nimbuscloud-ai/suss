@@ -30,6 +30,7 @@ import {
   type Row,
   readableFallback,
   removingKeyRows,
+  STRINGS_ONLY,
   settingWhenMissingRows,
   spreadInPlaceRows,
   stripped,
@@ -40,6 +41,7 @@ import {
 } from "@suss/values";
 
 import { ENVIRONMENT } from "../stdlib/environment.js";
+import { pythonConstantText } from "./constantText.js";
 import { pythonTruthiness } from "./truthiness.js";
 
 const operatorRows: Row[] = [
@@ -47,14 +49,18 @@ const operatorRows: Row[] = [
     kind: "operator",
     operator: "+",
     arity: 2,
-    apply: ([a, b]) => plus(operand(a), operand(b)),
+    apply: ([a, b]) => plus(operand(a), operand(b), STRINGS_ONLY),
   },
   {
     kind: "operator",
     operator: "%",
     arity: 2,
     apply: ([a, b], contentOf) =>
-      percentFormatted(operand(a), formatArguments(contentOf(operand(b)))),
+      percentFormatted(
+        operand(a),
+        formatArguments(contentOf(operand(b))),
+        pythonConstantText,
+      ),
   },
   {
     kind: "operator",
@@ -110,7 +116,11 @@ const stringRows: Row[] = [
     method: "join",
     on: "string",
     apply: ({ receiver, args, contentOf }) => ({
-      result: joined(contentOf(operand(args[0])), operand(receiver)),
+      result: joined(
+        contentOf(operand(args[0])),
+        operand(receiver),
+        STRINGS_ONLY,
+      ),
     }),
   },
   {
@@ -187,7 +197,9 @@ const calleeRows: Row[] = [
   {
     kind: "callee",
     origin: { module: "builtins", name: "str" },
-    apply: ({ args }) => ({ result: concat([operand(args[0])]) }),
+    apply: ({ args }) => ({
+      result: concat([operand(args[0])], pythonConstantText),
+    }),
   },
   // Each makes a new collection of the items it is given.
   ...["frozenset", "set", "tuple", "list"].map(
@@ -230,13 +242,13 @@ function braceFormatted(receiver: Value, args: readonly Value[]): Value {
               ? "value"
               : (placeholder.split(/[!:]/)[0] ?? "value"),
           )
-        : concat([argument]),
+        : concat([argument], pythonConstantText),
     );
     position += 1;
     last = match.index + match[0].length;
   }
   parts.push(text(template.slice(last)));
-  return concat(parts);
+  return concat(parts, pythonConstantText);
 }
 
 export const pythonRows: readonly Row[] = [

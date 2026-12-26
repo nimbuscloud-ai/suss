@@ -252,6 +252,36 @@ describe("formatting", () => {
     expect(await literal('subject = "/v" + str(2)')).toBe("/v2");
     expect(await literal('subject = "/v" + str(1.5)')).toBe("/v1.5");
   });
+
+  it.each([
+    ["None", "None"],
+    ["True", "True"],
+    ["False", "False"],
+    ["1", "1"],
+    ["1.0", "1.0"],
+    ["1.0 + 1", "2.0"],
+  ])("writes %s into a string as Python does", async (source, written) => {
+    const set = `v = ${source}\n`;
+    expect(await literal(`${set}subject = f"/{v}"`)).toBe(`/${written}`);
+    expect(await literal(`${set}subject = "/" + str(v)`)).toBe(`/${written}`);
+    expect(await literal(`${set}subject = "/{}".format(v)`)).toBe(
+      `/${written}`,
+    );
+    expect(await literal(`${set}subject = "/%s" % v`)).toBe(`/${written}`);
+  });
+
+  it("leaves a hole where one path has 1 and another 1.0", async () => {
+    expect(
+      await literal('v = 1 if flag else 1.0\nsubject = f"/{v}"'),
+    ).toBeNull();
+  });
+
+  it("leaves a hole where Python refuses a value that isn't a string", async () => {
+    expect(await literal('subject = "/" + None')).toBeNull();
+    expect(await literal('subject = "/".join(["a", 1])')).toBeNull();
+    expect(await literal('subject = "/%d" % 1.5')).toBe("/1");
+    expect(await literal('subject = "/%d" % None')).toBeNull();
+  });
 });
 
 describe("branches and choices", () => {

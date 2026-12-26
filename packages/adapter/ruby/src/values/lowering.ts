@@ -36,6 +36,7 @@ import {
 import { isBareCall } from "../facts/values.js";
 import { AFTER_CATCH, RESCUING_BODIES, rescuesAround } from "../handlers.js";
 import { ENVIRONMENT } from "../stdlib/environment.js";
+import { rubyConstantText } from "./constantText.js";
 import { failsAt } from "./failing.js";
 import { rubyTruthiness } from "./truthiness.js";
 
@@ -112,9 +113,16 @@ const numberLiteral = (node: RbNode): Expression<RbNode> => {
   return value === null ? { kind: "opaque" } : { kind: "literal", value };
 };
 
+const floatLiteral = (node: RbNode): Expression<RbNode> => {
+  const value = numberLiteralValue(node);
+  return value === null
+    ? { kind: "opaque" }
+    : { kind: "literal", value, isFloat: true };
+};
+
 const LITERAL_TYPES: Record<string, (node: RbNode) => Expression<RbNode>> = {
   integer: numberLiteral,
-  float: numberLiteral,
+  float: floatLiteral,
   true: () => ({ kind: "literal", value: true }),
   false: () => ({ kind: "literal", value: false }),
   nil: () => ({ kind: "literal", value: null }),
@@ -192,6 +200,7 @@ export function rubyLowering(options: LoweringOptions): Lowering<RbNode> {
       return isEnvironment(object ?? read) ? () => true : null;
     },
     truthiness: rubyTruthiness,
+    constantText: rubyConstantText,
     rows,
   };
 }

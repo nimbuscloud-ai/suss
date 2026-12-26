@@ -1,4 +1,9 @@
 export {
+  type ConstantText,
+  numberWithPoint,
+  STRINGS_ONLY,
+} from "./constantText.js";
+export {
   type EvaluateOptions,
   Evaluator,
   type EvaluatorOptions,

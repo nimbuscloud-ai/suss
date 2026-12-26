@@ -113,14 +113,15 @@ describe("fmt.Sprintf", () => {
   it("writes %s, %v and %d of known values the way Go does", () => {
     expect(
       render(
-        sprintf(text("%s-%d-%v-%v-%%"), [
+        sprintf(text("%s-%d-%v-%v-%v-%%"), [
           text("a"),
           constant(3),
+          constant(8),
           constant(null),
           constant(true),
         ]),
       ),
-    ).toBe("a-3-<nil>-true-%");
+    ).toBe("a-3-8-<nil>-true-%");
   });
 
   it("writes a format with no verb as it is, and %v of a string as the string", () => {

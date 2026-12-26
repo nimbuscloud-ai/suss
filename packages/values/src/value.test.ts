@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { STRINGS_ONLY } from "./constantText.js";
+import { testConstantText } from "./testLowering.js";
 import {
   concat,
   constant,
@@ -113,24 +115,36 @@ describe("literalsOf", () => {
 });
 
 describe("concat and piecesOf", () => {
-  it("renders a constant as its text", () => {
-    expect(literalOf(concat([text("/v"), constant(2)]))).toBe("/v2");
+  it("writes a constant with the text it is handed", () => {
+    expect(literalOf(concat([text("/v"), constant(2)], testConstantText))).toBe(
+      "/v2",
+    );
+    expect(
+      literalOf(concat([text("/v"), constant(null)], testConstantText)),
+    ).toBe("/vnone");
+  });
+
+  it("leaves a hole for a constant without a text", () => {
+    expect(concat([text("/v"), constant(2)], STRINGS_ONLY)).toEqual(
+      string([textPiece(["/v"]), holePiece("value")]),
+    );
   });
 
   it("keeps a hole named after the value", () => {
     expect(piecesOf(hole("id"))).toEqual([holePiece("id")]);
   });
 
-  it("gives an unnamed hole for a sequence or record", () => {
+  it("gives an unnamed hole for a constant, a sequence or a record", () => {
+    expect(piecesOf(constant(1))).toEqual([holePiece("value")]);
     expect(piecesOf(sequence([text("a")]))).toEqual([holePiece("value")]);
     expect(piecesOf(record([["a", text("a")]]))).toEqual([holePiece("value")]);
     expect(piecesOf(unbounded(text("a")))).toEqual([holePiece("value")]);
   });
 
-  it("renders a set of constants as a set of texts", () => {
-    expect(piecesOf({ kind: "constant", options: [1, 2] })).toEqual([
-      textPiece(["1", "2"]),
-    ]);
+  it("writes a set of constants as a set of texts", () => {
+    expect(
+      concat([{ kind: "constant", options: [1, 2] }], testConstantText),
+    ).toEqual(string([textPiece(["1", "2"])]));
   });
 });
 
@@ -173,7 +187,7 @@ describe("overUnreadFrom", () => {
   });
 
   it("keeps the mark through concat, as before", () => {
-    const url = concat([region, text("/teams")]);
+    const url = concat([region, text("/teams")], STRINGS_ONLY);
 
     expect(literalOf(url)).toBe("us/teams");
     expect(defaultTakenOver(url)).toBe("REGION");

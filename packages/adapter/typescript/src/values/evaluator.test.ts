@@ -248,6 +248,24 @@ describe("string and array methods", () => {
     );
   });
 
+  it.each([
+    ["null", "null", ""],
+    ["undefined", "undefined", ""],
+    ["true", "true", "true"],
+    ["1.0", "1", "1"],
+  ])(
+    "writes %s into a string as JavaScript does, and leaves a missing one out of a join",
+    (source, written, joined) => {
+      const withV = (subject: string): string | null =>
+        literal(`const v = ${source}; export const subject = ${subject};`);
+      expect(withV("`/${v}`")).toBe(`/${written}`);
+      expect(withV(`"/" + v`)).toBe(`/${written}`);
+      expect(withV(`"/" + String(v)`)).toBe(`/${written}`);
+      expect(withV(`"/".concat(v)`)).toBe(`/${written}`);
+      expect(withV(`["", v].join("/")`)).toBe(`/${joined}`);
+    },
+  );
+
   it("encodes a literal and keeps the name of anything else", () => {
     expect(
       literal('export const subject = `/f/${encodeURIComponent("a/b")}`;'),

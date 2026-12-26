@@ -5,6 +5,7 @@
  * methods and five callees, enough to exercise every path through it.
  */
 
+import { numberWithPoint } from "./constantText.js";
 import {
   type Element,
   type Expression,
@@ -48,6 +49,17 @@ import {
   text,
   type Value,
 } from "./value.js";
+
+import type { ConstantText } from "./constantText.js";
+
+/** The test language writes `none` for a missing value, which no language does, and keeps a float's point. */
+export const testConstantText: ConstantText = {
+  null: "none",
+  undefined: "none",
+  true: "true",
+  false: "false",
+  number: numberWithPoint,
+};
 
 /** The test language counts values as true the way JavaScript does. */
 export const testTruthiness = truthinessFrom({
@@ -97,6 +109,8 @@ function node(
 
 export const lit = (value: string | number | boolean | null): TestNode =>
   node({ kind: "literal", value });
+export const floatLit = (value: number): TestNode =>
+  node({ kind: "literal", value, isFloat: true });
 export const name = (text: string, writtenTo?: TestNode): TestNode =>
   node({ kind: "name", text }, writtenTo === undefined ? {} : { writtenTo });
 export const member = (object: TestNode, field: string): TestNode =>
@@ -421,7 +435,8 @@ const rows: Row[] = [
     kind: "operator",
     operator: "+",
     arity: 2,
-    apply: ([a, b]) => plus(a ?? hole("value"), b ?? hole("value")),
+    apply: ([a, b]) =>
+      plus(a ?? hole("value"), b ?? hole("value"), testConstantText),
   },
   {
     kind: "operator",
@@ -455,7 +470,7 @@ const rows: Row[] = [
     method: "join",
     on: "sequence",
     apply: ({ receiver, args }) => ({
-      result: joined(receiver ?? hole("value"), args[0]),
+      result: joined(receiver ?? hole("value"), args[0], testConstantText),
     }),
   },
   {
@@ -463,7 +478,7 @@ const rows: Row[] = [
     method: "join",
     on: "unbounded",
     apply: ({ receiver, args }) => ({
-      result: joined(receiver ?? hole("value"), args[0]),
+      result: joined(receiver ?? hole("value"), args[0], testConstantText),
     }),
   },
   {
@@ -482,7 +497,7 @@ const rows: Row[] = [
     method: "concat",
     on: "string",
     apply: ({ receiver, args }) => ({
-      result: concat([receiver ?? text(""), ...args]),
+      result: concat([receiver ?? text(""), ...args], testConstantText),
     }),
   },
   {
@@ -508,6 +523,7 @@ const rows: Row[] = [
     apply: ({ args }) => ({
       result: concat(
         args.flatMap((arg, i) => (i === 0 ? [arg] : [text("/"), arg])),
+        testConstantText,
       ),
     }),
   },
@@ -583,6 +599,7 @@ export const testLowering: Lowering<TestNode> = {
   },
   declaredValueOf: (n) => n.declared ?? null,
   truthiness: testTruthiness,
+  constantText: testConstantText,
   rows,
   forkTest: testForkTest,
 };

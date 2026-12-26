@@ -6,14 +6,18 @@
  * literals or a hole that covers some number of path segments. A
  * sequence and a record keep the elements the source wrote, with an
  * element marked optional when only one branch wrote it. A number,
- * boolean, null or undefined is a small set of constants.
+ * boolean, null or undefined is a small set of constants. `floats` says
+ * whether its numbers are floats, on all paths or on some.
  *
  * A `ref` points at an allocation in the engine's local heap, so two
  * names bound to the same array see the same pushes. A `deferred` value
  * is one nothing has asked the content of yet; `force` computes it once.
  */
 
+import { textsOfConstant } from "./constantText.js";
 import { COUNTS_NOTHING, type Kept, type ReadCounter } from "./reads.js";
+
+import type { ConstantText } from "./constantText.js";
 
 export type Range = "one" | "optional" | "many" | "any";
 
@@ -32,7 +36,11 @@ export interface Item {
 
 export type Value =
   | { readonly kind: "string"; readonly pieces: readonly Piece[] }
-  | { readonly kind: "constant"; readonly options: readonly Constant[] }
+  | {
+      readonly kind: "constant";
+      readonly options: readonly Constant[];
+      readonly floats?: "all" | "some" | undefined;
+    }
   | { readonly kind: "sequence"; readonly items: readonly Item[] }
   | { readonly kind: "unbounded"; readonly element: Value }
   | {
@@ -73,6 +81,11 @@ export function hole(name: string): Value {
 
 export function constant(value: Constant): Value {
   return { kind: "constant", options: [value] };
+}
+
+/** A number a language keeps as a float, `1.0`. */
+export function float(value: number): Value {
+  return { kind: "constant", options: [value], floats: "all" };
 }
 
 export function sequence(values: readonly Value[]): Value {
@@ -464,14 +477,11 @@ export function normalizePieces(pieces: readonly Piece[]): readonly Piece[] {
   return out;
 }
 
-/** The pieces a value contributes when it is concatenated into a string. */
+/** The pieces of a string, or one hole for any other value. */
 export function piecesOf(value: Value): readonly Piece[] {
   const forced = force(value);
   if (forced.kind === "string") {
     return forced.pieces;
-  }
-  if (forced.kind === "constant") {
-    return [textPiece(forced.options.map((option) => String(option)))];
   }
   if (forced.kind === "hole") {
     return [inPlaceOf(forced, holePiece(forced.name))];
@@ -479,10 +489,17 @@ export function piecesOf(value: Value): readonly Piece[] {
   return [holePiece("value")];
 }
 
-/** The values written one after another. */
-export function concat(values: readonly Value[]): Value {
+function writtenPieces(value: Value, written: ConstantText): readonly Piece[] {
+  const forced = force(value);
+  const texts =
+    forced.kind === "constant" ? textsOfConstant(forced, written) : null;
+  return texts === null ? piecesOf(forced) : [textPiece(texts)];
+}
+
+/** The values written one after another, with the language's text for each constant. */
+export function concat(values: readonly Value[], written: ConstantText): Value {
   return overUnreadFrom(
-    string(values.flatMap((value) => piecesOf(value))),
+    string(values.flatMap((value) => writtenPieces(value, written))),
     values,
   );
 }

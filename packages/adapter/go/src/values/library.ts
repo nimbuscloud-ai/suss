@@ -15,10 +15,13 @@ import {
   hole,
   literalOf,
   piecesOf,
+  STRINGS_ONLY,
   string,
   text,
   textPiece,
 } from "@suss/values";
+
+import { goConstantText } from "./constantText.js";
 
 import type { Piece, Value } from "@suss/values";
 
@@ -197,7 +200,9 @@ export function joinedUrl(args: readonly Value[], sound: boolean): Value {
   }
   const tail = joinPathTemplate(elements);
   const joined =
-    literalOf(tail) === "" ? force(base) : concat([base, text("/"), tail]);
+    literalOf(tail) === ""
+      ? force(base)
+      : concat([base, text("/"), tail], STRINGS_ONLY);
   return results(oneSlashAfterScheme(joined), hole("err"));
 }
 
@@ -229,18 +234,10 @@ const FORMAT_VERB = /%([-+# 0]*)(\d*)((?:\.\d*)?)([a-zA-Z%])/y;
 /** What a verb with no flags writes for an argument, when Go writes the argument's value as it is. */
 const VERB_TEXT: Record<string, (value: Value) => Value | null> = {
   s: (value) => (value.kind === "string" ? value : null),
-  v: (value) => {
-    if (value.kind === "string") {
-      return value;
-    }
-    const constant = constantOf(value);
-    if (constant === null) {
-      return text("<nil>");
-    }
-    return typeof constant === "number" || typeof constant === "boolean"
-      ? text(String(constant))
-      : null;
-  },
+  v: (value) =>
+    value.kind === "string" || value.kind === "constant"
+      ? concat([value], goConstantText)
+      : null,
   d: (value) => {
     const constant = constantOf(value);
     return typeof constant === "number" && Number.isInteger(constant)
@@ -298,5 +295,5 @@ export function sprintf(format: Value, args: readonly Value[]): Value {
     const exact = plain ? (VERB_TEXT[letter]?.(value) ?? null) : null;
     parts.push(exact ?? verbHole(value));
   }
-  return used === args.length ? concat(parts) : hole("value");
+  return used === args.length ? concat(parts, STRINGS_ONLY) : hole("value");
 }
