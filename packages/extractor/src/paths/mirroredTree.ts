@@ -95,8 +95,9 @@ export class MirroredNode {
     if (this.named === undefined) {
       const named = this.children.filter((child) => child.isNamed);
       // Most lists of children are all named, so they share one array.
+      // `filter` leaves room for more entries, and a copy doesn't.
       this.named =
-        named.length === this.children.length ? this.children : named;
+        named.length === this.children.length ? this.children : named.slice();
     }
     return this.named;
   }
@@ -315,18 +316,36 @@ function isNamedType(language: TreeSitterLanguage, typeId: number): boolean {
   return named;
 }
 
-/** A leaf shares one empty list, so a node gets its own only once it has a child. */
-function adopt(parent: MirroredNode, child: MirroredNode): void {
-  if (parent.children === NO_CHILDREN) {
-    parent.children = [child];
-    return;
+/**
+ * The children of the nodes the walk is inside, one list per level. A
+ * node takes a copy once the walk leaves it, because a list filled with
+ * `push` keeps room for 17 entries and most nodes have two or three.
+ */
+class OpenLevels {
+  private readonly lists: MirroredNode[][] = [];
+  private depth = -1;
+
+  enter(): void {
+    this.depth += 1;
+    this.lists[this.depth] ??= [];
   }
-  (parent.children as MirroredNode[]).push(child);
+
+  add(child: MirroredNode): void {
+    this.lists[this.depth]?.push(child);
+  }
+
+  leave(parent: MirroredNode): void {
+    const list = this.lists[this.depth] as MirroredNode[];
+    parent.children = list.slice();
+    list.length = 0;
+    this.depth -= 1;
+  }
 }
 
 function copyTree(tree: MirroredTree, parsed: TreeSitterTree): MirroredNode {
   const language = parsed.language;
   const cursor = parsed.walk();
+  const levels = new OpenLevels();
   const nodeAt = (parent: MirroredNode | null): MirroredNode => {
     const typeId = cursor.nodeTypeId;
     const start = cursor.startIndex;
@@ -343,9 +362,7 @@ function copyTree(tree: MirroredTree, parsed: TreeSitterTree): MirroredNode {
       start,
       end,
     );
-    if (parent !== null) {
-      adopt(parent, node);
-    }
+    levels.add(node);
     return node;
   };
   try {
@@ -353,6 +370,7 @@ function copyTree(tree: MirroredTree, parsed: TreeSitterTree): MirroredNode {
     let current = root;
     for (;;) {
       if (cursor.gotoFirstChild()) {
+        levels.enter();
         current = nodeAt(current);
         continue;
       }
@@ -361,6 +379,7 @@ function copyTree(tree: MirroredTree, parsed: TreeSitterTree): MirroredNode {
           return root;
         }
         current = current.parent as MirroredNode;
+        levels.leave(current);
       }
       current = nodeAt(current.parent);
     }
