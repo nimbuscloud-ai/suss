@@ -7,10 +7,18 @@
  * followed.
  */
 
+import path from "node:path";
+
 import { Node, type SourceFile } from "ts-morph";
 
+import { isSameOrUnder } from "@suss/behavioral-ir/files";
+
+import {
+  recordFileDependency,
+  recordListingDependency,
+} from "../depTracking.js";
 import { exportedDeclarationsOf } from "../moduleExports.js";
-import { resolvePackageExportsCached } from "../packageExports.js";
+import { resolvePackageExportsForProject } from "../packageExports.js";
 import { sourceDeclarationsBehind } from "../resolve/sourceDeclaration.js";
 import { surfaceMethods } from "./factorySurface.js";
 import { type DiscoveredUnit, toFunctionRoot } from "./shared.js";
@@ -64,10 +72,25 @@ export function discoverPackageExports(
     return [];
   }
 
-  const { entries, packageName } = resolvePackageExportsCached(
-    match.packageJsonPath,
-  );
+  const absPkgJson = path.resolve(match.packageJsonPath);
+  const pkgDir = path.dirname(absPkgJson);
   const filePath = sourceFile.getFilePath();
+  if (!isSameOrUnder(filePath, pkgDir)) {
+    return [];
+  }
+
+  const resolved = resolvePackageExportsForProject(
+    sourceFile.getProject(),
+    absPkgJson,
+  );
+  recordFileDependency(absPkgJson);
+  for (const configFile of resolved.configFiles) {
+    recordFileDependency(configFile);
+  }
+  for (const glob of resolved.watchedGlobs) {
+    recordListingDependency(glob);
+  }
+  const { entries, packageName } = resolved;
 
   // A barrel re-exported under two sub-paths backs both, so every
   // matching entry is kept rather than the first.

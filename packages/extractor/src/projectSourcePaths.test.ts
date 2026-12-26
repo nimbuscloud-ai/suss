@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   filesOfOneProject,
   isProjectSourcePath,
+  isTestPath,
   PROJECT_WALK_DEPTH,
   sourceOfBundle,
 } from "./projectSourcePaths.js";
@@ -35,6 +36,32 @@ describe("isProjectSourcePath", () => {
       "coverage/lcov-report/prettify.js",
     ]) {
       expect(isProjectSourcePath(relative), relative).toBe(false);
+    }
+  });
+});
+
+describe("isTestPath", () => {
+  it("recognizes test files and test folders by name", () => {
+    for (const relative of [
+      "orders.test.ts",
+      "src/orders.spec.tsx",
+      "__tests__/orders.ts",
+      "src/__mocks__/db.ts",
+      "tests/helper.ts",
+      "test/util.ts",
+    ]) {
+      expect(isTestPath(relative), relative).toBe(true);
+    }
+  });
+
+  it("keeps non-test source folders such as config and scripts", () => {
+    for (const relative of [
+      "orders.ts",
+      "config/db.ts",
+      "scripts/migrate.ts",
+      "tools/format.ts",
+    ]) {
+      expect(isTestPath(relative), relative).toBe(false);
     }
   });
 });

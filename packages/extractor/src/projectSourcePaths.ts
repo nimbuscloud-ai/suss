@@ -50,6 +50,16 @@ const BUNDLE = /[.-](?:min|bundle|chunk)(\.[cm]?js)$/;
 /** A type declaration, or a file some generator wrote. */
 const DECLARATION_OR_GENERATED = /\.d\.[cm]?ts$|\.generated\.[cm]?[jt]sx?$/;
 
+/** Whether a relative path is a test file or sits inside a test directory. */
+export function isTestPath(relative: string): boolean {
+  const segments = relative.split(/[\\/]/);
+  const name = segments.pop() ?? "";
+  return (
+    segments.some((segment) => TEST_DIRECTORIES.has(segment)) ||
+    TEST_FILE.test(name)
+  );
+}
+
 /** Whether a path, relative to its project, is one of the project's own source files. */
 export function isProjectSourcePath(relative: string): boolean {
   const segments = relative.split(/[\\/]/);

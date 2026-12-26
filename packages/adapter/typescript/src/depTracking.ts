@@ -143,6 +143,24 @@ export function moduleSearchedFor(dependency: string): string | null {
     : null;
 }
 
+const LISTING_OF = "listing of:";
+
+/**
+ * Reports that the work under way read a folder listing matching `glob`,
+ * such as a package's source folder expanded for a pattern export. A file
+ * added or removed under that folder changes the result.
+ */
+export function recordListingDependency(glob: string): void {
+  recordFileDependency(LISTING_OF + glob);
+}
+
+/** The glob whose listing a dependency is about, or null for any other dependency. */
+export function listingOf(dependency: string): string | null {
+  return dependency.startsWith(LISTING_OF)
+    ? dependency.slice(LISTING_OF.length)
+    : null;
+}
+
 const NOTHING_HANDED_IN = "no parameter filled by the platform";
 
 /**

@@ -401,7 +401,7 @@ describe("resolvePackageExports", () => {
       {
         subPath: "*",
         entry: "./*",
-        reason: 'suss doesn\'t read an entry with a pattern ("./*")',
+        reason: 'suss found no source file for the "./*" entry ("./dist/*.js")',
       },
       {
         subPath: "empty",
@@ -503,6 +503,517 @@ describe("resolvePackageExports", () => {
       ["first-wins", "src/a/index.ts"],
       ["fallback", "src/b/index.ts"],
     ]);
+    expect(result.unresolved).toEqual([]);
+  });
+
+  it("expands pattern exports across direct files and folder index files", () => {
+    const pkgRoot = writeFixturePackage([
+      {
+        relPath: "package.json",
+        content: JSON.stringify({
+          name: "@ex/patterns",
+          exports: {
+            "./*": {
+              types: "./dist/*.d.ts",
+              import: "./dist/*.js",
+            },
+          },
+        }),
+      },
+      { relPath: "src/alpha.ts", content: "export const a = () => 1;" },
+      { relPath: "src/beta/index.ts", content: "export const b = () => 2;" },
+      { relPath: "src/both.ts", content: "export const direct = () => 3;" },
+      {
+        relPath: "src/both/index.ts",
+        content: "export const folder = () => 4;",
+      },
+      { relPath: "src/types.d.ts", content: "export type T = string;" },
+      { relPath: "src/nested/deep.tsx", content: "export const d = () => 5;" },
+      {
+        relPath: "dist/alpha.d.ts",
+        content: "export declare const a: () => number;",
+      },
+    ]);
+    root = pkgRoot;
+
+    const result = resolvePackageExports(path.join(pkgRoot, "package.json"));
+    expect(
+      result.entries.map((entry) => [
+        entry.subPath,
+        entry.exportPathPrefix,
+        path.relative(pkgRoot, entry.sourceFile),
+        path.relative(pkgRoot, entry.publishedFile),
+      ]),
+    ).toEqual([
+      ["alpha", ["alpha"], "src/alpha.ts", "dist/alpha.d.ts"],
+      ["beta", ["beta"], "src/beta/index.ts", "dist/beta.d.ts"],
+      ["both", ["both"], "src/both.ts", "dist/both.d.ts"],
+      [
+        "nested/deep",
+        ["nested", "deep"],
+        "src/nested/deep.tsx",
+        "dist/nested/deep.d.ts",
+      ],
+    ]);
+    expect(result.unresolved).toEqual([]);
+  });
+
+  it("honors Node pattern specificity and null privacy markers", () => {
+    const pkgRoot = writeFixturePackage([
+      {
+        relPath: "package.json",
+        content: JSON.stringify({
+          name: "@ex/specificity",
+          exports: {
+            "./*": "./dist/*.js",
+            "./internal/*": null,
+            "./internal/public/*": "./dist/internal/public/*.js",
+            "./internal/public/secret": null,
+            "./special": "./dist/override.js",
+            "./widgets/*.mjs": "./dist/widgets/*.js",
+            "./widgets/*": "./dist/widgets-fallback/*.js",
+          },
+        }),
+      },
+      { relPath: "src/open.ts", content: "export const open = () => 1;" },
+      {
+        relPath: "src/internal/hidden.ts",
+        content: "export const hidden = () => 2;",
+      },
+      {
+        relPath: "src/internal/public/ok.ts",
+        content: "export const ok = () => 3;",
+      },
+      {
+        relPath: "src/internal/public/secret.ts",
+        content: "export const secret = () => 4;",
+      },
+      {
+        relPath: "src/special.ts",
+        content: "export const shadowed = () => 5;",
+      },
+      { relPath: "src/override.ts", content: "export const chosen = () => 6;" },
+      {
+        relPath: "src/widgets/card.ts",
+        content: "export const card = () => 7;",
+      },
+      {
+        relPath: "src/widgets-fallback/card.ts",
+        content: "export const fallbackCard = () => 8;",
+      },
+    ]);
+    root = pkgRoot;
+
+    const result = resolvePackageExports(path.join(pkgRoot, "package.json"));
+    expect(
+      result.entries.map((entry) => [
+        entry.subPath,
+        path.relative(pkgRoot, entry.sourceFile),
+      ]),
+    ).toEqual([
+      ["open", "src/open.ts"],
+      ["override", "src/override.ts"],
+      ["widgets-fallback/card", "src/widgets-fallback/card.ts"],
+      ["internal/public/ok", "src/internal/public/ok.ts"],
+      ["special", "src/override.ts"],
+      ["widgets/card.mjs", "src/widgets/card.ts"],
+      ["widgets/card", "src/widgets-fallback/card.ts"],
+    ]);
+    expect(result.unresolved).toEqual([]);
+  });
+
+  it("expands array pattern targets across multiple source extensions", () => {
+    const pkgRoot = writeFixturePackage([
+      {
+        relPath: "package.json",
+        content: JSON.stringify({
+          name: "@ex/email",
+          exports: {
+            "./src/*": ["./src/*.ts", "./src/*.tsx"],
+          },
+        }),
+      },
+      { relPath: "src/send.ts", content: "export const send = () => 1;" },
+      {
+        relPath: "src/welcome.tsx",
+        content: "export const welcome = () => 2;",
+      },
+    ]);
+    root = pkgRoot;
+
+    const result = resolvePackageExports(path.join(pkgRoot, "package.json"));
+    expect(
+      result.entries.map((entry) => [
+        entry.subPath,
+        path.relative(pkgRoot, entry.sourceFile),
+      ]),
+    ).toEqual([
+      ["src/send", "src/send.ts"],
+      ["src/welcome", "src/welcome.tsx"],
+    ]);
+    expect(result.unresolved).toEqual([]);
+  });
+
+  it("maps outDir and declarationDir back to rootDir via tsconfig, build -p, and extends", () => {
+    const pkgRoot = writeFixturePackage([
+      {
+        relPath: "tsconfig.base.json",
+        content: JSON.stringify({
+          compilerOptions: {
+            declarationDir: `${"$"}{configDir}/types`,
+            rootDir: `${"$"}{configDir}/code`,
+          },
+        }),
+      },
+      {
+        relPath: "packages/lib/package.json",
+        content: JSON.stringify({
+          name: "@ex/tsconfig-lib",
+          scripts: {
+            build: "tsc -p tsconfig.declaration.json && vite build",
+          },
+          exports: {
+            ".": {
+              types: "./types/index.d.ts",
+              import: "./es/index.js",
+            },
+            "./tokens": {
+              types: "./types/tokens.d.ts",
+              import: "./es/tokens.js",
+            },
+            "./api/*": {
+              types: "./types/api/*.d.ts",
+              import: "./es/api/*.js",
+            },
+          },
+        }),
+      },
+      {
+        relPath: "packages/lib/tsconfig.declaration.json",
+        content: JSON.stringify({
+          extends: "../../tsconfig.base.json",
+          compilerOptions: {
+            outDir: "./types",
+          },
+          include: ["code/**/*"],
+        }),
+      },
+      {
+        relPath: "packages/lib/code/index.ts",
+        content: "export const rootFn = () => 1;",
+      },
+      {
+        relPath: "packages/lib/code/tokens/index.ts",
+        content: "export const token = () => 2;",
+      },
+      {
+        relPath: "packages/lib/code/api/posts.ts",
+        content: "export const posts = () => 3;",
+      },
+      {
+        relPath: "packages/lib/types/index.d.ts",
+        content: "export declare const rootFn: () => number;",
+      },
+    ]);
+    root = pkgRoot;
+
+    const result = resolvePackageExports(
+      path.join(pkgRoot, "packages/lib/package.json"),
+    );
+    expect(
+      result.entries.map((entry) => [
+        entry.subPath,
+        path.relative(pkgRoot, entry.sourceFile),
+      ]),
+    ).toEqual([
+      [".", "packages/lib/code/index.ts"],
+      ["tokens", "packages/lib/code/tokens/index.ts"],
+      ["api/posts", "packages/lib/code/api/posts.ts"],
+    ]);
+    expect(result.unresolved).toEqual([]);
+    expect(result.configFiles).toContain(
+      path.join(pkgRoot, "packages/lib/tsconfig.declaration.json"),
+    );
+    expect(result.configFiles).toContain(
+      path.join(pkgRoot, "tsconfig.base.json"),
+    );
+  });
+
+  it("maps outDir to TypeScript's implicit common rootDir when rootDir is unset and beats built JS under outDir", () => {
+    const pkgRoot = writeFixturePackage([
+      {
+        relPath: "package.json",
+        content: JSON.stringify({
+          name: "@ex/implicit-root",
+          main: "./lib/index.js",
+          exports: {
+            ".": "./lib/index.js",
+            "./utils/*": "./lib/utils/*.js",
+          },
+        }),
+      },
+      {
+        relPath: "tsconfig.json",
+        content: JSON.stringify({
+          compilerOptions: {
+            outDir: "./lib",
+          },
+          include: ["source/**/*"],
+        }),
+      },
+      { relPath: "source/index.ts", content: "export const main = () => 1;" },
+      {
+        relPath: "source/utils/fmt.ts",
+        content: "export const fmt = () => 2;",
+      },
+      { relPath: "lib/index.js", content: "export const main = () => 1;" },
+      { relPath: "lib/utils/fmt.js", content: "export const fmt = () => 2;" },
+    ]);
+    root = pkgRoot;
+
+    const result = resolvePackageExports(path.join(pkgRoot, "package.json"));
+    expect(
+      result.entries.map((entry) => [
+        entry.subPath,
+        path.relative(pkgRoot, entry.sourceFile),
+      ]),
+    ).toEqual([
+      [".", "source/index.ts"],
+      ["utils/fmt", "source/utils/fmt.ts"],
+    ]);
+    expect(result.unresolved).toEqual([]);
+  });
+
+  it("strips bundler subfolders under dist and keeps src as the first guess", () => {
+    const pkgRoot = writeFixturePackage([
+      {
+        relPath: "package.json",
+        content: JSON.stringify({
+          name: "@ex/bundler",
+          exports: {
+            "./esm": "./dist/esm/a.js",
+            "./cjs": "./dist/cjs/b.cjs",
+            "./types": "./dist/types/c.d.ts",
+            "./nested-src": "./dist/src/d.js",
+            "./esm-src": "./dist/esm/src/e.js",
+            "./prefer-src": "./dist/pref.js",
+          },
+        }),
+      },
+      {
+        relPath: "tsconfig.json",
+        content: JSON.stringify({
+          compilerOptions: {
+            outDir: "./dist",
+            rootDir: "./other",
+          },
+        }),
+      },
+      { relPath: "src/a.ts", content: "export const a = () => 1;" },
+      { relPath: "src/b/index.ts", content: "export const b = () => 2;" },
+      { relPath: "src/c.ts", content: "export const c = () => 3;" },
+      { relPath: "src/d.ts", content: "export const d = () => 4;" },
+      { relPath: "src/e.ts", content: "export const e = () => 5;" },
+      { relPath: "src/pref.ts", content: "export const fromSrc = () => 6;" },
+      {
+        relPath: "other/pref.ts",
+        content: "export const fromOther = () => 7;",
+      },
+    ]);
+    root = pkgRoot;
+
+    const result = resolvePackageExports(path.join(pkgRoot, "package.json"));
+    expect(
+      result.entries.map((entry) => [
+        entry.subPath,
+        path.relative(pkgRoot, entry.sourceFile),
+      ]),
+    ).toEqual([
+      ["esm", "src/a.ts"],
+      ["cjs", "src/b/index.ts"],
+      ["types", "src/c.ts"],
+      ["nested-src", "src/d.ts"],
+      ["esm-src", "src/e.ts"],
+      ["prefer-src", "src/pref.ts"],
+    ]);
+    expect(result.unresolved).toEqual([]);
+  });
+
+  it("leaves out files excluded by the build tsconfig while keeping exported config folders", () => {
+    const pkgRoot = writeFixturePackage([
+      {
+        relPath: "package.json",
+        content: JSON.stringify({
+          name: "@ex/tsconfig-filter",
+          scripts: {
+            build: "tsc -p tsconfig.build.json",
+          },
+          exports: {
+            "./*": "./dist/*.js",
+          },
+        }),
+      },
+      {
+        relPath: "tsconfig.json",
+        content: JSON.stringify({
+          compilerOptions: { noEmit: true },
+          include: ["src/**/*"],
+        }),
+      },
+      {
+        relPath: "tsconfig.build.json",
+        content: JSON.stringify({
+          compilerOptions: { outDir: "./dist", rootDir: "./src" },
+          include: ["src/**/*"],
+          exclude: ["**/*.test.ts", "**/*.stories.tsx", "src/devOnly.ts"],
+        }),
+      },
+      { relPath: "src/orders.ts", content: "export const orders = () => 1;" },
+      { relPath: "src/config/db.ts", content: "export const db = () => 2;" },
+      { relPath: "src/devOnly.ts", content: "export const dev = () => 3;" },
+      {
+        relPath: "src/orders.test.ts",
+        content: "export const testOrders = () => 4;",
+      },
+      {
+        relPath: "src/Button.stories.tsx",
+        content: "export const Primary = () => 5;",
+      },
+    ]);
+    root = pkgRoot;
+
+    const result = resolvePackageExports(path.join(pkgRoot, "package.json"));
+    expect(
+      result.entries.map((entry) => [
+        entry.subPath,
+        path.relative(pkgRoot, entry.sourceFile),
+      ]),
+    ).toEqual([
+      ["config/db", "src/config/db.ts"],
+      ["orders", "src/orders.ts"],
+    ]);
+    expect(result.unresolved).toEqual([]);
+  });
+
+  it("leaves out test and story files by name when no build tsconfig filters them, while keeping config folders", () => {
+    const pkgRoot = writeFixturePackage([
+      {
+        relPath: "package.json",
+        content: JSON.stringify({
+          name: "@ex/name-filter",
+          exports: {
+            "./*": "./dist/*.js",
+          },
+        }),
+      },
+      { relPath: "src/orders.ts", content: "export const orders = () => 1;" },
+      { relPath: "src/config/db.ts", content: "export const db = () => 2;" },
+      {
+        relPath: "src/orders.test.ts",
+        content: "export const testOrders = () => 3;",
+      },
+      {
+        relPath: "src/__tests__/orders.ts",
+        content: "export const suiteHelper = () => 4;",
+      },
+      {
+        relPath: "src/Button.stories.tsx",
+        content: "export const Primary = () => 5;",
+      },
+      {
+        relPath: "src/Card.story.ts",
+        content: "export const CardStory = () => 6;",
+      },
+    ]);
+    root = pkgRoot;
+
+    const result = resolvePackageExports(path.join(pkgRoot, "package.json"));
+    expect(
+      result.entries.map((entry) => [
+        entry.subPath,
+        path.relative(pkgRoot, entry.sourceFile),
+      ]),
+    ).toEqual([
+      ["config/db", "src/config/db.ts"],
+      ["orders", "src/orders.ts"],
+    ]);
+    expect(result.unresolved).toEqual([]);
+  });
+
+  it("keeps direct JS targets under lib/ even when tsconfig omits them without allowJs", () => {
+    const pkgRoot = writeFixturePackage([
+      {
+        relPath: "package.json",
+        content: JSON.stringify({
+          name: "@ex/handwritten-js",
+          exports: {
+            "./*": "./lib/*.js",
+          },
+        }),
+      },
+      {
+        relPath: "tsconfig.json",
+        content: JSON.stringify({
+          compilerOptions: { outDir: "./dist" },
+          include: ["src/index.ts"],
+        }),
+      },
+      { relPath: "src/index.ts", content: "export const x = 1;" },
+      { relPath: "lib/util.js", content: "export const util = () => 1;" },
+      {
+        relPath: "lib/util.test.js",
+        content: "export const testUtil = () => 2;",
+      },
+    ]);
+    root = pkgRoot;
+
+    const result = resolvePackageExports(path.join(pkgRoot, "package.json"));
+    expect(
+      result.entries.map((entry) => [
+        entry.subPath,
+        path.relative(pkgRoot, entry.sourceFile),
+      ]),
+    ).toEqual([["util", "lib/util.js"]]);
+    expect(result.unresolved).toEqual([]);
+  });
+
+  it("keeps direct TS targets under src/components/ even when tsconfig only includes src/index.ts", () => {
+    const pkgRoot = writeFixturePackage([
+      {
+        relPath: "package.json",
+        content: JSON.stringify({
+          name: "@ex/direct-tsx",
+          exports: {
+            "./components/*": "./src/components/*.tsx",
+          },
+        }),
+      },
+      {
+        relPath: "tsconfig.json",
+        content: JSON.stringify({
+          compilerOptions: { outDir: "./dist" },
+          include: ["src/index.ts"],
+        }),
+      },
+      { relPath: "src/index.ts", content: "export const x = 1;" },
+      {
+        relPath: "src/components/Button.tsx",
+        content: "export const Button = () => null;",
+      },
+      {
+        relPath: "src/components/Button.stories.tsx",
+        content: "export const Primary = () => null;",
+      },
+    ]);
+    root = pkgRoot;
+
+    const result = resolvePackageExports(path.join(pkgRoot, "package.json"));
+    expect(
+      result.entries.map((entry) => [
+        entry.subPath,
+        path.relative(pkgRoot, entry.sourceFile),
+      ]),
+    ).toEqual([["components/Button", "src/components/Button.tsx"]]);
     expect(result.unresolved).toEqual([]);
   });
 });
@@ -1127,7 +1638,7 @@ describe("packageExports — end-to-end summary", () => {
           exports: {
             "./body": "./dist/body.js",
             "./ghost": "./dist/ghost.js",
-            "./*": "./dist/*.js",
+            "./missing/*": "./dist/missing/*.js",
           },
         }),
       },
@@ -1190,12 +1701,13 @@ describe("packageExports — end-to-end summary", () => {
     expect(recordedUnread[0]?.manifestsUnread).toEqual([
       {
         manifest: path.resolve(pkgJson),
-        reason: 'suss doesn\'t read an entry with a pattern ("./*")',
+        reason:
+          'suss found no source file for the "./ghost" entry ("./dist/ghost.js")',
       },
       {
         manifest: path.resolve(pkgJson),
         reason:
-          'suss found no source file for the "./ghost" entry ("./dist/ghost.js")',
+          'suss found no source file for the "./missing/*" entry ("./dist/missing/*.js")',
       },
     ]);
   });
