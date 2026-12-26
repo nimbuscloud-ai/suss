@@ -386,7 +386,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: npm run check:dogfood -- --base "origin/${{ github.event.pull_request.base.ref }}" --record-dir "$RUNNER_TEMP/dogfood-counts" ${PR_NUMBER:+--pr "$PR_NUMBER"}
+        run: npm run check:dogfood -- --base "origin/${{ github.event.pull_request.base.ref }}" --record-dir "$RUNNER_TEMP/dogfood-counts"
 
       - name: Upload the dogfood counts
         if: steps.dogfood_check.outcome == 'success'

@@ -43,7 +43,9 @@ const { values } = parseArgs({
   options: {
     base: { type: "string", default: "origin/main" },
     "record-dir": { type: "string" },
-    pr: { type: "string" },
+    // CI sets the variable, since it runs main's workflow with the
+    // branch's scripts, and a script older than an option fails on it.
+    pr: { type: "string", default: process.env.PR_NUMBER },
     repo: { type: "string" },
     help: { type: "boolean", short: "h" },
   },
@@ -55,7 +57,8 @@ if (values.help === true) {
 
   --base <ref>        the branch this one merges into, default origin/main
   --record-dir <dir>  write the counts this run measured to <dir>/<tree>.json
-  --pr <number>       also read Dogfood lines from this pull request's text
+  --pr <number>       also read Dogfood lines from this pull request's text,
+                      default PR_NUMBER
   --repo <owner/name> repository for --pr, default GITHUB_REPOSITORY
 `,
   );
