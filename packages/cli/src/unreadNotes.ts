@@ -108,6 +108,8 @@ export interface ReadReturned {
   tsconfigProblems: readonly TsconfigProblem[];
   /** Its files as the read's summaries spell them. */
   javascriptLeftOut: JavaScriptLeftOut | null;
+  /** Set when the tsconfig doesn't include any file in the read's folder. */
+  folderLeftOut: { packs: string[]; reason: string } | null;
   unread: RunUnread;
   /** Python manifests read in part, relative to the read's folder. */
   unreadManifests: ReadonlyArray<{ where: string; reason: string }>;
@@ -168,6 +170,16 @@ export function unreadPartsOfRun(
             ...at,
             sides: [...place.sides],
             ...returned.javascriptLeftOut,
+          },
+        ]),
+    ...(returned.folderLeftOut === null
+      ? []
+      : [
+          {
+            kind: "folderLeftOut" as const,
+            ...at,
+            sides: [...place.sides],
+            ...returned.folderLeftOut,
           },
         ]),
     // Two reads can look for files in one folder, so a folder's part leaves

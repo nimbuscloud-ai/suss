@@ -61,6 +61,7 @@ import {
   headOf,
   PROJECT_WALK_DEPTH,
   TEST_DIRECTORIES,
+  whyFolderIsLeftOut,
 } from "./projectSource.js";
 import { bold, cyan, dim, green, yellow } from "./style.js";
 import { dependenciesThroughLocalPackages } from "./workspaces.js";
@@ -982,7 +983,7 @@ function whyNoFileIsRead(root: string, language: Language): string {
   if (path.dirname(tsconfig) === root) {
     return `${path.basename(tsconfig)} here doesn't include any source file`;
   }
-  return `an extract here reads through ${path.relative(root, tsconfig)}, which doesn't include any file in this folder`;
+  return whyFolderIsLeftOut(root, tsconfig);
 }
 
 interface DeclaredLibrary {

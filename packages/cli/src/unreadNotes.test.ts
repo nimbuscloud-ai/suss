@@ -46,6 +46,7 @@ function returned(overrides: Partial<ReadReturned>): ReadReturned {
     packPathsMissing: [],
     tsconfigProblems: [],
     javascriptLeftOut: null,
+    folderLeftOut: null,
     unread: NOTHING_UNREAD,
     unreadManifests: [],
     missingSubmodules: [],
@@ -295,6 +296,26 @@ describe("the parts of one read", () => {
     );
 
     expect(parts.map((part) => part.sides)).toEqual([[STORAGE_CONSUMER]]);
+  });
+
+  it("covers all of the read's sides when its tsconfig doesn't include any file in its folder", () => {
+    const reason =
+      "an extract here reads through ../shop/tsconfig.json, which doesn't include any file in this folder";
+
+    const parts = unreadPartsOfRun(
+      returned({ folderLeftOut: { packs: ["gadgets", "ledger"], reason } }),
+      PLACE,
+      { read: scratch, run: scratch },
+    );
+
+    expect(parts).toEqual([
+      {
+        kind: "folderLeftOut",
+        ...PLACE,
+        packs: ["gadgets", "ledger"],
+        reason,
+      },
+    ]);
   });
 });
 

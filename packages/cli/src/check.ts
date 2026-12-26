@@ -63,7 +63,7 @@ import {
   readProjectFile,
   unreadArtifacts,
 } from "./projectFile.js";
-import { commandFor } from "./projectRead.js";
+import { commandFor, withFolderOfTsconfig } from "./projectRead.js";
 import { readSummaries } from "./summaryFile.js";
 import {
   isExtractNote,
@@ -1347,7 +1347,8 @@ function claimLines(
 
 /** The command of the `suss.json` read that wrote a numbered summaries file, or null for any other file. */
 function readsInProjectFile(): (file: string) => string | null {
-  const project = readProjectFile(process.cwd());
+  const root = process.cwd();
+  const project = readProjectFile(root);
   return (file) => {
     const index = readEntryIndex(file);
     if (index === null) {
@@ -1357,7 +1358,7 @@ function readsInProjectFile(): (file: string) => string | null {
     if (entry === undefined || readOutputName(index, entry) !== file) {
       return null;
     }
-    return commandFor(entry);
+    return commandFor(withFolderOfTsconfig(root, entry));
   };
 }
 

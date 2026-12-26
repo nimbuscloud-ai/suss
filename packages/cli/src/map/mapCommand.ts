@@ -26,6 +26,7 @@ import {
   clearEarlierReads,
   commandFor,
   readProjectSaying,
+  withFolderOfTsconfig,
 } from "../projectRead.js";
 import { READ_LIMIT_OPTIONS, readLimitChoices } from "../readLimits.js";
 import { shownPath } from "../shownPath.js";
@@ -302,7 +303,9 @@ function readsOf(
   summaries: readonly BehavioralSummary[],
   sourceFile: ReadonlyMap<BehavioralSummary, string>,
 ): { reads: MapRead[]; readOf: Map<BehavioralSummary, number> } {
-  const project = readProjectFile(root);
+  const entries = (readProjectFile(root)?.read ?? []).map((entry) =>
+    withFolderOfTsconfig(root, entry),
+  );
   const files = [...new Set(sourceFile.values())].sort(
     (a, b) =>
       (readEntryIndex(a) ?? Number.MAX_SAFE_INTEGER) -
@@ -316,13 +319,13 @@ function readsOf(
 
   const folders = [
     root,
-    ...(project?.read ?? []).flatMap((entry) =>
+    ...entries.flatMap((entry) =>
       entry.kind === "extract" ? [path.resolve(root, entry.dir ?? ".")] : [],
     ),
   ];
   const reads = files.map((file): MapRead => {
     const index = readEntryIndex(file);
-    const entry = index === null ? undefined : project?.read[index];
+    const entry = index === null ? undefined : entries[index];
     if (entry !== undefined) {
       return {
         file,

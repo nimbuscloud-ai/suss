@@ -103,6 +103,7 @@ Every part says where the code is: `workspace` as the summaries spell it, `direc
 | `packPathMissing` | What a pack would read through a path in its config that doesn't exist. | `packPathMissing` |
 | `tsconfigPartlyRead` | Options in a tsconfig TypeScript couldn't read, such as the ones an `extends` that doesn't resolve would give. | `tsconfigPartlyRead` |
 | `javascriptLeftOut` | JavaScript the tsconfig doesn't include, with the `count` and one `example`. `entry` is there when package.json points to that file: `bin` when only its `bin` does, and `app` otherwise. | |
+| `folderLeftOut` | Everything the packs would read, when the run's tsconfig doesn't include any file in the folder it reads. `reason` says which tsconfig. | |
 | `fileSkipped` | A file or folder suss skipped. With `cause` set to `threw`, a bug in suss made it throw an error on the file, and `message` has the first line of the error. With `notOpened`, suss couldn't open the file, and `message` says why, such as "permission denied". With `notListed`, suss couldn't list the folder in `directory`, such as one a database in Docker made, and there are no `files`. The next run tries again. A folder that git ignores or the tsconfig excludes isn't reported. | |
 | `functionThrew` | A function in a TypeScript or JavaScript file that suss threw an error on, which is a bug in suss. `missing` is `body` when suss couldn't read what the function does, and `calls` when it couldn't find what the function calls. `name`, `line` and `message` say which function it is and what the error says. The next run tries again. | |
 | `exportsUnread` | The exports of files whose re-export chains TypeScript couldn't follow. | |
@@ -182,7 +183,7 @@ Wrote 5 summaries to /home/dana/shop/summaries/code.json
 
 If one read fails, the run says which one and why on stderr: its line ends with `failed after` and how long it ran, and the reason is on the line below. It still runs the others, writes what they produced, and exits `1`. It also exits `1` when a read didn't produce any summaries, unless you pass `--allow-empty`.
 
-The flags `--gaps`, `--explain`, `--timing`, `--datalog-profile`, `--no-cache` and `--fail-on-pack-error` apply to a single read. A bare extract of several reads refuses them. With one read in `suss.json`, a bare `extract` runs that read with every flag available.
+The flags `--gaps`, `--explain`, `--timing`, `--datalog-profile`, `--no-cache` and `--fail-on-pack-error` apply to a single read. A bare extract of several reads refuses them. With one read in `suss.json`, a bare `extract` runs that read, in the folder its `dir` gives, with every flag available.
 
 ## Modules of one application
 

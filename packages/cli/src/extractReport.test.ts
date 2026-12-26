@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { formatExtractionReport, incompletenessPathFor } from "./extract.js";
+import {
+  formatExtractionReport,
+  formatFolderLeftOut,
+  incompletenessPathFor,
+} from "./extract.js";
+import { whyFolderIsLeftOut } from "./projectSource.js";
 import { formatHandlersNotFound, formatSkippedFiles } from "./skippedLines.js";
 
 import type { ExtractionReport, PackFunnel } from "@suss/adapter-typescript";
@@ -296,6 +301,18 @@ describe("formatExtractionReport", () => {
     expect(output).toContain("/src/barrel0.ts");
     expect(output).not.toContain("/src/barrel7.ts");
     expect(output).toContain("and 3 more");
+  });
+});
+
+describe("formatFolderLeftOut", () => {
+  it("says in one line why the run had no file and which two flags to change", () => {
+    const output = formatFolderLeftOut(
+      whyFolderIsLeftOut("/work/tools", "/work/shop/tsconfig.json"),
+    );
+
+    expect(output).toBe(
+      "  suss didn't read any file, because an extract here reads through ../shop/tsconfig.json, which doesn't include any file in this folder. Set --dir (`dir` in suss.json) to a folder with that tsconfig's files, or -p (`project`) to a tsconfig that includes this folder.\n",
+    );
   });
 });
 
