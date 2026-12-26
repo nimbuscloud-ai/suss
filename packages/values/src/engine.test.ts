@@ -458,6 +458,26 @@ describe("Evaluator", () => {
       expect(literalsOf(evaluate(target), 9)).toEqual(["b", "c", "d"]);
     });
 
+    it("gives what the steps return when there is no cleanup", () => {
+      expect(given(attempt([ret(lit("a"))], []), ret(lit("b")))).toEqual(["a"]);
+    });
+
+    it("reads a name in the steps before the cleanup changes it", () => {
+      const target = name("code");
+      const helper = fn(
+        [],
+        [
+          declare({ code: lit("a") }),
+          attempt(
+            [assign(name("code"), lit("b")), expr(target)],
+            [assign(name("code"), lit("c"))],
+          ),
+        ],
+      );
+      module([helper]);
+      expect(literalOf(evaluate(target))).toBe("b");
+    });
+
     it("leaves what a return changed out of the statements after the try", () => {
       const target = name("code");
       module([
