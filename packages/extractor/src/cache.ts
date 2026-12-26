@@ -339,6 +339,39 @@ export interface CacheLayer<Meta = unknown, UnitData = unknown> {
 /** Gets every path the run's entry is compared with, when a lookup hits and when an entry is written. */
 export type OnFilesRead = (paths: readonly string[]) => void;
 
+/** A run the cache has whole, for a caller that keeps something it made from the run's summaries. */
+export interface StoredRun {
+  /** The same for two runs only when the adapter returns the same summaries for both. */
+  id: string;
+  /** Absolute. Every project file the run read. */
+  files: readonly string[];
+  /** Absolute. The files that have units, so the ones summaries are written in. */
+  unitFiles: readonly string[];
+  /**
+   * Absolute. This checkout's folder in the entry. A file the caller puts
+   * there counts towards the cache's budget and goes when the entry does.
+   */
+  folder: string;
+}
+
+export interface OnStoredRun {
+  /**
+   * Called when nothing the run reads has changed. True means that the
+   * caller has what it wants from the summaries, so they aren't read and
+   * the adapter returns an empty list.
+   */
+  unchanged(run: StoredRun): boolean;
+  /** Called once an entry is written, before the adapter returns its summaries. */
+  written(run: StoredRun): void;
+}
+
+/** What a caller hears about a run from the cache. Neither is called with the cache off. */
+export interface CacheListeners {
+  /** Gets every file whose change can make the next run read something again, for a server to watch. */
+  onFilesRead?: OnFilesRead;
+  onStoredRun?: OnStoredRun;
+}
+
 export interface CacheInput {
   /** Absolute paths of every file the run walks. */
   files: ReadonlyArray<string>;
@@ -350,6 +383,12 @@ export interface CacheInput {
   configPath?: string;
   /** The folder the run reads, for a project with no such file. */
   directory?: string;
+  /**
+   * What the adapter adds to the summaries after reading them from the
+   * entry, such as the project's name. The entry is still good when this
+   * changes, but the run gets another id in `StoredRun`.
+   */
+  finishedWith?: string;
 }
 
 /**
@@ -370,11 +409,11 @@ export function ownersWhereWritten(
 /**
  * A cache layer rooted at `cacheDir`. With `null`, every lookup misses and
  * `write` does nothing, for a one-shot extract where the cache would only
- * add time. Then `onFilesRead` isn't called either.
+ * add time.
  */
 export function createCacheLayer<Meta = unknown, UnitData = unknown>(
   cacheDir: string | null,
-  onFilesRead?: OnFilesRead,
+  { onFilesRead, onStoredRun }: CacheListeners = {},
 ): CacheLayer<Meta, UnitData> {
   if (cacheDir === null) {
     return {
@@ -443,7 +482,9 @@ export function createCacheLayer<Meta = unknown, UnitData = unknown>(
     ) {
       return missDiag("files-changed");
     }
-    const summaries = storedSummaries(place, manifest);
+    const unneeded =
+      onStoredRun?.unchanged(storedRunOf(place, manifest, input)) === true;
+    const summaries = unneeded ? [] : storedSummaries(place, manifest);
     if (summaries === null) {
       // Another process may have replaced the entry between the two reads.
       return missDiag("no-manifest");
@@ -598,6 +639,7 @@ export function createCacheLayer<Meta = unknown, UnitData = unknown>(
         writeFileAtomically(path.join(checkoutDir, ROOT), [place.root]);
       }
       await evict(cacheDir, checkoutDir);
+      onStoredRun?.written(storedRunOf(place, manifest, input));
     },
   };
 }
@@ -1111,6 +1153,36 @@ function missingImportPaths<UnitData>(manifest: Manifest<UnitData>): string[] {
     (manifest.missingImports ?? []).flatMap(([, ...tried]) => tried),
   );
   return [...missing].flatMap((id) => depPaths[id] ?? []);
+}
+
+/**
+ * A shard's id is a hash of what is in it, so the shards and their order
+ * say what the summaries are. The rest of the key is in the entry's name.
+ */
+function storedRunOf<UnitData>(
+  { checkoutDir }: Place,
+  manifest: Manifest<UnitData>,
+  { finishedWith = "" }: CacheInput,
+): StoredRun {
+  const unitFiles = manifest.shards.map((shard) => shard.file);
+  return {
+    id: shortHash(
+      JSON.stringify([
+        manifest.shards.map(({ file, id, order }) => [file, id, order]),
+        manifest.servedBeside,
+        finishedWith,
+      ]),
+    ),
+    files: [
+      ...new Set([
+        ...manifest.files.map((stamp) => stamp.path),
+        ...(manifest.outside ?? []).map((stamp) => stamp.path),
+        ...unitFiles,
+      ]),
+    ],
+    unitFiles,
+    folder: checkoutDir,
+  };
 }
 
 /** Where a change can make the next run read something again. A folder ends with a slash. */

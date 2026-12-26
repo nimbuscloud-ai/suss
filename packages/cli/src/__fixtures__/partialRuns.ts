@@ -11,11 +11,12 @@ import path from "node:path";
 import { vi } from "vitest";
 
 import { restoreCacheDir, setCacheDir } from "../cacheDirFlag.js";
-import { extract } from "../extract.js";
+import { extractToOutput } from "../extract.js";
 import { readSummaries } from "../summaryFile.js";
 import { packagesSettled } from "./packagesSettled.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
+import type { ExtractOptions } from "../extract.js";
 
 /** Each file's text, or null for a file that isn't there. */
 export type Files = Readonly<Record<string, string | null>>;
@@ -117,22 +118,28 @@ export function projectFor(
   return root;
 }
 
+export function gitIn(shop: string, ...args: string[]): void {
+  execFileSync(
+    "git",
+    ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args],
+    { cwd: shop, stdio: "ignore" },
+  );
+}
+
+/** Makes the shop a repository with one commit. */
+export function commitShop(shop: string): void {
+  writeInto(shop, { ".gitignore": "node_modules\n" });
+  gitIn(shop, "init", "-q");
+  gitIn(shop, "add", ".");
+  gitIn(shop, "commit", "-qm", "first");
+}
+
 /** Commits the shop and checks it out again in `folder`, as a second worktree. */
 export function secondWorktree(root: string, folder: string): string {
   const shop = path.join(root, "shop");
   const second = path.join(root, folder);
-  const git = (...args: string[]): void => {
-    execFileSync(
-      "git",
-      ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args],
-      { cwd: shop, stdio: "ignore" },
-    );
-  };
-  writeInto(shop, { ".gitignore": "node_modules\n" });
-  git("init", "-q");
-  git("add", ".");
-  git("commit", "-qm", "first");
-  git("worktree", "add", "-q", second);
+  commitShop(shop);
+  gitIn(shop, "worktree", "add", "-q", second);
   installInto(second, ["express"]);
   return second;
 }
@@ -153,12 +160,19 @@ function installInto(shop: string, linked: readonly string[]): void {
   }
 }
 
-/** Reads the shop or another `checkout` of it, or one `folder` in there. */
+interface RunOptions extends Pick<ExtractOptions, "gaps" | "kept"> {
+  /** The checkout of the shop to read, when it isn't the first one. */
+  readonly checkout?: string;
+  /** The folder to read, when it isn't the whole checkout. */
+  readonly folder?: string;
+}
+
+/** Reads the shop over the cache in this folder, and writes the output beside that. */
 export async function runIn(
   root: string,
   cache: string,
   packs: readonly string[] = PACKS,
-  { checkout = "shop", folder = "" } = {},
+  { checkout = "shop", folder = "", ...options }: RunOptions = {},
 ): Promise<Run> {
   await packagesSettled();
   setCacheDir(path.join(root, cache));
@@ -170,12 +184,13 @@ export async function runIn(
     return true;
   });
   try {
-    await extract({
+    await extractToOutput({
       dir: path.join(root, checkout, folder),
       ...(fs.existsSync(tsconfig) ? { tsconfig } : {}),
       frameworks: [...packs],
       output,
       timing: true,
+      ...options,
     });
   } finally {
     stderr.mockRestore();
@@ -196,8 +211,9 @@ export async function runBothWays(
 ): Promise<BothWays> {
   const root = projectFor(change, linked);
   const shop = path.join(root, "shop");
+  const { folder = "" } = change;
   const run = (cache: string): Promise<Run> =>
-    runIn(root, cache, change.packs, { folder: change.folder });
+    runIn(root, cache, change.packs, { folder });
   const before = await run("filled-before");
   writeInto(shop, change.after);
   const after = await run("filled-after");

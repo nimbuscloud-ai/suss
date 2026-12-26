@@ -1980,10 +1980,13 @@ export type {
   CacheDiagnostic,
   CacheInput,
   CacheLayer,
+  CacheListeners,
   CacheLookup,
   OnFilesRead,
+  OnStoredRun,
   PartialPlan,
   RootRecord,
+  StoredRun,
   UnitRecord,
   UnwalkedFileRecord,
 } from "./cache.js";

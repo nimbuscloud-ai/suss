@@ -523,6 +523,16 @@ Two checkouts writing one entry at the same moment can race. One's cleanup can d
 
 A string in the project's code that spells out the checkout's own folder is stored as a path like any other. Another worktree that reuses the summary gets its own folder there.
 
+### What a caller makes from an unchanged run
+
+The entry has the summaries as the adapter made them. The CLI then composes wrappers, links calls, shortens paths and looks for repeated values, which takes about half of a run over an unchanged project. So it keeps the summaries file it wrote, and the next unchanged run copies that file to its output.
+
+The cache only tells the caller which run it has. `onStoredRun` gets a `StoredRun` once an entry is written, and again when a lookup finds that nothing changed. Its `id` is made of the shards and their order, and is the same for two runs only when the adapter would return the same summaries for both. If the caller says that it has what it wants, the summaries aren't read, and the adapter returns an empty list.
+
+The file goes into the checkout's folder in the entry. It counts towards the budget there and is removed with the checkout. An entry is for one set of options, and each checkout keeps one such file in it, because a run that writes a new one removes the older one.
+
+`finishedFile.ts` in the CLI has the key of the file. It covers the run's `id` and everything the CLI's own steps read: its code, the project's own hosts, the commit and the remote of the repository, which files are tests, and where files outside the project are. A pack's options, a file that a pack looked for and a folder it listed are already part of what the lookup compares, so a change in one of them never gets as far as the file.
+
 ### Invalidating every entry
 
 The schema version is part of the entry directory's name. A format change therefore makes every old entry unreachable, so it is never misread, and the eviction pass deletes it in time.

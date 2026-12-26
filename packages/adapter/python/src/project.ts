@@ -122,10 +122,10 @@ import type {
   CacheDiagnostic,
   CacheInput,
   CacheLayer,
+  CacheListeners,
   DeclaredModule,
   ExtractionReport,
   ExtractorOptions,
-  OnFilesRead,
   PackTally,
   PartialPlan,
   RawCodeStructure,
@@ -163,7 +163,7 @@ import type {
   PythonWrapperIndex,
 } from "./wrappers.js";
 
-export interface ExtractPythonOptions {
+export interface ExtractPythonOptions extends CacheListeners {
   /** Absolute paths of the files to parse and extract. */
   files: string[];
   packs: PythonPack[];
@@ -188,8 +188,6 @@ export interface ExtractPythonOptions {
   onExtractionReport?: (report: ExtractionReport) => void;
   /** Called once with what the cache decided, for `suss extract --timing`. */
   onCacheDiagnostic?: (diagnostic: CacheDiagnostic) => void;
-  /** Called with every file whose change can make the next run read something again, for a server to watch. Not called with the cache off. */
-  onFilesRead?: OnFilesRead;
   /** Absolute. `<projectRoot>/.suss/cache` by default, or under `SUSS_CACHE_DIR`; `null` turns it off. */
   cacheDir?: string | null;
   /** The modules the project lists in `suss.json`, with absolute paths. */
@@ -447,10 +445,7 @@ export async function extractPythonProject(
             ? extractionCacheDirFor(options.projectRoot)
             : null)),
   );
-  const layer = createCacheLayer<PythonFileRecord>(
-    cacheDir,
-    options.onFilesRead,
-  );
+  const layer = createCacheLayer<PythonFileRecord>(cacheDir, options);
   const packsDigest = `${adapterStamp.packsDigest(
     options.packs.map((pack) =>
       pack.version !== undefined
