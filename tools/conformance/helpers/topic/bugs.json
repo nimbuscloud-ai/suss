@@ -101,6 +101,12 @@
       "language": "typescript",
       "verdict": "silent",
       "detail": "orders orders missing; ask \"what calls publish\" leaves out other projects without a caveat"
+    },
+    {
+      "case": "one-write-unread",
+      "language": "typescript",
+      "verdict": "wrong",
+      "detail": "orders orders is high confidence despite unread write"
     }
   ]
 }

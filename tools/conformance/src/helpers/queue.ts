@@ -156,6 +156,40 @@ export const QUEUE_HELPER_CASES: readonly HelperCaseSpec[] = [
       { caller: "publish", args: ["runtime-queue"], unknown: true },
     ],
   },
+  {
+    name: "function-as-a-default",
+    description:
+      "Helper parameter defaults to another function, and one caller omits that parameter.",
+    helpers: ["withDefault", "plain", "prefixed"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
+  {
+    name: "one-write-unread",
+    description:
+      "Queue name starts as a literal and an if branch overwrites it with an unread parameter.",
+    helpers: [],
+    invocations: [
+      { caller: "orders" },
+      { caller: "orders", args: ["runtime-queue"], unknown: true },
+    ],
+  },
+  {
+    name: "one-write-unread-in-a-loop",
+    description:
+      "Queue name starts as a literal and a loop overwrites it from an unread list.",
+    helpers: [],
+    invocations: [
+      { caller: "orders", args: [[]] },
+      { caller: "orders", args: [["runtime-queue"]], unknown: true },
+    ],
+  },
+  {
+    name: "address-starts-empty",
+    description:
+      "Queue name starts empty (null, None, or nil), gets a literal in a branch, and is sent when set.",
+    helpers: [],
+    invocations: [{ caller: "orders", args: [true] }],
+  },
 ];
 
 function normalizeQueueRecorded(

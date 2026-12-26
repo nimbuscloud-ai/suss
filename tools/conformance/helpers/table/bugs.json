@@ -323,6 +323,66 @@
       "language": "ruby",
       "verdict": "wrong",
       "detail": "fabricated read orders on unknown caller loadRow"
+    },
+    {
+      "case": "function-as-a-default",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders read orders missing; users read archive_users missing"
+    },
+    {
+      "case": "function-as-a-default",
+      "language": "python",
+      "verdict": "wrong",
+      "detail": "extra read archive_$1 on archived"
+    },
+    {
+      "case": "function-as-a-default",
+      "language": "ruby",
+      "verdict": "wrong",
+      "detail": "extra read archive_$1 on archived"
+    },
+    {
+      "case": "one-write-unread",
+      "language": "typescript",
+      "verdict": "wrong",
+      "detail": "orders read orders is high confidence despite unread write"
+    },
+    {
+      "case": "one-write-unread",
+      "language": "python",
+      "verdict": "wrong",
+      "detail": "orders read orders is high confidence despite unread write"
+    },
+    {
+      "case": "one-write-unread",
+      "language": "ruby",
+      "verdict": "wrong",
+      "detail": "orders read orders is high confidence despite unread write"
+    },
+    {
+      "case": "one-write-unread-in-a-loop",
+      "language": "typescript",
+      "verdict": "wrong",
+      "detail": "orders read orders is high confidence despite unread write"
+    },
+    {
+      "case": "one-write-unread-in-a-loop",
+      "language": "python",
+      "verdict": "wrong",
+      "detail": "orders read orders is high confidence despite unread write"
+    },
+    {
+      "case": "one-write-unread-in-a-loop",
+      "language": "ruby",
+      "verdict": "wrong",
+      "detail": "orders read orders is high confidence despite unread write"
+    },
+    {
+      "case": "address-starts-empty",
+      "language": "typescript",
+      "verdict": "in doubt",
+      "detail": "orders read orders is unread"
     }
   ]
 }

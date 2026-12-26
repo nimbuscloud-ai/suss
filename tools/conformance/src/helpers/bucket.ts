@@ -161,6 +161,16 @@ export const BUCKET_HELPER_CASES: readonly HelperCaseSpec[] = [
       { caller: "readObject", args: ["runtime-bucket"], unknown: true },
     ],
   },
+  {
+    name: "one-write-unread",
+    description:
+      "Bucket name starts as a literal and an if branch overwrites it with an unread parameter.",
+    helpers: [],
+    invocations: [
+      { caller: "orders" },
+      { caller: "orders", args: ["runtime-bucket"], unknown: true },
+    ],
+  },
 ];
 
 function normalizeBucketRecorded(

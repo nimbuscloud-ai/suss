@@ -305,6 +305,78 @@
       "language": "ruby",
       "verdict": "wrong",
       "detail": "fabricated WorkJob on unknown caller publish"
+    },
+    {
+      "case": "function-as-a-default",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders orders missing; users v2-users missing"
+    },
+    {
+      "case": "function-as-a-default",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "orders orders missing; users v2-users missing"
+    },
+    {
+      "case": "function-as-a-default",
+      "language": "ruby",
+      "verdict": "wrong",
+      "detail": "extra WorkJob on plain; extra WorkJob on prefixed"
+    },
+    {
+      "case": "one-write-unread",
+      "language": "typescript",
+      "verdict": "wrong",
+      "detail": "orders orders is high confidence despite unread write"
+    },
+    {
+      "case": "one-write-unread",
+      "language": "python",
+      "verdict": "in doubt",
+      "detail": "orders orders is unread"
+    },
+    {
+      "case": "one-write-unread",
+      "language": "ruby",
+      "verdict": "wrong",
+      "detail": "extra WorkJob on orders"
+    },
+    {
+      "case": "one-write-unread-in-a-loop",
+      "language": "typescript",
+      "verdict": "wrong",
+      "detail": "orders orders is high confidence despite unread write"
+    },
+    {
+      "case": "one-write-unread-in-a-loop",
+      "language": "python",
+      "verdict": "in doubt",
+      "detail": "orders orders is unread"
+    },
+    {
+      "case": "one-write-unread-in-a-loop",
+      "language": "ruby",
+      "verdict": "wrong",
+      "detail": "extra WorkJob on orders"
+    },
+    {
+      "case": "address-starts-empty",
+      "language": "typescript",
+      "verdict": "in doubt",
+      "detail": "orders orders is unread"
+    },
+    {
+      "case": "address-starts-empty",
+      "language": "python",
+      "verdict": "in doubt",
+      "detail": "orders orders is unread"
+    },
+    {
+      "case": "address-starts-empty",
+      "language": "ruby",
+      "verdict": "wrong",
+      "detail": "extra WorkJob on orders"
     }
   ]
 }

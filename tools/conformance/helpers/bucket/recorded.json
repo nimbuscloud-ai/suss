@@ -259,5 +259,20 @@
         "unknown": true
       }
     ]
+  },
+  "one-write-unread": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "bucket": "orders-bucket"
+      },
+      {
+        "caller": "orders",
+        "access": "read",
+        "bucket": "runtime-bucket",
+        "unknown": true
+      }
+    ]
   }
 }

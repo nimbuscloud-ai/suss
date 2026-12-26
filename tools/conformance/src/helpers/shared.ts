@@ -171,6 +171,15 @@ export function isSummaryUnread(summary: BehavioralSummary): boolean {
   return summary.gaps.length > 0 || summary.confidence.level !== "high";
 }
 
+/** Whether the summary carries an explicit reason (confidence.reason or a gap). */
+export function hasSummaryReason(summary: BehavioralSummary): boolean {
+  return (
+    (summary.confidence.reason !== undefined &&
+      summary.confidence.reason.trim() !== "") ||
+    summary.gaps.length > 0
+  );
+}
+
 /** Shared extraction for `storage-access` summaries (`table` and `bucket`). */
 export function extractStorageAccesses(
   summaries: readonly BehavioralSummary[],
@@ -179,6 +188,7 @@ export function extractStorageAccesses(
   for (const summary of summaries) {
     const unit = normalizeUnitName(summary.identity.name);
     const unread = isSummaryUnread(summary);
+    const hasReason = hasSummaryReason(summary);
     for (const transition of summary.transitions) {
       for (const effect of transition.effects) {
         if (
@@ -196,6 +206,7 @@ export function extractStorageAccesses(
           target: raw === null || raw === "" ? null : raw,
           ...(unread && filters.length === 0 ? {} : { filters }),
           confidence: summary.confidence.level,
+          hasReason,
         });
       }
     }
@@ -212,6 +223,7 @@ export function extractMessageSends(
   for (const summary of summaries) {
     const unit = normalizeUnitName(summary.identity.name);
     const unread = isSummaryUnread(summary);
+    const hasReason = hasSummaryReason(summary);
     for (const transition of summary.transitions) {
       for (const effect of transition.effects) {
         if (
@@ -232,6 +244,7 @@ export function extractMessageSends(
           target,
           ...(unread && payload.length === 0 ? {} : { payload }),
           confidence: summary.confidence.level,
+          hasReason,
         });
       }
     }

@@ -569,5 +569,127 @@
         "unknown": true
       }
     ]
+  },
+  "function-as-a-default": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "queue": "orders"
+      },
+      {
+        "caller": "users",
+        "queue": "v2-users"
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "queue": "orders"
+      },
+      {
+        "caller": "users",
+        "queue": "v2-users"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "queue": "orders"
+      },
+      {
+        "caller": "users",
+        "queue": "v2-users"
+      }
+    ]
+  },
+  "one-write-unread": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "queue": "orders"
+      },
+      {
+        "caller": "orders",
+        "queue": "runtime-queue",
+        "unknown": true
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "queue": "orders"
+      },
+      {
+        "caller": "orders",
+        "queue": "runtime-queue",
+        "unknown": true
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "queue": "orders"
+      },
+      {
+        "caller": "orders",
+        "queue": "runtime-queue",
+        "unknown": true
+      }
+    ]
+  },
+  "one-write-unread-in-a-loop": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "queue": "orders"
+      },
+      {
+        "caller": "orders",
+        "queue": "runtime-queue",
+        "unknown": true
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "queue": "orders"
+      },
+      {
+        "caller": "orders",
+        "queue": "runtime-queue",
+        "unknown": true
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "queue": "orders"
+      },
+      {
+        "caller": "orders",
+        "queue": "runtime-queue",
+        "unknown": true
+      }
+    ]
+  },
+  "address-starts-empty": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "queue": "orders"
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "queue": "orders"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "queue": "orders"
+      }
+    ]
   }
 }

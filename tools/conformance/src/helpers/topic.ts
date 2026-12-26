@@ -152,6 +152,16 @@ export const TOPIC_HELPER_CASES: readonly HelperCaseSpec[] = [
       { caller: "publish", args: ["runtime-topic"], unknown: true },
     ],
   },
+  {
+    name: "one-write-unread",
+    description:
+      "Topic name starts as a literal and an if branch overwrites it with an unread parameter.",
+    helpers: [],
+    invocations: [
+      { caller: "orders" },
+      { caller: "orders", args: ["runtime-topic"], unknown: true },
+    ],
+  },
 ];
 
 function normalizeTopicRecorded(

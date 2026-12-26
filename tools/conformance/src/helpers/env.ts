@@ -4,7 +4,11 @@
  * environment lookups have no HTTP method or read/write verb.
  */
 
-import { HELPER_LANGUAGES, normalizeUnitName } from "./shared.js";
+import {
+  HELPER_LANGUAGES,
+  hasSummaryReason,
+  normalizeUnitName,
+} from "./shared.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
 import type {
@@ -140,6 +144,30 @@ export const ENV_HELPER_CASES: readonly HelperCaseSpec[] = [
       { caller: "setting", args: ["RUNTIME_KEY"], unknown: true },
     ],
   },
+  {
+    name: "function-as-a-default",
+    description:
+      "Helper parameter defaults to another function, and one caller omits that parameter.",
+    helpers: ["withDefault", "plain", "prefixed"],
+    invocations: [{ caller: "region" }, { caller: "bucket" }],
+  },
+  {
+    name: "one-write-unread",
+    description:
+      "Variable name starts as a literal and an if branch overwrites it with an unread parameter.",
+    helpers: [],
+    invocations: [
+      { caller: "region" },
+      { caller: "region", args: ["RUNTIME_KEY"], unknown: true },
+    ],
+  },
+  {
+    name: "address-starts-empty",
+    description:
+      "Variable name starts empty (null, None, or nil), gets a literal in a branch, and is read when set.",
+    helpers: [],
+    invocations: [{ caller: "region", args: [true] }],
+  },
 ];
 
 function normalizeEnvRecorded(
@@ -160,6 +188,7 @@ function extractEnvAccesses(
   const reads: ExtractedAccess[] = [];
   for (const summary of summaries) {
     const unit = normalizeUnitName(summary.identity.name);
+    const hasReason = hasSummaryReason(summary);
     for (const transition of summary.transitions) {
       for (const effect of transition.effects) {
         if (
@@ -174,6 +203,7 @@ function extractEnvAccesses(
           verb: null,
           target: raw === null || raw === "" ? null : raw,
           confidence: summary.confidence.level,
+          hasReason,
         });
       }
     }
