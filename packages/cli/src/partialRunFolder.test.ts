@@ -179,6 +179,7 @@ module.exports = { orders };
   {
     name: "a package installed after the first run",
     made: ["miss", 0],
+    startsOver: "packages-changed",
     before: NO_TYPES,
     after: types("1.0.0", 200),
   },
@@ -186,12 +187,14 @@ module.exports = { orders };
     // An installed package counts for every file, so nothing is reused.
     name: "another version of the types a package gets",
     made: ["miss", 0],
+    startsOver: "packages-changed",
     before: types("1.0.0", 200),
     after: types("1.0.1", 404),
   },
   {
     name: "a tsconfig.json added after the first run",
     made: ["miss", 0],
+    startsOver: "key-changed",
     files: {
       ...SHOP,
       "src/app.js": `const express = require("express");
