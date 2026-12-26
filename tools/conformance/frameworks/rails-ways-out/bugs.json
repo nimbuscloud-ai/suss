@@ -4,16 +4,6 @@
       "row": {
         "kind": "route",
         "method": "GET",
-        "path": "/cleanup-returns/override"
-      },
-      "adds": { "statuses": ["unread"] },
-      "removes": { "statuses": [202] },
-      "bug": "pick_override_status returns 200 in the body and 202 in ensure, so Rails sends 202. suss reports unread and misses 202."
-    },
-    {
-      "row": {
-        "kind": "route",
-        "method": "GET",
         "path": "/error-becomes-another/cause"
       },
       "adds": { "statuses": [409, "unread"] },
