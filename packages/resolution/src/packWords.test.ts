@@ -30,6 +30,7 @@ describe("the facts a pack states about its own library", () => {
       ],
       unwrapsByName: [
         { module: "@sentry/aws-serverless", name: "wrapHandler", argument: 0 },
+        { module: "tracing", name: "traced", argument: 1, curried: true },
       ],
       associationConstructor: [
         { module: "sqlalchemy.orm", name: "relationship" },
@@ -54,6 +55,7 @@ describe("the facts a pack states about its own library", () => {
     expect(rows(db, "unwrapsByName")).toEqual([
       ["@sentry/aws-serverless", "wrapHandler", "0"],
     ]);
+    expect(rows(db, "unwrapsWhenCalled")).toEqual([["tracing", "traced", "1"]]);
     expect(rows(db, "associationConstructor")).toEqual([
       ["sqlalchemy.orm", "relationship"],
     ]);
@@ -74,6 +76,7 @@ describe("the facts a pack states about its own library", () => {
       "givesBackOneOfImport",
       "entersAsSelf",
       "unwrapsByName",
+      "unwrapsWhenCalled",
       "associationConstructor",
       "returnsReceiver",
     ]) {

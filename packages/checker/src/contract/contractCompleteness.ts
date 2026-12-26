@@ -7,7 +7,7 @@ import {
 } from "@suss/ir-core";
 
 import { makeSide } from "../coverage/responseMatch.js";
-import { servesCall } from "../unknown-route/servedBeside.js";
+import { coversCall } from "../unknown-route/servedBeside.js";
 import {
   projectOf,
   routersNotFollowed,
@@ -169,7 +169,7 @@ function servedElsewhere(
       return (
         semantics?.name === "rest" &&
         semantics.path !== null &&
-        servesCall(entry, semantics.method, semantics.path)
+        coversCall(entry, semantics.method, semantics.path)
       );
     }),
   }));

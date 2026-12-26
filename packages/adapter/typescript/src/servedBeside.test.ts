@@ -9,51 +9,10 @@ import { readServedBesideMetadata } from "@suss/behavioral-ir";
 import { testCompilerOptions } from "@suss/test-project";
 
 import { createTypeScriptAdapter } from "./adapter.js";
-import { pathToRegexpSource } from "./servedBeside.js";
 
 import type { ServedBesideEntry } from "@suss/behavioral-ir";
 import type { PatternPack } from "@suss/extractor";
 import type { CompilerOptions } from "ts-morph";
-
-function matches(pattern: string, path: string): boolean {
-  const source = pathToRegexpSource(pattern);
-  if (source === null) {
-    throw new Error(`${pattern} did not read`);
-  }
-  return new RegExp(source).test(path);
-}
-
-describe("a Next.js matcher read as a regular expression", () => {
-  it("leaves out the paths a negative lookahead names", () => {
-    const matcher = "/((?!api/|_next/|favicon.ico).*)";
-
-    expect(matches(matcher, "/orders/7")).toBe(true);
-    expect(matches(matcher, "/")).toBe(true);
-    expect(matches(matcher, "/api/orders/7")).toBe(false);
-    expect(matches(matcher, "/favicon.ico")).toBe(false);
-  });
-
-  it("takes the slash before a parameter that repeats or is optional along with it", () => {
-    expect(matches("/docs/:path*", "/docs")).toBe(true);
-    expect(matches("/docs/:path*", "/docs/a/b")).toBe(true);
-    expect(matches("/docs/:path+", "/docs")).toBe(false);
-    expect(matches("/docs/:path+", "/docs/a")).toBe(true);
-    expect(matches("/docs/:lang?", "/docs")).toBe(true);
-    expect(matches("/docs/:lang?", "/docs/en")).toBe(true);
-    expect(matches("/docs/:lang?", "/docs/en/intro")).toBe(false);
-  });
-
-  it("keeps a parameter's own expression and an escaped character", () => {
-    expect(matches("/blog/:slug(\\d+)", "/blog/42")).toBe(true);
-    expect(matches("/blog/:slug(\\d+)", "/blog/hello")).toBe(false);
-    expect(matches("/a\\.b/(x|y)", "/a.b/y")).toBe(true);
-  });
-
-  it("does not read a brace group or a group left open", () => {
-    expect(pathToRegexpSource("/blog{/:post}?")).toBeNull();
-    expect(pathToRegexpSource("/blog/(a|b")).toBeNull();
-  });
-});
 
 const routeTerminals: PatternPack["terminals"] = [
   { kind: "return", match: { type: "returnStatement" }, extraction: {} },
@@ -230,7 +189,7 @@ describe("what a file-convention framework serves beside its routes", () => {
     ]);
   });
 
-  it("covers every path when the config moves every route, spreads a key, or is wrapped in a call", async () => {
+  it("covers every path when the config moves every route or spreads a key", async () => {
     const moved = await statedFor({
       "app/api/orders/route.ts": ROUTE,
       "shop.config.ts": `export default { basePath: "/docs" };\n`,
@@ -239,14 +198,25 @@ describe("what a file-convention framework serves beside its routes", () => {
       "app/api/orders/route.ts": ROUTE,
       "shop.config.ts": `import { base } from "shared-config";\nexport default { ...base };\n`,
     });
+
+    expect(moved?.map((entry) => entry.by)).toEqual(["config"]);
+    expect(spread?.map((entry) => entry.by)).toEqual(["config"]);
+  });
+
+  it("lists the function a config is wrapped in, and where", async () => {
     const wrapped = await statedFor({
       "app/api/orders/route.ts": ROUTE,
       "shop.config.ts": `import { withPlugin } from "plugin";\nexport default withPlugin({});\n`,
     });
 
-    expect(moved?.map((entry) => entry.by)).toEqual(["unread"]);
-    expect(spread?.map((entry) => entry.by)).toEqual(["unread"]);
-    expect(wrapped?.map((entry) => entry.by)).toEqual(["unread"]);
+    expect(wrapped).toEqual([
+      {
+        by: "wrapper",
+        file: expect.stringMatching(/shop\.config\.ts$/),
+        line: 2,
+        written: "withPlugin",
+      },
+    ]);
   });
 
   it("reads a config written with module.exports, in a program that takes JavaScript and in one that doesn't", async () => {
@@ -287,7 +257,7 @@ describe("what a file-convention framework serves beside its routes", () => {
             return [...shared.headers];
           },
           async rewrites() {
-            return [{ ...legacy, source: "/old/:path*" }];
+            return [{ source: "/old/:path*", ...legacy }];
           },
           async redirects() {
             return [{ source: "/home", destination: "/", permanent: true }];
@@ -297,12 +267,12 @@ describe("what a file-convention framework serves beside its routes", () => {
     });
 
     expect(entries?.map((entry) => [entry.by, entry.path ?? null])).toEqual([
-      ["unread", null],
+      ["rewrite", null],
       ["redirect", "/home"],
     ]);
   });
 
-  it("keeps a rule a host, a header or a cookie decides as serving its path", async () => {
+  it("says that a rule a host, a header or a cookie decides may not serve its path", async () => {
     const entries = await statedFor({
       "app/api/orders/route.ts": ROUTE,
       "shop.config.ts": `
@@ -330,9 +300,18 @@ describe("what a file-convention framework serves beside its routes", () => {
       `,
     });
 
-    expect(entries?.map((entry) => [entry.by, entry.path])).toEqual([
-      ["rewrite", "/beta/:path*"],
-      ["redirect", "/docs/:path*"],
+    const mayNotServe =
+      "it asks for more than the path, such as a host or a header";
+    expect(
+      entries?.map(({ by, path, line, mayNotServe }) => ({
+        by,
+        path,
+        line,
+        mayNotServe,
+      })),
+    ).toEqual([
+      { by: "rewrite", path: "/beta/:path*", line: 16, mayNotServe },
+      { by: "redirect", path: "/docs/:path*", line: 6, mayNotServe },
     ]);
   });
 
@@ -351,8 +330,8 @@ describe("what a file-convention framework serves beside its routes", () => {
     });
 
     expect(entries?.map((entry) => [entry.by, entry.path ?? null])).toEqual([
-      ["unread", null],
-      ["unread", null],
+      ["rewrite", null],
+      ["redirect", null],
       ["middleware", "/{path*}"],
     ]);
   });

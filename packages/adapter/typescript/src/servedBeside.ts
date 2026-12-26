@@ -13,9 +13,11 @@ import path from "node:path";
 import picomatch from "picomatch";
 import { Node } from "ts-morph";
 
-import { boundaryKey, restBinding } from "@suss/behavioral-ir";
+import { boundaryKey, restBinding, wrapperIndex } from "@suss/behavioral-ir";
 import {
   type RunReads,
+  type ServesInFront,
+  servesInFront,
   stampServedBeside,
   staticDirectoryEntries,
 } from "@suss/extractor";
@@ -42,6 +44,14 @@ import {
 import { ResolutionStore } from "./facts/store.js";
 import { opsOverFacts } from "./resolve/opsOverFacts.js";
 import { runReadsOf } from "./runReads.js";
+import { configEntries } from "./servedConfig.js";
+import {
+  anyPathEntry,
+  firstLine,
+  inFile,
+  patternEntry,
+  type Syntax,
+} from "./servedPatterns.js";
 
 import type { BehavioralSummary, ServedBesideEntry } from "@suss/behavioral-ir";
 import type {
@@ -51,13 +61,14 @@ import type {
   PatternPack,
   RegistrationUnread,
   ServedBesideDeclaration,
-  ServedConfig,
   ServedMiddleware,
   ValueOps,
   WrapperMethodRegistration,
 } from "@suss/extractor";
 import type { CallExpression, Project, SourceFile } from "ts-morph";
 import type { MountBeside } from "./discovery/mountPrefix.js";
+import type { FileMiddlewareReader } from "./fileMiddleware.js";
+import type { OpenedFile } from "./servedConfigChain.js";
 
 export interface ServedBesideRun {
   frameworks: readonly PatternPack[];
@@ -76,9 +87,8 @@ export interface ServedBesideRun {
   pluginsFollowed: ReadonlySet<string>;
   /** The registrations inside project helpers that their call sites fill in. */
   helpers: ExpandedRegistrations;
+  fileMiddleware: Pick<FileMiddlewareReader, "functionsOf">;
 }
-
-type Syntax = NonNullable<ServedBesideDeclaration["patternSyntax"]>;
 
 /** Writes, on each route of every pack that states it, what the pack read beside its routes. */
 export function stampServedBesideOn(
@@ -118,7 +128,13 @@ function stampFrom(
       continue;
     }
     const syntax = declared.patternSyntax ?? "routePath";
-    const read = moduleReader(run);
+    const open = fileOpener(run);
+    const read = (file: string): ModuleOps | null => {
+      const opened = open(file);
+      return opened === null
+        ? null
+        : moduleOpsFor(opened.sourceFile, opened.store);
+    };
     const configFile = firstExisting(run, declared.config?.files ?? []);
     const inProgram = run.sourceFiles.map((one) => one.getFilePath());
     const leftOut = filesTheProgramLeavesOut(pack, declared, inProgram, run);
@@ -129,10 +145,17 @@ function stampFrom(
       ...staticDirectoryEntries(root, declared.staticDirectories ?? [], reads),
       ...(declared.config === undefined || configFile === null
         ? []
-        : configEntries(declared.config, configFile, read, syntax)),
+        : configEntries(declared.config, configFile, open(configFile), syntax)),
       ...(declared.middleware === undefined
         ? []
-        : middlewareEntries(declared.middleware, run, read, syntax)),
+        : middlewareEntries(
+            pack,
+            declared.middleware,
+            summaries,
+            run,
+            read,
+            syntax,
+          )),
       ...mountEntries(run.mounts.get(pack.name) ?? []),
       ...heldEntries(pack, declared, run),
     ];
@@ -400,7 +423,7 @@ function unreadEntryAt(
         by: "unread",
         file: node.getSourceFile().getFilePath(),
         line: node.getStartLineNumber(),
-        written: (written.split("\n")[0] ?? "").slice(0, 200),
+        written: firstLine(written),
       },
     ];
   };
@@ -619,100 +642,6 @@ function routeFilesLeftOut(
   });
 }
 
-/**
- * The rules the config file's exported object sends requests elsewhere
- * with, and any key that moves every route. A config suss cannot read
- * may do either, so it covers every path.
- */
-function configEntries(
-  declared: ServedConfig,
-  file: string,
-  read: (file: string) => ModuleOps | null,
-  syntax: Syntax,
-): ServedBesideEntry[] {
-  const config = read(file)?.export(["default"])?.object?.() ?? null;
-  if (config === null) {
-    return [unreadEntry(file, "the object the config file exports")];
-  }
-  // A spread the config's own object is written with may bring in the
-  // very keys this reads. One inside another key's value, such as the
-  // `webpack` function's, cannot send a request anywhere.
-  const keys = config.entries("nothing");
-  if (
-    keys.some((entry) => entry.key === null) ||
-    config.spreadsUnread?.() !== false
-  ) {
-    return [unreadEntry(file, "a key the config spreads or computes")];
-  }
-  const moved = declared.unread.filter((key) => config.property(key) !== null);
-  return [
-    ...moved.map((key) => unreadEntry(file, key)),
-    ...declared.rules.flatMap(({ key, by }) => {
-      const rules = config.property(key);
-      return rules === null ? [] : ruleEntries(rules, by, file, syntax);
-    }),
-  ];
-}
-
-/** Every `source` the rules function returns, in each list it returns. */
-function ruleEntries(
-  rules: ValueOps,
-  by: "rewrite" | "redirect",
-  file: string,
-  syntax: Syntax,
-): ServedBesideEntry[] {
-  const lists = ruleLists(rules);
-  if (lists === null) {
-    return [unreadEntry(file, `the rules ${by}s returns`)];
-  }
-  // A rule's `has` and `missing` conditions are left out: a relative
-  // call goes to whatever host serves the app, so the condition may be true.
-  return lists.flatMap((list) =>
-    list.map((rule) => {
-      const source =
-        rule.object?.()?.spreadsUnread?.() === true
-          ? null
-          : (rule.property("source")?.evaluated?.() ?? null);
-      return typeof source === "string"
-        ? patternEntry(by, source, file, syntax)
-        : unreadEntry(file, `a ${by} whose source is not one string`);
-    }),
-  );
-}
-
-/**
- * The lists of rules a rules function returns: one list, or an object
- * of lists such as Next.js's `beforeFiles`, `afterFiles` and `fallback`.
- * Null when it returns anything else.
- */
-function ruleLists(rules: ValueOps): ValueOps[][] | null {
-  const fn = rules.function?.() ?? null;
-  const returned = fn?.returns?.() ?? [];
-  if (returned.length === 0) {
-    return null;
-  }
-  const lists: ValueOps[][] = [];
-  for (const value of returned) {
-    const items = listItems(value);
-    if (items !== null) {
-      lists.push([...items]);
-      continue;
-    }
-    const parts = value.object?.()?.entries("nothing") ?? [];
-    if (parts.length === 0) {
-      return null;
-    }
-    for (const part of parts) {
-      const inner = listItems(part.value);
-      if (part.key === null || inner === null) {
-        return null;
-      }
-      lists.push([...inner]);
-    }
-  }
-  return lists;
-}
-
 /** The items of a list the source writes out, or null for anything else. */
 function listItems(value: ValueOps): readonly ValueOps[] | null {
   const written = value.writtenItems?.() ?? null;
@@ -723,11 +652,13 @@ function listItems(value: ValueOps): readonly ValueOps[] | null {
 }
 
 /**
- * The paths the middleware runs for: what its matcher says, or every
- * path when it states no matcher.
+ * What the middleware serves without a route: every path it runs for, or
+ * nothing when it only refuses requests and hands them on.
  */
 function middlewareEntries(
+  pack: PatternPack,
   declared: ServedMiddleware,
+  summaries: readonly BehavioralSummary[],
   run: ReadableRun,
   read: (file: string) => ModuleOps | null,
   syntax: Syntax,
@@ -736,21 +667,48 @@ function middlewareEntries(
   if (file === null) {
     return [];
   }
-  const module = read(file);
+  const functions = run.fileMiddleware.functionsOf(file, pack);
+  const inFront: ServesInFront =
+    functions === null
+      ? { serves: "yes" }
+      : servesInFront(
+          functions,
+          wrapperIndex(summaries),
+          declared.rewriteCalls ?? [],
+        );
+  if (inFront.serves === "no") {
+    return [];
+  }
+  const entries = pathsRunFor(declared, file, read(file), syntax);
+  return inFront.serves === "yes"
+    ? entries
+    : entries.map((entry) => ({ ...entry, mayNotServe: inFront.why }));
+}
+
+/** The paths a middleware file runs for: what its matcher says, or every path when it states no matcher. */
+function pathsRunFor(
+  declared: ServedMiddleware,
+  file: string,
+  module: ModuleOps | null,
+  syntax: Syntax,
+): ServedBesideEntry[] {
   if (module === null) {
-    return [unreadEntry(file, "the middleware file")];
+    return [anyPathEntry("middleware", inFile(file, "the middleware file"))];
   }
   const written = matcherWrittenIn(module, declared);
   if (written === "none") {
     return [{ by: "middleware", path: "/{path*}", file, line: 1 }];
   }
   if (written === "unread") {
-    return [unreadEntry(file, "the matcher")];
+    return [anyPathEntry("middleware", inFile(file, "the matcher"))];
   }
   return written.map(({ source }) =>
     source === null
-      ? unreadEntry(file, "a matcher that is not one string")
-      : patternEntry("middleware", source, file, syntax),
+      ? anyPathEntry(
+          "middleware",
+          inFile(file, "a matcher that is not one string"),
+        )
+      : patternEntry("middleware", source, inFile(file, source), syntax),
   );
 }
 
@@ -815,131 +773,6 @@ function everyPathUnder(prefix: string): string {
   return `${prefix.replace(/\/+$/, "")}/{path*}`;
 }
 
-function patternEntry(
-  by: ServedBesideEntry["by"],
-  written: string,
-  file: string,
-  syntax: Syntax,
-): ServedBesideEntry {
-  const requests = requestsOf(written, syntax);
-  return requests === null
-    ? unreadEntry(file, written)
-    : { by, ...requests, file, line: 1, written };
-}
-
-function unreadEntry(file: string, written: string): ServedBesideEntry {
-  return { by: "unread", file, line: 1, written };
-}
-
-/**
- * The requests a rule's path takes, as a route path when the syntax
- * says nothing a route path cannot, and otherwise as a regular
- * expression. Null when the path uses a part of the syntax not read.
- */
-function requestsOf(
-  written: string,
-  syntax: Syntax,
-): { path: string } | { pattern: string } | null {
-  if (syntax === "routePath" || !/[(){}\\]/.test(written)) {
-    return { path: written };
-  }
-  const pattern = pathToRegexpSource(written);
-  return pattern === null ? null : { pattern };
-}
-
-const PARAMETER = /^:([A-Za-z0-9_]+)/;
-
-/**
- * A path-to-regexp pattern, as Next.js writes its matchers, rewrites and
- * redirects, as a regular expression over the request path. A parameter
- * with `?`, `*` or `+` takes the slash before it along, the way the
- * library reads it. Null for a `{}` group, which is not read.
- */
-export function pathToRegexpSource(written: string): string | null {
-  let out = "";
-  let at = 0;
-  while (at < written.length) {
-    const piece = pieceAt(written, at);
-    if (piece === null) {
-      return null;
-    }
-    if (piece.kind === "text") {
-      out += piece.source;
-      at = piece.end;
-      continue;
-    }
-    const next = written[piece.end] ?? "";
-    const modifier = /[?*+]/.test(next) ? next : "";
-    const slash = modifier !== "" && out.endsWith("\\/");
-    const before = slash ? out.slice(0, -2) : out;
-    out = `${before}(?:${slash ? "\\/" : ""}(?:${piece.source}))${modifier}`;
-    at = piece.end + modifier.length;
-  }
-  return `^${out}\\/?$`;
-}
-
-interface Piece {
-  kind: "text" | "group";
-  source: string;
-  end: number;
-}
-
-function pieceAt(written: string, at: number): Piece | null {
-  const char = written[at] as string;
-  if (char === "{" || char === "}") {
-    return null;
-  }
-  if (char === "\\") {
-    return {
-      kind: "text",
-      source: escaped(written[at + 1] ?? ""),
-      end: at + 2,
-    };
-  }
-  const parameter = PARAMETER.exec(written.slice(at));
-  if (parameter !== null) {
-    const after = at + parameter[0].length;
-    if (written[after] === "(") {
-      return groupAt(written, after);
-    }
-    return { kind: "group", source: "[^/]+", end: after };
-  }
-  if (char === "(") {
-    return groupAt(written, at);
-  }
-  return { kind: "text", source: escaped(char), end: at + 1 };
-}
-
-/** The regular expression in the parentheses at `open`, kept as written. */
-function groupAt(written: string, open: number): Piece | null {
-  let depth = 0;
-  for (let at = open; at < written.length; at += 1) {
-    const char = written[at];
-    if (char === "\\") {
-      at += 1;
-      continue;
-    }
-    if (char === "(") {
-      depth += 1;
-    }
-    if (char === ")") {
-      depth -= 1;
-    }
-    if (depth === 0) {
-      return {
-        kind: "group",
-        source: written.slice(open + 1, at),
-        end: at + 1,
-      };
-    }
-  }
-  return null;
-}
-
-function escaped(char: string): string {
-  return char.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
-}
-
 function firstExisting(
   { root, reads }: ReadableRun,
   files: readonly string[],
@@ -955,32 +788,32 @@ function firstExisting(
 }
 
 /**
- * The module ops for a file, loading it into the program when the
- * project's own config leaves it out. The checker cannot read a
- * JavaScript file in a program that does not allow JavaScript, so such
- * a file, often the framework's config, is read in a project of its own
- * made the way a codebase with no tsconfig is read.
+ * Opens a file, loading it into the program when the project's own
+ * config leaves it out. The checker cannot read a JavaScript file in a
+ * program that does not allow JavaScript, so such a file, often the
+ * framework's config, is read in a project of its own made the way a
+ * codebase with no tsconfig is read.
  */
-function moduleReader(run: ReadableRun): (file: string) => ModuleOps | null {
+function fileOpener(run: ReadableRun): (file: string) => OpenedFile | null {
   let javascript: { project: Project; store: ResolutionStore } | null = null;
   return (file) => {
     run.reads.file(file);
     if (checkerReads(run.project, file)) {
-      return moduleOpsIn(run.project, run.store, file);
+      return openedIn(run.project, run.store, file);
     }
     javascript ??= {
       project: projectWithoutTsconfig(run.root),
       store: ResolutionStore.forPacks(run.frameworks),
     };
-    return moduleOpsIn(javascript.project, javascript.store, file);
+    return openedIn(javascript.project, javascript.store, file);
   };
 }
 
-function moduleOpsIn(
+function openedIn(
   project: Project,
   store: ResolutionStore,
   file: string,
-): ModuleOps | null {
+): OpenedFile | null {
   let sourceFile = project.getSourceFile(file);
   if (sourceFile === undefined) {
     try {
@@ -989,5 +822,5 @@ function moduleOpsIn(
       return null;
     }
   }
-  return moduleOpsFor(sourceFile, store);
+  return { sourceFile, store };
 }

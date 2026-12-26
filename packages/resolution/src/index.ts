@@ -178,6 +178,7 @@ export {
   type SourceLeaf,
   type SourceQuestion,
   sourceLeavesOf,
+  sourceMembersOf,
 } from "./sources.js";
 export {
   type AskUnder,
@@ -850,6 +851,27 @@ const STATED_RULES = [
       lit("describesValue", v("a")),
     ],
     "declared wrapper",
+  ),
+
+  // The same for a call of what m's n returned, `n(options)(a)`, written
+  // in place or through a name for what it returned.
+  ...[
+    [lit("call", v("r"), v("b"))],
+    [lit("call", v("r"), v("c")), lit("reaches", v("c"), v("b"), VALUE_STEP)],
+  ].map((callsWhatItReturned) =>
+    rule(
+      "hop",
+      [v("r"), v("a"), VALUE_STEP],
+      [
+        ...callsWhatItReturned,
+        lit("call", v("b"), v("f")),
+        lit("comesFrom", v("f"), v("m"), v("n")),
+        lit("unwrapsWhenCalled", v("m"), v("n"), v("k")),
+        lit("callArg", v("r"), v("k"), v("a")),
+        lit("describesValue", v("a")),
+      ],
+      "declared curried wrapper",
+    ),
   ),
 
   // A container fills a parameter from the decorator a pack says

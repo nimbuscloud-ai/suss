@@ -2325,6 +2325,13 @@ export interface TransparentWrapper {
   name: string;
   /** Which argument the wrapped function is passed as. */
   argument: number;
+  /**
+   * Set when `name` returns the function that does the wrapping, as
+   * `withPlugin(options)(config)` does. `argument` is then a position in
+   * the second call, which may be made through a name for what the first
+   * returned.
+   */
+  curried?: true;
 }
 
 /**
@@ -2715,6 +2722,38 @@ export interface ServedConfig {
   rules: readonly { key: string; by: "rewrite" | "redirect" }[];
   /** Keys that move or reshape every route and that the pack does not read, so any one of them makes every path uncertain. */
   unread: readonly string[];
+  /**
+   * Library functions the config may be passed through on its way out of
+   * the file, as `export default withPlugin(config)` does. The pack lists
+   * them in `transparentWrappers` too, so a call of one is followed to
+   * the config. A function that isn't here may add anything, so a finding
+   * that depends on it has low confidence.
+   */
+  wrappers?: readonly ConfigWrapper[];
+}
+
+/** A library function that takes the framework's config and returns it with something added. */
+export interface ConfigWrapper extends TransparentWrapper {
+  /** The versions of the library whose code says what the function adds. */
+  versions: LibraryVersions;
+  /** What it adds a rewrite for, one entry for each path. */
+  serves?: readonly ConfigWrapperPath[];
+  /** Which argument lists other wrappers for it to pass the config through. */
+  plugins?: number;
+}
+
+/** A path in the framework's own pattern syntax, in pieces: text, and the options the function takes from its caller. */
+export type ConfigWrapperPath = readonly (string | ConfigWrapperOption)[];
+
+/** One option of a config wrapper that ends up in a path it serves. */
+export interface ConfigWrapperOption {
+  /** Which argument has the option, of the first call when the wrapper is curried. */
+  argument: number;
+  option: string;
+  /** What the function puts there when the caller leaves the option out. Without it, that caller gets no path. */
+  whenUnset?: string;
+  /** Text the function writes in front of the option's value. */
+  before?: string;
 }
 
 export interface ServedMiddleware {
@@ -2723,6 +2762,12 @@ export interface ServedMiddleware {
   /** The export that states the matcher, and its property, `config` and `matcher` for Next.js. */
   export: string;
   property: string;
+  /**
+   * The calls the function hands a request on under another path with,
+   * `NextResponse.rewrite` for Next.js, spelled as the pack's `delegate`
+   * terminals match them.
+   */
+  rewriteCalls?: readonly string[];
 }
 
 export interface ServingCall {

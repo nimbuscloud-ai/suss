@@ -448,6 +448,10 @@ const BESIDE_WORDS: Readonly<
     what: `what ${code} responds to`,
     why: `the ${pack} pack doesn't read what middleware does`,
   }),
+  wrapper: (code, pack) => ({
+    what: `what ${code} adds to the config`,
+    why: `the ${pack} pack couldn't work it out, and it can add routes`,
+  }),
   unread: (code, pack) => ({
     what: `what ${code} adds`,
     why: `the ${pack} pack doesn't read it, and it can add routes or middleware`,

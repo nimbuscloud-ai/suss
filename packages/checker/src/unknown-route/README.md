@@ -15,11 +15,14 @@ Most unpaired calls are not missing routes. On a public Next.js app, a check lea
 - **The routes.** A route that meets the call under its method, whatever the call's holes are, may serve it, as `/teams/{id}/invites` may serve `/teams/{id}/{kind}`. Pairing does not pair those, because it never guesses that a hole equals a written segment, and this pass does not report them either.
 - **A method the route doesn't list.** A call with another method than the route's is reported, unless the route's http metadata lists that method. `alsoServes` has HEAD on a GET route whose framework calls the GET handler for it. `answeredFor` has OPTIONS where the framework sends the list of methods itself. The packs state both under `otherMethods`, so a framework that sends a 405, as FastAPI does for HEAD and OPTIONS, still gets the finding.
 - **A route whose path is in doubt.** When suss couldn't follow a mount, a route may be missing its prefix (`pathUncertain` on its http metadata). A call that ends in that route's path is still reported, at low confidence with the route's reason.
+- **A config that goes through a function suss couldn't read.** `export default withShop(config)` gives the framework whatever `withShop` returns, which is `config` with something added. Most of these functions add a build step and no route, so a `wrapper` entry doesn't count as serving every path. The call is reported at low confidence, with one reason for each function.
+- **A rule that may not serve the call.** A Next.js rewrite with `has: [{ type: "host", … }]` covers its path for one host only, and nothing in the run says which host the call goes to. Its entry has `mayNotServe`. A rule whose `source` suss read in part, such as `` `/:locale(${locales.join("|")})/docs` ``, may be for other paths, and its entry has `unreadPath`. The call is reported at low confidence with the rule in the reason, unless an entry with neither field serves it.
+- **A function in front of every route.** A Next.js `proxy.ts` that refuses requests and hands the rest on doesn't serve a missing route, so the adapter leaves its matcher out of the statement. One that redirects some requests, or that suss couldn't read in full, stays in with `mayNotServe`. One that rewrites requests or sends a success covers what its matcher says.
 
 ## Key files
 
 - `unknownRoute.ts:checkUnknownRoutes` is the pass. `checkAll` calls it with the production summaries and the unpaired consumers.
-- `servedBeside.ts:servesCall` says whether one served-beside entry covers a call. A regular expression is tried with each hole in the call filled by every word the expression spells, so a hole that could be `api` meets a matcher that leaves `api/` out.
+- `servedBeside.ts:besideCall` says what the served-beside entries do with a call: which of them serve it, and why others may. A regular expression is tried with each hole in the call filled by every word the expression spells, so a hole that could be `api` meets a matcher that leaves `api/` out.
 
 ## Gotchas
 

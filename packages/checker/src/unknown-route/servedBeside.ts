@@ -11,9 +11,13 @@
  * missed.
  */
 
+import { unreadClause } from "@suss/behavioral-ir";
 import { methodsAgree, routePathsMeet } from "@suss/ir-core";
 
-import type { ServedBesideEntry } from "@suss/behavioral-ir";
+import type {
+  ServedBesideEntry,
+  ServedBesideMetadata,
+} from "@suss/behavioral-ir";
 
 /** Past this many fillings the call is taken to be served, rather than guessed at. */
 const FILLINGS_CAP = 256;
@@ -23,8 +27,69 @@ const ANY_WORD = "suss-any";
 
 const HOLE = /^\{[^{}]*\}$/;
 
-/** Whether the entry can serve a call with this method to this path. A null method is one suss couldn't read, which may be any. */
-export function servesCall(
+/** What the entries beside one pack's routes do with a call. */
+export interface BesideCall {
+  /** The entries that serve it, so its route isn't missing. */
+  readonly serves: readonly ServedBesideEntry[];
+  /** Why something else may serve it, one reason for each entry. They only count when `serves` is empty. */
+  readonly doubts: readonly string[];
+}
+
+/**
+ * What the entries do with a call that has this method and path. A null
+ * method is one suss couldn't read, which may be any.
+ *
+ * Three kinds of entry leave a doubt and don't serve the call. A rule
+ * with `mayNotServe` covers the path and depends on something suss can't
+ * tell. One with `unreadPath` may be for another path. A `wrapper` is a
+ * function the config goes through that suss couldn't read, and those
+ * usually add a build step and no route.
+ */
+export function besideCall(
+  { pack, entries }: ServedBesideMetadata,
+  method: string | null,
+  path: string,
+): BesideCall {
+  const covering = entries.filter(
+    (entry) => entry.by === "wrapper" || coversCall(entry, method, path),
+  );
+  const serves: ServedBesideEntry[] = [];
+  const doubts: string[] = [];
+  for (const entry of covering) {
+    const doubt = doubtAbout(entry, pack);
+    if (doubt === null) {
+      serves.push(entry);
+    } else {
+      doubts.push(doubt);
+    }
+  }
+  return { serves, doubts };
+}
+
+function doubtAbout(entry: ServedBesideEntry, pack: string): string | null {
+  const { by, file, line, written, mayNotServe, unreadPath } = entry;
+  if (by === "wrapper") {
+    return unreadClause({
+      kind: "servedBeside",
+      directory: ".",
+      sides: [],
+      pack,
+      by,
+      file,
+      line,
+      ...(written === undefined ? {} : { written }),
+    });
+  }
+  const whys = [unreadPath?.why ?? [], mayNotServe ?? []].flat();
+  if (whys.length === 0) {
+    return null;
+  }
+  const code = written === undefined ? "" : ` \`${written}\``;
+  return `the ${by}${code} at ${file}:${line} may serve this call: ${whys.join(", and ")}`;
+}
+
+/** Whether the entry's methods and requests include this call. */
+export function coversCall(
   entry: ServedBesideEntry,
   method: string | null,
   path: string,

@@ -451,11 +451,25 @@ A route written `` app.get(`${process.env.ROOT}/health`, h) `` is `GET {ROOT}/he
 
 A route whose path may be missing a prefix, because suss couldn't follow the app's mounts, counts as read. A call to that path under a prefix, such as `/api/orders` for a route written `/orders`, is reported at low confidence, with the mount's file and line in the reason. A flask-restx service that has a route like this isn't checked.
 
+Most `next.config` files pass their object through a library's function, as `export default withSentryConfig(config)` does. suss reads the object behind it and adds the paths that function is known to serve, such as Sentry's `tunnelRoute`. When the pack doesn't list the function, a call to a missing route is reported at low confidence with the function's name in the reason. The [Next.js pack](https://github.com/nimbuscloud-ai/suss/blob/main/packages/framework/nextjs/README.md#config-wrappers) lists the ones it knows.
+
+A rewrite or a redirect may not apply to every request at its path. It can have conditions on the host, a header, a cookie or the query (`has` and `missing`), or a `source` that suss can only read in part. When only such a rule covers the call, the call is reported at low confidence. The reason says which rule may serve it, with its file and line:
+
+```
+the redirect `/:path*` at next.config.js:162 may serve this call: it asks for more than the path, such as a host or a header
+```
+
+The function in a Next.js `proxy.ts` or `middleware.ts` counts by what it does with a request:
+
+- A function that refuses some requests and hands the others on never serves a missing route, so the call is reported.
+- A function that rewrites requests or sends a success may serve the call, so the call isn't reported.
+- When the function redirects some requests, or suss couldn't read all of it, the call is reported at low confidence.
+
 There's no catch-all route. The framework pack that read each route states what else in the framework serves requests, and the call doesn't fall under any of them. A service whose pack doesn't state any of this, such as one Hono serves, isn't checked.
 
 | Pack | What else it reads as serving requests |
 |---|---|
-| Next.js | Pages and metadata files, the files under `public`, the rewrites and redirects `next.config` exports, and the matcher `middleware.ts` or `proxy.ts` exports, in TypeScript or JavaScript. A rule a host, a header or a cookie decides still covers its path. |
+| Next.js | Pages and metadata files, the files under `public`, the rewrites and redirects `next.config` exports, and the paths `middleware.ts` or `proxy.ts` runs for when its function may serve a request, in TypeScript or JavaScript. |
 | Express | `express.static` and the proxy libraries it lists. |
 | Rails | The files under `public`. An engine `mount` covers the path it puts the engine under. |
 | FastAPI | The docs pages and the OpenAPI document the app serves, each `mount` under its path, a route added by `add_api_route` or `add_route`, middleware added by `add_middleware`, and an error handler added for the not-found error. |
@@ -465,7 +479,7 @@ What a pack can't read covers part of the route table, and a call to that part i
 
 | Pack | What it can't read | What that covers |
 |---|---|---|
-| Next.js | A `next.config` wrapped in a plugin call, or spreading an object it can't follow into the config or into a rule | every path |
+| Next.js | A `next.config` whose object isn't in the project, that spreads an object or a list of rules suss can't follow, or that builds its rules in a loop | every path |
 | Next.js | A `next.config` that sets `basePath`, `i18n`, `pageExtensions` or `exportPathMap` | every path |
 | Next.js | A route file suss didn't read a route from, such as a `pages/api` file whose default export is re-exported from a package | its own path, for every method |
 | Next.js | A `.js` route file beside the others that the TypeScript program leaves out | its own path, for every method |

@@ -645,6 +645,11 @@ unwrapsByName(mod, n, k)    calling the n that module mod exports gives
                             back its argument at k. The TypeScript store
                             adds Object.assign under GLOBAL_MODULE on
                             every run
+unwrapsWhenCalled(mod, n, k)  calling what the n that module mod exports
+                            returned gives back that second call's
+                            argument at k, as withPlugin(options)(config)
+                            gives back config. A pack states it as an
+                            unwrapsByName word with curried set
 associationConstructor(mod, n)  a field given a call of the n that
                             module mod exports declares an association
                             (Python)

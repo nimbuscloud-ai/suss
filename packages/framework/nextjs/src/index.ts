@@ -12,6 +12,8 @@ import path from "node:path";
 import { describeDiscovery } from "@suss/recognize";
 import { nodeResponseTerminals, nodeStatusWrites } from "@suss/runtime-node";
 
+import { CONFIG_WRAPPERS } from "./configWrappers.js";
+
 import type {
   BindingExtraction,
   DeclaredDiscoveryPattern,
@@ -27,7 +29,7 @@ import type { PackDeclaration } from "@suss/ir-core";
  * What the extraction cache keys this pack's results on. Bump it on any
  * change to the units it finds or what it reads into them.
  */
-const VERSION = "6";
+const VERSION = "7";
 
 const ROUTE_METHODS = [
   "GET",
@@ -265,6 +267,9 @@ const MIDDLEWARE_FILES = MIDDLEWARE_NAMES.flatMap(middlewareFiles).flatMap(
 
 const MIDDLEWARE_MATCHER = { export: "config", property: "matcher" };
 
+/** What sends a request to another path, which may not be one of the app's own. */
+const REWRITE_CALLS = ["NextResponse.rewrite"];
+
 /**
  * What the function in front of the routes does with a request. It sends
  * a response, or hands the request on: with `next()` to the route, with
@@ -273,7 +278,7 @@ const MIDDLEWARE_MATCHER = { export: "config", property: "matcher" };
  * `next/navigation` throw there.
  */
 const MIDDLEWARE_TERMINALS: TerminalPattern[] = [
-  ...["NextResponse.next", "NextResponse.rewrite"].map(
+  ...["NextResponse.next", ...REWRITE_CALLS].map(
     (functionName): TerminalPattern => ({
       kind: "delegate",
       match: {
@@ -321,10 +326,8 @@ const METADATA_FILES = [
 ];
 
 /**
- * What else a Next.js app serves a request at: its pages and metadata
- * files, what is under `public`, the rewrites and redirects its config
- * returns, and the middleware its matcher runs for. The config keys
- * that move every route are not read, so an app that sets one is not
+ * What a Next.js app serves besides its API routes. suss doesn't read a
+ * config key that moves every route, so an app that sets one isn't
  * checked for calls to missing routes.
  */
 const SERVED_BESIDE: ServedBesideDeclaration = {
@@ -345,8 +348,13 @@ const SERVED_BESIDE: ServedBesideDeclaration = {
       { key: "redirects", by: "redirect" },
     ],
     unread: ["basePath", "i18n", "pageExtensions", "exportPathMap"],
+    wrappers: CONFIG_WRAPPERS,
   },
-  middleware: { files: MIDDLEWARE_FILES, ...MIDDLEWARE_MATCHER },
+  middleware: {
+    files: MIDDLEWARE_FILES,
+    ...MIDDLEWARE_MATCHER,
+    rewriteCalls: REWRITE_CALLS,
+  },
   patternSyntax: "pathToRegexp",
   // A route file that exports GET serves HEAD with it, and one that
   // doesn't export OPTIONS gets a 204 listing the methods it does.
@@ -432,6 +440,7 @@ export function nextjsFramework(): PatternPack {
     protocol: "http",
     languages: ["typescript", "javascript"],
     servedBeside: SERVED_BESIDE,
+    transparentWrappers: [...CONFIG_WRAPPERS],
     discoveryInputs: configFilesFor,
 
     discovery: [
