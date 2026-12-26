@@ -80,7 +80,11 @@ import {
   writtenValueUnder,
 } from "@suss/resolution";
 
-import { checkerReads, sourceFileFor } from "../bootstrap/sourceFileLookup.js";
+import {
+  checkerReads,
+  copyReadInstead,
+  sourceFileFor,
+} from "../bootstrap/sourceFileLookup.js";
 import {
   recordCallerSearch,
   recordFileDependency,
@@ -3480,21 +3484,31 @@ export class ResolutionStore {
       return;
     }
     this.exportsStated.add(filePath);
+    this.stateWith(extractExportFacts, sourceFile);
+  }
+
+  /** States a file's facts, or for the second copy of a package that its exports are those of the first. */
+  private stateWith(
+    extract: typeof extractFileFacts,
+    sourceFile: SourceFile,
+  ): void {
+    const filePath = sourceFile.getFilePath();
     if (!checkerReads(sourceFile.getProject(), filePath)) {
       return;
     }
     this.stale = true;
-    extractExportFacts(this.db, this.table, sourceFile);
+    const first = copyReadInstead(sourceFile);
+    if (first === null) {
+      extract(this.db, this.table, sourceFile);
+    } else {
+      this.db.add("reExportsAll", [filePath, first]);
+    }
   }
 
   private extractFile(sourceFile: SourceFile): void {
     const filePath = sourceFile.getFilePath();
-    if (
-      !this.fullyExtracted.has(filePath) &&
-      checkerReads(sourceFile.getProject(), filePath)
-    ) {
-      this.stale = true;
-      extractFileFacts(this.db, this.table, sourceFile);
+    if (!this.fullyExtracted.has(filePath)) {
+      this.stateWith(extractFileFacts, sourceFile);
     }
     this.fullyExtracted.set(filePath, sourceFile);
 
