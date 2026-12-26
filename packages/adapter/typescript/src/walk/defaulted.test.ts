@@ -255,6 +255,16 @@ describe("isDefaultedAt with a presence test", () => {
         'function f(a: boolean) { if (env.X) { use(env.X); } else if (a) { return; } else { throw new Error("X"); } }',
       ),
     ).toBe(false);
+    expect(
+      defaultedReads(
+        'function f() { switch (typeof env.X) { case "string": use(env.X); break; default: throw new Error("X"); } }',
+      ),
+    ).toEqual([false, false]);
+    expect(
+      defaultedReads(
+        'function f() { switch (typeof env.X) { case "undefined": case "object": throw new Error("X"); default: use(env.X); } }',
+      ),
+    ).toEqual([false, false]);
   });
 
   it("says yes when the code after the test leaves without throwing", () => {
@@ -319,15 +329,38 @@ describe("isDefaultedAt with a presence test", () => {
         if (count > 3) {
           use(env.X);
         }
-        if (typeof env.X === "string") {
-          use(env.X);
-        }
         const value = env.X;
         if ("X" in settings) {
           use(value);
         }
       }`;
-    expect(defaultedReads(source)).toEqual([false, true, false, false]);
+    expect(defaultedReads(source)).toEqual([false, false]);
+  });
+
+  it.each([
+    [
+      "a test of the type",
+      'if (typeof env.X === "string") { use(env.X); }',
+      [true, true],
+    ],
+    [
+      "a comparison with a value",
+      'if (env.X === "on") { use(env.X); }',
+      [false, true],
+    ],
+    [
+      "a case of a switch",
+      'switch (env.X) { case "on": use(env.X); break; default: other(); }',
+      [false, true],
+    ],
+    [
+      "an else that leaves",
+      "if (env.X) { other(); } else { return; } use(env.X);",
+      [true, true],
+    ],
+    ["Object.hasOwn", 'if (Object.hasOwn(env, "X")) { use(env.X); }', [true]],
+  ])("knows the value is there after %s", (_, body, expected) => {
+    expect(defaultedReads(`function f() { ${body} }`)).toEqual(expected);
   });
 
   it("says no to a local at module level, whose uses can be in another file", () => {
