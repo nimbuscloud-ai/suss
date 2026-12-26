@@ -147,6 +147,10 @@ Go doesn't have one for these questions yet.
 When the adapter can't read the source, the answer includes a caveat
 that it couldn't read the file.
 
+suss reads the routes of axum servers in Rust. It doesn't follow what a
+handler calls yet, and `suss ask "why ..."` can't resolve a name in Rust
+code.
+
 Exit code 0 means the question parsed and its subject is in these
 summaries, even when the answer is empty. Exit code 1 means the
 question wasn't one of the eleven, or these summaries don't have
@@ -261,9 +265,9 @@ apart by the exit code or by the entry under `run`.
 - A bare `check` didn't find a pack that matches the project's source.
   This exits 4, under `noPackMatched`. Run `suss init` to see what it
   looked for.
-- The repository has no TypeScript, JavaScript, Python, Ruby or Go source,
-  such as a dbt project. `check` prints one line saying suss doesn't
-  cover it and exits 0, under `notCovered`.
+- The repository has no TypeScript, JavaScript, Python, Ruby, Go or Rust
+  source, such as a dbt project. `check` prints one line saying suss
+  doesn't cover it and exits 0, under `notCovered`.
 - A pack read your files and didn't recognise any of them. The pack health
   block shows this; see
   [docs/guides/fix-an-empty-run.md](https://github.com/nimbuscloud-ai/suss/blob/main/docs/guides/fix-an-empty-run.md).
