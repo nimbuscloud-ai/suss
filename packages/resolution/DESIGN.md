@@ -853,7 +853,10 @@ call with a written specifier is recorded the way the static import
 would be: `const mod = await import(...)` as `import * as mod`, and
 `const { runCli } = await import(...)` as a named import of `runCli`.
 The call itself is recorded as a namespace import too, for a member
-read straight off it. The Python adapter writes
+read straight off it, and so is each reference to `mod`. A value that
+leads to the module some other way, such as the parameter of
+`.then((mod) => mod.runCli())`, gets there through `moduleBehind`. The
+Python adapter writes
 every import under the module as written, and under the file as well
 when the import resolves to one.
 

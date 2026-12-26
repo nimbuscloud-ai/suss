@@ -53,6 +53,12 @@ const readSize = (least: number) =>
 
 const READ_SIZE_JS = readSize(9).replace("name: string", "name");
 
+/** `readSize` in a CommonJS file, and how the file exports it. */
+const commonJs = (least: number, exporting: string) =>
+  `${readSize(least)
+    .replace("export ", "")
+    .replace("name: string", "name")}${exporting}\n`;
+
 const pagesWith = (importing: string) =>
   [
     importing,
@@ -281,6 +287,30 @@ const CASES: Record<string, Case> = {
       {
         write: { "src/sizes.ts": readSize(1) },
         remove: ["src/sizes/index.ts"],
+      },
+    ],
+  },
+  "a CommonJS file that starts to export something else": {
+    importing: 'const { readSize } = await import("./sizes.js");',
+    files: {
+      "src/sizes.js": commonJs(9, "module.exports = { readSize };"),
+      "src/shared.js": commonJs(3, "exports.readSize = readSize;"),
+    },
+    options: { allowJs: true },
+    steps: [
+      {
+        write: { "src/sizes.js": 'module.exports = require("./shared.js");\n' },
+      },
+      {
+        write: {
+          "src/shared.js": commonJs(5, "module.exports = { readSize };"),
+        },
+      },
+      { write: { "src/sizes.js": "module.exports = { other: 1 };\n" } },
+      {
+        write: {
+          "src/sizes.js": 'module.exports = { ...require("./shared.js") };\n',
+        },
       },
     ],
   },

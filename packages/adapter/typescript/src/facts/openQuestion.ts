@@ -101,18 +101,22 @@ const exportFacts = once((): readonly string[] => {
 /**
  * A module's export table in the order of its own statements. The rows
  * that questions left are in the order the files were read, so the table
- * is derived again from what these modules export and nothing else.
+ * is derived again from what these modules export and nothing else. The
+ * rows in `leftOut` are ones this file's own table works out itself.
  */
 export function exportRowsInOrder(
   db: Database,
   filePath: string,
   modules: Iterable<string>,
+  leftOut: Database,
 ): readonly Tuple[] {
   const alone = new Database();
   for (const module of modules) {
     for (const relation of exportFacts()) {
       for (const row of db.lookup(relation, 0, module)) {
-        alone.add(relation, row);
+        if (module !== filePath || !leftOut.has(relation, row)) {
+          alone.add(relation, row);
+        }
       }
     }
   }

@@ -88,6 +88,7 @@ import {
   sourceMembersOf,
   stateHandedIn,
   type ValueUses,
+  WHOLE_EXPORT_NAME,
   writtenAnswersFor,
   writtenStepOf,
   writtenValueOf,
@@ -115,7 +116,6 @@ import { inTestFile } from "../testCode.js";
 import { evaluatorFor } from "../values/evaluator.js";
 import { copesWithMissing } from "../walk/defaulted.js";
 import { declaresALocal, readsMayDiffer } from "./assignments.js";
-import { WHOLE_EXPORT_NAME } from "./commonJs.js";
 import { declarationsBehind, emitContainerWrites } from "./containerWrites.js";
 import { exportTableOf } from "./exportTable.js";
 import {
@@ -3174,7 +3174,12 @@ export class ResolutionStore {
     const filePath = sourceFile.getFilePath();
     this.wantKey("wantedExportsOf", filePath);
     this.extractDemanded([sourceFile], state);
-    return exportRowsInOrder(this.db, filePath, this.waitedFor().modules);
+    return exportRowsInOrder(
+      this.db,
+      filePath,
+      this.waitedFor().modules,
+      this.table.importedFromCommonJs,
+    );
   }
 
   /**

@@ -20,6 +20,7 @@ import {
   NAME_HOP_RULE,
   NAMESPACE_MEMBER_RULE,
 } from "./index.js";
+import { MODULE_MEMBER_RULE } from "./moduleMember.js";
 import { QUERY_ON_ARGUMENT_RULE } from "./queryOnParameter.js";
 
 import type { Atom, Proof, ProofDerived, Tuple } from "@suss/datalog";
@@ -147,6 +148,14 @@ const DEFAULT_PHRASES: Record<string, StepPhrase> = {
     const module = premises[1].tuple[1];
     return {
       reason: `${describe(tuple[0])} reads ${String(name)} off ${describe(namespace)}, which imports ${describe(module)} whole, and ${describe(module)} exports ${describe(tuple[1])} under that name`,
+      notes: exportTrail(premises[2], describe),
+    };
+  },
+  [MODULE_MEMBER_RULE]: ({ tuple, premises, describe }) => {
+    const [, read, name] = premises[0].tuple;
+    const module = premises[1].tuple[1];
+    return {
+      reason: `${describe(tuple[0])} reads ${String(name)} off ${describe(read)}, which is the module ${describe(module)}, and ${describe(module)} exports ${describe(tuple[1])} under that name`,
       notes: exportTrail(premises[2], describe),
     };
   },

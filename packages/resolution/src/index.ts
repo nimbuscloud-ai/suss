@@ -108,6 +108,7 @@ export {
 export { type LoopedRead, loopedReadOf } from "./loopedRead.js";
 export { hasMemberNamed, memberNamedAgain, memberOf } from "./members.js";
 export { METHOD_SET_QUESTION } from "./methodSets.js";
+export { WHOLE_EXPORT_NAME } from "./moduleMember.js";
 export {
   joinMountedPath,
   type MountDoubt,
@@ -384,6 +385,7 @@ import {
   mayBeGivenQuestions,
 } from "./mayBeGiven.js";
 import { METHOD_SET_QUESTIONS } from "./methodSets.js";
+import { moduleMemberRules } from "./moduleMember.js";
 import { PASSED_ON_RULES, USES_QUESTIONS } from "./passedOn.js";
 import { passedThroughQuestions } from "./passedThrough.js";
 import { queryOnParameterRules } from "./queryOnParameter.js";
@@ -2650,6 +2652,8 @@ const STATED_RULES = [
   ...PASSED_ON_RULES,
 
   ...heldByRules(NAMESPACE_IMPORT),
+
+  ...moduleMemberRules(NAMESPACE_IMPORT, DEFAULT_IMPORT),
 
   ...queryOnParameterRules(INSTANCE_STEP),
 

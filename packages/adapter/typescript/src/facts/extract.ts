@@ -25,6 +25,7 @@ import {
   type VariableStatement,
 } from "ts-morph";
 
+import { Database } from "@suss/datalog";
 import {
   type AddRow,
   addEntryRows,
@@ -46,6 +47,7 @@ import {
   UNPLACED_STORE_NAME,
   VALUE_ENTRY,
   valueLeftByWrites,
+  WHOLE_EXPORT_NAME,
   type WrittenEntry,
 } from "@suss/resolution";
 
@@ -101,13 +103,14 @@ import {
   writesToField,
 } from "./assignments.js";
 import {
+  commonJsDefaultOf,
   commonJsExportsOf,
   exportReadBy,
   isExportedObject,
   isOwnExportsObject,
+  namesOnExportsOf,
   type RuntimeLoad,
   runtimeLoadOf,
-  WHOLE_EXPORT_NAME,
 } from "./commonJs.js";
 import { directivesOf, jsxTagOf } from "./directives.js";
 import { folderFilesBehind, folderFilesNamed } from "./folderLoads.js";
@@ -129,7 +132,6 @@ import { keepsItsEntries, restParameterBehind } from "./restParameters.js";
 import { nameValuesIn, type Span } from "./rewrittenNames.js";
 import { specifierTargets } from "./specifierTargets.js";
 
-import type { Database } from "@suss/datalog";
 import type { NameValues } from "@suss/resolution";
 import type {
   BinaryExpression,
@@ -213,6 +215,8 @@ export interface NodeTable {
   watchedCalls: readonly (readonly string[])[];
   /** The modules the packs' generators write into the project. */
   generated: GeneratedModules;
+  /** The export rows stated for what an import takes from a CommonJS file. The file's own export table works these out for itself, in its own order. */
+  importedFromCommonJs: Database;
 }
 
 /** How the packs in a run spell the parts of the process nothing declares, and the library defaults they watch. */
@@ -251,6 +255,7 @@ export function createNodeTable(
     environmentObjects,
     ...runtime,
     generated,
+    importedFromCommonJs: new Database(),
   };
 }
 
@@ -480,16 +485,12 @@ export function loadsProjectFile(node: Node): boolean {
 }
 
 /**
- * Says what module `id` is, when `loads` requires one. It is said of each
+ * Says what module `id` is, when `loads` loads one. It is said of each
  * reference to a name for the module too, since the rule for a member
  * read off a namespace takes the import from what the member is read off.
  */
-function emitRequiredModule(db: Database, id: string, loads: Node): void {
-  const imported =
-    loadOf(loads)?.gives === "exports"
-      ? runtimeImportsOf(loads)
-      : folderImportsOf(loads);
-  for (const [module, name] of imported ?? []) {
+function emitLoadedModule(db: Database, id: string, loads: Node): void {
+  for (const [module, name] of runtimeImportsOf(loads) ?? []) {
     fact(db, "imports", id, module, name);
   }
 }
@@ -1622,7 +1623,7 @@ function emitBindingValues(
     const over = loopCollectionOf(declaration);
     if (over !== null) {
       fact(db, "elementOf", declarationId, emitValue(db, table, over));
-      emitRequiredModule(db, declarationId, declaration);
+      emitLoadedModule(db, declarationId, declaration);
     }
     return;
   }
@@ -2123,8 +2124,8 @@ function emitDeclarationsOf(
 
     if (Node.isImportEqualsDeclaration(declaration)) {
       fact(db, "binds", referenceId, declarationId);
-      emitRequiredModule(db, declarationId, declaration);
-      emitRequiredModule(db, referenceId, declaration);
+      emitLoadedModule(db, declarationId, declaration);
+      emitLoadedModule(db, referenceId, declaration);
       continue;
     }
 
@@ -2141,7 +2142,7 @@ function emitDeclarationsOf(
       emitBindingValues(db, table, declaration);
       if (!isWrittenAgain(declaration)) {
         const loaded = declaration.getInitializer() ?? declaration;
-        emitRequiredModule(db, referenceId, loaded);
+        emitLoadedModule(db, referenceId, loaded);
       }
       continue;
     }
@@ -2162,8 +2163,8 @@ function emitDeclarationsOf(
         emitParameterPropertyRead(db, table, referenceId, declaration);
       } else if (keepsWhatCallersPass(declaration)) {
         fact(db, "binds", referenceId, declarationId);
-        emitRequiredModule(db, declarationId, declaration);
-        emitRequiredModule(db, referenceId, declaration);
+        emitLoadedModule(db, declarationId, declaration);
+        emitLoadedModule(db, referenceId, declaration);
       } else {
         reassignedUnstated.add(declarationId);
       }
@@ -2179,8 +2180,8 @@ function emitDeclarationsOf(
     if (Node.isBindingElement(declaration)) {
       fact(db, "binds", referenceId, declarationId);
       emitBindingElementFacts(db, table, declaration);
-      emitRequiredModule(db, declarationId, declaration);
-      emitRequiredModule(db, referenceId, declaration);
+      emitLoadedModule(db, declarationId, declaration);
+      emitLoadedModule(db, referenceId, declaration);
       continue;
     }
 
@@ -3668,6 +3669,52 @@ export function extractFileFacts(
 }
 
 /**
+ * What an import takes from a CommonJS file: `module.exports` as its
+ * default, and each name on the object the file exports. These are export
+ * rows like any other, so every rule that follows an import follows them.
+ *
+ * A package's file states none. Packs and types say what a package gives,
+ * and following these would open the files behind it.
+ */
+function emitImportedFromCommonJs(
+  db: Database,
+  table: NodeTable,
+  sourceFile: SourceFile,
+  emitExport: ExportEmitter,
+): void {
+  if (sourceFile.isInNodeModules()) {
+    return;
+  }
+  const filePath = sourceFile.getFilePath();
+  const given = commonJsDefaultOf(sourceFile);
+  const { members, passedOn } = namesOnExportsOf(sourceFile);
+  const values: Iterable<readonly [name: string, value: Node]> = [
+    ...(given === null ? [] : [[DEFAULT_IMPORT_NAME, given] as const]),
+    ...members,
+  ];
+  for (const [name, value] of values) {
+    emitExport(db, table, filePath, name, value);
+    const exported = exportedValueOf(value);
+    if (exported !== null) {
+      const row = [filePath, name, nodeId(exported)];
+      table.importedFromCommonJs.add("exportsAs", row);
+    }
+  }
+
+  for (const { loads, replaced } of passedOn) {
+    const from = requiredProjectFile(loads);
+    if (from === null) {
+      continue;
+    }
+    for (const name of [...replaced, DEFAULT_IMPORT_NAME, WHOLE_EXPORT_NAME]) {
+      fact(db, "exportsOver", filePath, name, from);
+    }
+    fact(db, "reExportsAll", filePath, from);
+    table.importedFromCommonJs.add("reExportsAll", [filePath, from]);
+  }
+}
+
+/**
  * A file's export statements alone: its re-exports, and an `exportsAs`
  * row for each value it exports, under the same key the full facts give
  * it, with none of the value's own facts. A later full read of the file
@@ -3705,6 +3752,7 @@ function emitExports(
   for (const [name, value] of commonJsExportsOf(sourceFile)) {
     emitExport(db, table, filePath, name, value);
   }
+  emitImportedFromCommonJs(db, table, sourceFile, emitExport);
 
   emitLocalExportLists(db, table, sourceFile, filePath, emitExport);
 }

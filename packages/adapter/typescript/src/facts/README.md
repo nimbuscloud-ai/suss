@@ -280,6 +280,18 @@ variable that is set to one of them:
 A variable that is given two values may be either object, so an export
 written through it is left out.
 
+An import takes from a CommonJS file what `require` gives. So each name
+on the object a file sets `module.exports` to has an `exportsAs` row, and
+the object has one under `default`. `module.exports = require("./lib")`
+and `{ ...require("./lib") }` are stated as `reExportsAll`. With those
+rows, `import { load }` and `const { load } = await import("./lib.js")`
+follow the rules an ES module's exports do, from the import to the
+function and from the function to its callers. The file's own export table
+leaves these rows out, since it finds the same names in the order they're
+written. A package's file has none of them. Packs and types say what a
+package gives, and following its `module.exports` would open the files
+inside it.
+
 A file can read its own exports too, as `router.get("/", exports.list)`
 does. `exports` and `module.exports` are stated as an import of the file
 itself, so the rules for `require("./lib").list` cover it. When the file

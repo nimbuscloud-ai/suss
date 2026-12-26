@@ -8,6 +8,8 @@
 
 import { Node, SyntaxKind, ts } from "ts-morph";
 
+import { DEFAULT_IMPORT_NAME, WHOLE_EXPORT_NAME } from "@suss/resolution";
+
 import { checkerReads } from "../bootstrap/sourceFileLookup.js";
 import { createPerFileCache } from "../perFileCache.js";
 import { propertyNameOf } from "../walk/propertyName.js";
@@ -30,9 +32,6 @@ import type {
   PropertyAccessExpression,
   SourceFile,
 } from "ts-morph";
-
-/** The export name of what `module.exports = value` or `export = value` makes the whole module. */
-export const WHOLE_EXPORT_NAME = "export=";
 
 /** An expression that loads a module as the program runs. */
 export interface RuntimeLoad {
@@ -221,6 +220,113 @@ function readCommonJsExports(
 }
 
 /**
+ * What `import lib from` gives for a CommonJS file, which is what `require`
+ * gives. Null for an ES module, and for a file that sets `exports.default`,
+ * since compiled output does that and is read back through a helper that
+ * gives the member. For a file that only sets members it is an `exports`
+ * one of them is written on.
+ */
+export function commonJsDefaultOf(sourceFile: SourceFile): Node | null {
+  const exports = commonJsExportsOf(sourceFile);
+  if (exports.size === 0 || exports.has(DEFAULT_IMPORT_NAME)) {
+    return null;
+  }
+  const whole = exports.get(WHOLE_EXPORT_NAME);
+  if (whole !== undefined) {
+    return whole;
+  }
+  const holders = exportWritesIn(sourceFile).members.map(({ target }) =>
+    isMemberAccess(target) ? target.getExpression() : target,
+  );
+  return holders.find(isExportedObject) ?? null;
+}
+
+/** The names a CommonJS file's exports have from an object it exports or copies onto them. */
+export interface NamesOnExports {
+  readonly members: ReadonlyMap<string, Node>;
+  readonly passedOn: readonly PassedOn[];
+}
+
+/** A `require` whose names a file exports as its own. */
+export interface PassedOn {
+  readonly loads: Node;
+  /** The names written after it, which replace the ones it gives. */
+  readonly replaced: ReadonlySet<string>;
+}
+
+/**
+ * The names an import can take from a file that exports an object, as
+ * `import { load } from` does with `module.exports = { load }`. A name the
+ * file writes on its exports, `exports.load = load`, isn't among them,
+ * since `commonJsExportsOf` has it.
+ */
+export function namesOnExportsOf(sourceFile: SourceFile): NamesOnExports {
+  const written = commonJsExportsOf(sourceFile);
+  const found: NamesFound = { members: new Map(), passedOn: [] };
+  const whole = written.get(WHOLE_EXPORT_NAME);
+  if (whole !== undefined) {
+    takeNames(whole, found, new Set());
+  }
+  for (const copied of commonJsMergesOf(sourceFile)) {
+    takeNames(copied, found, new Set());
+  }
+
+  for (const name of written.keys()) {
+    found.members.delete(name);
+    found.passedOn.forEach(({ replaced }) => replaced.add(name));
+  }
+  return found;
+}
+
+interface NamesFound {
+  readonly members: Map<string, Node>;
+  readonly passedOn: { loads: Node; replaced: Set<string> }[];
+}
+
+/** Adds the names an object has, in order, so a name written twice ends with the last. An object suss can't read adds none. */
+function takeNames(
+  value: Node,
+  found: NamesFound,
+  within: ReadonlySet<Node>,
+): void {
+  const [object, ...others] = objectsBehind(value);
+  if (
+    object === undefined ||
+    object === STARTING_OBJECT ||
+    others.length > 0 ||
+    within.has(object)
+  ) {
+    return;
+  }
+
+  const inside = new Set(within).add(object);
+  if (isObjectAssign(object)) {
+    object.getArguments().forEach((one) => takeNames(one, found, inside));
+    return;
+  }
+  if (runtimeLoadOf(object)?.gives === "exports") {
+    found.passedOn.push({ loads: object, replaced: new Set() });
+    return;
+  }
+
+  const properties = Node.isObjectLiteralExpression(object)
+    ? object.getProperties()
+    : [];
+  for (const property of properties) {
+    if (Node.isSpreadAssignment(property)) {
+      takeNames(property.getExpression(), found, inside);
+      continue;
+    }
+    const name = propertyNameOf(property);
+    const member = memberValueOf(property);
+    if (name !== null && member !== undefined) {
+      found.members.set(name, member);
+      found.passedOn.forEach(({ replaced }) => replaced.add(name));
+    }
+  }
+}
+
+/**
  * Whether these declarations of one name are writes to a CommonJS export,
  * and none is the value the file ends up exporting. The type checker in a
  * JavaScript file follows `exports.load = load` whatever is written after.
@@ -293,8 +399,7 @@ const mergesByFile = createPerFileCache<readonly Node[]>();
 
 /**
  * The objects a file copies onto its exports, as
- * `Object.assign(module.exports, handlers)` does at the top of a file. No
- * fact states them, so a call through a `require` doesn't follow one.
+ * `Object.assign(module.exports, handlers)` does at the top of a file.
  */
 export function commonJsMergesOf(sourceFile: SourceFile): readonly Node[] {
   const known = mergesByFile.get(sourceFile);
