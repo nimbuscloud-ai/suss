@@ -67,12 +67,10 @@ export interface Stratum {
   /** 1 at `relationNameId(rel)` for every relation in `derived`, for O(1) delta checks. */
   derivedById: Uint8Array;
   /**
-   * Per relation, the positions in `rules` of the rules that read it in
-   * a positive literal, ascending and each listed once.
+   * Per `relationNameId(rel)`, the positions in `rules` of the rules that
+   * read it in a positive literal, ascending and each listed once.
    */
-  readers: ReadonlyMap<string, readonly number[]>;
-  /** `readers` indexed directly by `relationNameId(rel)`. */
-  readersById: readonly (readonly number[] | undefined)[];
+  readers: readonly (readonly number[] | undefined)[];
   /**
    * One flag per rule, which `rulesReading` sets and clears again before
    * it returns. A round's rules come to a few dozen out of hundreds, and
@@ -84,7 +82,7 @@ export interface Stratum {
 /** A stratum's lookups, worked out once for every round that runs it. */
 export function planStratum(rules: readonly Rule[]): Stratum {
   const derived = new Set<string>();
-  const readers = new Map<string, number[]>();
+  const positionsById = new Map<number, number[]>();
   const plans: JoinPlan[] = new Array(rules.length);
   let maxId = 0;
   for (let at = 0; at < rules.length; at++) {
@@ -103,9 +101,9 @@ export function planStratum(rules: readonly Rule[]): Stratum {
       if (litId > maxId) {
         maxId = litId;
       }
-      const positions = readers.get(literal.relation);
+      const positions = positionsById.get(litId);
       if (positions === undefined) {
-        readers.set(literal.relation, [at]);
+        positionsById.set(litId, [at]);
         continue;
       }
       if (positions[positions.length - 1] !== at) {
@@ -117,9 +115,10 @@ export function planStratum(rules: readonly Rule[]): Stratum {
   for (const name of derived) {
     derivedById[relationNameId(name)] = 1;
   }
-  const readersById: (readonly number[] | undefined)[] = new Array(maxId + 1);
-  for (const [name, positions] of readers) {
-    readersById[relationNameId(name)] = positions;
+  // Made at its full length, since V8 turns an array that grows by far-off ids into a slower table.
+  const readers: (readonly number[] | undefined)[] = new Array(maxId + 1);
+  for (const [id, positions] of positionsById) {
+    readers[id] = positions;
   }
   const derivedPositives = new Uint32Array(rules.length);
   for (let at = 0; at < rules.length; at++) {
@@ -140,7 +139,6 @@ export function planStratum(rules: readonly Rule[]): Stratum {
     derived,
     derivedById,
     readers,
-    readersById,
     marked: new Uint8Array(rules.length),
   };
 }
@@ -161,33 +159,11 @@ function mergePositionLists(
 }
 
 /**
- * The positions of the rules that read a relation with facts in `seed`,
+ * The positions of the rules that read a relation with facts in `delta`,
  * ascending. With `derivedOnly`, only the relations this stratum derives
  * count, as in the round loop after a stratum's first round.
  */
 export function rulesReading(
-  stratum: Stratum,
-  seed: ReadonlyMap<string, readonly Tuple[]>,
-  derivedOnly: boolean,
-): readonly number[] {
-  const lists: (readonly number[])[] = [];
-  for (const [relation, tuples] of seed) {
-    if (tuples.length === 0) {
-      continue;
-    }
-    if (derivedOnly && !stratum.derived.has(relation)) {
-      continue;
-    }
-    const positions = stratum.readers.get(relation);
-    if (positions !== undefined) {
-      lists.push(positions);
-    }
-  }
-  return mergePositionLists(lists, stratum.marked);
-}
-
-/** `rulesReading` over an integer-indexed `Delta`. */
-export function rulesReadingDelta(
   stratum: Stratum,
   delta: Delta,
   derivedOnly: boolean,
@@ -196,7 +172,7 @@ export function rulesReadingDelta(
   const ids = delta.ids;
   const rows = delta.rows;
   const derivedById = stratum.derivedById;
-  const readersById = stratum.readersById;
+  const readers = stratum.readers;
   for (let i = 0; i < ids.length; i++) {
     const id = ids[i] as number;
     const tuples = rows[id];
@@ -206,7 +182,7 @@ export function rulesReadingDelta(
     if (derivedOnly && derivedById[id] !== 1) {
       continue;
     }
-    const positions = readersById[id];
+    const positions = readers[id];
     if (positions !== undefined) {
       lists.push(positions);
     }
