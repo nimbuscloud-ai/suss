@@ -195,12 +195,13 @@ export function deriveOnDemand(
   const labels = labelColumns(rules, derives);
   const walks = walkEnds(rules, derives, labels);
 
+  const inOrder = orderedOnce(labels);
   let inFull: ReadonlySet<string> = new Set(complete);
-  let asked = askedWays(rulesByHead, labels, inFull, walks);
+  let asked = askedWays(rulesByHead, inOrder, inFull, walks);
   let found = askedInFull(asked, inFull);
   while (found.size > inFull.size) {
     inFull = found;
-    asked = askedWays(rulesByHead, labels, inFull, walks);
+    asked = askedWays(rulesByHead, inOrder, inFull, walks);
     found = askedInFull(asked, inFull);
   }
 
@@ -249,7 +250,7 @@ export function deriveOnDemand(
       });
     }
     for (const written of rulesByHead.get(adorned.relation) ?? []) {
-      const r = boundFirst(written, adorned.adornment, labels);
+      const r = inOrder(written, adorned.adornment);
       const guard = anyBound(adorned.adornment)
         ? [
             positiveLiteral(
@@ -396,7 +397,7 @@ const columnOf = (term: Term, literal: Literal): number =>
  */
 function askedWays(
   rulesByHead: ReadonlyMap<string, readonly Rule[]>,
-  labels: LabelColumns,
+  inOrder: InOrder,
   inFull: ReadonlySet<string>,
   walks: WalkEnds,
 ): Map<string, AdornedRelation> {
@@ -423,7 +424,7 @@ function askedWays(
   while (pending.length > 0) {
     const adorned = pending.pop() as AdornedRelation;
     for (const written of rulesByHead.get(adorned.relation) ?? []) {
-      const r = boundFirst(written, adorned.adornment, labels);
+      const r = inOrder(written, adorned.adornment);
       const adornments = bodyAdornments(
         r,
         adorned.adornment,
@@ -502,6 +503,21 @@ function labelColumns(
     r.body.forEach(note);
   }
   return labels;
+}
+
+/** A rule as `boundFirst` orders it for one way to ask for its head. */
+type InOrder = (r: Rule, headAdornment: Adornment) => Rule;
+
+/** Orders each rule once, since the rewrite goes through the program several times. */
+function orderedOnce(labels: LabelColumns): InOrder {
+  const ordered = new Map<Rule, Map<string, Rule>>();
+  return (r, headAdornment) => {
+    const ways = ordered.get(r) ?? new Map<string, Rule>();
+    const key = adornmentKey(headAdornment);
+    const known = ways.get(key) ?? boundFirst(r, headAdornment, labels);
+    ordered.set(r, ways.set(key, known));
+    return known;
+  };
 }
 
 /**
