@@ -36,6 +36,7 @@ import {
 } from "./contractCopies.js";
 import { databasesDeclaredIn } from "./declaredDatabase.js";
 import {
+  readGoDependencies,
   readPythonDependencies,
   readRubyDependencies,
 } from "./dependencyManifests.js";
@@ -190,6 +191,7 @@ export interface EmptyExtract {
 }
 
 const REST_PROVIDER: PackSide = { semantics: "rest", role: "provider" };
+const STORAGE_CONSUMER: PackSide = { semantics: "storage", role: "consumer" };
 
 /**
  * Frameworks and clients that no pack reads yet. The report mentions
@@ -210,7 +212,7 @@ const RECOGNIZED_WITHOUT_A_PACK: Array<{
   {
     ecosystem: "pypi",
     dependency: "django",
-    sides: [REST_PROVIDER, { semantics: "storage", role: "consumer" }],
+    sides: [REST_PROVIDER, STORAGE_CONSUMER],
   },
   {
     ecosystem: "pypi",
@@ -231,6 +233,49 @@ const RECOGNIZED_WITHOUT_A_PACK: Array<{
   },
   { ecosystem: "rubygems", dependency: "sinatra", sides: [REST_PROVIDER] },
   { ecosystem: "rubygems", dependency: "grape", sides: [REST_PROVIDER] },
+  // A Go library is listed without the major version at the end of its path.
+  {
+    ecosystem: "go",
+    dependency: "github.com/gin-gonic/gin",
+    label: "Gin",
+    sides: [REST_PROVIDER],
+  },
+  {
+    ecosystem: "go",
+    dependency: "github.com/go-chi/chi",
+    label: "chi",
+    sides: [REST_PROVIDER],
+  },
+  {
+    ecosystem: "go",
+    dependency: "github.com/labstack/echo",
+    label: "Echo",
+    sides: [REST_PROVIDER],
+  },
+  {
+    ecosystem: "go",
+    dependency: "github.com/gofiber/fiber",
+    label: "Fiber",
+    sides: [REST_PROVIDER],
+  },
+  {
+    ecosystem: "go",
+    dependency: "github.com/gorilla/mux",
+    label: "gorilla/mux",
+    sides: [REST_PROVIDER],
+  },
+  {
+    ecosystem: "go",
+    dependency: "gorm.io/gorm",
+    label: "GORM",
+    sides: [STORAGE_CONSUMER],
+  },
+  {
+    ecosystem: "go",
+    dependency: "github.com/jmoiron/sqlx",
+    label: "sqlx",
+    sides: [STORAGE_CONSUMER],
+  },
 ];
 
 /**
@@ -247,6 +292,20 @@ export function recognizedWithoutPackEntries(): ReadonlyArray<{
     dependency: entry.dependency,
     language: languageOfEcosystem(entry.ecosystem),
   }));
+}
+
+/** From version 2 on, a Go module's path ends in its major version, as in `chi/v5`. */
+const GO_MAJOR_VERSION = /\/v\d+$/;
+
+function libraryWithoutPack(library: DeclaredLibrary) {
+  const name =
+    library.ecosystem === "go"
+      ? library.name.replace(GO_MAJOR_VERSION, "")
+      : library.name;
+  return RECOGNIZED_WITHOUT_A_PACK.find(
+    (entry) =>
+      entry.ecosystem === library.ecosystem && entry.dependency === name,
+  );
 }
 
 /** The sides code that uses a library without a pack could be, by the name init reports it under. */
@@ -506,6 +565,11 @@ export async function inspectProject(
       pack.declares,
       suggestions,
     );
+    const { configuration } = pack.declares;
+    if (calledIn === null && configuration?.required === true) {
+      continue;
+    }
+
     add({
       name: pack.name,
       packageName: pack.declares.package,
@@ -517,6 +581,7 @@ export async function inspectProject(
       language,
       shippedWithLanguage: true,
       ...(calledIn === null ? {} : { calledIn }),
+      ...(configuration === undefined ? {} : { configuration }),
     });
   }
 
@@ -534,11 +599,7 @@ export async function inspectProject(
   const recognizedWithoutPack = [
     ...new Set(
       declared.named.flatMap((library) => {
-        const entry = RECOGNIZED_WITHOUT_A_PACK.find(
-          (candidate) =>
-            candidate.ecosystem === library.ecosystem &&
-            candidate.dependency === library.name,
-        );
+        const entry = libraryWithoutPack(library);
         return entry === undefined || library.inLocalPackage
           ? []
           : [entry.label ?? entry.dependency];
@@ -603,6 +664,7 @@ const LAMBDA_HANDLER_PACKS: Record<Language, string | null> = {
   typescript: "aws-lambda",
   python: "aws-lambda-python",
   ruby: "aws-lambda-ruby",
+  go: null,
 };
 
 /**
@@ -651,6 +713,7 @@ const QUEUE_CONSUMER_PACKS: Record<Language, string | null> = {
   typescript: "aws-sqs",
   python: null,
   ruby: null,
+  go: null,
 };
 
 /**
@@ -1009,6 +1072,7 @@ const LIBRARIES_DECLARED: Record<
   typescript: (root) => ({ named: npmDependenciesOf(root), unread: [] }),
   python: (root) => librariesFrom("pypi", readPythonDependencies(root)),
   ruby: (root) => librariesFrom("rubygems", readRubyDependencies(root)),
+  go: (root) => librariesFrom("go", readGoDependencies(root)),
 };
 
 function librariesFrom(
@@ -1073,9 +1137,10 @@ export function librariesBelow(
 
 /**
  * A file in the project that calls a library the language ships, or null.
- * The search only matters when nothing else in that language led to a
- * pack, so it is skipped otherwise, which keeps init fast on a large
- * project that already has its framework's pack.
+ * The search is skipped when something else in that language led to a
+ * pack, which keeps init fast on a large project that already has its
+ * framework's pack. A pack that needs a config file is always searched
+ * for, so init asks for the file only in a project that calls the library.
  */
 function callOfShippedLibrary(
   root: string,
@@ -1094,7 +1159,7 @@ function callOfShippedLibrary(
       countsForProject(suggestion) &&
       suggestion.throughLocalPackage !== true,
   );
-  if (languageAlreadyCounts) {
+  if (languageAlreadyCounts && declares.configuration?.required !== true) {
     return null;
   }
 

@@ -41,7 +41,7 @@ import {
 } from "@suss/checker";
 
 import { answerCalls, directCalls } from "./askCalls.js";
-import { gapCaveats } from "./askCaveats.js";
+import { gapCaveats, unreadTestCaveats } from "./askCaveats.js";
 import { groundedTouchesAt } from "./askGrounding.js";
 import { answerHowUsed, renderUsage } from "./askHowUsed.js";
 import { expandShorthand, looksLikeShorthand } from "./askShorthand.js";
@@ -56,7 +56,7 @@ import { writeReport } from "./check.js";
 import { feedbackFor } from "./feedback/feedbackFor.js";
 import { knownLibrariesWithoutPack } from "./feedback/knownLibraries.js";
 import { readSummariesFromDir } from "./inspect.js";
-import { LANGUAGES } from "./language.js";
+import { LANGUAGES, languageOfFile } from "./language.js";
 import { loadedSummaries } from "./loadedSummaries.js";
 import { reachTargetOf } from "./reachTarget.js";
 import { sentenceList } from "./sentenceList.js";
@@ -240,7 +240,7 @@ function answerTo(question: ParsedQuestion, options: AskOptions): Answer {
   const lookUp = (one: ParsedQuestion): Answer =>
     one.shape === "whyReaches" || one.shape === "whyResolves"
       ? askWhy(one, options, () => loaded)
-      : ANSWERS[one.shape](one.subject, loaded);
+      : answerFromSummaries(one.shape, one.subject, loaded);
   const marked = withItsLastMark(options.question);
   const first = marked === null ? null : lookUp(marked);
   return first?.found ? first : lookUp(question);
@@ -361,6 +361,53 @@ const ANSWERS: Record<
   provides: answerProvides,
   usedBy: answerHowUsed,
 };
+
+/** The questions whose answer lists the code that uses the subject. */
+const LISTS_USES: ReadonlySet<QuestionShape> = new Set([
+  "reads",
+  "writes",
+  "invokes",
+  "calls",
+  "usedBy",
+]);
+
+function answerFromSummaries(
+  shape: Exclude<QuestionShape, WhyShape>,
+  subject: string,
+  loaded: LoadedSummaries,
+): Answer {
+  const answer = ANSWERS[shape](subject, loaded);
+  if (!answer.found || !LISTS_USES.has(shape)) {
+    return answer;
+  }
+  return {
+    ...answer,
+    caveats: [
+      ...answer.caveats,
+      ...unreadTestCaveats(
+        subject,
+        loaded.unread,
+        languagesUsing(subject, loaded.summaries),
+      ),
+    ],
+  };
+}
+
+/** The languages of the code a function can be called from, which are its own, or null for a boundary, which any language can use. */
+function languagesUsing(
+  subject: string,
+  summaries: ReadonlyArray<BehavioralSummary>,
+): ReadonlySet<Language> | null {
+  const resolution = resolveTarget(subject, summaries);
+  if (!resolution.matched || resolution.target.kind === "boundary") {
+    return null;
+  }
+  return new Set(
+    resolution.target.summaries.flatMap(
+      (summary) => languageOfFile(summary.location.file) ?? [],
+    ),
+  );
+}
 
 /** The answers printed as tables of their own. Every other one prints its headline and a line per item. */
 const RENDERERS: Partial<
@@ -1179,16 +1226,17 @@ const PROVIDES_GAP_NEED: Record<TargetKind, (subject: string) => string> = {
   line: (subject) => `The units ${subject} picked out only consume boundaries.`,
   module: (subject) =>
     `The module ${subject} has no public export here. Its public file is its ${sentenceList(
-      LANGUAGES.map((language) => PUBLIC_FILE_OF_MODULE[language]),
+      LANGUAGES.flatMap((language) => PUBLIC_FILE_OF_MODULE[language] ?? []),
       "or",
     )}, unless suss.json gives "public".`,
 };
 
-/** The file other modules call a module through, which each adapter looks for. */
-const PUBLIC_FILE_OF_MODULE: Record<Language, string> = {
+/** The file other modules call a module through, which each adapter looks for, or null when suss doesn't read modules in the language. */
+const PUBLIC_FILE_OF_MODULE: Record<Language, string | null> = {
   typescript: "index.ts",
   python: "__init__.py",
   ruby: "the Ruby file named for it",
+  go: null,
 };
 
 function providesAnswer(

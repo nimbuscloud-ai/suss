@@ -1,12 +1,12 @@
 /**
  * Finds projects underneath the directory a run was given.
  *
- * When suss is pointed at a folder of services, it reads them as one
- * project, because it resolves imports against the directory it was
- * given. Imports written against each project's own layout then resolve
- * to nothing, such as a TypeScript alias from `paths` or a Python package
- * one level further down. The run still writes summaries, so without a
- * warning the user would not know anything is missing.
+ * When suss is pointed at a folder of services, it resolves imports
+ * against that folder. Imports written against each project's own layout
+ * then resolve to nothing, such as a TypeScript alias from `paths`. The
+ * run still writes summaries, so without a warning the user would not
+ * know anything is missing. Go has no such warning, because a read of a
+ * folder resolves each file's imports against the go.mod above that file.
  *
  * Each language marks a project with different files, and the advice on
  * how to read one project at a time differs by language too.
@@ -25,6 +25,7 @@ const MARKERS: Record<Language, string[]> = {
   typescript: ["tsconfig.json", "jsconfig.json"],
   python: ["pyproject.toml", "setup.py", "setup.cfg", "requirements.txt"],
   ruby: ["Gemfile"],
+  go: ["go.mod", "go.work"],
 };
 
 /**
@@ -36,6 +37,7 @@ const INIT_MARKERS: Record<Language, readonly string[]> = {
   typescript: ["package.json"],
   python: MARKERS.python,
   ruby: MARKERS.ruby,
+  go: MARKERS.go,
 };
 
 const SKIPPED = new Set([
@@ -54,9 +56,16 @@ const SKIPPED = new Set([
   "vendor",
 ]);
 
-/** Paths of the markers below `root`, relative to it, in a stable order. */
+/** Paths of the markers below `root`, relative to it, in a stable order. Empty when the read takes those projects in. */
 export function projectsBelow(root: string, language: Language): string[] {
-  return filesBelow(root, MARKERS[language]);
+  return readsProjectsBelow(language)
+    ? []
+    : filesBelow(root, MARKERS[language]);
+}
+
+/** Whether a read of a folder takes in the projects below it, each with its own layout. */
+export function readsProjectsBelow(language: Language): boolean {
+  return CONSEQUENCE[language] === null;
 }
 
 /** Whether `dir` is a project of its own to `init`. */
@@ -66,9 +75,15 @@ export function hasManifest(dir: string, language: Language): boolean {
   );
 }
 
-/** Paths of the manifests of the projects `init` finds below `root`, relative to it. */
+/**
+ * Paths of the manifests of the projects `init` finds below `root`,
+ * relative to it. A project the root's own read takes in isn't one, or
+ * two commands would read the same code.
+ */
 export function manifestsBelow(root: string, language: Language): string[] {
-  return filesBelow(root, INIT_MARKERS[language]);
+  return readsProjectsBelow(language) && hasManifest(root, language)
+    ? []
+    : filesBelow(root, INIT_MARKERS[language]);
 }
 
 /**
@@ -117,8 +132,8 @@ function filesBelow(root: string, markers: readonly string[]): string[] {
   return found.sort();
 }
 
-/** What each language loses when projects are read as one, and how to read one at a time. */
-const CONSEQUENCE: Record<Language, (first: string) => string> = {
+/** What each language loses when projects are read as one, and how to read one at a time, or null when it loses nothing. */
+const CONSEQUENCE: Record<Language, ((first: string) => string) | null> = {
   typescript: (first) =>
     "  suss read the files without them, and an import written against a project's own\n" +
     "  aliases doesn't resolve to anything that way, so whatever it pointed at is missing here.\n" +
@@ -131,6 +146,7 @@ const CONSEQUENCE: Record<Language, (first: string) => string> = {
     "  suss read the files as one project, so a class a project loads from its own\n" +
     "  directory didn't reach anything and what it declared is missing here.\n" +
     `  Read one project at a time instead: suss extract --dir ${path.dirname(first)} ...\n`,
+  go: null,
 };
 
 /**
@@ -143,7 +159,8 @@ export function formatProjectsBelow(
   language: Language,
 ): string {
   const first = markers[0];
-  if (first === undefined) {
+  const consequence = CONSEQUENCE[language];
+  if (first === undefined || consequence === null) {
     return "";
   }
 
@@ -156,6 +173,6 @@ export function formatProjectsBelow(
 
   return (
     `${subject} suss did not read as one: ${named}${rest}.\n` +
-    CONSEQUENCE[language](first)
+    consequence(first)
   );
 }

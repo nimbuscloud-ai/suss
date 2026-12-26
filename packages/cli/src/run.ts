@@ -93,7 +93,7 @@ import type { ReadLimitChoices } from "./readLimits.js";
 export const USAGE = `
 Usage:
   suss init [<directory>] [--plain | --json | --write [--overwrite]]
-  suss extract [-p <tsconfig> | --dir <directory>] [--lang typescript|python|ruby] [-f <pack>[=<config.json>] ...] [-o <output.json>] [--files <f1> <f2> ...] [--gaps strict|permissive|silent]
+  suss extract [-p <tsconfig> | --dir <directory>] [--lang typescript|python|ruby|go] [-f <pack>[=<config.json>] ...] [-o <output.json>] [--files <f1> <f2> ...] [--gaps strict|permissive|silent]
   suss extract --out-dir <directory> [--dir <project>]
   suss inspect [<summaries.json> | --dir <directory>]
   suss inspect [<summaries.json> | --dir <directory>] --at <route | file[:line] | function | boundary | summary-id>
@@ -144,8 +144,8 @@ Commands:
             what a package suss cannot read does, from the project's
             observed calls into it (TypeScript), imports of it
             (Python), or requires and superclasses spelled from it
-            (Ruby). "infer intent" writes one
-            boundary intent doc per boundary in a summaries file, saying
+            (Ruby), and it can't draft one for Go yet. "infer intent" writes
+            one boundary intent doc per boundary in a summaries file, saying
             what the code does today, for you to turn into what the team
             meant. "infer prd" reads those once they are curated and
             writes a PRD per boundary, one scenario per outcome, for you
@@ -194,8 +194,9 @@ Options (extract):
                    suss uses the nearest tsconfig, or reads the current
                    directory when there is none.
   --lang           Which language suss reads this project as: typescript,
-                   python, or ruby. Without it, suss works that out from
-                   what the directory holds, and says so when it cannot.
+                   python, ruby, or go. Without it, suss works that out
+                   from the files in the directory, and says so when it
+                   cannot.
   -f, --framework  Which pack to use. Repeatable. Without it, suss reads
                    the packs from suss.json, or picks the ones init
                    would when there is no file. Built in are express,
@@ -462,7 +463,7 @@ Options (intent keep):
 Options (feedback):
   --library        Library, framework or pack the report is about. Enters
                    the link only when suss already knows the name
-  --language       Language the code is in: typescript, python or ruby
+  --language       Language the code is in: typescript, python, ruby or go
   --finding-kind   Finding kind the report is about, for a wrong finding
   --severity       Severity of the finding: error, warning or info
   --json           Write the draft and links as JSON instead of prose
@@ -760,6 +761,7 @@ const EXAMPLE_PACK_FLAGS: Record<Language, string> = {
   typescript: "-p tsconfig.json -f express",
   python: "-f fastapi",
   ruby: "-f rails",
+  go: "-f go-net-http",
 };
 
 /**

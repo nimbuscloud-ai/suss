@@ -137,6 +137,25 @@ const SKELETON: Record<Language, { fence: string; lines: string[] }> = {
       "end",
     ],
   },
+  go: {
+    fence: "go",
+    lines: [
+      "// main.go",
+      "package main",
+      "",
+      'import "net/http"',
+      "",
+      "func readWidget(w http.ResponseWriter, r *http.Request) {",
+      '\tw.Write([]byte(r.PathValue("id")))',
+      "}",
+      "",
+      "func main() {",
+      "\tmux := http.NewServeMux()",
+      '\tmux.HandleFunc("GET /widgets/{id}", readWidget)',
+      '\thttp.ListenAndServe(":8080", mux)',
+      "}",
+    ],
+  },
 };
 
 /**
@@ -167,7 +186,7 @@ export function runTimesText(what: string | undefined): string {
  * can't go in a public issue.
  */
 export function projectScript(language: Language | null): string {
-  const { file, lines } = GENERATED[language ?? "typescript"];
+  const { file, lines, after = [] } = GENERATED[language ?? "typescript"];
   return [
     "A script that makes a project of about the same size, with made-up names like these in place of your own:",
     "",
@@ -186,14 +205,21 @@ export function projectScript(language: Language | null): string {
     "for (let i = 0; i < FILES; i++) {",
     '  writeFileSync(file.replaceAll("NUMBER", i), source.replaceAll("NUMBER", i));',
     "}",
+    ...after,
     "```",
     "",
     "and the suss commands you ran on it. If suss is fast on the made-up project, say so, and say what yours has that this one doesn't.",
   ].join("\n");
 }
 
-/** One file of the made-up project. The script puts a number where NUMBER is. */
-const GENERATED: Record<Language, { file: string; lines: string[] }> = {
+/**
+ * One file of the made-up project, and the lines the script ends with.
+ * The script puts a number where NUMBER is.
+ */
+const GENERATED: Record<
+  Language,
+  { file: string; lines: string[]; after?: string[] }
+> = {
   typescript: {
     file: "src/widgetsNUMBER.ts",
     lines: [
@@ -226,6 +252,36 @@ const GENERATED: Record<Language, { file: string; lines: string[] }> = {
       '    render json: { id: params[:id], color: "blue" }',
       "  end",
       "end",
+    ],
+  },
+  go: {
+    file: "widgetsNUMBER.go",
+    lines: [
+      "package main",
+      "",
+      'import "net/http"',
+      "",
+      "func init() {",
+      '  mux.HandleFunc("GET /widgetsNUMBER/{id}", readWidgetNUMBER)',
+      "}",
+      "",
+      "func readWidgetNUMBER(w http.ResponseWriter, r *http.Request) {",
+      "  w.WriteHeader(http.StatusNoContent)",
+      "}",
+    ],
+    after: [
+      "",
+      'writeFileSync("go.mod", "module example.com/widgets\\n\\ngo 1.24\\n");',
+      'writeFileSync("main.go", `package main',
+      "",
+      'import "net/http"',
+      "",
+      "var mux = http.NewServeMux()",
+      "",
+      "func main() {",
+      '  http.ListenAndServe(":8080", mux)',
+      "}",
+      "`);",
     ],
   },
 };

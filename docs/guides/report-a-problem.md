@@ -38,7 +38,7 @@ A link opens a public form, so it fills in only values that tell a stranger noth
 - the suss version
 - the Node major version, such as `22`
 - the operating system family: macOS, Linux or Windows
-- the language: TypeScript, Python or Ruby
+- the language: TypeScript, Python, Ruby or Go
 - a finding kind and severity, such as `boundaryFieldUnknown` and `error`
 - a library or pack name, but only when suss already knows the name, because one of its packs reads that library or `init` recognizes it as one without a pack
 

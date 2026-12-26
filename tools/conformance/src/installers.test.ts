@@ -51,4 +51,19 @@ describe("the version a manifest asks for", () => {
     expect(INSTALLERS.bundler.pinned(dir, "rails")).toBe("8.1.3.1");
     expect(INSTALLERS.bundler.installed(dir, "rails")).toBe("8.1.3.1");
   });
+
+  it("comes from a go.mod require block or single-line require", () => {
+    fs.writeFileSync(
+      path.join(dir, "go.mod"),
+      "module example.com/app\n\ngo 1.23.12\n\nrequire (\n\tgithub.com/gin-gonic/gin v1.10.0\n)\n",
+    );
+
+    expect(INSTALLERS.go.pinned(dir, "github.com/gin-gonic/gin")).toBe(
+      "v1.10.0",
+    );
+    expect(
+      INSTALLERS.go.pinned(dir, "github.com/gin-gonic/other"),
+    ).toBeUndefined();
+    expect(INSTALLERS.go.pinned(dir, "go")).toBe("1.23.12");
+  });
 });

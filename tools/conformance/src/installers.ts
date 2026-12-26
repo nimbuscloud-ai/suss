@@ -137,4 +137,22 @@ export const INSTALLERS: Record<AppConfig["install"], Installer> = {
         (escaped) => `^ {4}${escaped} \\((\\S+)\\)$`,
       ) ?? "unknown",
   },
+  go: {
+    install: (dir) => {
+      runOrThrow("go", ["mod", "download"], dir);
+      runOrThrow("go", ["build", "-o", ".app-bin", "."], dir);
+    },
+    // `go` is the standard library, whose version the go line gives.
+    pinned: (dir, name) =>
+      versionInFile(
+        path.join(dir, "go.mod"),
+        name,
+        (escaped) => `^\\s*(?:require\\s+)?${escaped}\\s+(v?\\d\\S*)`,
+      ),
+    installed: (dir, name) =>
+      execFileSync("go", ["list", "-m", "-f", "{{.Version}}", name], {
+        cwd: dir,
+        encoding: "utf8",
+      }).trim() || "unknown",
+  },
 };

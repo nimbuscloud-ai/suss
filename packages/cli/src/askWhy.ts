@@ -72,8 +72,8 @@ type OpenSession = (options: {
   whyPacks: WhyPacks;
 }) => WhySessionLike;
 
-/** Loads a language's adapter and its grammar, and gives back what opens a session with them. */
-const LOAD_SESSION: Record<Language, () => Promise<OpenSession>> = {
+/** Loads a language's adapter and its grammar, and gives back what opens a session with them. Null for a language suss can't explain yet. */
+const LOAD_SESSION: Record<Language, (() => Promise<OpenSession>) | null> = {
   typescript: async () => {
     const { TypeScriptWhySession } = await LANGUAGE_ADAPTERS.typescript();
     return ({ dir, whyPacks }) =>
@@ -97,6 +97,7 @@ const LOAD_SESSION: Record<Language, () => Promise<OpenSession>> = {
     return ({ dir, whyPacks }) =>
       new RubyWhySession({ dir, packs: whyPacks.packs.ruby });
   },
+  go: null,
 };
 
 const loadedSessions = new Map<Language, OpenSession>();
@@ -108,9 +109,16 @@ const loadedSessions = new Map<Language, OpenSession>();
 export async function preloadWhySessions(): Promise<void> {
   await Promise.all(
     LANGUAGES.map(async (language) => {
-      loadedSessions.set(language, await LOAD_SESSION[language]());
+      const load = LOAD_SESSION[language];
+      if (load !== null) {
+        loadedSessions.set(language, await load());
+      }
     }),
   );
+}
+
+function explainsLanguage(language: Language): boolean {
+  return LOAD_SESSION[language] !== null;
 }
 
 function loadedSession(language: Language): OpenSession {
@@ -209,6 +217,17 @@ function answerWhyResolves(
   }
 
   const language = languageOfFile(at.file) ?? "typescript";
+  if (!explainsLanguage(language)) {
+    return miss(
+      "whyResolves",
+      asked,
+      `suss can't explain ${asked} yet, because it doesn't explain ${LANGUAGE_LABEL[language]} code.`,
+      [
+        "`what does <unit> reach` and `what calls <unit>` work for it. Ask one of those instead.",
+      ],
+    );
+  }
+
   const whyPacks = options.whyPacks ?? NO_WHY_PACKS;
   const packCaveats = unloadedPackCaveats(whyPacks, new Set([language]));
 
@@ -361,6 +380,7 @@ interface WhyHop {
   /** Null when the call is to an export nothing here provides. */
   to: BehavioralSummary | null;
   recorded: CallRecord;
+  inBackground?: true;
 }
 
 function answerWhyReaches(
@@ -533,7 +553,7 @@ function hopsOf(
       break;
     }
     const to = hop.to === null ? null : representativeUnit(facts, hop.to);
-    hops.push({ from, callee: hop.callee, to, recorded: hop.recorded });
+    hops.push({ ...hop, from, to });
     from = to;
   }
   return hops;
@@ -583,14 +603,21 @@ function reachAnswer(
   };
   const hopsJson: Array<Record<string, unknown>> = [];
   let missingProofs = false;
+  const notExplained = new Set<Language>();
 
   for (const hop of hops) {
     items.push({ text: hopLine(hop), data: hopJson(hop) });
     const hopLanguage = languageOfFile(hop.from.location.file) ?? "typescript";
-    const explained = provable(hop)
-      ? explainHop(sessionFor(hopLanguage), hop)
-      : null;
-    if (provable(hop) && explained === null) {
+    const explains = explainsLanguage(hopLanguage);
+    if (provable(hop) && !explains) {
+      notExplained.add(hopLanguage);
+    }
+
+    const explained =
+      provable(hop) && explains
+        ? explainHop(sessionFor(hopLanguage), hop)
+        : null;
+    if (provable(hop) && explains && explained === null) {
       missingProofs = true;
     }
     for (const item of explained === null ? [] : explanationItems(explained)) {
@@ -625,6 +652,11 @@ function reachAnswer(
   if (missingProofs) {
     caveats.push(
       `The source under ${root} does not line up with these summaries, so some hops show without their resolution steps. --project says where the source is.`,
+    );
+  }
+  for (const language of notExplained) {
+    caveats.push(
+      `suss doesn't explain ${LANGUAGE_LABEL[language]} code yet, so the calls written in it are shown without the steps that say what each one runs.`,
     );
   }
   caveats.push(...unloadedPackCaveats(whyPacks, new Set(sessions.keys())));
@@ -687,8 +719,18 @@ const HOP_LINE: Record<CallRecord, (hop: WhyHop) => string> = {
     `${hop.from.identity.name} (${locationClause(hop.from)}) enqueues ${hop.callee}, and ${hop.to?.identity.name} (${hop.to === null ? "" : locationClause(hop.to)}) runs it later:`,
 };
 
+/** The line for a call that starts a task, for the two records such a call can have. */
+const BACKGROUND_LINE: Partial<Record<CallRecord, (hop: WhyHop) => string>> = {
+  written: (hop) =>
+    `${hop.from.identity.name} (${locationClause(hop.from)}) starts ${hop.callee}, which runs ${hop.to?.identity.name} (${hop.to === null ? "" : locationClause(hop.to)}) in the background:`,
+  passed: (hop) =>
+    `${hop.from.identity.name} (${locationClause(hop.from)}) passes ${hop.to?.identity.name} to ${hop.callee}, and it runs in the background:`,
+};
+
 function hopLine(hop: WhyHop): string {
-  return HOP_LINE[hop.recorded](hop);
+  const line =
+    hop.inBackground === true ? BACKGROUND_LINE[hop.recorded] : undefined;
+  return (line ?? HOP_LINE[hop.recorded])(hop);
 }
 
 function hopJson(hop: WhyHop): Record<string, unknown> {
@@ -701,6 +743,7 @@ function hopJson(hop: WhyHop): Record<string, unknown> {
     to: hop.to === null ? null : summaryIdentifier(hop.to),
     ...(toProvides !== undefined ? { toProvides } : {}),
     recorded: hop.recorded,
+    ...(hop.inBackground === true ? { inBackground: true } : {}),
   };
 }
 

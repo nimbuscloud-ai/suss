@@ -11,9 +11,9 @@ Every pack ships inside the CLI, so there is one install and nothing else to add
 npm install --save-dev @suss/cli
 ```
 
-Sixty-eight packs read code today, across fifty-five frameworks, ten HTTP and GraphQL clients, and the Node runtime. Ten contract readers turn a declared artifact into summaries in the same format. `@suss/contract-intent` reads the intent documents your team writes, separately from all of those.
+Seventy-one packs read code today, across fifty-seven frameworks, eleven HTTP and GraphQL clients, and the Node runtime. Ten contract readers turn a declared artifact into summaries in the same format. `@suss/contract-intent` reads the intent documents your team writes, separately from all of those.
 
-Most of the packs read TypeScript and JavaScript. The rest read Python through `@suss/adapter-python` or Ruby through `@suss/adapter-ruby`: routes, database calls, outbound HTTP, background jobs and tests in each. A Python or Ruby pack's row says which language it reads, and rspec reads Ruby. `suss extract` runs those two adapters as well, and the [Python and Ruby guide](/guides/python-and-ruby) shows how.
+Most of the packs read TypeScript and JavaScript. The Python and Ruby ones read routes, database calls, outbound HTTP, background jobs and tests, and the [Python and Ruby guide](/guides/python-and-ruby) shows how to run them. The Go ones read the standard library's routes, requests and database calls, and [Go](/reference/compatibility#go) says where they stop. A pack's row says which of those languages it reads, and rspec reads Ruby.
 
 The quickest way to find your packs is to let suss look:
 
@@ -43,6 +43,7 @@ The first column of every table below is the name `-f` takes, and `-f` is repeat
 | Postgres through Drizzle | add `-f drizzle` |
 | MongoDB through Mongoose | add `-f mongoose` |
 | NestJS with TypeORM repositories | add `-f typeorm` |
+| Go with net/http and database/sql | `-f go-net-http -f go-http`, and `-f database-sql=suss.database-sql.json` |
 
 ## Frameworks
 
@@ -67,6 +68,7 @@ A framework pack finds the units a framework defines: a route handler, a compone
 | [`fastapi`](../../packages/framework/fastapi) | FastAPI routes (Python). The verb comes from the decorator's attribute name, or from the `methods` an `api_route` decorator lists. `APIRouter` prefixes are composed through every `include_router` mount on the way from the app, and `response_model` and `status_code` are taken as the declared contract. | ![](../../.github/badges/coverage-fastapi.svg) |
 | [`fastify`](../../packages/framework/fastify) | Fastify handlers. | ![](../../.github/badges/coverage-fastify.svg) |
 | [`flask-restx`](../../packages/framework/flask-restx) | flask-restx `Resource` routes (Python), including a project's own wrapper module that re-exports the route decorator. A route is served under its blueprint's `url_prefix`, its `Api`'s `prefix` and its namespace's `path`, or its namespace's name when that states no path. | ![](../../.github/badges/coverage-flask-restx.svg) |
+| [`go-net-http`](../../packages/framework/go-net-http) | Routes registered on net/http's `ServeMux` (Go), with the method and wildcards of Go 1.22 patterns. The status is the first `WriteHeader` on the path, or 200, and `http.Error`, `http.NotFound` and `http.Redirect` send their own. | ![](../../.github/badges/coverage-go-net-http.svg) |
 | [`graphql-ruby`](../../packages/framework/graphql-ruby) | graphql-ruby class-based field DSL (Ruby). The pack follows `mutation:` and `resolver:` wiring to the referenced class, wherever the run declares it, and reads its arguments, its payload, its `resolve` method and the `ready?` and `authorized?` hooks that run first. It follows `resolver_method:` to the type's own method. Each path through that method records what the field returns, from its declared type with null where the schema allows it and the object type's fields, and the errors it raises or returns. It also records the model a resolver reads through `dataloader`, when a storage pack in the run recognizes that model. | ![](../../.github/badges/coverage-graphql-ruby.svg) |
 | [`grpc-js`](../../packages/framework/grpc-js) | gRPC services and clients written with @grpc/grpc-js. The pack has no patterns yet, so it doesn't read anything. | ![](../../.github/badges/coverage-grpc-js.svg) |
 | [`grpc-ruby`](../../packages/framework/grpc-ruby) | gRPC services and clients written with the grpc gem (Ruby). The pack has no patterns yet, so it doesn't read anything. | ![](../../.github/badges/coverage-grpc-ruby.svg) |
@@ -103,6 +105,7 @@ A client pack finds the call sites on the other side and binds each one to the m
 | [`axios`](../../packages/client/axios) | axios call sites, including calls on a client that `axios.create` made. | ![](../../.github/badges/coverage-axios.svg) |
 | [`faraday`](../../packages/client/faraday) | Faraday call sites (Ruby): a request method on the module itself or on a connection `Faraday.new` built, with the call's path resolved against that connection's own URL the way Faraday resolves it. | ![](../../.github/badges/coverage-faraday.svg) |
 | [`fetch`](../../packages/client/web) | Global `fetch` call sites. | ![](../../.github/badges/coverage-web.svg) |
+| [`go-http`](../../packages/client/go-http) | net/http call sites (Go): `Get`, `Head`, `Post` and `PostForm` on the package or on an `*http.Client`, and a request built with `NewRequest` or `NewRequestWithContext`, read where a client's `Do` sends it. | ![](../../.github/badges/coverage-go-http.svg) |
 | [`hey-api`](../../packages/client/hey-api) | The SDK functions `@hey-api/openapi-ts` generates, each a client of the operation whose path it states. | ![](../../.github/badges/coverage-hey-api.svg) |
 | [`httpx`](../../packages/client/httpx) | httpx call sites (Python): the verb functions, `httpx.request`, and a `Client` or `AsyncClient` held in an assignment or opened with `with`. | ![](../../.github/badges/coverage-httpx.svg) |
 | [`net-http`](../../packages/client/net-http) | Net::HTTP call sites (Ruby): the module methods that send on their own, given a URL or a host and a path, and a request object built with `Net::HTTP::Get` and its siblings, with the URL read through `URI`. | ![](../../.github/badges/coverage-net-http.svg) |
@@ -130,6 +133,7 @@ An effects pack reads the calls inside a unit another pack discovered: a query, 
 | [`bigquery`](../../packages/framework/bigquery) | BigQuery queries and table calls. Each one becomes a storage-access interaction scoped to its dataset. | ![](../../.github/badges/coverage-bigquery.svg) |
 | [`bigquery-python`](../../packages/framework/bigquery-python) | BigQuery calls (Python). The statement a client or an Airflow hook is handed is read for the tables it touches. Calls such as `get_table` and `insert_rows` take a table name instead of SQL, and that name is read too. | ![](../../.github/badges/coverage-bigquery-python.svg) |
 | [`bigquery-ruby`](../../packages/framework/bigquery-ruby) | google-cloud-bigquery calls (Ruby): a call matches when its receiver follows back to a client the gem handed out, and the statement it was given is parsed for the tables it touches. | ![](../../.github/badges/coverage-bigquery-ruby.svg) |
+| [`database-sql`](../../packages/framework/database-sql) | database/sql calls (Go): `Query`, `QueryRow`, `Exec` and `Prepare`, with or without a context, on a database, a transaction, a connection or a prepared statement. The statement is parsed for the tables it touches. | ![](../../.github/badges/coverage-database-sql.svg) |
 | [`drizzle`](../../packages/framework/drizzle) | Drizzle ORM query-builder and relational-query calls. Each one becomes a storage-access interaction on the SQL table it touches. | ![](../../.github/badges/coverage-drizzle.svg) |
 | [`gcs`](../../packages/framework/gcs) | Google Cloud Storage calls. Each one becomes a storage-access interaction. | ![](../../.github/badges/coverage-gcs.svg) |
 | [`mongoose`](../../packages/framework/mongoose) | Mongoose model calls. Each one becomes a storage-access interaction on the collection that the model's `.model(...)` call declares. | ![](../../.github/badges/coverage-mongoose.svg) |
@@ -191,7 +195,7 @@ If a pack exists and comes back with nothing, that is a different problem: [Trou
 | [`@suss/adapter-typescript`](../../packages/adapter/typescript) | TypeScript language adapter via ts-morph. | ![](../../.github/badges/coverage-typescript.svg) |
 | [`@suss/adapter-python`](../../packages/adapter/python) | Python language adapter: tree-sitter (WASM) parsing, a lexical binder, repo-scoped module resolution. v0, no path-engine work yet. | ![](../../.github/badges/coverage-python.svg) |
 | [`@suss/adapter-ruby`](../../packages/adapter/ruby) | Ruby language adapter: tree-sitter (WASM) parsing, a lexical binder over class/module nesting, Rails' constant-to-path convention for `mutation:` / `resolver:` wiring and controller discovery. v0, graphql-ruby and rails, no path-engine work yet. | ![](../../.github/badges/coverage-ruby.svg) |
-| [`@suss/adapter-go`](../../packages/adapter/go) | Go language adapter: tree-sitter (WASM) parsing, and a project's modules, packages, test files and import targets from `go.mod` and `go.work`. The CLI does not call it yet; routes and clients come in later releases. | ![](../../.github/badges/coverage-go.svg) |
+| [`@suss/adapter-go`](../../packages/adapter/go) | Go language adapter: tree-sitter (WASM) parsing, and a project's modules, packages, test files and import targets from `go.mod` and `go.work`. It writes a summary for each route, each function that sends a request, what the program runs as it starts, and every function those reach. | ![](../../.github/badges/coverage-go.svg) |
 | [`@suss/adapter-rust`](../../packages/adapter/rust) | Rust language adapter: tree-sitter (WASM) parsing, and a project's Cargo packages, crates, module trees and `use` targets from `Cargo.toml` and `Cargo.lock`. The CLI does not call it yet; routes and clients come in later releases. | ![](../../.github/badges/coverage-rust.svg) |
 | [`@suss/checker`](../../packages/checker) | Pairwise cross-boundary checker (behavioral). | ![](../../.github/badges/coverage-checker.svg) |
 | [`@suss/checker-intent`](../../packages/checker-intent) | Pairs team-authored intent against derived code; emits `IntentFinding` coverage. | ![](../../.github/badges/coverage-checker-intent.svg) |

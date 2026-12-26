@@ -150,6 +150,8 @@ Calling a deployed unit by name does the same two things and is reported as `inv
 
 A call that takes its function out of a table, picks a method by a name it works out at run time, or is made on a value whose TypeScript type is a union of classes may run the unit or another function. Its line says it may run either one.
 
+A method called through an interface may run the method of any type that implements it, and the line gives the number of types, as in `which may run Pg.Save, one of 2 types that implement it`.
+
 A client that requests `/search.json` is listed under the Rails route `GET /search`, which serves both.
 
 A unit that serves a route or a GraphQL field gets the answer its boundary gets, since clients call it across that boundary. `what calls Query.listing`, `what calls listing` and `what calls gql:Query.listing` all list the same operations, whether the name matches the resolver, a schema file's entry for the field, or both.

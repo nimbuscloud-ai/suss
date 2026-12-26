@@ -1,13 +1,13 @@
 ---
 title: Storage and SQL
-description: Declare store reads, store writes and raw SQL calls with storageCalls and sqlStatements across TypeScript, Python and Ruby.
+description: Declare store reads, store writes and raw SQL calls with storageCalls and sqlStatements across TypeScript, Python, Ruby and Go.
 ---
 
 # Storage and SQL
 
 Use `storageCalls` when a library's arguments identify the table, key or columns a call touches. Use `sqlStatements` when a call passes a SQL string and `@suss/sql` should parse the tables and columns out of that text.
 
-Both builders run on TypeScript, Python and Ruby through the same declaration language.
+Both builders run on TypeScript, Python, Ruby and Go through the same declaration language.
 
 ## Match starts
 

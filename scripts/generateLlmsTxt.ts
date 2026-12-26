@@ -36,7 +36,7 @@ const SETUP_PROMPT = path.join(DOCS_DIR, "start", "agentSetupPrompt.txt");
 const SETUP_OUTPUT = path.join(SITE_DIR, "setup.md");
 
 const SITE_SUMMARY =
-  "suss reads TypeScript, Python and Ruby, writes down what the code does on every path, from the request or message that comes in to the table or queue it touches, and checks that against the clients, specs and infrastructure on the other side.";
+  "suss reads TypeScript, Python, Ruby and Go, writes down what the code does on every path, from the request or message that comes in to the table or queue it touches, and checks that against the clients, specs and infrastructure on the other side.";
 
 const SKIPPED_DIRECTORIES = new Set([".vitepress", "public", "node_modules"]);
 

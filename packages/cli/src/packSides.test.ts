@@ -8,6 +8,11 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import {
+  discoverGoProject,
+  extractGoProject,
+  withoutTestFiles,
+} from "@suss/adapter-go";
 import { extractPythonProject, findPythonFiles } from "@suss/adapter-python";
 import { extractRubyProject, findRubyFiles } from "@suss/adapter-ruby";
 import { createTypeScriptAdapter } from "@suss/adapter-typescript";
@@ -26,6 +31,7 @@ import {
   builtinDeclarations,
   languageOfPack,
   resolveFramework,
+  resolveGoPack,
   resolvePythonPack,
   resolveRubyPack,
 } from "./extract.js";
@@ -115,6 +121,15 @@ const READ: Record<
         ),
         projectRoot: root,
         cacheDir: null,
+      })
+    ).summaries,
+  go: async (specs, root) =>
+    (
+      await extractGoProject({
+        project: withoutTestFiles(discoverGoProject(root)),
+        packs: await Promise.all(
+          specs.map((spec) => resolveGoPack(spec, undefined, root)),
+        ),
       })
     ).summaries,
 };

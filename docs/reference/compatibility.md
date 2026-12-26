@@ -5,7 +5,7 @@ description: The languages, project layouts and frameworks suss reads today, and
 
 # Compatibility
 
-`suss extract` reads a TypeScript or JavaScript project through its tsconfig. It sees the same files and the same module resolution your compiler does. Python and Ruby have separate adapters that follow different rules. Those rules are in [Read Python or Ruby](/guides/python-and-ruby).
+`suss extract` reads a TypeScript or JavaScript project through its tsconfig. It sees the same files and the same module resolution your compiler does. Python, Ruby and Go have separate adapters that follow different rules. [Read Python or Ruby](/guides/python-and-ruby) covers the first two, and Go has [a section below](#go).
 
 ## Languages
 
@@ -15,9 +15,10 @@ description: The languages, project layouts and frameworks suss reads today, and
 | JavaScript | Yes, with `allowJs` in your tsconfig |
 | Python | Yes: `suss extract --lang python` |
 | Ruby | Yes: `suss extract --lang ruby` |
+| Go | Yes, with [limits](#go): `suss extract --lang go` |
 | Anything else | No |
 
-The Python and Ruby adapters parse with tree-sitter compiled to WASM. Neither needs an installed interpreter. A directory with a `pyproject.toml` or a `Gemfile.lock` in it is recognized without the flag.
+The Python, Ruby and Go adapters parse with tree-sitter compiled to WASM. You don't need an interpreter or the Go toolchain installed. A directory with a `pyproject.toml`, a `Gemfile.lock` or a `go.mod` in it is recognized without the flag.
 
 ## Frameworks and libraries
 
@@ -27,20 +28,46 @@ Everything suss recognizes in a library comes from a pack, and the packs ship in
 
 What each language has a pack for:
 
-| | TypeScript and JavaScript | Python | Ruby |
-|---|---|---|---|
-| Routes | Express, Fastify, Hono, NestJS, Next.js, ts-rest, AWS Lambda behind API Gateway | FastAPI, flask-restx | Rails |
-| Handlers a deployment lists | AWS Lambda, Cloudflare Workers | AWS Lambda | AWS Lambda |
-| GraphQL | Apollo Server, NestJS GraphQL, Apollo Client | | graphql-ruby |
-| Outbound HTTP | fetch, axios, openapi-fetch, clients hey-api generates, ts-rest | requests, httpx, aiohttp | Faraday, Net::HTTP |
-| Databases and stores | Prisma, Drizzle, TypeORM, Mongoose, pg, Redis, DynamoDB, S3, GCS, BigQuery, SSM, Secrets Manager | SQLAlchemy, SQLModel, BigQuery | ActiveRecord, pg, BigQuery |
-| Queues and jobs | SQS, SNS, EventBridge, BullMQ, NestJS microservices | Celery | ActiveJob, ActionMailer, Sidekiq |
-| Tests | vitest | pytest | RSpec, Minitest, factory_bot, Fabrication |
-| Frontend | React, React Router, TanStack Query, Zustand | | |
-| A package's exports | package-exports | | |
-| The environment, output and exit code | Node | built into the adapter | built into the adapter |
+| | TypeScript and JavaScript | Python | Ruby | Go |
+|---|---|---|---|---|
+| Routes | Express, Fastify, Hono, NestJS, Next.js, ts-rest, AWS Lambda behind API Gateway | FastAPI, flask-restx | Rails | net/http |
+| Handlers a deployment lists | AWS Lambda, Cloudflare Workers | AWS Lambda | AWS Lambda | |
+| GraphQL | Apollo Server, NestJS GraphQL, Apollo Client | | graphql-ruby | |
+| Outbound HTTP | fetch, axios, openapi-fetch, clients hey-api generates, ts-rest | requests, httpx, aiohttp | Faraday, Net::HTTP | net/http |
+| Databases and stores | Prisma, Drizzle, TypeORM, Mongoose, pg, Redis, DynamoDB, S3, GCS, BigQuery, SSM, Secrets Manager | SQLAlchemy, SQLModel, BigQuery | ActiveRecord, pg, BigQuery | database/sql |
+| Queues and jobs | SQS, SNS, EventBridge, BullMQ, NestJS microservices | Celery | ActiveJob, ActionMailer, Sidekiq | |
+| Tests | vitest | pytest | RSpec, Minitest, factory_bot, Fabrication | |
+| Frontend | React, React Router, TanStack Query, Zustand | | | |
+| A package's exports | package-exports | | | |
+| The environment | Node | built into the adapter | built into the adapter | built into the adapter |
+| Output and the exit code | Node | built into the adapter | built into the adapter | |
 
 A Python or Ruby handler that AWS Lambda runs doesn't get a route binding, since neither adapter reads a Lambda response envelope yet.
+
+## Go
+
+Run `suss init` in the folder with the `go.mod` or the `go.work`, and it prints the command. For a service with routes, outgoing requests and a database, the command looks like this:
+
+```
+suss extract --lang go -f go-net-http -f go-http -f database-sql=suss.database-sql.json -o summaries/code.json
+```
+
+One run reads every module under the folder. The summaries cover each route, each function that sends a request, `main`, every `init`, the calls that set package variables, and every function those reach.
+
+| | What happens |
+|---|---|
+| Test files | suss leaves out `_test.go` files, `testdata` folders and files that only a test build compiles. The run counts them, `check` lists the count under `Not read`, and `suss ask "what calls"` mentions it, because a test may call the function you asked about. |
+| A call through an interface | suss follows it to each type in the project that implements the interface. When there are several, the summary records each one as a call that may run. |
+| A response body | suss reads the fields when the handler encodes a value itself, as in `json.NewEncoder(w).Encode(order)`. When a helper takes the value as `any`, or the handler writes bytes, the route has its status and no fields. `check` then compares the status and doesn't say that it left the body out. |
+| A handler net/http makes | A route on `http.FileServer`, `http.NotFoundHandler` or `http.RedirectHandler` is listed without a status. |
+| A request sent through a helper | When a helper takes the method or the path and sends the request, suss lists the helper as one client with no method or path. `check` doesn't compare what its callers request. |
+| A `ResponseWriter` of your own | suss follows one that passes the status on, such as one that logs it. When its `WriteHeader` sends another status than it was given, the route has the status the handler wrote. |
+| A second run | suss reads the whole project again. The extraction cache doesn't cover Go yet. |
+| `suss ask "why does ..."` | "Why does a unit reach a boundary" prints the chain without the steps behind each call. "Why does a name resolve to a target" isn't supported. |
+| `suss infer stub` | It can't draft a stub for a Go project yet. |
+| `modules` in `suss.json` | suss doesn't use the list for Go, and the run prints a line about it. |
+| Several modules under a folder without a `go.mod` or a `go.work` | `suss init` reads each module separately, and calls between them aren't followed. To follow them, run `suss extract --lang go` with `--dir` set to the folder above them. |
+| Gin, chi, Echo, Fiber, gorilla/mux, GORM and sqlx | suss doesn't have a pack for these yet. `suss init` lists the ones your `go.mod` requires. |
 
 ## Modules and resolution
 
@@ -155,4 +182,4 @@ A client inside one of those services is compared with its own service's route. 
 
 **Routes registered at runtime.** suss doesn't get any routes out of `registerRoutes(configBuiltAtRuntime)`, because it reads what the code says without running it.
 
-**Other languages.** suss doesn't read Go, Java, C# or any other language. The adapter interface isn't tied to a particular language. Somebody could write an adapter for one of them, the way the Python and Ruby adapters were written.
+**Other languages.** suss doesn't read Java, C# or any other language. The adapter interface isn't tied to a particular language. Somebody could write an adapter for one of them, the way the Python, Ruby and Go adapters were written.

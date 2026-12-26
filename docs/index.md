@@ -1,7 +1,7 @@
 ---
 layout: home
 title: Your agent changed two lines. suss shows what they broke.
-description: See which callers a change breaks before it merges, with the file and line on both sides. suss reads TypeScript, Python and Ruby without using AI.
+description: See which callers a change breaks before it merges, with the file and line on both sides. suss reads TypeScript, Python, Ruby and Go without using AI.
 ---
 
 <div class="sh">
@@ -119,14 +119,14 @@ npx @suss/cli check
   </div>
 </div>
 
-<p class="wr-note">suss runs on your machine against the source and reads TypeScript, Python and Ruby. The same code gives the same answer every run.</p>
+<p class="wr-note">suss runs on your machine against the source and reads TypeScript, Python, Ruby and Go. The same code gives the same answer every run.</p>
 
 ## FAQ
 
 <dl class="qa">
   <div>
     <dt><a href="/reference/coverage">Does it work with our stack?</a></dt>
-    <dd>TypeScript, JavaScript, Python and Ruby, from Express and Next.js to FastAPI and Rails. Not yet Django, tRPC, gRPC, Go or Java.</dd>
+    <dd>TypeScript, JavaScript, Python, Ruby and Go, from Express and Next.js to FastAPI, Rails and Go's net/http. Not yet Django, tRPC, Gin, gRPC or Java.</dd>
   </div>
   <div>
     <dt><a href="/reference/faq#does-it-work-with-a-monolith-a-monorepo-microservices-or-multi-repo">Monolith, monorepo, microservices or multi&#8209;repo?</a></dt>

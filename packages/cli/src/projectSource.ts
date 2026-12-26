@@ -1,16 +1,15 @@
 /**
  * Which files are a project's own source, as `suss init` judges it when
  * it looks for a call to a library the language ships, such as fetch.
- * A call in a build script, a config file or a test says nothing about
- * what the application does, so it does not count.
+ * A call in a build script, a config file or a test does not count.
  *
  * For TypeScript and JavaScript, a file counts when the tsconfig an
  * extract would use, the project's own or the nearest one above it,
- * includes it. Without a tsconfig, as in a Rails app's
- * `app/javascript`, and in Python and Ruby, any file in the project
- * counts. In every language, tooling, tests, build output, dependencies,
- * `*.config.*` files, type declarations and bundles are left out. A
- * folder that declares a project of its own is left to that project.
+ * includes it. Without a tsconfig, as in a Rails app's `app/javascript`,
+ * and in every other language, any file in the project counts. Tooling,
+ * tests, build output, dependencies, `*.config.*` files, type
+ * declarations and bundles are always left out. A folder that declares a
+ * project of its own is left to that project, except a Go module.
  */
 
 import fs from "node:fs";
@@ -27,6 +26,7 @@ import {
   languageOfFile,
   projectFilesOf,
 } from "./language.js";
+import { readsProjectsBelow } from "./projectsBelow.js";
 
 import type { Language } from "./language.js";
 
@@ -230,7 +230,7 @@ export function filesOfProject(
   return filesInProject(root, root, language, 0);
 }
 
-/** Every file under `dir`, stopping at a folder that declares a project of its own in `language`. */
+/** Every file under `dir`, stopping at a folder that declares a project of its own in `language`, unless a read takes that in too. */
 function* filesInProject(
   root: string,
   dir: string,
@@ -240,7 +240,11 @@ function* filesInProject(
   if (depth > PROJECT_WALK_DEPTH) {
     return;
   }
-  if (dir !== root && projectFilesOf(dir, language).length > 0) {
+  if (
+    dir !== root &&
+    !readsProjectsBelow(language) &&
+    projectFilesOf(dir, language).length > 0
+  ) {
     return;
   }
 

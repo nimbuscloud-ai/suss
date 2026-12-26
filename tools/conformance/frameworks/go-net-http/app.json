@@ -1,0 +1,8 @@
+{
+  "lang": "go",
+  "packs": ["go-net-http", "go-http"],
+  "install": "go",
+  "start": ["./.app-bin"],
+  "packages": ["go"],
+  "versions": ["1"]
+}

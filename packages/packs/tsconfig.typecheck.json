@@ -27,6 +27,9 @@
       "path": "../client/axios/tsconfig.typecheck.json"
     },
     {
+      "path": "../client/go-http/tsconfig.typecheck.json"
+    },
+    {
       "path": "../client/web/tsconfig.typecheck.json"
     },
     {
@@ -81,6 +84,9 @@
       "path": "../framework/cloudflare-workers/tsconfig.typecheck.json"
     },
     {
+      "path": "../framework/database-sql/tsconfig.typecheck.json"
+    },
+    {
       "path": "../framework/drizzle/tsconfig.typecheck.json"
     },
     {
@@ -97,6 +103,9 @@
     },
     {
       "path": "../framework/gcs/tsconfig.typecheck.json"
+    },
+    {
+      "path": "../framework/go-net-http/tsconfig.typecheck.json"
     },
     {
       "path": "../framework/graphql-ruby/tsconfig.typecheck.json"

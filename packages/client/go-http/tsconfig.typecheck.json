@@ -1,0 +1,24 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "composite": true,
+    "outDir": "./.tsbuild",
+    "tsBuildInfoFile": "./.tsbuild/tsconfig.tsbuildinfo",
+    "noEmit": false,
+    "emitDeclarationOnly": true
+  },
+  "references": [
+    {
+      "path": "../../adapter/go/tsconfig.typecheck.json"
+    },
+    {
+      "path": "../../datalog/tsconfig.typecheck.json"
+    },
+    {
+      "path": "../../ir-core/tsconfig.typecheck.json"
+    },
+    {
+      "path": "../../recognize/tsconfig.typecheck.json"
+    }
+  ]
+}

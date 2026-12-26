@@ -356,6 +356,9 @@ export function renderUsage(answer: Answer, all: boolean): string {
     }
     lines.push(...moreLine(gaps.length, all, "    "));
   }
+  if (answer.caveats.length > 0) {
+    lines.push("", ...answer.caveats);
+  }
   return `${lines.join("\n")}\n`;
 }
 

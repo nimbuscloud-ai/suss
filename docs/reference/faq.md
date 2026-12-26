@@ -153,16 +153,16 @@ The panel shows `"none"` as the plan of a closed account, because it never reads
 
 ### Does it work with our stack?
 
-suss reads TypeScript and JavaScript, Python and Ruby, through 68 packs. These are the main ones:
+suss reads TypeScript and JavaScript, Python, Ruby and Go, through 71 packs. These are the main ones:
 
-| | TypeScript and JavaScript | Python | Ruby |
-|---|---|---|---|
-| Server | Express, Fastify, Hono, NestJS, Next.js, ts-rest, Lambda handlers | FastAPI and flask-restx routes | Rails controllers, graphql-ruby |
-| Client | fetch, axios, openapi-fetch, the clients `@hey-api/openapi-ts` generates, Apollo Client | requests, httpx and aiohttp calls | Faraday and Net::HTTP calls |
-| Storage | Prisma, Drizzle, TypeORM, Mongoose, node-postgres, Redis, BigQuery | SQLAlchemy, SQLModel | ActiveRecord |
-| AWS | The AWS clients for SQS, SNS, EventBridge, DynamoDB, S3, Secrets Manager and SSM | | |
-| Jobs | BullMQ | Celery tasks | ActiveJob and Sidekiq jobs |
-| Tests | vitest | pytest | RSpec, Minitest |
+| | TypeScript and JavaScript | Python | Ruby | Go |
+|---|---|---|---|---|
+| Server | Express, Fastify, Hono, NestJS, Next.js, ts-rest, Lambda handlers | FastAPI and flask-restx routes | Rails controllers, graphql-ruby | net/http routes |
+| Client | fetch, axios, openapi-fetch, the clients `@hey-api/openapi-ts` generates, Apollo Client | requests, httpx and aiohttp calls | Faraday and Net::HTTP calls | net/http calls |
+| Storage | Prisma, Drizzle, TypeORM, Mongoose, node-postgres, Redis, BigQuery | SQLAlchemy, SQLModel | ActiveRecord | database/sql |
+| AWS | The AWS clients for SQS, SNS, EventBridge, DynamoDB, S3, Secrets Manager and SSM | | | |
+| Jobs | BullMQ | Celery tasks | ActiveJob and Sidekiq jobs | |
+| Tests | vitest | pytest | RSpec, Minitest | |
 
 [What suss reads](/reference/coverage) looks up any technology by name and says whether suss reads it, and [Pack catalog](/packs/catalog) lists every pack.
 
@@ -170,14 +170,15 @@ suss doesn't read these yet:
 
 - Django and Django REST framework, plain Flask, Quart and Bottle in Python, and Sinatra and Grape in Ruby.
 - Koa, hapi and tRPC on a TypeScript server, and Angular's HttpClient, urql and Relay on the client.
+- Gin, chi, Echo, Fiber, gorilla/mux, GORM and sqlx in Go.
 - gRPC, and Kafka outside NestJS microservices.
-- Any other language, such as Go, Java, C# or PHP.
+- Any other language, such as Java, C# or PHP.
 
-When your project depends on one of the libraries in the first two items, `suss init` lists it as something suss doesn't read. The first run tells you which part of the project went unread.
+When your project depends on one of the libraries in the first three items, `suss init` lists it as something suss doesn't read. The first run tells you which part of the project went unread.
 
-suss reads TypeScript and JavaScript through ts-morph, and Python and Ruby through tree-sitter compiled to WASM. Neither Python nor Ruby needs an installed interpreter.
+suss reads TypeScript and JavaScript through ts-morph, and Python, Ruby and Go through tree-sitter compiled to WASM. You don't need an interpreter or the Go toolchain installed.
 
-`suss extract --lang python` and `--lang ruby` pick those adapters, and a directory with a `pyproject.toml` or a `Gemfile.lock` in it is recognized without the flag.
+`suss extract --lang python`, `--lang ruby` and `--lang go` pick those adapters, and a directory with a `pyproject.toml`, a `Gemfile.lock` or a `go.mod` in it is recognized without the flag. [Go](/reference/compatibility#go) lists where suss stops in a Go project.
 
 Over this repository's own `fixtures/python-webapp`, `suss extract --dir fixtures/python-webapp -f fastapi -f flask-restx` writes 14 summaries, 8 of them routes with a path. Here are two of them, with the rest cut:
 

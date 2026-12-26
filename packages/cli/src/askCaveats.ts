@@ -1,11 +1,13 @@
 /**
- * Warnings printed under an answer to `suss ask`, one line per unit that
- * recorded a gap. Each line uses a compiler's `warning: file:line` format,
+ * Warnings printed under an answer to `suss ask`. Most are one line per
+ * unit that recorded a gap, in a compiler's `warning: file:line` format,
  * so the reader can jump to the place where the answer may be incomplete.
  * The full gap records appear only in --json output.
  */
 
-import type { BehavioralSummary, Gap } from "@suss/behavioral-ir";
+import { unreadClause } from "@suss/behavioral-ir";
+
+import type { BehavioralSummary, Gap, UnreadRecord } from "@suss/behavioral-ir";
 
 const MOST_WARNINGS = 8;
 
@@ -45,4 +47,28 @@ export function gapCaveats(
     ...lines.slice(0, MOST_WARNINGS),
     `warning: ${hidden} more unit${hidden === 1 ? "" : "s"} record gaps. Run with --json to see every gap.`,
   ];
+}
+
+/**
+ * Says which tests weren't read, under an answer that lists what uses the
+ * subject, since a test that uses it isn't in the list. `languages` has
+ * the ones that could use it, and null means any of them could.
+ */
+export function unreadTestCaveats(
+  subject: string,
+  unread: UnreadRecord,
+  languages: ReadonlySet<string> | null,
+): string[] {
+  return unread
+    .filter(
+      (part) =>
+        part.kind === "testFilesNotRead" &&
+        (languages === null ||
+          part.language === undefined ||
+          languages.has(part.language)),
+    )
+    .map(
+      (part) =>
+        `${unreadClause(part)}. A test that uses ${subject} isn't listed here.`,
+    );
 }

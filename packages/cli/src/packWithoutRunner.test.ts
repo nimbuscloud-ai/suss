@@ -7,36 +7,42 @@ import path from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { GO_MODULE, GO_PACK, listGoPack } from "./__fixtures__/goPack.js";
+import {
+  listRustPack,
+  RUST_CRATE,
+  RUST_PACK,
+} from "./__fixtures__/rustPack.js";
 import {
   builtinDeclarations,
   extract,
   languageOfPack,
   languageOfRun,
   resolveFramework,
+  resolveGoPack,
   resolvePythonPack,
   resolveRubyPack,
 } from "./extract.js";
 import { feedbackFor } from "./feedback/feedbackFor.js";
 import { loadKnownLibraries } from "./feedback/knownLibraries.js";
 import { inspectProject } from "./init.js";
+import { LANGUAGES } from "./language.js";
 import { runCli } from "./run.js";
 
 const NOT_READ_YET =
-  "suss doesn't read Go yet, and the acme-router pack only reads Go.\n" +
-  "suss reads TypeScript, Python, and Ruby. Take out -f acme-router and run it again.";
+  "suss doesn't read Rust yet, and the acme-router pack only reads Rust.\n" +
+  "suss reads TypeScript, Python, Ruby, and Go. Take out -f acme-router and run it again.";
 
 let unlist: () => void;
 let project: string;
 
 beforeAll(() => {
-  unlist = listGoPack();
-  project = fs.mkdtempSync(path.join(os.tmpdir(), "suss-go-pack-"));
+  unlist = listRustPack();
+  project = fs.mkdtempSync(path.join(os.tmpdir(), "suss-rust-pack-"));
   const files: Record<string, string> = {
     "package.json": JSON.stringify({ dependencies: { express: "^4.18.0" } }),
     "src/app.ts": 'import express from "express";\nexport default express();\n',
-    "go.mod": `module example.com/gateway\n\ngo 1.22\n\nrequire ${GO_MODULE} v2.1.0\n`,
-    "main.go": "package main\n\nfunc main() {}\n",
+    "Cargo.toml": `[package]\nname = "gateway"\n\n[dependencies]\n${RUST_CRATE} = "2.1"\n`,
+    "src/main.rs": "fn main() {}\n",
   };
   for (const [file, text] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(project, file)), { recursive: true });
@@ -69,8 +75,8 @@ async function printedBy(
 describe("a pack in a language the CLI doesn't run", () => {
   it("is listed, under its own language", async () => {
     const listed = (await builtinDeclarations()).map(({ name }) => name);
-    expect(listed).toContain(GO_PACK);
-    expect(languageOfPack(GO_PACK)).toBe("go");
+    expect(listed).toContain(RUST_PACK);
+    expect(languageOfPack(RUST_PACK)).toBe("rust");
   });
 
   it("stops a run that asks for it, and says suss doesn't read the language", async () => {
@@ -79,7 +85,7 @@ describe("a pack in a language the CLI doesn't run", () => {
       "--dir",
       project,
       "-f",
-      GO_PACK,
+      RUST_PACK,
     ]);
 
     expect(stderr).toBe(`${NOT_READ_YET}\n`);
@@ -88,15 +94,15 @@ describe("a pack in a language the CLI doesn't run", () => {
 
   it("stops a run that asks for it beside a pack the CLI does run", () => {
     expect(() =>
-      languageOfRun({ dir: project, frameworks: ["express", GO_PACK] }),
+      languageOfRun({ dir: project, frameworks: ["express", RUST_PACK] }),
     ).toThrow(NOT_READ_YET);
   });
 
-  it.each(["typescript", "python", "ruby"] as const)(
+  it.each(LANGUAGES)(
     "gives the same message when the run is told to read %s",
     async (lang) => {
       await expect(
-        extract({ dir: project, lang, frameworks: [GO_PACK], noCache: true }),
+        extract({ dir: project, lang, frameworks: [RUST_PACK], noCache: true }),
       ).rejects.toThrow(NOT_READ_YET);
     },
   );
@@ -105,8 +111,9 @@ describe("a pack in a language the CLI doesn't run", () => {
     ["TypeScript", resolveFramework],
     ["Python", resolvePythonPack],
     ["Ruby", resolveRubyPack],
+    ["Go", resolveGoPack],
   ])("isn't handed to the %s adapter", async (_language, resolve) => {
-    await expect(resolve(GO_PACK)).rejects.toThrow(NOT_READ_YET);
+    await expect(resolve(RUST_PACK)).rejects.toThrow(NOT_READ_YET);
   });
 
   it("isn't among the packs an unknown name is answered with", async () => {
@@ -115,20 +122,20 @@ describe("a pack in a language the CLI doesn't run", () => {
       (error: Error) => error.message,
     );
     expect(message).toContain("Built in: ts-rest, react-router, express,");
-    expect(message).not.toContain(GO_PACK);
+    expect(message).not.toContain(RUST_PACK);
   });
 
-  it("isn't suggested by init, beside a go.mod that lists its library", async () => {
+  it("isn't suggested by init, beside a Cargo.toml that lists its library", async () => {
     const { suggestions, languages } = await inspectProject(project);
     const names = suggestions.map(({ name }) => name);
     expect(names).toContain("express");
-    expect(names).not.toContain(GO_PACK);
+    expect(names).not.toContain(RUST_PACK);
     expect(languages).toEqual(["typescript"]);
   });
 });
 
 describe("a feedback link about a pack in a language the CLI doesn't run", () => {
-  it.each([GO_PACK, GO_MODULE])(
+  it.each([RUST_PACK, RUST_CRATE])(
     "has the name %s and leaves the language out",
     async (library) => {
       const { link } = feedbackFor(

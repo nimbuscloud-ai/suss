@@ -35,7 +35,7 @@ What comes out per unit is a `RawCodeStructure`: plain data without AST referenc
 
 The CLI collects the array, parses it back through the IR validator as a sanity check, and writes it to disk.
 
-Python and Ruby take the same route through `@suss/adapter-python` and `@suss/adapter-ruby`. They parse with tree-sitter instead of ts-morph, and emit the same `RawCodeStructure`. `--lang` says which one to use, and when you leave the flag off, suss works it out from what the directory contains.
+Python, Ruby and Go take the same route through `@suss/adapter-python`, `@suss/adapter-ruby` and `@suss/adapter-go`. They parse with tree-sitter instead of ts-morph, and emit the same `RawCodeStructure`. `--lang` says which one to use, and when you leave the flag off, suss works it out from what the directory contains.
 
 ### A run with `--explain`
 
@@ -145,7 +145,7 @@ BehavioralSummary[] → write out.json
 
 The whole pipeline depends on the split between the two. The adapter does everything that touches the AST, and the extractor never sees a node.
 
-Adding a language means writing a new adapter that emits `RawCodeStructure`, and the extractor doesn't change. Python and Ruby were added that way.
+Adding a language means writing a new adapter that emits `RawCodeStructure`, and the extractor doesn't change. Python, Ruby and Go were added that way.
 
 ## `suss inspect`
 

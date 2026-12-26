@@ -1,11 +1,11 @@
 ---
 title: suss extract
-description: Read TypeScript, Python or Ruby source into behavioral summaries, with every flag and every built-in pack name.
+description: Read TypeScript, Python, Ruby or Go source into behavioral summaries, with every flag and every built-in pack name.
 ---
 
 # `suss extract`
 
-`suss extract` reads your TypeScript, Python or Ruby source and writes a behavioral summary for every code unit it finds. It is the first command you run on a project, and every other command works from the JSON it produces.
+`suss extract` reads your TypeScript, Python, Ruby or Go source and writes a behavioral summary for every code unit it finds. It is the first command you run on a project, and every other command works from the JSON it produces.
 
 ```bash
 $ suss extract --dir fixtures/express -f express -o summaries/api.json
@@ -26,7 +26,7 @@ Without `-f`, `extract` reads the packs `suss.json` lists, or picks the ones [`s
 ::: details Every form, with the flags each one takes
 
 ```
-suss extract [-p <tsconfig> | --dir <directory>] [--lang typescript|python|ruby]
+suss extract [-p <tsconfig> | --dir <directory>] [--lang typescript|python|ruby|go]
              [-f <pack>[=<config.json>] ...] [-o <output.json>]
              [--files <f1> <f2> ...] [--gaps strict|permissive|silent]
              [--explain] [--timing] [--datalog-profile] [--no-cache]
@@ -45,7 +45,7 @@ suss extract --out-dir <directory> [--dir <project>] [--allow-empty]
 | `-f`, `--framework <name>` | Which pack to read with. Repeatable. See [Pack names](#pack-names) and [Configuring a pack](#configuring-a-pack). | the packs in `suss.json`, or what `init` would pick |
 | `-p`, `--project <path>` | The tsconfig covering the code to read. suss resolves types with it, the way your compiler does. When suss finds one above the directory being read, it uses the tsconfig's settings but reads only the files under the directory. | the nearest `tsconfig.json` or `jsconfig.json` at or above the directory being read |
 | `--dir <path>` | Read this directory, for a project without a tsconfig, or for one package under a tsconfig that covers the whole repository. With `-p`, suss reads only the tsconfig's files under this directory. | the working directory |
-| `--lang <name>` | `typescript`, `python` or `ruby`. When suss can't work the language out for itself, it stops and asks you to pass this flag. | worked out from what the directory contains, the packs you asked for, and the nearest tsconfig |
+| `--lang <name>` | `typescript`, `python`, `ruby` or `go`. When suss can't work the language out for itself, it stops and asks you to pass this flag. | worked out from what the directory contains, the packs you asked for, and the nearest tsconfig |
 | `-o`, `--output <path>` | Write the summary JSON to a file. Parent directories are created. When `suss.json` lists several reads, the file contains all of them. See [Bare extract](#bare-extract). | stdout |
 | `--out-dir <path>` | Run every read `suss.json` lists, contracts included, and write each one to its own file in this folder. See [Output folder](#the-whole-project-into-a-folder). | none |
 | `--files <f1> <f2> ...` | Read only these files, resolved against the working directory. Bare arguments without a flag in front of them mean the same thing when `--files` is absent. | every file the tsconfig or directory covers |
@@ -112,8 +112,10 @@ Every part says where the code is: `workspace` as the summaries spell it, `direc
 | `registrationUnread` | What one call adds to an app, when the pack doesn't read that kind of call, such as Fastify's `app.register`. `written` is the call, and `line` is where it is. | |
 | `handlerNotFound` | A function a SAM template or a `serverless.yml` deploys that suss didn't find in the code, with the `manifest`, its `line` and the `handler` as written there. `reason` is `noFunction` when suss read the file and didn't find the function, `notRead` when the run left the file out, and `noFile` when the file isn't there. The run prints these on stderr too. | |
 | `submoduleNotCheckedOut` | A submodule that isn't checked out, which any language can hit. | |
-| `manifestReadInPart` | Part of a Python manifest, such as a `pyproject.toml` that isn't valid TOML. | |
+| `manifestReadInPart` | Part of a Python or Go manifest, such as a `pyproject.toml` that isn't valid TOML or a `go.mod` with no module line. | |
 | `formatNotRead` | Files in a format suss doesn't read, `.vue` and `.svelte`. | |
+| `testFilesNotRead` | The test files of a Go project, with how many there are. A test that calls a function isn't in the summaries. | |
+| `sourceNotRead` | A Go file suss couldn't open or parse, with the reason. | |
 
 A note an older suss wrote, with a key per reason such as `packsNeedingConfig`, is still read.
 
@@ -263,25 +265,26 @@ A listed host matches with or without a port.
 
 ## Pack names
 
-`-f` takes these 68 names out of the box. Every one of them ships inside the CLI. The [pack catalog](/packs/catalog) describes what each one reads.
+`-f` takes these 71 names out of the box. Every one of them ships inside the CLI. The [pack catalog](/packs/catalog) describes what each one reads.
 
 | Group | What its packs do | Names |
 |---|---|---|
-| Frameworks | Discover the units a run is about: a route, a resolver, a component, a deployed function. | `activejob`, `apollo`, `aws-lambda`, `aws-lambda-python`, `aws-lambda-ruby`, `bullmq`, `celery`, `cloudflare-workers`, `connect`, `express`, `fastapi`, `fastify`, `flask-restx`, `graphql-ruby`, `grpc-js`, `grpc-ruby`, `grpcio`, `hono`, `nestjs-graphql`, `nestjs-microservices`, `nestjs-rest`, `nextjs`, `package-exports`, `rails`, `react`, `react-query`, `react-router`, `sidekiq`, `ts-rest` |
+| Frameworks | Discover the units a run is about: a route, a resolver, a component, a deployed function. | `activejob`, `apollo`, `aws-lambda`, `aws-lambda-python`, `aws-lambda-ruby`, `bullmq`, `celery`, `cloudflare-workers`, `connect`, `express`, `fastapi`, `fastify`, `flask-restx`, `go-net-http`, `graphql-ruby`, `grpc-js`, `grpc-ruby`, `grpcio`, `hono`, `nestjs-graphql`, `nestjs-microservices`, `nestjs-rest`, `nextjs`, `package-exports`, `rails`, `react`, `react-query`, `react-router`, `sidekiq`, `ts-rest` |
 | Tests | Read the tests a PRD scenario lists under `coveredBy`, one pack per runner, and read only the listed files when the run is given `--intent`. `factory-bot` and `fabrication`, next to the Ruby ones, say what class a test's factory builds. | `vitest`, `pytest`, `rspec`, `minitest`, `factory-bot`, `fabrication` |
-| Clients | Discover the calls your code makes out. | `aiohttp`, `apollo-client`, `axios`, `faraday`, `fetch`, `hey-api`, `httpx`, `net-http`, `openapi-fetch`, `requests` |
-| What your code reaches | Read the calls inside a unit another pack found. They don't discover units. Run one alongside a framework or client pack, or it comes back empty. | `activerecord`, `aws-dynamodb`, `aws-eventbridge`, `aws-s3`, `aws-secrets-manager`, `aws-sns`, `aws-sqs`, `aws-ssm`, `bigquery`, `bigquery-python`, `bigquery-ruby`, `drizzle`, `gcs`, `mongoose`, `node`, `pg`, `pg-ruby`, `prisma`, `redis`, `sqlalchemy`, `sqlmodel`, `typeorm`, `zustand` |
+| Clients | Discover the calls your code makes out. | `aiohttp`, `apollo-client`, `axios`, `faraday`, `fetch`, `go-http`, `hey-api`, `httpx`, `net-http`, `openapi-fetch`, `requests` |
+| What your code reaches | Read the calls inside a unit another pack found. They don't discover units. Run one alongside a framework or client pack, or it comes back empty. | `activerecord`, `aws-dynamodb`, `aws-eventbridge`, `aws-s3`, `aws-secrets-manager`, `aws-sns`, `aws-sqs`, `aws-ssm`, `bigquery`, `bigquery-python`, `bigquery-ruby`, `database-sql`, `drizzle`, `gcs`, `mongoose`, `node`, `pg`, `pg-ruby`, `prisma`, `redis`, `sqlalchemy`, `sqlmodel`, `typeorm`, `zustand` |
 
 `connect`, `grpc-js`, `grpcio` and `grpc-ruby` don't read anything yet.
 
-### Packs for Python and Ruby
+### Packs for Python, Ruby and Go
 
-Twenty-seven of them read something other than TypeScript, and a run reads one language at a time. Naming one in a TypeScript run stops the run and prints the command to run it separately. See [Read Python or Ruby](/guides/python-and-ruby).
+Thirty of them read something other than TypeScript, and a run reads one language at a time. Naming one in a TypeScript run stops the run and prints the command to run it separately. See [Read Python or Ruby](/guides/python-and-ruby) and [Go](/reference/compatibility#go).
 
 | Language | Packs |
 |---|---|
 | Python | `fastapi`, `flask-restx`, `aws-lambda-python`, `celery`, `sqlalchemy`, `sqlmodel`, `bigquery-python`, `pytest`, `requests`, `httpx`, `aiohttp`, `grpcio` |
 | Ruby | `rails`, `graphql-ruby`, `aws-lambda-ruby`, `activerecord`, `activejob`, `sidekiq`, `bigquery-ruby`, `pg-ruby`, `rspec`, `minitest`, `factory-bot`, `fabrication`, `faraday`, `net-http`, `grpc-ruby` |
+| Go | `go-net-http`, `go-http`, `database-sql` |
 
 ### Packs that include another
 
