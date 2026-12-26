@@ -535,7 +535,7 @@ What a pack can't read covers part of the route table too. A call to that part i
 | Express | A mount whose prefix doesn't read, such as `app.use(settings.basePath, orders)` | the end of each path on the router, or every path when suss can't read which router is mounted, or can't tell whether the value is a path |
 | Express | A mount whose prefix reads only as a default the deployment may replace, such as `app.use(process.env.BASE_PATH ?? "", orders)` | every path |
 | Express | A mount that starts with a package's value when suss can't find the package's types, such as `app.use(cors(), orders)` before `npm install`. suss takes the value to be middleware, and gives the router's routes low confidence. | every path |
-| Fastify | A plugin of the project that suss can't follow, such as one a loop over `readdirSync` imports, and a plugin of a package that registers routes, such as `@fastify/autoload` | the prefix of the `register` call |
+| Fastify | A plugin of the project that suss can't follow, such as one from a folder whose name is in an environment variable, and a plugin of a package that registers routes, such as `@fastify/autoload` | the prefix of the `register` call |
 | Rails | Any other declaration in `config/routes.rb` the pack doesn't read, and a line that may load more routes, such as `Dir[...].each { \|file\| instance_eval(File.read(file)) }` | the path of the `scope` around it |
 | Rails | A route, or a `scope`, whose path doesn't read, such as `scope ENV.fetch("BASE_PATH") do`, and a file added to `config.paths["config/routes.rb"]` | every path |
 | Rails | A route whose controller suss doesn't recognize, such as one built on `ActionController::Metal` | its own path |

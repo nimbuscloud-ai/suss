@@ -142,6 +142,49 @@ the generated client declares the way it accepts one under
 modules for both, and `declaredByPackage` is the check on a declaration
 file.
 
+## Files that a loop loads from a folder
+
+Many apps list a folder when they start and load whatever is in it:
+
+```js
+for (const file of fs.readdirSync(routes)) {
+  require(path.join(routes, file))(app);
+}
+```
+
+No import says which files those are. `folderLoads.ts` works out what the
+argument of that `require` is each time through the loop, and states one
+`imports` fact for every file. The rules then go on from there as they do
+for a `require` that is written out, with no relation of their own for
+it. A rule that needs one answer finds several, and says nothing.
+
+`values/folderRows.ts` has what `fs.readdirSync`, `path.join`, `filter`
+and the glob libraries do to a value, along with `import.meta.glob` and
+`require.context`. `values/loopScopes.ts` says which loops and functions
+are around a place, and `TimesRun` in `@suss/values` lists the times.
+A mount in such a loop gets the prefix and the file of the same time from
+`discovery/folderMounts.ts`.
+
+Three things follow from reading the disk here:
+
+- The files are part of the program, so they have to be known before the
+  type checker starts. This reads one file's syntax and never asks the
+  checker, so a folder that comes in from another file stays unread.
+- A folder is a dependency like a file is. It's listed through
+  `RunReads`, so a file added there or removed makes the next run read
+  again what used the listing.
+- The compiled app lists `orders.js` where the source has `orders.ts`. If
+  a loop comes to no file under the names in the source, it's read again
+  under the compiled ones.
+
+A load stays unread when suss can't read it for one of the times. A file
+with no computed `require` or `import` in its text costs one search of
+that text.
+
+What it doesn't follow yet: a class that the loop loads and makes an
+object of, `new Route().mount(app)`; `import.meta.glob` with its `import`
+option; and a function that is passed `require.context`.
+
 ## Member reads are asked about late
 
 What `orders.list` refers to is a question for the type checker, and

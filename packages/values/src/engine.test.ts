@@ -52,7 +52,7 @@ import {
   type Value,
 } from "./value.js";
 
-import type { Handler, Lowering, Parameter } from "./language.js";
+import type { Handler, Lowering, Parameter, Row } from "./language.js";
 import type { ReadCounter } from "./reads.js";
 
 /** A name a destructured parameter binds out of the argument at `position`. */
@@ -3130,6 +3130,84 @@ describe("Evaluator", () => {
       expect(
         options?.kind === "record" ? options.fields.get("client")?.value : null,
       ).toEqual(text("first"));
+    });
+  });
+
+  describe("a row that calls the function it is given", () => {
+    /** `list.map(callback)`, null as a whole when one element gives nothing. */
+    const mapRow: Row = {
+      kind: "method",
+      method: "map",
+      on: "sequence",
+      apply: ({ receiver, returnedBy }) => {
+        const list = force(receiver ?? hole("value"));
+        const results =
+          list.kind === "sequence"
+            ? list.items.map(({ value }) => returnedBy?.(0, [value]) ?? null)
+            : [null];
+        return {
+          result: results.includes(null)
+            ? hole("nothing returned")
+            : sequence(results.map((one) => one ?? hole("value"))),
+        };
+      },
+    };
+    const lowering: Lowering<TestNode> = {
+      ...testLowering,
+      rows: [...(testLowering.rows ?? []), mapRow],
+    };
+
+    function asValue(written: TestNode): TestNode {
+      written.shape = { kind: "function", node: written };
+      return written;
+    }
+
+    function mapped(
+      callback: TestNode | { spread: TestNode },
+      before: Record<string, TestNode> = {},
+    ): Value {
+      const target = call(array(lit("a"), lit("b")), "map", [callback]);
+      module([declare(before), expr(target)]);
+      return force(new Evaluator(lowering).evaluate(target));
+    }
+
+    const withA = asValue(fn(["one"], op("+", name("one"), lit("!"))));
+
+    it("gives what the function returns for each element", () => {
+      expect(mapped(withA)).toEqual(sequence([text("a!"), text("b!")]));
+    });
+
+    it("runs a function that has statements", () => {
+      const callback = asValue(
+        fn(
+          ["one"],
+          [
+            declare({ said: op("+", name("one"), lit("?")) }),
+            ret(name("said")),
+          ],
+        ),
+      );
+      expect(mapped(callback)).toEqual(sequence([text("a?"), text("b?")]));
+    });
+
+    it("lets a function written in the call read the names in sight there", () => {
+      const callback = asValue(
+        fn(["one"], op("+", name("folder"), name("one"))),
+      );
+      expect(mapped(callback, { folder: lit("routes/") })).toEqual(
+        sequence([text("routes/a"), text("routes/b")]),
+      );
+    });
+
+    it.each([
+      ["a value that isn't a function", lit("no")],
+      ["an argument that is spread", { spread: array(lit("no")) }],
+      [
+        "a function with a loop in it",
+        asValue(fn(["one"], [loop([]), ret(name("one"))])),
+      ],
+    ])("gives nothing for %s", (_what, callback) => {
+      expect(mapped(callback)).toEqual(hole("nothing returned"));
     });
   });
 

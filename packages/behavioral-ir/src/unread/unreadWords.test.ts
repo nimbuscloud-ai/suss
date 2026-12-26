@@ -194,6 +194,36 @@ const WORDED: { [K in UnreadKind]: Array<Worded<K>> } = {
         "suss didn't read 30 Ruby source files outside orders and 2 other folders with a manifest, such as shared/clock.rb, because suss reads a folder that has a manifest by itself",
     },
   ],
+  loadedFilesLeftOut: [
+    {
+      part: {
+        kind: "loadedFilesLeftOut",
+        ...api,
+        files: ["src/app.ts"],
+        tsconfig: "tsconfig.json",
+        folder: "src/routes",
+        count: 3,
+        example: "src/routes/orders.ts",
+      },
+      line: "src/app.ts: 3 files of src/routes that it loads, such as src/routes/orders.ts, because tsconfig.json doesn't include them. To read them too, make that tsconfig include them, or pass `suss extract` another one with -p.",
+      clause:
+        "suss didn't read 3 files of src/routes that src/app.ts loads, such as src/routes/orders.ts, because tsconfig.json doesn't include them",
+    },
+    {
+      part: {
+        kind: "loadedFilesLeftOut",
+        ...api,
+        files: ["src/app.ts"],
+        tsconfig: "tsconfig.json",
+        folder: ".",
+        count: 1,
+        example: "routes.js",
+      },
+      line: "src/app.ts: 1 file of the project root that it loads, routes.js, because tsconfig.json doesn't include it. To read it too, set `allowJs` in that tsconfig and make it include it, or pass `suss extract` another one with -p.",
+      clause:
+        "suss didn't read 1 file of the project root that src/app.ts loads, routes.js, because tsconfig.json doesn't include it",
+    },
+  ],
   fileSkipped: [
     {
       part: {

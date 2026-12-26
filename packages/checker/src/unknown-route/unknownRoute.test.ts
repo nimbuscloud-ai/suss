@@ -181,7 +181,7 @@ describe("a call to a route its service does not serve", () => {
     expect(finding?.consumer.summary).toBe("src/loadSummary.ts::loadSummary");
   });
 
-  describe("when JavaScript was left out of the read", () => {
+  describe("when the tsconfig left files out of the read", () => {
     const leftOut = (
       serves?: { pack: string; file: string },
       workspace = "shop",
@@ -226,6 +226,24 @@ describe("a call to a route its service does not serve", () => {
           },
         ],
       });
+    });
+
+    it("is listed as unchecked when the app loads files the run left out", () => {
+      const { reported, unchecked } = run({
+        kind: "loadedFilesLeftOut",
+        directory: ".",
+        files: ["src/app.ts"],
+        sides: [{ semantics: "rest", role: "provider" }],
+        workspace: "shop",
+        tsconfig: "tsconfig.json",
+        folder: "src/routes",
+        count: 3,
+        example: "src/routes/orders.ts",
+      });
+      expect(reported).toBe(0);
+      expect(unchecked.map((one) => one.reason)).toEqual([
+        "none of the routes suss read takes it, and suss didn't read 3 files of src/routes that src/app.ts loads, such as src/routes/orders.ts, so the route may be there",
+      ]);
     });
 
     it.each<[string, UnreadPart]>([

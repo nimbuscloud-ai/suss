@@ -406,6 +406,12 @@ export interface CallInput {
   readonly complete?: boolean;
   /** The content behind a `ref`, for a row that copies rather than aliases. */
   contentOf(value: Value): Value;
+  /**
+   * What the function written as the argument at `position` returns when
+   * the row calls it with `given`, as `filter` calls it with an element.
+   * Null for an argument that isn't a function the engine can run.
+   */
+  returnedBy?(position: number, given: readonly Value[]): Value | null;
 }
 
 export interface CallOutput {

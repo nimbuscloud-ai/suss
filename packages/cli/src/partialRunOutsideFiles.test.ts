@@ -24,6 +24,8 @@ import {
 
 interface Case extends Change {
   readonly name: string;
+  /** The packages the project uses, when it needs any. */
+  readonly linked?: readonly string[];
 }
 
 const route = (...methods: readonly string[]): string =>
@@ -498,16 +500,87 @@ describe("a .graphql file with a fragment no query spreads", () => {
   });
 });
 
+const routerAt = (at: string): string => `import { Router } from "express";
+const router = Router();
+router.get("${at}", (req, res) => {
+  res.status(200).json({ at: "${at}" });
+});
+export default router;
+`;
+
+/** An app that loads every file in a folder, and in the folders below it when it goes into those. */
+const appLoading = (goesInto: string): Files => ({
+  "src/app.ts": `import fs from "node:fs";
+import path from "node:path";
+import express from "express";
+const app = express();
+async function load(folder: string, prefix: string) {
+  for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
+    const at = path.join(folder, entry.name);
+    if (entry.isDirectory()) {
+      ${goesInto}
+      continue;
+    }
+    app.use(prefix, (await import(at)).default);
+  }
+}
+await load(path.join(import.meta.dirname, "routes"), "/api");
+app.listen(3000);
+`,
+  "src/orders.ts": null,
+  "src/routes/orders.ts": routerAt("/orders"),
+});
+
+const LOADS_EACH_FOLDER = appLoading(
+  "await load(at, `${prefix}/${entry.name}`);",
+);
+const ONLY_THE_APP = json({ compilerOptions, include: ["src/app.ts"] });
+
+const IN_A_FOLDER_THE_APP_LOADS: readonly Case[] = [
+  {
+    name: "a file in a folder whose files the app loads",
+    files: appLoading(""),
+    before: { "src/routes/stock.ts": null },
+    after: { "src/routes/stock.ts": routerAt("/stock") },
+  },
+  {
+    name: "such a file that the tsconfig doesn't include",
+    files: { ...appLoading(""), "tsconfig.json": ONLY_THE_APP },
+    before: { "src/routes/stock.ts": null },
+    after: { "src/routes/stock.ts": routerAt("/stock") },
+  },
+  {
+    name: "a file in a new folder below it",
+    files: { ...LOADS_EACH_FOLDER, "tsconfig.json": ONLY_THE_APP },
+    before: { "src/routes/admin/stock.ts": null },
+    after: { "src/routes/admin/stock.ts": routerAt("/stock") },
+  },
+  {
+    name: "a file that moves to a folder the app passes over",
+    files: { ...appLoading(""), "tsconfig.json": ONLY_THE_APP },
+    before: {
+      "src/routes/orders.ts": routerAt("/orders"),
+      "src/routes/old/orders.ts": null,
+    },
+    after: {
+      "src/routes/orders.ts": null,
+      "src/routes/old/orders.ts": routerAt("/orders"),
+    },
+  },
+].map((one) => ({ ...one, linked: ["express"] }));
+
 describe.each(
-  [...SERVED_BESIDE_ROUTES, ...BEHIND_AN_APPLICATION_WIDE_PIPE].map(
-    (one) => [one.name, one] as const,
-  ),
+  [
+    ...SERVED_BESIDE_ROUTES,
+    ...BEHIND_AN_APPLICATION_WIDE_PIPE,
+    ...IN_A_FOLDER_THE_APP_LOADS,
+  ].map((one) => [one.name, one] as const),
 )("%s", (_name, change) => {
   let empty: BothWays["empty"];
   let reused: BothWays["reused"];
 
   beforeAll(async () => {
-    ({ empty, reused } = await runBothWays(change, []));
+    ({ empty, reused } = await runBothWays(change, change.linked ?? []));
   });
 
   it("changes what a run with an empty cache says", () => {
@@ -518,5 +591,51 @@ describe.each(
     expect(reused.made.text).toBe(empty.after.text);
     expect(reused.undone.text).toBe(empty.before.text);
     expect(reused.again.text).toBe(empty.after.text);
+  });
+});
+
+describe("files that a loop loads and the tsconfig leaves out", () => {
+  const leavesOut = (files: string, them: string): string =>
+    `typescript  tsconfig.json leaves out ${files}. To read ${them} too, make that tsconfig include ${them}, or pass \`suss extract\` another one with -p.`;
+  const ONE = leavesOut(
+    "1 file of src/routes that src/app.ts loads, src/routes/orders.ts",
+    "it",
+  );
+  const TWO = leavesOut(
+    "2 files of src/routes that src/app.ts loads, such as src/routes/admin/stock.ts",
+    "them",
+  );
+  const files = { ...LOADS_EACH_FOLDER, "tsconfig.json": ONLY_THE_APP };
+
+  it("are listed by every run, and an edit in one changes no summary", async () => {
+    const { empty, reused } = await runBothWays(
+      {
+        files,
+        before: { "src/routes/orders.ts": routerAt("/orders") },
+        after: { "src/routes/orders.ts": routerAt("/purchases") },
+      },
+      ["express"],
+    );
+
+    for (const run of [...Object.values(empty), ...Object.values(reused)]) {
+      expect(run.leftOut).toEqual([ONE]);
+      expect(run.text).toBe(empty.before.text);
+    }
+  });
+
+  it("are counted again after one is added or removed", async () => {
+    const { empty, reused } = await runBothWays(
+      {
+        files,
+        before: { "src/routes/admin/stock.ts": null },
+        after: { "src/routes/admin/stock.ts": routerAt("/stock") },
+      },
+      ["express"],
+    );
+
+    expect([empty.before.leftOut, empty.after.leftOut]).toEqual([[ONE], [TWO]]);
+    expect(reused.made.leftOut).toEqual([TWO]);
+    expect(reused.undone.leftOut).toEqual([ONE]);
+    expect(reused.again.leftOut).toEqual([TWO]);
   });
 });

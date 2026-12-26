@@ -133,6 +133,16 @@ const javascriptLeftOut = {
   serves: ServingFileSchema.optional(),
 };
 
+/** Files that a loop in the part's file loads from a folder, and that the tsconfig doesn't include. */
+const loadedFilesLeftOut = {
+  tsconfig: z.string(),
+  /** The deepest folder with all of them below it. */
+  folder: z.string(),
+  count: z.number(),
+  /** One of them. */
+  example: z.string(),
+};
+
 /**
  * Source in a project's folder that is in none of the folders below it
  * with a manifest, so `init` had no list of the libraries it uses. Tests
@@ -151,11 +161,19 @@ const PackConfigNeedSchema = z.object(packNeedsConfig);
 const PackPathMissingSchema = z.object(packPathMissing);
 const TsconfigProblemSchema = z.object(tsconfigProblem);
 const JavaScriptLeftOutSchema = z.object(javascriptLeftOut);
+const LoadedFilesLeftOutSchema = z.object(loadedFilesLeftOut);
 const SourceOutsideProjectsSchema = z.object(sourceOutsideProjects);
 
 export type ServingFile = z.infer<typeof ServingFileSchema>;
 export type JavaScriptLeftOut = z.infer<typeof JavaScriptLeftOutSchema>;
 export type SourceOutsideProjects = z.infer<typeof SourceOutsideProjectsSchema>;
+
+/** Files that a loop loads from a folder, and that the tsconfig doesn't include. */
+export interface LoadedFilesLeftOut
+  extends z.infer<typeof LoadedFilesLeftOutSchema> {
+  /** The file with the loop. */
+  file: string;
+}
 
 /** JavaScript a run reads although the tsconfig doesn't include it. No note records it, because nothing is missing. */
 export interface JavaScriptRead
@@ -176,6 +194,7 @@ const RECORDED_PARTS = [
   part("packPathMissing", packPathMissing),
   part("tsconfigPartlyRead", tsconfigProblem),
   part("javascriptLeftOut", javascriptLeftOut),
+  part("loadedFilesLeftOut", loadedFilesLeftOut),
   /** The file in `files`, which suss skipped because it threw `message` on it, or because the system didn't let suss open it. With `notListed` suss skipped the whole of `directory`, and there are no `files`. */
   part("fileSkipped", {
     cause: z.enum(["threw", "notOpened", "notListed"]),

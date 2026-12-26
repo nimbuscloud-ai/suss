@@ -2,15 +2,16 @@
  * What a run could not read that only its walk of the files can tell:
  * files and functions it went on without, files whose exports could not
  * be followed, pack hooks that threw, registration helpers that did not
- * match any call, and registrations on an app of a kind the pack does not
- * read. The cache keeps it with the entry, so a cached run reports it
- * again.
+ * match any call, registrations on an app of a kind the pack does not
+ * read, and files a loop loads that the tsconfig leaves out. The cache
+ * keeps it with the entry, so a cached run reports it again.
  */
 
 import path from "node:path";
 
 import { systemWordsFor } from "./systemErrors.js";
 
+import type { LoadedFilesLeftOut } from "@suss/behavioral-ir";
 import type { PackFailure, PackTally } from "./extractionReport.js";
 import type { HandlerNotFound } from "./handlersNotFound.js";
 
@@ -50,6 +51,7 @@ export interface RunUnread {
   registrationsUnread: RegistrationUnread[];
   handlersNotFound: HandlerNotFound[];
   manifestsUnread: ManifestUnread[];
+  loadedFilesLeftOut: LoadedFilesLeftOut[];
 }
 
 /** A manifest a run could only read in part, such as a package.json entry with no source file. */
@@ -77,6 +79,7 @@ export const NOTHING_UNREAD: RunUnread = {
   registrationsUnread: [],
   handlersNotFound: [],
   manifestsUnread: [],
+  loadedFilesLeftOut: [],
 };
 
 /** The record of a file this error made the run skip. */
@@ -139,6 +142,7 @@ export function runUnreadOf(args: {
   registrationsUnread?: readonly RegistrationUnread[];
   handlersNotFound?: readonly HandlerNotFound[];
   manifestsUnread?: readonly ManifestUnread[];
+  loadedFilesLeftOut?: readonly LoadedFilesLeftOut[];
 }): RunUnread {
   return {
     filesSkipped: distinctInOrder(args.filesSkipped ?? [], ({ file }) => file),
@@ -175,6 +179,10 @@ export function runUnreadOf(args: {
     manifestsUnread: distinctInOrder(
       args.manifestsUnread ?? [],
       ({ manifest, reason }) => JSON.stringify([manifest, reason]),
+    ),
+    loadedFilesLeftOut: distinctInOrder(
+      args.loadedFilesLeftOut ?? [],
+      ({ file, folder }) => JSON.stringify([file, folder]),
     ),
   };
 }

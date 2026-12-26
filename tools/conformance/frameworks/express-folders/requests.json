@@ -1,0 +1,20 @@
+{
+  "requests": [
+    { "route": "GET /named/trees/{}", "url": "/named/trees/oak" },
+    { "route": "GET /named/trees/{}", "url": "/named/trees/missing" },
+    { "route": "GET /named/ponds", "url": "/named/ponds" },
+    { "route": "POST /benches", "url": "/benches" },
+    {
+      "route": "GET /benches/drafts",
+      "url": "/benches/drafts",
+      "unserved": true
+    },
+    { "route": "GET /bins", "url": "/bins" },
+    { "route": "GET /areas/paths", "url": "/areas/paths" },
+    { "route": "GET /areas/north/gates", "url": "/areas/north/gates" },
+    { "route": "GET /fountains", "url": "/fountains" },
+    { "route": "GET /signs", "url": "/signs" },
+    { "route": "GET /lights/lamps", "url": "/lights/lamps" },
+    { "route": "GET /kiosks", "url": "/kiosks" }
+  ]
+}

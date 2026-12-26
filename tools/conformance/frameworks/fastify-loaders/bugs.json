@@ -6,11 +6,6 @@
       "bug": "@fastify/autoload registers the plugins of a folder. suss doesn't read which files those are."
     },
     {
-      "row": { "kind": "route", "method": "POST", "path": "/jobs/restore" },
-      "missing": true,
-      "bug": "A loop over readdirSync imports each plugin of a folder. suss doesn't read which files those are."
-    },
-    {
       "row": { "kind": "route", "method": "GET", "path": "/plans/east.txt" },
       "missing": true,
       "bug": "@fastify/static serves the files of a folder. suss knows the prefix they're under, and has no route for them."

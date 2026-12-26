@@ -221,6 +221,35 @@ async function extractedOnDisk(
   }
 }
 
+/** An app beside a folder with `users.ts` and `orders.ts`, which each have a router and the path it's for. */
+function appBesideRoutes(
+  loads: string,
+  others: Record<string, string> = {},
+): Promise<BehavioralSummary[]> {
+  const routes = (at: string, base: string): string => `
+    import { Router } from "express";
+    export const base = "${base}";
+    export const router = Router();
+    router.get("${at}", (req, res) => { res.json({}); });
+    export default router;
+  `;
+  return extractedOnDisk({
+    "package.json": manifestListing("express"),
+    "routes/users.ts": routes("/me", "/u"),
+    "routes/orders.ts": routes("/list", "/o"),
+    "app.ts": `
+      import fs from "node:fs";
+      import path from "node:path";
+      import express from "express";
+      const app = express();
+      const dir = path.join(import.meta.dirname, "routes");
+      ${loads}
+      app.listen(3000);
+    `,
+    ...others,
+  });
+}
+
 /** A package.json that depends on these packages. */
 function manifestListing(...names: string[]): string {
   return JSON.stringify({
@@ -249,6 +278,149 @@ function appWith(mounts: string): Promise<BehavioralSummary[]> {
     `,
   });
 }
+
+describe("routers mounted in a loop over the files of a folder", () => {
+  const EACH = "for (const file of fs.readdirSync(dir))";
+
+  it.each([
+    [
+      "a prefix from the file's name",
+      `${EACH} {
+         const loaded = await import(path.join(dir, file));
+         app.use(\`/\${path.parse(file).name}\`, loaded.default);
+       }`,
+      ["/orders/list", "/users/me"],
+    ],
+    [
+      "the router taken out by name",
+      `${EACH} {
+         const { default: router } = await import(path.join(dir, file));
+         app.use("/api/" + file.replace(".ts", ""), router);
+       }`,
+      ["/api/orders/list", "/api/users/me"],
+    ],
+    [
+      "one of two exports",
+      `${EACH} {
+         const loaded = await import(path.join(dir, file));
+         app.use("/api", loaded.missing ?? loaded.router);
+       }`,
+      ["/api/list", "/api/me"],
+    ],
+    [
+      "a prefix each file exports",
+      `${EACH} {
+         const { base, router } = await import(path.join(dir, file));
+         app.use(base, router);
+       }`,
+      ["/o/list", "/u/me"],
+    ],
+    [
+      "a list of the files, with a prefix of its own for each",
+      `const files = fs.readdirSync(dir).map((file) => ({ at: path.join(dir, file), name: path.basename(file, ".ts") }));
+       for (const { at, name } of files) { app.use("/" + name, (await import(at)).router); }`,
+      ["/orders/list", "/users/me"],
+    ],
+    [
+      "import.meta.glob",
+      `for (const [key, load] of Object.entries(import.meta.glob("./routes/*.ts"))) {
+         const { router } = await load();
+         app.use(key.replace("./routes", "").replace(".ts", ""), router);
+       }`,
+      ["/orders/list", "/users/me"],
+    ],
+    [
+      "only some of the files",
+      `${EACH} {
+         if (file.startsWith("users")) continue;
+         app.use((await import(path.join(dir, file))).router);
+       }`,
+      ["/list", "/me"],
+    ],
+  ])("follows %s", async (_form, loads, paths) => {
+    expect(pathsOf(await appBesideRoutes(loads))).toEqual(paths);
+  });
+
+  it("puts what a folder below adds in front", async () => {
+    const summaries = await appBesideRoutes(
+      `async function load(from: string, prefix: string) {
+         for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
+           const at = path.join(from, entry.name);
+           if (entry.isDirectory()) { await load(at, \`\${prefix}/\${entry.name}\`); continue; }
+           app.use(prefix, (await import(at)).default);
+         }
+       }
+       await load(dir, "/v1");`,
+      {
+        "routes/admin/audit.ts": `
+          import { Router } from "express";
+          const router = Router();
+          router.get("/log", (req, res) => { res.json({}); });
+          export default router;
+        `,
+      },
+    );
+    expect(pathsOf(summaries)).toEqual(["/v1/admin/log", "/v1/list", "/v1/me"]);
+  });
+
+  it.each([
+    [
+      "at once",
+      `(await import("./handlers/" + file)).default(app);`,
+      ["/sales", "/stock"],
+    ],
+    [
+      "through a name for the module",
+      `const loaded = await import("./handlers/" + file);
+       loaded.default(app);`,
+      ["/sales", "/stock"],
+    ],
+    [
+      "through a name for the function",
+      `const { default: add } = await import("./handlers/" + file);
+       add(app);`,
+      ["/sales", "/stock"],
+    ],
+    [
+      "once the module is there",
+      `import("./handlers/" + file).then((loaded) => loaded.default(app));`,
+      ["/sales", "/stock"],
+    ],
+    [
+      "by one of its exports",
+      `import("./handlers/" + file).then(({ register }) => register(app));`,
+      ["/admin/sales", "/admin/stock"],
+    ],
+  ])(
+    "finds the routes of a file that gets the app %s",
+    async (_form, body, served) => {
+      const summaries = await appBesideRoutes(
+        `for (const file of fs.readdirSync(path.join(import.meta.dirname, "handlers"))) { ${body} }`,
+        {
+          "handlers/stock.ts": `
+          export default (app) => { app.get("/stock", (req, res) => { res.json({}); }); };
+          export const register = (app) => { app.get("/admin/stock", (req, res) => { res.json({}); }); };
+        `,
+          "handlers/sales.ts": `
+          export default function sales(app) { app.get("/sales", (req, res) => { res.json({}); }); }
+          export function register(app) { app.get("/admin/sales", (req, res) => { res.json({}); }); }
+        `,
+        },
+      );
+      expect(pathsOf(summaries)).toEqual(expect.arrayContaining(served));
+    },
+  );
+
+  it("doubts each path when the prefix comes from outside the file", async () => {
+    const summaries = await appBesideRoutes(
+      `${EACH} { app.use(process.env.BASE, (await import(path.join(dir, file))).default); }`,
+    );
+    expect(doubtsOf(summaries)).toEqual({
+      "/list": PREFIX_UNREAD,
+      "/me": PREFIX_UNREAD,
+    });
+  });
+});
 
 describe("routers mounted in a loop over a list", () => {
   const loops: Record<string, string> = {

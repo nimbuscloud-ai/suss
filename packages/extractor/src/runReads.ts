@@ -50,9 +50,23 @@ export class RunReads {
 
   /** What is there now. A folder that doesn't exist is an empty one. */
   list(glob: string): FolderEntry[] {
-    const entries = entriesOf(glob);
-    this.hashes.set(glob, hashOfListing(glob, entries));
+    return this.listUpTo(glob, Number.POSITIVE_INFINITY) ?? [];
+  }
+
+  /** The same, or null once there are more than `most`. The next run stops there too when it compares. */
+  listUpTo(glob: string, most: number): FolderEntry[] | null {
+    const entries = entriesOf(glob, most);
+    this.noteListing(glob, hashUpTo(most, glob, entries));
     return entries;
+  }
+
+  /** Notes a listing with its hash, such as one of an earlier run that still lists the same. */
+  noteListing(glob: string, hash: string): void {
+    const known = this.hashes.get(glob);
+    // A full listing notices every change that one with a limit does.
+    if (known === undefined || limitOf(known) !== Number.POSITIVE_INFINITY) {
+      this.hashes.set(glob, hash);
+    }
   }
 }
 
@@ -60,18 +74,41 @@ export class RunReads {
 export function listingsChanged(
   listings: Iterable<readonly [glob: string, hash: string]>,
 ): string[] {
-  return [...listings].flatMap(([glob, hash]) =>
-    hashOfListing(glob, entriesOf(glob)) === hash ? [] : [glob],
-  );
+  return [...listings].flatMap(([glob, hash]) => {
+    const most = limitOf(hash);
+    return hashUpTo(most, glob, entriesOf(glob, most)) === hash ? [] : [glob];
+  });
 }
 
-function entriesOf(glob: string): FolderEntry[] {
+const WITH_LIMIT = /^up to (\d+): /;
+
+function hashUpTo(
+  most: number,
+  glob: string,
+  entries: readonly FolderEntry[] | null,
+): string {
+  const hash = entries === null ? "more" : hashOfListing(glob, entries);
+  return most === Number.POSITIVE_INFINITY ? hash : `up to ${most}: ${hash}`;
+}
+
+function limitOf(hash: string): number {
+  const written = WITH_LIMIT.exec(hash)?.[1];
+  return written === undefined ? Number.POSITIVE_INFINITY : Number(written);
+}
+
+/** What the glob lists, or null once there are more entries than `most`. */
+function entriesOf(glob: string, most: number): FolderEntry[] | null {
   const folder = path.dirname(glob);
   const pattern = path.basename(glob);
   if (pattern === "**") {
-    return filesBelow(folder);
+    return filesBelow(folder, most);
   }
 
+  const entries = entriesWanted(folder, pattern);
+  return entries.length > most ? null : entries;
+}
+
+function entriesWanted(folder: string, pattern: string): FolderEntry[] {
   const endings = endingsOf(pattern);
   const isWanted = (entry: fs.Dirent): boolean =>
     endings.length === 0 ||
@@ -106,16 +143,37 @@ function filesOfPackage(
   });
 }
 
+/** Every file below the folder, or null once the walk has met more files and folders than `most`. */
+function filesBelow(folder: string, most: number): FolderEntry[] | null {
+  const files: FolderEntry[] = [];
+  let met = 0;
+  for (const entry of walkBelow(folder)) {
+    met += 1;
+    if (met > most) {
+      return null;
+    }
+
+    if (!entry.isDirectory) {
+      files.push(entry);
+    }
+  }
+  return files;
+}
+
 /** Node's own recursive listing gives up on every folder when it can't list one of them. */
-function filesBelow(folder: string): FolderEntry[] {
-  return path.basename(folder) === "node_modules"
-    ? []
-    : directlyIn(folder).flatMap((entry) => {
-        if (entry.isDirectory()) {
-          return filesBelow(path.join(folder, entry.name));
-        }
-        return entry.isFile() ? [entryAt(folder, entry)] : [];
-      });
+function* walkBelow(folder: string): Generator<FolderEntry> {
+  if (path.basename(folder) === "node_modules") {
+    return;
+  }
+
+  for (const entry of directlyIn(folder)) {
+    if (entry.isDirectory()) {
+      yield entryAt(folder, entry);
+      yield* walkBelow(path.join(folder, entry.name));
+    } else if (entry.isFile()) {
+      yield entryAt(folder, entry);
+    }
+  }
 }
 
 function directlyIn(folder: string): fs.Dirent[] {

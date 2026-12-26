@@ -1,0 +1,9 @@
+{
+  "lang": "typescript",
+  "packs": ["express", "fetch"],
+  "install": "npm",
+  "start": ["node", "--import", "tsx", "src/server.ts"],
+  "env": { "AWAY_FOLDER": "away" },
+  "packages": ["express"],
+  "versions": ["4", "5"]
+}

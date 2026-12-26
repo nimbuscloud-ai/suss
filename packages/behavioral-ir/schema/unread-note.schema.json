@@ -461,6 +461,90 @@
             "properties": {
               "kind": {
                 "type": "string",
+                "const": "loadedFilesLeftOut"
+              },
+              "workspace": {
+                "type": "string"
+              },
+              "directory": {
+                "type": "string"
+              },
+              "files": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "language": {
+                "type": "string"
+              },
+              "sides": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "semantics": {
+                      "type": "string"
+                    },
+                    "role": {
+                      "type": "string",
+                      "enum": ["provider", "consumer"]
+                    },
+                    "request": {
+                      "type": "object",
+                      "properties": {
+                        "methods": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "path": {
+                          "type": "string"
+                        },
+                        "pattern": {
+                          "type": "string"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "system": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["semantics", "role"],
+                  "additionalProperties": false
+                }
+              },
+              "tsconfig": {
+                "type": "string"
+              },
+              "folder": {
+                "type": "string"
+              },
+              "count": {
+                "type": "number"
+              },
+              "example": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "directory",
+              "sides",
+              "tsconfig",
+              "folder",
+              "count",
+              "example"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
                 "const": "fileSkipped"
               },
               "workspace": {

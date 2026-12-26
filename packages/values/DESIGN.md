@@ -134,6 +134,10 @@ an array or record argument arrives as a `ref`, so `push` keeps the
 identity of what it stores. A row that copies instead, as `concat` does,
 calls `contentOf(arg)` to read the content behind the ref.
 
+`filter` and `map` call the function they are given. A row for one asks
+`returnedBy(position, values)`, which runs the function written as that
+argument and gives what it returns, or null when it can't be run.
+
 A callee row with `constructs: true` matches only a `new` call. When it
 returns a record, the engine stores that record as a new object, so a
 field the code writes on it afterwards, `error.status = 410`, is there
@@ -323,6 +327,36 @@ is right whatever the hole turns out to be.
 
 A run given `arms` asks everything, since the caller picked them for the
 forks a full run leaves open.
+
+## Every time a place runs
+
+`evaluate` reads a loop's variable as anything the loop may give it. An
+app that loads each file of a folder needs the opposite, one answer for
+each time through the loop:
+
+```ts
+for (const file of fs.readdirSync(routes)) {
+  if (!file.endsWith(".js")) continue;
+  app.use(`/${path.parse(file).name}`, require(path.join(routes, file)));
+}
+```
+
+`TimesRun` in `timesRun.ts` lists those times. Each one says what the
+loop's variable is in every place that reads it, and `evaluate` takes
+that as `given`. So the prefix and the file are read together, and
+`/orders` never ends up in front of the routes of `users.js`.
+
+It asks the language six questions, which `ScopesOf` declares: which loop
+or function is around a place, what gives its names a value, which
+conditions come before the place, which names a declaration sets, where
+each is read, and what a node's key is. Loops inside each other, a
+function called from two places and one that calls itself for each folder
+below then work the same in every language.
+
+A time is left out when one of its conditions is false. It stays when suss
+can't read the condition. A list suss can't read gives one time with an
+unread element. A function that passes itself something new more than
+5,000 times counts as one that nothing calls.
 
 ## Bounds
 
