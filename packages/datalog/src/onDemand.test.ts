@@ -14,6 +14,7 @@ import {
   constant,
   Database,
   type Demand,
+  derivedUnasked,
   deriveOnDemand,
   evaluate,
   lit,
@@ -217,6 +218,9 @@ describe("answering the same questions from less", () => {
       fc.property(arbRules, arbFacts, (rules, facts) => {
         const whole = [...rules, ...QUESTIONS];
         const program = deriveOnDemand(whole, ANSWERS);
+        // A cleared row that facts alone gave comes back only with new facts.
+        const unasked = derivedUnasked(program.rules, new Set(["asked"]));
+        fc.pre(!program.demandDriven.some((one) => unasked.has(one)));
         const scope = [...program.demandDriven, "asked"];
 
         const scoped = new Database();

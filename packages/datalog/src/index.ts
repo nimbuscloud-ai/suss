@@ -1574,11 +1574,11 @@ function runToFixpoint<Tag>(
 /**
  * Empty these relations and let `rules` resume from its last fixpoint.
  *
- * After `retract`, the next run starts again from the base facts, since
- * a fact leaving the database can take away a conclusion drawn anywhere.
- * A caller of this function promises more: nothing outside `relations`
- * was derived from these facts. What is left is already the fixpoint,
- * and the next run works through only the facts added after this.
+ * A caller promises two things: nothing outside `relations` was derived
+ * from these rows, and no rule fills one of them from facts that stay,
+ * which `derivedUnasked` can tell. What is left is then the fixpoint, and
+ * the next run works through only the facts added after this. After
+ * `retract` it starts again from the base facts.
  *
  * A demand-driven caller clears `deriveOnDemand`'s demand-driven
  * relations between questions, and the complete ones keep the answers
