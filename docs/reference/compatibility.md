@@ -63,7 +63,7 @@ One run reads every module under the folder. The summaries cover each route, eac
 | A handler net/http makes | A route on `http.FileServer`, `http.NotFoundHandler` or `http.RedirectHandler` is listed without a status. |
 | A request sent through a helper | When a helper takes the method or the path and sends the request, suss lists the helper as one client with no method or path. `check` doesn't compare what its callers request. |
 | A `ResponseWriter` of your own | suss follows one that passes the status on, such as one that logs it. When its `WriteHeader` sends another status than it was given, the route has the status the handler wrote. |
-| A second run | suss reads the whole project again. The extraction cache doesn't cover Go yet. |
+| A second run | When nothing has changed, the result comes from the extraction cache. After any edit, suss reads the whole project again. |
 | `suss ask "why does ..."` | "Why does a unit reach a boundary" prints the chain without the steps behind each call. "Why does a name resolve to a target" isn't supported. |
 | `suss infer stub` | It can't draft a stub for a Go project yet. |
 | `modules` in `suss.json` | suss doesn't use the list for Go, and the run prints a line about it. |

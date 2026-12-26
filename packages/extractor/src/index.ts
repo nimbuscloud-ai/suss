@@ -2029,6 +2029,7 @@ export { isSkippedDirectory, SKIP_DIRECTORIES } from "./skippedFolders.js";
 export { copyOfSummary } from "./summaryCopy.js";
 export { isGone, isRefusal, machineRanOut } from "./systemErrors.js";
 export { createTimer, noopTimer } from "./timing.js";
+export { wholeRun } from "./wholeRun.js";
 
 export type {
   AdapterCodeStamp,
@@ -2136,3 +2137,8 @@ export type {
   TsconfigProblem,
 } from "./packHealth.js";
 export type { Timer, TimingReport } from "./timing.js";
+export type {
+  WholeRun,
+  WholeRunCacheOptions,
+  WholeRunInput,
+} from "./wholeRun.js";
