@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { Database } from "@suss/datalog";
 
-import { calleeChecksAt, calleesPassedAt } from "./index.js";
+import { calleeChecksAt, calleesPassedAt, callerQuestions } from "./index.js";
 
 type Fact = [string, ...string[]];
 
@@ -113,6 +113,28 @@ describe("how sure it is what a call runs", () => {
       certain: ["loadFn"],
       from: [{ ...FROM_FN, methods: [null], optional }],
     });
+  });
+});
+
+describe("the questions a walk out through the callers asks", () => {
+  it("lead from a call of a parameter to what each caller passes for it", () => {
+    const db = load(RELAY, BOTH_PASSED, callOf("inner", "relay#fn"));
+    const walk = callerQuestions(db);
+
+    const [from] = walk.calleeChecksAt(["inner"]).get("inner")?.from ?? [];
+    const relay = from?.of[0] ?? "";
+    const callers = walk.callersOf([relay]).get(relay) ?? [];
+    expect(walk.mayHaveUnreadCallers(relay)).toBe(false);
+    const passed = walk.calleesPassedAt(
+      callers.map(({ call }) => ({
+        call,
+        parameter: "relay#fn",
+        method: null,
+      })),
+    );
+    expect(new Set(passed.flatMap(({ functions }) => functions))).toEqual(
+      new Set(["loadFn", "storeFn"]),
+    );
   });
 });
 

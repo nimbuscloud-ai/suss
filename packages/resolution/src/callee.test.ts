@@ -450,7 +450,7 @@ describe("askResolution", () => {
         lit("comesTo", v("x"), v("y")),
       ],
     );
-    expect(() => resolutionProgram([importsFirst])).toThrow(
+    expect(() => resolutionProgram([importsFirst]).rules).toThrow(
       /derived from facts read from source alone.*wanted:comesTo:fb/,
     );
   });
