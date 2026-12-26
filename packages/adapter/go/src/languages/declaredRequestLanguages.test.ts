@@ -84,10 +84,6 @@ var Users = &Resource{base: "/users"}
 var Orders = &Resource{base: "/orders"}
 `;
 
-/** Why a field a method reads does not read under each construction yet. */
-const RECEIVER_TYPE_UNMATCHED =
-  "waits for src/facts to state a receiver's instanceOf as the type spec its name binds, which allocates names, so a field reads under each construction";
-
 afterAll(removePackProjects);
 
 function callsIn(node: GoNode): GoNode[] {
@@ -109,28 +105,14 @@ async function requests(): Promise<string[]> {
 }
 
 describe("a request chain declared once, read from Go", () => {
-  it("reads the requests the other languages read, through a package and a client built on a base", async () => {
-    expect(await requests()).toEqual(
-      expect.arrayContaining([
-        "DELETE /orders/1 -",
-        "GET - -",
-        "GET /orders -",
-        "GET /v1/users api.example.com",
-      ]),
-    );
+  it("reads the requests the other languages read, through a package, a client built on a base and each construction of a type", async () => {
+    expect(await requests()).toEqual([
+      "DELETE /orders/1 -",
+      "GET - -",
+      "GET /orders -",
+      "GET /v1/users api.example.com",
+      "GET /v2/orders -",
+      "GET /v2/users -",
+    ]);
   });
-
-  it.todo(
-    `reads a method's request under each construction of its type (${RECEIVER_TYPE_UNMATCHED})`,
-    async () => {
-      expect(await requests()).toEqual([
-        "DELETE /orders/1 -",
-        "GET - -",
-        "GET /orders -",
-        "GET /v1/users api.example.com",
-        "GET /v2/orders -",
-        "GET /v2/users -",
-      ]);
-    },
-  );
 });

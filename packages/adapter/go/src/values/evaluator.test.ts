@@ -1023,9 +1023,7 @@ func Kinds(p string) {
     });
     const file = "shop/kinds.go";
 
-    expect(valueAt(at, file, "list, spread", "identifier")).toBe(
-      "[a, {value}]",
-    );
+    expect(valueAt(at, file, "list, spread", "identifier")).toBe("[a, {p}]");
     expect(valueAt(at, file, "spread, pair", "identifier")).toBe("[(a|b)...]");
     expect(valueAt(at, file, "pair{a: p}", "composite_literal")).toBe("record");
   });

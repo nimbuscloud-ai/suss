@@ -916,7 +916,7 @@ export function holeNameOf(node: GoValueNode): string {
     isDerived(node) && node.derived === "unknown"
       ? node.node
       : parsedNodeOf(node);
-  const bare = written === null ? null : peelParens(written);
+  const bare = written === null ? null : peelParens(elementValue(written));
   const pointed =
     bare?.type === "unary_expression" &&
     POINTER_OPERATORS.has(bare.childForFieldName("operator")?.text ?? "");
