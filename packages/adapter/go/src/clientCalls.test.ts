@@ -90,6 +90,44 @@ function branchesOf(unit: RawCodeStructure | undefined): string[] {
 }
 
 describe("Go client units", () => {
+  it("reads a path from a field whose type is built in one place, and one request per place when there are several", async () => {
+    const units = await unitsOf(`type Users struct{ path string }
+
+func NewUsers(path string) *Users {
+	return &Users{path: path}
+}
+
+func (u *Users) List() {
+	relayhttp.Get(u.path)
+}
+
+var users = NewUsers("/users")
+
+type Orders struct{ path string }
+
+func (o *Orders) List() {
+	relayhttp.Get(o.path)
+}
+
+var orders = &Orders{path: "/orders"}
+
+type Pages struct{ path string }
+
+func (p *Pages) List() {
+	relayhttp.Get(p.path)
+}
+
+var pages = []*Pages{{path: "/help"}, {path: "/terms"}}
+`);
+
+    expect(units.map(request)).toEqual([
+      "List GET /users",
+      "List GET /orders",
+      "List GET /help",
+      "List GET /terms",
+    ]);
+  });
+
   it("makes a function a client of each request it sends, with the response members the pack declares", async () => {
     const units = await unitsOf(`func List() error {
 	_, err := relayhttp.Get("/orders")
