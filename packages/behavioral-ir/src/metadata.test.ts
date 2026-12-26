@@ -825,6 +825,7 @@ describe("typed metadata namespaces", () => {
       ),
     ).toEqual({ story: "Primary", component: "Button" });
     expect(readStorybookMetadata(carrier({ component: {} }))).toBeUndefined();
+    expect(readStorybookMetadata(carrier({}))).toBeUndefined();
   });
 
   it("reads whether a unit's return becomes the exit code", () => {

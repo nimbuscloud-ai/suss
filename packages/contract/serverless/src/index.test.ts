@@ -98,6 +98,34 @@ describe("the serverless fixture", () => {
     expect(contract?.runtime).toBe("nodejs20.x");
   });
 
+  it("records a variable's value with a hole for each reference the document doesn't settle", () => {
+    const [unit] = serverlessToSummaries({
+      service: "shop",
+      provider: { stage: "${opt:stage, 'dev'}" },
+      functions: {
+        order: {
+          handler: "src/order.handler",
+          environment: {
+            STAGE: "${self:provider.stage}",
+            ORDERS_TABLE: "${self:service}-orders-${self:provider.stage}",
+            SERVICE: "${self:service}",
+            BATCH_SIZE: 10,
+          },
+        },
+      },
+    });
+
+    expect(
+      unit === undefined
+        ? undefined
+        : readRuntimeContractMetadata(unit)?.envVarValues,
+    ).toEqual({
+      STAGE: "{opt:stage}",
+      ORDERS_TABLE: "shop-orders-{self:provider.stage}",
+      SERVICE: "shop",
+    });
+  });
+
   it("scopes a function's code to the service directory the framework packages", () => {
     expect(
       named(summariesFromFixture(), "createOrder").metadata?.codeScope,

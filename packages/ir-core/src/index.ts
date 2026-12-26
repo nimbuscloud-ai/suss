@@ -186,11 +186,13 @@ export {
   namesAgree,
   namesNothing,
   parseBoundaryName,
+  patternFilledIn,
   patternHole,
   type Reference,
   referenceFromName,
   referenceName,
   referenceOf,
+  referencesInPattern,
 } from "./boundaryName.js";
 export {
   bindingTokens,

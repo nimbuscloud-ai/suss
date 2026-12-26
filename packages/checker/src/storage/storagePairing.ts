@@ -19,6 +19,7 @@ import {
   namesAgree,
   parseBoundaryName,
   readStorageContractMetadata,
+  referenceFromName,
   referenceOf,
   summaryIdentifier,
 } from "@suss/behavioral-ir";
@@ -38,7 +39,11 @@ import {
   providersOf,
 } from "../interactions/dispatcher.js";
 import { mostSpecificName } from "../pairing/mostSpecificName.js";
-import { type Grounding, groundReferences } from "./grounding.js";
+import {
+  type GroundedName,
+  type Grounding,
+  groundReferences,
+} from "./grounding.js";
 
 import type {
   BehavioralSummary,
@@ -287,32 +292,32 @@ function reachedBy(
     if (container === null) {
       return [];
     }
+    const asWritten: ReachedName = { name: container, groundedBy: null };
     return dispatchByType<BoundaryName, ReachedName[]>(
       {
-        literal: () => [{ name: container, groundedBy: null }],
-        pattern: () => [{ name: container, groundedBy: null }],
-        reference: (name) => {
-          const seen = new Set<string>();
-          const reached: ReachedName[] = [];
-          for (const grounded of grounding.groundedNamesFor(
-            access.summary,
-            referenceOf(name),
-          )) {
-            if (seen.has(grounded.name)) {
-              continue;
-            }
-            seen.add(grounded.name);
-            reached.push({
-              name: grounded.name,
-              groundedBy: { summary: grounded.source, role: grounded.role },
-            });
-          }
-          return reached;
+        literal: () => [asWritten],
+        pattern: () => {
+          const filled = grounding.filledIn(access.summary, container);
+          return filled.length === 0 ? [asWritten] : eachNameOnce(filled);
         },
+        reference: (name) =>
+          eachNameOnce(
+            grounding.groundedNamesFor(access.summary, referenceOf(name)),
+          ),
       },
       parseBoundaryName(container),
     );
   };
+}
+
+function eachNameOnce(grounded: readonly GroundedName[]): ReachedName[] {
+  const reached = new Map<string, ReachedName>();
+  for (const { name, source, role } of grounded) {
+    if (!reached.has(name)) {
+      reached.set(name, { name, groundedBy: { summary: source, role } });
+    }
+  }
+  return [...reached.values()];
 }
 
 export function declaredContainers(
@@ -356,7 +361,7 @@ function claimAccesses(
   const links: ClaimLink[] = [];
   for (const access of accesses) {
     for (const reached of reachedFor(access)) {
-      const choice = claimantsOf(containers, access, reached.name);
+      const choice = claimantsOf(containers, access, reached);
       if (choice.tied.length > 0) {
         findings.push(
           makeAmbiguousContainerFinding(access, reached.name, choice),
@@ -379,7 +384,7 @@ function claimAccesses(
 function claimantsOf(
   containers: DeclaredContainer[],
   access: StorageAccessRecord,
-  reached: string,
+  reached: ReachedName,
 ): NameChoice<DeclaredContainer> {
   const candidates: NameCandidate<DeclaredContainer>[] = [];
   for (const container of containers) {
@@ -492,7 +497,7 @@ function keyAccesses(
   const keyed: StorageAccessRecord[] = [];
   const seen = new Set<string>();
   for (const name of reached) {
-    for (const start of claimantsOf(containers, access, name.name).chosen) {
+    for (const start of claimantsOf(containers, access, name).chosen) {
       const owner = followRelations(containers, start, path.slice(0, -1));
       if (owner === null) {
         continue;
@@ -622,7 +627,7 @@ function relationTargets(
 ): string[] {
   const targets = new Set<string>();
   for (const name of reached) {
-    for (const start of claimantsOf(containers, access, name.name).chosen) {
+    for (const start of claimantsOf(containers, access, name).chosen) {
       const arrived = followRelations(containers, start, path);
       if (arrived !== null && arrived.name !== null) {
         targets.add(arrived.name);
@@ -831,7 +836,7 @@ export function groundStorageAccesses(
 function nameCovering(
   container: DeclaredContainer,
   access: StorageAccessRecord,
-  reached: string,
+  reached: ReachedName,
 ): string | null {
   const semantics = container.semantics;
   if (
@@ -842,12 +847,31 @@ function nameCovering(
   ) {
     return null;
   }
-  const covering = container.names.filter((name) => namesAgree(name, reached));
+  const covering = container.names.filter(
+    (name) => namesAgree(name, reached.name) || isSameReference(name, reached),
+  );
   if (covering.length === 0) {
     return null;
   }
   return covering.reduce((most, name) =>
     fixedTextLength(name) > fixedTextLength(most) ? name : most,
+  );
+}
+
+/**
+ * Whether a table and the variable that reaches it are set to the same
+ * thing, which the file doesn't say more about. A Serverless table named
+ * `${opt:table}` is declared as `opt:table`.
+ */
+function isSameReference(
+  declared: string,
+  { name, groundedBy }: ReachedName,
+): boolean {
+  const reference = referenceFromName(name);
+  return (
+    groundedBy?.role === "runtime" &&
+    reference !== null &&
+    [reference.root, ...reference.fields].join(".") === declared
   );
 }
 

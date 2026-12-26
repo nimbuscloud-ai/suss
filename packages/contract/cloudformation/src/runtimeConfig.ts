@@ -12,6 +12,7 @@
  */
 
 import {
+  namePatternFromSub,
   runtimeConfigBinding,
   withRuntimeContractMetadata,
 } from "@suss/behavioral-ir";
@@ -267,8 +268,8 @@ function readRefTarget(value: unknown): string | null {
 }
 
 // A store or base URL the code reads from a variable is this string, so
-// the boundary can pair with whatever declares it. `!Ref` values are
-// handled by readEnvVarTargets.
+// the boundary can pair with whatever declares it. A `${Stage}` in it is
+// a hole, as in a table's name. readEnvVarTargets handles `!Ref`.
 function readEnvVarValues(raw: unknown): Record<string, string> {
   const out: Record<string, string> = {};
   if (raw === null || typeof raw !== "object") {
@@ -276,7 +277,7 @@ function readEnvVarValues(raw: unknown): Record<string, string> {
   }
   for (const [name, value] of Object.entries(raw as Record<string, unknown>)) {
     if (typeof value === "string") {
-      out[name] = value;
+      out[name] = namePatternFromSub(value) ?? value;
     }
   }
   return out;
