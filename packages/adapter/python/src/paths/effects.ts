@@ -21,8 +21,10 @@ import {
   runsInline,
 } from "../ast.js";
 import { catchersIn, type HandlersIn, handlersIn } from "../caughtBy.js";
+import { SUBSCRIPT_METHOD } from "../facts/languageWords.js";
 import { claimedLambdas } from "../lambdaClaims.js";
 import { guardInputs } from "../provenance.js";
+import { subscriptCalls } from "../subscriptCalls.js";
 import { askWrittenValues, evaluatedValue } from "../values/evaluator.js";
 import { caseTestedNodes } from "./caseArms.js";
 import { lowerPythonBody } from "./lowering.js";
@@ -70,7 +72,7 @@ function literalArgOf(
  * facts, so a reader without facts has none to leave out.
  */
 export function bodyCalls(node: PyNode, facts: Database | undefined): PyNode[] {
-  return callsUnder(node, claimedLambdas(node, facts), []);
+  return nodesUnder(node, "call", claimedLambdas(node, facts), []);
 }
 
 /**
@@ -82,6 +84,17 @@ export function ownBodyCalls(
   definition: PyNode,
   facts: Database | undefined,
 ): PyNode[] {
+  return ownBodyNodes(definition, "call", facts);
+}
+
+/** What a node is written as when it makes a call: `load(name)`, or `settings[name]` on an object whose class has a method for it. */
+type CallingType = "call" | "subscript";
+
+function ownBodyNodes(
+  definition: PyNode,
+  type: CallingType,
+  facts: Database | undefined,
+): PyNode[] {
   const body = field(definition, "body");
   // The grammar writes a body on every def and every lambda.
   /* istanbul ignore start */
@@ -89,15 +102,17 @@ export function ownBodyCalls(
     return [];
   }
   /* istanbul ignore stop */
-  return callsUnder(
+  return nodesUnder(
     body,
+    type,
     claimedLambdas(definition, facts),
-    body.type === "call" ? [body] : [],
+    body.type === type ? [body] : [],
   );
 }
 
-function callsUnder(
+function nodesUnder(
   node: PyNode,
+  type: CallingType,
   barriers: ReadonlySet<number>,
   found: PyNode[],
 ): PyNode[] {
@@ -105,26 +120,42 @@ function callsUnder(
     if (child === null || isOwnSummary(child) || barriers.has(child.id)) {
       continue;
     }
-    if (child.type === "call") {
+    if (child.type === type) {
       found.push(child);
     }
-    callsUnder(child, barriers, found);
+    nodesUnder(child, type, barriers, found);
   }
   return found;
 }
 
-/** Every call the module makes as it loads, in source order. */
-export function moduleLoadCalls(node: PyNode, found: PyNode[] = []): PyNode[] {
+/** Every node of one type that the module runs as it loads, in source order. */
+function moduleLoadNodes(
+  node: PyNode,
+  type: CallingType,
+  found: PyNode[] = [],
+): PyNode[] {
   for (const child of children(node)) {
     if (child === null || !runsAtModuleLoad(child)) {
       continue;
     }
-    if (child.type === "call") {
+    if (child.type === type) {
       found.push(child);
     }
-    moduleLoadCalls(child, found);
+    moduleLoadNodes(child, type, found);
   }
   return found;
+}
+
+/** These calls, and the subscripts among the others that run a method. */
+function withSubscriptCalls(
+  calls: readonly PyNode[],
+  subscripts: readonly PyNode[],
+  facts: Database | undefined,
+): PyNode[] {
+  return [
+    ...calls,
+    ...subscriptCalls(subscripts, facts).map(({ call }) => call),
+  ];
 }
 
 /** The statement a call is written in, as a direct child of a block. */
@@ -157,15 +188,20 @@ export function argOf(node: PyNode, facts: Database | undefined): EffectArg {
 
 /** The expression each argument states, with a keyword argument read through to the value it writes. */
 function argumentNodes(call: PyNode): PyNode[] {
-  const args = field(call, "arguments");
-  if (args === null) {
-    return [];
-  }
-  return children(args).map((child) =>
+  return argumentsWritten(call).map((child) =>
     child.type === "keyword_argument"
       ? (field(child, "value") ?? child)
       : child,
   );
+}
+
+/** What a call writes between its parentheses, or a subscript between its brackets. */
+function argumentsWritten(call: PyNode): readonly PyNode[] {
+  if (call.type !== "subscript") {
+    return children(field(call, "arguments"));
+  }
+  const object = field(call, "value");
+  return children(call).filter((child) => child.id !== object?.id);
 }
 
 /**
@@ -174,7 +210,7 @@ function argumentNodes(call: PyNode): PyNode[] {
  * not the one at its place.
  */
 function argsOf(call: PyNode, facts: Database | undefined): EffectArg[] {
-  const written = children(field(call, "arguments")).filter(
+  const written = argumentsWritten(call).filter(
     (child) => child.type !== "comment",
   );
   const positional = written
@@ -194,9 +230,12 @@ function argsOf(call: PyNode, facts: Database | undefined): EffectArg[] {
     : [...positional, { kind: "keywords", fields }];
 }
 
-/** The callee as written. Readers of the effect match on this text. */
+/** The callee as written, or the method a subscript runs, `settings.__getitem__`. Readers of the effect match on this text. */
 export function calleeText(call: PyNode): string {
-  return field(call, "function")?.text ?? call.text;
+  const object = call.type === "subscript" ? field(call, "value") : null;
+  return object === null
+    ? (field(call, "function")?.text ?? call.text)
+    : `${object.text}.${SUBSCRIPT_METHOD}`;
 }
 
 /**
@@ -233,19 +272,35 @@ export function invocationSites(
   if (body === null) {
     return [];
   }
-  return invocationEffectsIn(body, bodyCalls(body, facts), facts);
+  const subscripts = nodesUnder(
+    body,
+    "subscript",
+    claimedLambdas(body, facts),
+    [],
+  );
+  return invocationEffectsIn(
+    body,
+    withSubscriptCalls(bodyCalls(body, facts), subscripts, facts),
+    facts,
+  );
 }
 
 /**
- * The calls one expression makes, such as a lambda's body, as invocation
- * effects. None of them gets a precondition, since the conditions come
- * from the statements around a call and an expression has none.
+ * The calls a lambda makes, as invocation effects. None of them gets a
+ * precondition, since the conditions come from the statements around a
+ * call and an expression has none.
  */
-export function expressionInvocationEffects(
-  calls: readonly PyNode[],
+export function lambdaInvocationEffects(
+  lambda: PyNode,
   facts: Database | undefined,
 ): InvocationEffect[] {
-  const ordered = endOrdered(calls);
+  const ordered = endOrdered(
+    withSubscriptCalls(
+      ownBodyCalls(lambda, facts),
+      ownBodyNodes(lambda, "subscript", facts),
+      facts,
+    ),
+  );
   askWrittenValues(
     ordered.flatMap((call) => effectValueNodes(call, undefined)),
     facts,
@@ -261,11 +316,14 @@ export function moduleLoadInvocationEffects(
   moduleNode: PyNode,
   facts?: Database | undefined,
 ): InvocationEffect[] {
-  return invocationEffectsIn(
-    moduleNode,
-    moduleLoadCalls(moduleNode),
+  const calls = withSubscriptCalls(
+    moduleLoadNodes(moduleNode, "call"),
+    moduleLoadNodes(moduleNode, "subscript"),
     facts,
-  ).map((site) => site.effect);
+  );
+  return invocationEffectsIn(moduleNode, calls, facts).map(
+    (site) => site.effect,
+  );
 }
 
 /** The evaluator asks the rules about a name, a member read or a call, and works out anything else from its parts. */

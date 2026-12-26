@@ -15,6 +15,7 @@
 import {
   EntryReuse,
   fileOfKey,
+  memberNamedAgain,
   noteLookup,
   plainKeyOf,
   variantKey,
@@ -306,6 +307,7 @@ export function lookAgainIn(args: {
       );
     }
     return (
+      memberNamedAgain(args.db, id) ??
       args.wrapperIndex.lookAgain(id) ??
       envLookupAgain(factSourceOf(args.db), id)
     );

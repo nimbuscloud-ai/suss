@@ -10,6 +10,9 @@
 
 export const RECEIVER_RETURNS: readonly string[] = ["freeze", "dup", "tap"];
 
+/** The method that `object[key]` runs. */
+export const SUBSCRIPT_METHOD = "[]";
+
 /** Methods that give a list with every name of the list they are called on, however else they change it. */
 export const KEEPS_ELEMENTS: ReadonlySet<string> = new Set([
   "flatten",
