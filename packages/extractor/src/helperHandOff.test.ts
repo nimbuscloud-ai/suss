@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { optionalShape } from "@suss/behavioral-ir";
+import {
+  formatConditions,
+  optionalShape,
+  readWrapperMetadata,
+} from "@suss/behavioral-ir";
 
 import {
   type HandOffSite,
@@ -12,6 +16,7 @@ import {
   reachingEnd,
   splitAtHandOffs,
 } from "./helperHandOff.js";
+import { assembleSummary } from "./index.js";
 import { writtenReading } from "./reading.js";
 
 import type { TypeShape, ValueRef } from "@suss/behavioral-ir";
@@ -61,6 +66,8 @@ function branch(
 }
 
 const lines = (line: number) => ({ start: line, end: line });
+
+const CHECK = { file: "src/check.ts", name: "check" };
 
 function handOff(
   line: number,
@@ -856,6 +863,7 @@ describe("helperPathsOnVariables", () => {
     const paths = helperPathsOnVariables(
       [branch("throw", { start: 3, end: 3 }, [onParameter(["status"])], false)],
       new Map([["resp", "response"]]),
+      CHECK,
     );
 
     expect(paths?.[0]?.conditions[0]?.structured).toEqual({
@@ -864,6 +872,7 @@ describe("helperPathsOnVariables", () => {
       op: "gte",
       right: { type: "literal", value: 400 },
     });
+    expect(paths?.[0]?.conditions[0]?.from).toEqual(CHECK);
   });
 
   it("renames a parameter the helper reads as a dependency, through a derived read", () => {
@@ -883,6 +892,7 @@ describe("helperPathsOnVariables", () => {
     const paths = helperPathsOnVariables(
       [branch("throw", { start: 3, end: 3 }, [derived], false)],
       new Map([["resp", "response"]]),
+      CHECK,
     );
 
     expect(JSON.stringify(paths?.[0]?.conditions)).toContain(
@@ -912,6 +922,7 @@ describe("helperPathsOnVariables", () => {
           ),
         ],
         new Map([["resp", "response"]]),
+        CHECK,
       ),
     ).toBeNull();
   });
@@ -927,7 +938,128 @@ describe("helperPathsOnVariables", () => {
     );
 
     expect(
-      helperPathsOnVariables(many, new Map([["resp", "response"]])),
+      helperPathsOnVariables(many, new Map([["resp", "response"]]), CHECK),
     ).toBeNull();
+  });
+});
+
+describe("the tests a helper makes, on the caller's summary", () => {
+  const status = (
+    value: number,
+    polarity: RawCondition["polarity"],
+    from?: RawCondition["from"],
+  ): RawCondition => ({
+    ...condition(`status === ${value}`, polarity),
+    structured: {
+      type: "comparison",
+      left: { type: "dependency", name: "fetch", accessChain: ["status"] },
+      op: "eq",
+      right: { type: "literal", value },
+    },
+    ...(from === undefined ? {} : { from }),
+  });
+
+  /** Each path's conditions as text, and the ones it says a helper tests. */
+  function testsOn(branches: RawBranch[]): string[] {
+    const summary = assembleSummary({
+      identity: {
+        name: "loadLines",
+        kind: "client",
+        file: "src/client.ts",
+        range: { start: 1, end: 20 },
+        exportName: "loadLines",
+        exportPath: ["loadLines"],
+      },
+      boundaryBinding: null,
+      parameters: [],
+      branches,
+      dependencyCalls: [],
+      declaredContract: null,
+    });
+    return summary.transitions.map((transition) => {
+      const tested = readWrapperMetadata(transition)?.tested ?? [];
+      const helpers = tested.map(
+        ({ from, conditions }) =>
+          `${from.name}: ${formatConditions(conditions)}`,
+      );
+      return `${formatConditions(transition.conditions)} [${helpers.join("; ")}]`;
+    });
+  }
+
+  const helper = [
+    branch("return", lines(3), [status(422, "positive", CHECK)], false),
+    branch("return", lines(5), [status(422, "negative", CHECK)], true),
+  ];
+
+  it("marks the helper's test on both of its paths, and never the caller's own", () => {
+    const caller = branch(
+      "return",
+      lines(12),
+      [status(409, "positive")],
+      false,
+    );
+
+    expect(testsOn(splitAtHandOffs([caller], [handOff(11, helper)]))).toEqual([
+      "fetch().status === 409 && fetch().status === 422 [check: fetch().status === 422]",
+      "fetch().status === 409 && !(fetch().status === 422) [check: !(fetch().status === 422)]",
+    ]);
+  });
+
+  it("leaves out a test that the caller makes as well", () => {
+    const caller = branch("return", lines(12), [status(422, "negative")], true);
+
+    expect(testsOn(splitAtHandOffs([caller], [handOff(11, helper)]))).toEqual([
+      "!(fetch().status === 422) && fetch().status === 422 [check: fetch().status === 422]",
+      "!(fetch().status === 422) && !(fetch().status === 422) []",
+    ]);
+  });
+
+  it("marks only the tests that are left where a helper's paths are joined into one", () => {
+    const site: HandOffSite = {
+      ...handOff(11, [
+        branch(
+          "return",
+          lines(3),
+          [status(422, "negative", CHECK), status(404, "positive", CHECK)],
+          false,
+        ),
+        branch(
+          "return",
+          lines(5),
+          [status(422, "negative", CHECK), status(404, "negative", CHECK)],
+          true,
+        ),
+      ]),
+      writesResponse: true,
+    };
+    const caller = branch(
+      "return",
+      lines(12),
+      [status(409, "positive")],
+      false,
+    );
+
+    expect(testsOn(splitAtHandOffs([caller], [site]))).toEqual([
+      "fetch().status === 409 && !(fetch().status === 422) [check: !(fetch().status === 422)]",
+    ]);
+  });
+
+  it("lists each helper's tests apart", () => {
+    const other = { file: "src/other.ts", name: "other" };
+    const caller = branch("return", lines(20), [], true);
+    const second = [
+      branch("return", lines(9), [status(410, "negative", other)], true),
+    ];
+
+    expect(
+      testsOn(
+        splitAtHandOffs(
+          [caller],
+          [handOff(11, [helper[1] as RawBranch]), handOff(12, second)],
+        ),
+      ),
+    ).toEqual([
+      "!(fetch().status === 422) && !(fetch().status === 410) [check: !(fetch().status === 422); other: !(fetch().status === 410)]",
+    ]);
   });
 });

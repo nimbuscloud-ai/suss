@@ -1,0 +1,15 @@
+Rails.application.routes.draw do
+  get "/orders/:id", to: "orders#show"
+  put "/orders/:id", to: "orders#rename"
+  get "/orders/:id/lines", to: "orders#lines"
+  get "/shipments/:id", to: "shipments#show"
+  put "/shipments/:id", to: "shipments#move"
+  delete "/shipments/:id", to: "shipments#cancel"
+  get "/carriers/:id", to: "money#carrier"
+  get "/invoices/:id", to: "money#invoice"
+  get "/payments/:id", to: "money#payment"
+  get "/refunds/:id", to: "money#refund"
+  get "/parcels/:id", to: "parcels#show"
+  get "/returns/:id", to: "returns#show"
+  get "/returns/:id/lines", to: "returns#lines"
+end

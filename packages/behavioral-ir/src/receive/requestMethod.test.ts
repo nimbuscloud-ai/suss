@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { restBinding } from "@suss/ir-core";
 
-import { withHttpMetadata } from "../metadata.js";
+import { ownConditions } from "../helperTests.js";
+import { withHttpMetadata, withWrapperMetadata } from "../metadata.js";
 import { servingMethods } from "./requestMethod.js";
 
 import type {
@@ -114,6 +115,26 @@ describe("servingMethods", () => {
   ])("decides a test that reads the method through %s", (_, ref) => {
     expect(left(is(ref, "GET"), "GET")).toEqual(["then"]);
     expect(left(is(ref, "GET"), "POST")).toEqual(["else"]);
+  });
+
+  it("keeps apart what a helper tests on a path it takes the method's test out of", () => {
+    const get = is(method, "GET");
+    const inHelper: Transition = {
+      ...path("then", [get, not(cached), cached]),
+      metadata: withWrapperMetadata(undefined, {
+        tested: [
+          {
+            from: { file: "lib/cache.ts", name: "serve" },
+            conditions: [cached],
+          },
+        ],
+      }),
+    };
+
+    const [served] = servingMethods(handler([inHelper]), ["GET"]).transitions;
+
+    expect(served?.conditions).toEqual([not(cached), cached]);
+    expect(served && ownConditions(served)).toEqual([not(cached)]);
   });
 
   it("compares a lowered method with lower case text", () => {

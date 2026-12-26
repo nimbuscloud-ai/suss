@@ -1,0 +1,259 @@
+{
+  "app": "shared-handlers",
+  "rows": [
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/orders/{}",
+      "statuses": [200],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": { "200": ["id"] }
+    },
+    {
+      "kind": "route",
+      "method": "PUT",
+      "path": "/orders/{}",
+      "statuses": [200, 422],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": { "200": ["id"], "422": ["error"] }
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/orders/{}/lines",
+      "statuses": [200],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": { "200": ["id"] }
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/shipments/{}",
+      "statuses": [200],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": { "200": ["id"] }
+    },
+    {
+      "kind": "route",
+      "method": "PUT",
+      "path": "/shipments/{}",
+      "statuses": [200],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": { "200": ["id"] }
+    },
+    {
+      "kind": "route",
+      "method": "DELETE",
+      "path": "/shipments/{}",
+      "statuses": [200],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": { "200": ["id"] }
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/carriers/{}",
+      "statuses": [200],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": { "200": ["id"] }
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/invoices/{}",
+      "statuses": [200],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": { "200": ["id"] }
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/payments/{}",
+      "statuses": [200],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": { "200": ["id"] }
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/refunds/{}",
+      "statuses": [200],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": { "200": ["id"] }
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/parcels/{}",
+      "statuses": [200],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": { "200": ["id"] }
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/returns/{}",
+      "statuses": [200],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": { "200": ["id"] }
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/returns/{}/lines",
+      "statuses": [200],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": { "200": ["id"] }
+    },
+    {
+      "kind": "client",
+      "unit": "fetchOrder",
+      "method": "GET",
+      "path": "/orders/{}",
+      "handles": [422],
+      "reads": [],
+      "when": "always"
+    },
+    {
+      "kind": "client",
+      "unit": "renameOrder",
+      "method": "PUT",
+      "path": "/orders/{}",
+      "handles": [422],
+      "reads": [],
+      "when": "always"
+    },
+    {
+      "kind": "client",
+      "unit": "fetchLines",
+      "method": "GET",
+      "path": "/orders/{}/lines",
+      "handles": [409, 422],
+      "reads": [],
+      "when": "always"
+    },
+    {
+      "kind": "client",
+      "unit": "fetchShipment",
+      "method": "GET",
+      "path": "/shipments/{}",
+      "handles": [410],
+      "reads": [],
+      "when": "always"
+    },
+    {
+      "kind": "client",
+      "unit": "moveShipment",
+      "method": "PUT",
+      "path": "/shipments/{}",
+      "handles": [410],
+      "reads": [],
+      "when": "always"
+    },
+    {
+      "kind": "client",
+      "unit": "cancelShipment",
+      "method": "DELETE",
+      "path": "/shipments/{}",
+      "handles": [410],
+      "reads": [],
+      "when": "always"
+    },
+    {
+      "kind": "client",
+      "unit": "fetchCarrier",
+      "method": "GET",
+      "path": "/carriers/{}",
+      "handles": [409],
+      "reads": [],
+      "when": "always"
+    },
+    {
+      "kind": "client",
+      "unit": "fetchInvoice",
+      "method": "GET",
+      "path": "/invoices/{}",
+      "handles": [402],
+      "reads": [],
+      "when": "always"
+    },
+    {
+      "kind": "client",
+      "unit": "fetchPayment",
+      "method": "GET",
+      "path": "/payments/{}",
+      "handles": [402, 423],
+      "reads": [],
+      "when": "always"
+    },
+    {
+      "kind": "client",
+      "unit": "fetchRefund",
+      "method": "GET",
+      "path": "/refunds/{}",
+      "handles": [409, 423],
+      "reads": [],
+      "when": "always"
+    },
+    {
+      "kind": "client",
+      "unit": "fetchParcel",
+      "method": "GET",
+      "path": "/parcels/{}",
+      "handles": [451],
+      "reads": [],
+      "when": "always"
+    },
+    {
+      "kind": "client",
+      "unit": "fetchReturn",
+      "method": "GET",
+      "path": "/returns/{}",
+      "handles": [424],
+      "reads": [],
+      "when": "always"
+    },
+    {
+      "kind": "client",
+      "unit": "fetchReturnLines",
+      "method": "GET",
+      "path": "/returns/{}/lines",
+      "handles": [424],
+      "reads": [],
+      "when": "always"
+    },
+    {
+      "kind": "env",
+      "name": "SHOP_URL",
+      "read": "defaulted",
+      "default": "http://localhost:8080"
+    },
+    {
+      "kind": "finding",
+      "from": "client",
+      "finding": "deadConsumerBranch",
+      "boundary": "GET /orders/{}/lines",
+      "severity": "warning"
+    },
+    {
+      "kind": "finding",
+      "from": "client",
+      "finding": "deadConsumerBranch",
+      "boundary": "DELETE /shipments/{}",
+      "severity": "warning"
+    }
+  ]
+}

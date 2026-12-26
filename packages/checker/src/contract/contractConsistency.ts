@@ -11,10 +11,10 @@ import {
 } from "../body/unsettledKeys.js";
 import { coverageOf } from "../coverage/providerCoverage.js";
 import {
-  consumerExpectedStatuses,
   extractResponseStatus,
   makeBoundary,
   makeSide,
+  statusesConsumerTests,
 } from "../coverage/responseMatch.js";
 import {
   contractDeclaresStatus,
@@ -89,7 +89,7 @@ export function checkContractConsistency(
 
   const consumerExplicit = new Set<number>();
   for (const ct of consumer.transitions) {
-    for (const s of consumerExpectedStatuses(ct, statusAccessors)) {
+    for (const s of statusesConsumerTests(ct, statusAccessors)) {
       consumerExplicit.add(s);
     }
   }

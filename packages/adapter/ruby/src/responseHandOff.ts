@@ -25,7 +25,11 @@ import { RUBY_EXCEPTIONS } from "./exceptionClasses.js";
 import { parametersOf, paramNameOf } from "./facts/locals.js";
 import { endingsAtRaises } from "./raisedStatuses.js";
 import { raisedClassRef } from "./raises.js";
-import { calledDefinition, writtenNodeOf } from "./values/evaluator.js";
+import {
+  boundFileOf,
+  calledDefinition,
+  writtenNodeOf,
+} from "./values/evaluator.js";
 
 import type { Database } from "@suss/datalog";
 import type { HandOffCall, RawBranch, RawTerminal } from "@suss/extractor";
@@ -122,7 +126,8 @@ function helperBranchesAt(
     return null;
   }
   const helper = calledDefinition(call, options.facts);
-  if (helper === null) {
+  const file = helper === null ? undefined : boundFileOf(helper);
+  if (helper === null || file === undefined) {
     return null;
   }
 
@@ -148,6 +153,7 @@ function helperBranchesAt(
     : helperPathsOnVariables(
         options.readHelper(helper, new Set(passed.keys())),
         passed,
+        { file, name: field(helper, "name")?.text ?? "<anon>" },
       );
 }
 

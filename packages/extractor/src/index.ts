@@ -19,6 +19,7 @@ import {
   foldRepeatedEffects,
   isUnsettledJob,
   normalizeCalleeText,
+  stableJson,
   unfollowedCallGap,
   withGraphqlMetadata,
   withHttpMetadata,
@@ -51,6 +52,7 @@ import type {
   GraphqlDeclaredContract,
   GraphqlMetadata,
   HandedError,
+  HelperTests,
   HttpMetadata,
   Input,
   Output,
@@ -497,6 +499,8 @@ export interface RawCondition {
    * this. It never reaches the summary.
    */
   handlerOf?: LineRange & { file: string };
+  /** The project function that makes this test, when the unit passed it the response. */
+  from?: { file: string; name: string };
 }
 
 export interface RawTerminal {
@@ -1104,6 +1108,30 @@ function withNormalizedCallee(effect: Effect): Effect {
   return { ...effect, callee: normalizeCalleeText(effect.callee) };
 }
 
+/** The conditions that helpers test, by helper, without any that the unit tests as well. */
+function testedByHelpers(
+  raw: readonly RawCondition[],
+  conditions: readonly Predicate[],
+): HelperTests[] {
+  if (raw.every(({ from }) => from === undefined)) {
+    return [];
+  }
+  const own = new Set(
+    conditions.filter((_, at) => raw[at]?.from === undefined).map(stableJson),
+  );
+  const byHelper = new Map<string, HelperTests>();
+  conditions.forEach((condition, at) => {
+    const from = raw[at]?.from;
+    if (from === undefined || own.has(stableJson(condition))) {
+      return;
+    }
+    const key = `${from.file}\0${from.name}`;
+    const known = byHelper.get(key)?.conditions ?? [];
+    byHelper.set(key, { from, conditions: [...known, condition] });
+  });
+  return [...byHelper.values()];
+}
+
 export function assembleSummary(
   raw: RawCodeStructure,
   options: ExtractorOptions = DEFAULT_OPTIONS,
@@ -1154,11 +1182,18 @@ export function assembleSummary(
 
     const handedOn = raw.rejections !== undefined && branch.handedOn === true;
     const { testsRequestPath } = branch;
-    if (leaves === "maybe" || handedOn || testsRequestPath !== undefined) {
+    const tested = testedByHelpers(branch.conditions, conditions);
+    if (
+      leaves === "maybe" ||
+      handedOn ||
+      testsRequestPath !== undefined ||
+      tested.length > 0
+    ) {
       transition.metadata = withWrapperMetadata(undefined, {
         ...(leaves === "maybe" ? { catchUncertain: true } : {}),
         ...(handedOn ? { handedOn: true } : {}),
         ...(testsRequestPath === undefined ? {} : { testsRequestPath }),
+        ...(tested.length === 0 ? {} : { tested }),
       });
     }
     const why =

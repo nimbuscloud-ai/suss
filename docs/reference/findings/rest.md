@@ -177,6 +177,23 @@ A status inside a range the provider declares (404 against an OpenAPI `4XX`) cou
 
 suss never reports a branch for a 5xx as dead, because any server can fail. A client that handles a 500 or a 503 is right to do it, even when no path of the provider sends one.
 
+suss leaves out a status that the consumer only tests in a function it shares with other callers:
+
+```ts
+async function handle(response: Response) {
+  if (response.status === 422) {
+    return null;
+  }
+  return response.json();
+}
+
+const loadOrder = async (id: string) => handle(await fetch(`/orders/${id}`));
+const saveOrder = async (id: string) =>
+  handle(await fetch(`/orders/${id}`, { method: "PUT" }));
+```
+
+`handle` tests the 422 for `saveOrder`, so `loadOrder` doesn't get a finding when its route never sends one. suss can't list every caller of a function, so it leaves the status out even when it knows of one caller. A status that the consumer tests in its own body is still reported.
+
 A provider suss read only in part may send a status its summary doesn't show. A branch on one of those statuses is still reported, marked [low confidence](/reference/findings/#confidence) with the reason:
 
 - A route behind a wrapper suss couldn't read, such as one a library factory built, can send a redirect or a failure from it.
@@ -262,6 +279,8 @@ You can't state a wrong result against a contract alone: a branch for an undecla
 **A bug when:** the consumer falls through to a path written for a different answer. Handle the status, or take it out of the contract if the provider doesn't serve it.
 
 A contract's range and `default` entries widen what's declared. A branch on 404 agrees with a declared `4XX`, and every status counts as declared against a contract with a `default`. A declared range is reported once when the consumer doesn't handle any member of it.
+
+suss leaves out an undeclared status that the consumer only tests in a function it shares with other callers, as it does for [`deadConsumerBranch`](#deadconsumerbranch). Such a test still counts when the contract declares the status, because the function handles it for this consumer too.
 
 A consumer suss read only in part is still told it leaves a declared status unhandled, marked [low confidence](/reference/findings/#confidence).
 

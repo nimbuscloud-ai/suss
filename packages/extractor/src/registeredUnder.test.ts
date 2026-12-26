@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   formatConditions,
+  helperTesting,
+  ownConditions,
   readWrapperMetadata,
   withWrapperMetadata,
 } from "@suss/behavioral-ir";
@@ -147,6 +149,26 @@ describe("a wrapper registered with conditions", () => {
     expect(outcomes(route)).toEqual(["403 when locked?", "200"]);
     expect(locked?.isDefault).toBe(false);
     expect(locked?.confidence).toBeUndefined();
+  });
+
+  it("keeps apart what a helper tests on the outcome, with the registration's condition in front of it", () => {
+    const helper = { file: "app/tokens.rb", name: "check_token" };
+    const expired = not(test("fresh?"));
+    const denied: Transition = {
+      ...path(sends(403), [test("token"), expired]),
+      metadata: withWrapperMetadata(undefined, {
+        tested: [{ from: helper, conditions: [expired] }],
+      }),
+    };
+
+    const [outcome] = composed([denied], [{ conditions: [test("signed_in?")] }])
+      .transitions as [Transition];
+
+    expect(formatConditions(outcome.conditions)).toBe(
+      "signed_in? && token && !(fresh?)",
+    );
+    expect(ownConditions(outcome)).toEqual([test("signed_in?"), test("token")]);
+    expect(helperTesting(outcome, expired)).toEqual(helper);
   });
 
   it("says where the outcome came from without the conditions, which the outcome lists", () => {

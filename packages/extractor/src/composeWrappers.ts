@@ -900,10 +900,12 @@ function attributed(
   catchUncertain: boolean,
   rejections?: RejectionReach,
 ): Transition {
+  const tested = readWrapperMetadata(transition)?.tested;
   const marked: Transition = {
     ...underRegistration(transition, reference),
     metadata: withWrapperMetadata(transition.metadata, {
       from: producerOf(transition, reference),
+      ...(tested === undefined ? {} : { tested }),
       ...(catchUncertain || mayBeCaught(transition)
         ? { catchUncertain: true }
         : {}),

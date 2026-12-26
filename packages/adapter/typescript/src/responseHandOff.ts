@@ -27,6 +27,7 @@ import {
 } from "./shapes/fieldAccesses.js";
 import { resolveSubject } from "./subjects.js";
 import { peelValue } from "./walk/unwrap.js";
+import { writtenNameOf } from "./walk/writtenName.js";
 
 import type { Predicate, TypeShape, ValueRef } from "@suss/behavioral-ir";
 import type { RawBranch, ResponsePropertyMapping } from "@suss/extractor";
@@ -117,10 +118,16 @@ export function helperPathsFor(
 ): RawBranch[] | null {
   const fields = fieldsReadInHelper(helper, read, passed, options);
   const takenAgain = namesTakenAgainIn(helper);
+  const from = {
+    file: helper.getSourceFile().getFilePath(),
+    name: writtenNameOf(helper),
+  };
   const branches = read.map((branch, index) => {
     const expectedInput = fields[index] ?? null;
+    const taken = inCallerTerms(branch, passed, takenAgain);
     return {
-      ...inCallerTerms(branch, passed, takenAgain),
+      ...taken,
+      conditions: taken.conditions.map((condition) => ({ ...condition, from })),
       ...(expectedInput === null ? {} : { expectedInput }),
     };
   });

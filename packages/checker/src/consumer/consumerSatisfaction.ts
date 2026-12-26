@@ -6,7 +6,6 @@ import {
   type UnreadStatuses,
 } from "../contract/partlyRead.js";
 import {
-  consumerExpectedStatuses,
   extractResponseStatus,
   extractResponseStatusRange,
   hasOpaqueStatus,
@@ -14,6 +13,7 @@ import {
   makeBoundary,
   makeSide,
   nothingWasRead,
+  statusesConsumerTests,
 } from "../coverage/responseMatch.js";
 
 import type {
@@ -72,7 +72,7 @@ export function checkConsumerSatisfaction(
   const statusAccessors = statusAccessorsFor(consumer);
 
   for (const ct of consumer.transitions) {
-    const expected = consumerExpectedStatuses(ct, statusAccessors);
+    const expected = statusesConsumerTests(ct, statusAccessors);
     for (const status of expected) {
       // Any server can fail, so a client that handles a 5xx has nothing to fix.
       if (status >= 500 || producesStatus(status)) {

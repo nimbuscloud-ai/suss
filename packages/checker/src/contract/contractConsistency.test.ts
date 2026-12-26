@@ -14,6 +14,7 @@ import {
   response,
   statusEq,
   statusInRange,
+  testedInHandle,
   throwsOnFailure,
   transition,
   unhandledCaseGap,
@@ -24,7 +25,11 @@ import {
 } from "../__fixtures__/pairs.js";
 import { checkContractConsistency } from "./contractConsistency.js";
 
-import type { BehavioralSummary, TypeShape } from "@suss/behavioral-ir";
+import type {
+  BehavioralSummary,
+  Transition,
+  TypeShape,
+} from "@suss/behavioral-ir";
 
 describe("checkContractConsistency", () => {
   it("returns no findings when provider has no declared contract", () => {
@@ -235,6 +240,53 @@ describe("checkContractConsistency", () => {
     );
     expect(undeclared).toBeDefined();
     expect(undeclared?.severity).toBe("warning");
+  });
+
+  describe("a status that a function the consumer calls tests", () => {
+    const output = { type: "return", value: null } as const;
+    const is418 = transition("ct-418", { conditions: [statusEq(418)], output });
+    const goesOn = transition("ct-default", {
+      conditions: [negated(statusEq(418))],
+      output,
+      isDefault: true,
+    });
+    const inHandle = [
+      testedInHandle(is418, statusEq(418)),
+      testedInHandle(goesOn, negated(statusEq(418))),
+    ];
+
+    /** What the contract check says about a consumer with these paths, next to a contract with these statuses. */
+    const against = (declared: number[], paths: Transition[]): string[] =>
+      checkContractConsistency(
+        withContract(
+          provider("getUser", [
+            transition("t-200", { output: response(200), isDefault: true }),
+          ]),
+          declared,
+        ),
+        consumer("UserPage", paths),
+      )
+        .filter(({ kind }) => kind === "consumerContractViolation")
+        .map(({ description }) => description);
+
+    it("isn't one the contract has to declare", () => {
+      expect(against([200], inHandle)).toEqual([]);
+      expect(against([200], [is418, goesOn])).toEqual([
+        "Consumer handles status 418 but contract does not declare it",
+      ]);
+    });
+
+    it("is one the consumer handles when the contract declares it", () => {
+      expect(against([200, 418], inHandle)).toEqual([]);
+      expect(
+        against(
+          [200, 418],
+          [transition("ct-any", { output, isDefault: true })],
+        ),
+      ).toEqual([
+        "Contract declares response 418 but consumer does not handle it",
+      ]);
+    });
   });
 
   it("flags consumer as violating when it fails to handle a declared non-success status", () => {

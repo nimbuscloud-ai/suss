@@ -1,0 +1,47 @@
+{
+  "app": "shared-handlers",
+  "bugs": [
+    {
+      "language": "typescript",
+      "row": { "kind": "client" },
+      "removes": { "handles": [423] },
+      "bug": "readPayment and readRefund pass the response on to readReply, which tests a 423. suss follows a response into the first function it's passed to and stops there, so neither client says it handles the 423."
+    },
+    {
+      "language": "python",
+      "row": { "kind": "client" },
+      "removes": { "handles": [423] },
+      "bug": "read_payment and read_refund pass the response on to read_reply, which tests a 423. suss follows a response into the first function it's passed to and stops there, so neither client says it handles the 423."
+    },
+    {
+      "language": "ruby",
+      "row": { "kind": "client" },
+      "removes": { "handles": [423] },
+      "bug": "read_payment and read_refund pass the response on to read_reply, which tests a 423. suss follows a response into the first method it's passed to and stops there, so neither client says it handles the 423."
+    },
+    {
+      "language": "python",
+      "row": { "kind": "client", "path": "/returns/{}" },
+      "missing": true,
+      "bug": "fetch_return calls get_return with the path, and get_return sends the request. suss makes one client of get_return, without a path, where it should make one of each caller with the path that caller passes."
+    },
+    {
+      "language": "python",
+      "row": { "kind": "client", "path": "/returns/{}/lines" },
+      "missing": true,
+      "bug": "fetch_return_lines calls get_return with the path, the same way as fetch_return."
+    },
+    {
+      "language": "ruby",
+      "row": { "kind": "client", "path": "/returns/{}" },
+      "missing": true,
+      "bug": "fetch_return calls get_return with the path, and get_return sends the request. suss makes one client of get_return, without a path, where it should make one of each caller with the path that caller passes."
+    },
+    {
+      "language": "ruby",
+      "row": { "kind": "client", "path": "/returns/{}/lines" },
+      "missing": true,
+      "bug": "fetch_return_lines calls get_return with the path, the same way as fetch_return."
+    }
+  ]
+}

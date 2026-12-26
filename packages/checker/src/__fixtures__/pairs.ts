@@ -4,6 +4,7 @@ import {
   readHttpMetadata,
   restBinding,
   withHttpMetadata,
+  withWrapperMetadata,
 } from "@suss/behavioral-ir";
 
 import type {
@@ -181,6 +182,20 @@ export function transition(
     ...(opts.range !== undefined
       ? { metadata: withHttpMetadata(undefined, { statusRange: opts.range }) }
       : {}),
+  };
+}
+
+/** The path as suss writes it when these conditions are tested in `handle`, which the consumer passes its response to. */
+export function testedInHandle(
+  path: Transition,
+  ...conditions: Predicate[]
+): Transition {
+  const from = { file: "src/handle.ts", name: "handle" };
+  return {
+    ...path,
+    metadata: withWrapperMetadata(path.metadata, {
+      tested: [{ from, conditions }],
+    }),
   };
 }
 
