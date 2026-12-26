@@ -287,6 +287,8 @@ const returnedThroughThree = (
     "src/first.ts":
       'import { second } from "./second";\nexport const first = () => second();\n',
     "src/orders.ts": `import { first } from "./first";\n${orders}`,
+    // suss stores nothing for a run without summaries, so one route stays.
+    "src/bikes.ts": BIKES,
   },
   before: { "src/last.ts": before },
   after: { "src/last.ts": after },
@@ -574,6 +576,7 @@ shelf.get("/shelf/:id", (req, res) => {
   },
   {
     name: "a path in the tsconfig the project's own one extends",
+    startsOver: "key-changed",
     files: {
       "tsconfig.json": json({
         extends: "./tsconfig.base.json",
@@ -588,6 +591,7 @@ shelf.get("/shelf/:id", (req, res) => {
   },
   {
     name: "a path in a package's tsconfig, two configs up",
+    startsOver: "key-changed",
     files: {
       "tsconfig.json": json({
         extends: "./tsconfig.base.json",

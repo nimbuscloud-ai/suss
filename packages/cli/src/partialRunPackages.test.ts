@@ -180,7 +180,7 @@ describe.each(INSTALLS)("$name", (change) => {
   let runs: BothWays;
 
   beforeAll(async () => {
-    runs = await runBothWays(change);
+    runs = await runBothWays({ ...change, startsOver: "packages-changed" });
   }, 60_000);
 
   it("changes what a run with an empty cache writes", () => {

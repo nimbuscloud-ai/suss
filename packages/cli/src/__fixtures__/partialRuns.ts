@@ -31,12 +31,19 @@ export interface Change {
   readonly packs?: readonly string[];
   /** The folder both runs read, when it isn't the whole project. */
   readonly folder?: string;
+  /**
+   * The reason suss gives for a cache miss, such as `packages-changed`,
+   * when a run after this edit is right to read everything again.
+   */
+  readonly startsOver?: string;
 }
 
 export interface Run {
   readonly text: string;
   /** What the run said it did with the cache: hit, partial or miss. */
   readonly cache: string | undefined;
+  /** Why it was a miss, or undefined when it wasn't one. */
+  readonly missReason: string | undefined;
   /** How many files a partial run read again. */
   readonly readAgain: number;
   /** The same file as `text`, read back, with what it shares written out. */
@@ -176,6 +183,7 @@ export async function runIn(
   return {
     text: fs.readFileSync(output, "utf8"),
     cache: /cache: (\w+)/.exec(said.join(""))?.[1],
+    missReason: /cache: miss \(([\w-]+)\)/.exec(said.join(""))?.[1],
     readAgain: Number(/(\d+) re-extracted/.exec(said.join(""))?.[1] ?? 0),
     summaries: readSummaries(output),
   };
@@ -198,7 +206,41 @@ export async function runBothWays(
   const undone = await run("filled-after");
   writeInto(shop, change.after);
   const again = await run("filled-after");
-  return { empty: { before, after }, reused: { made, undone, again } };
+  const reused = { made, undone, again };
+  refuseUnusedCache(reused, change.startsOver);
+  return { empty: { before, after }, reused };
+}
+
+/**
+ * A run that reads everything again always agrees with one that had an
+ * empty cache. So a case whose cache was never used proves nothing, and
+ * with the cache off every case would pass that way.
+ */
+function refuseUnusedCache(
+  reused: BothWays["reused"],
+  startsOver: string | undefined,
+): void {
+  const missed = Object.entries(reused).filter(
+    ([, { cache }]) => cache !== "partial" && cache !== "hit",
+  );
+  const unexpected = missed.filter(
+    ([, { missReason }]) =>
+      startsOver === undefined || missReason !== startsOver,
+  );
+  if (unexpected.length > 0) {
+    const runs = unexpected.map(
+      ([name, { cache, missReason }]) =>
+        `${name}: ${cache ?? "no cache line"} (${missReason ?? "no reason"})`,
+    );
+    throw new Error(
+      `These runs should have reused the cache and didn't: ${runs.join(", ")}. If starting over is right after this edit, give the reason in \`startsOver\`.`,
+    );
+  }
+  if (startsOver !== undefined && missed.length === 0) {
+    throw new Error(
+      `The case says that a run starts over (${startsOver}), and every run reused the cache.`,
+    );
+  }
 }
 
 export function writeInto(root: string, files: Files): void {

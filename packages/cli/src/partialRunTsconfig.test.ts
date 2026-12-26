@@ -171,7 +171,10 @@ describe.each(CASES.map((one) => [one.name, one] as const))(
   "%s",
   (_name, change) => {
     it("gives the same summaries as an empty cache, made and undone", async () => {
-      const { empty, reused } = await runBothWays(change);
+      const { empty, reused } = await runBothWays({
+        ...change,
+        startsOver: "key-changed",
+      });
 
       expect(empty.after.text).not.toBe(empty.before.text);
       expect(reused.made.text).toBe(empty.after.text);
@@ -190,6 +193,7 @@ it("doesn't reuse an entry once `jsx` changes in the config it extends", async (
     files: { "tsconfig.json": extending("./tsconfig.base.json") },
     before: { "tsconfig.base.json": jsx("react") },
     after: { "tsconfig.base.json": jsx("react-jsx") },
+    startsOver: "key-changed",
   });
 
   expect(reused.made.cache).toBe("miss");
