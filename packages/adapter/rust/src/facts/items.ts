@@ -210,9 +210,10 @@ interface GlobUse {
 }
 
 /**
- * The names a module lists itself, which win over a glob's: its items and
- * what its `use` declarations bind. One behind a `cfg` the glob isn't
- * behind is left out, since a build without it takes the glob's name.
+ * The names a module lists itself, which win over a glob's: its items, its
+ * child modules and what its `use` declarations bind. One behind a `cfg`
+ * the glob isn't behind is left out, since a build without it takes the
+ * glob's name.
  */
 function namesOverGlob(
   ctx: RustFactContext,
@@ -246,9 +247,15 @@ function namesOverGlob(
       note(name, { kind: "use", key, module, use: one });
     }
   }
-  return [...own].flatMap(([name, declared]) =>
+  const replaced = [...own].flatMap(([name, declared]) =>
     ctx.paths.replacesGlobbed(reader, declared, target, name) ? [name] : [],
   );
+  const modules = [...module.children].flatMap(([name, children]) =>
+    children.some(wins) && ctx.paths.bringsOnlyModule(reader, target, name)
+      ? [name]
+      : [],
+  );
+  return [...replaced, ...modules];
 }
 
 /** The names a module declares with no `pub` on any of them, which only code inside it can read. */

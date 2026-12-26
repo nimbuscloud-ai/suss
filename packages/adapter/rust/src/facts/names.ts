@@ -449,14 +449,42 @@ export class PathResolver {
           return [];
         }
 
-        const children = (target.module.children.get(name) ?? []).filter(
-          (child) => canReach(reader, child),
-        );
-        return children.length > 0
-          ? children
-          : this.globbedModules(reader, target.module, name, through);
+        return this.modulesUnder(reader, target.module, name, through);
       });
     });
+  }
+
+  /** The child modules a path through `module` reads under `name`: its own, or else the ones its globs bring in. */
+  private modulesUnder(
+    reader: Reader,
+    module: RustModule,
+    name: string,
+    visiting?: ReadonlySet<UsePath>,
+  ): RustModule[] {
+    const children = (module.children.get(name) ?? []).filter((child) =>
+      canReach(reader, child),
+    );
+    return children.length > 0
+      ? children
+      : this.globbedModules(reader, module, name, visiting);
+  }
+
+  /**
+   * Whether a glob of `target` brings in a module under a name, and nothing
+   * else. A module's own `mod` of that name replaces it. A function with
+   * the module's name would stay, since Rust looks the two up separately.
+   */
+  bringsOnlyModule(
+    reader: Reader,
+    target: OneUseTarget,
+    name: string,
+  ): boolean {
+    return (
+      target.kind === "module" &&
+      target.rest.length === 0 &&
+      this.modulesUnder(reader, target.module, name).length > 0 &&
+      this.inGlob(reader, target, name).found.length === 0
+    );
   }
 
   /**
