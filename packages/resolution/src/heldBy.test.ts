@@ -5,18 +5,32 @@ import { describe, expect, it } from "vitest";
 
 import { Database } from "@suss/datalog";
 
-import { heldUsesOf, TAKEN_OUT_QUESTION } from "./index.js";
+import {
+  closeGroup,
+  FURTHER_HOLDERS_QUESTION,
+  type HeldQuestion,
+  HOLDERS_QUESTION,
+  heldUsesOf,
+} from "./index.js";
 
 type Facts = Array<[string, ...string[]]>;
 
-function usesAfter(facts: Facts, key = "made") {
+function databaseOf(facts: Facts): Database {
   const db = new Database();
   for (const [name, ...tuple] of facts) {
     db.add(name, tuple);
   }
-  const uses = heldUsesOf(db, [key]).get(key);
+  return db;
+}
+
+function usesIn(db: Database, question: HeldQuestion, key = "made") {
+  const uses = heldUsesOf(db, [key], question).get(key);
   expect(uses).toBeDefined();
   return uses as NonNullable<typeof uses>;
+}
+
+function usesAfter(facts: Facts, question: HeldQuestion = HOLDERS_QUESTION) {
+  return usesIn(databaseOf(facts), question);
 }
 
 /** `app = FastAPI()` at the top of `main.py`. */
@@ -73,15 +87,47 @@ describe("where an app goes", () => {
   });
 
   it("follows it into a function taken out of an object when that is asked, and says only the call shows it", () => {
-    const uses = usesAfter([
-      ...TAKEN_OUT,
-      ["call", "setupCall", "main#setup"],
-      [TAKEN_OUT_QUESTION, "made"],
-    ]);
+    const uses = usesAfter(
+      [...TAKEN_OUT, ["call", "setupCall", "main#setup"]],
+      FURTHER_HOLDERS_QUESTION,
+    );
 
     expect(uses.places).toContain("setupFn#server");
     expect([...uses.taken]).toEqual(["setupCall"]);
     expect([...uses.into]).toEqual([]);
+  });
+
+  it("lists what it meets in there, in a function that one calls, and in a second one taken out", () => {
+    const uses = usesAfter(
+      [
+        ...TAKEN_OUT,
+        ["call", "setupCall", "main#setup"],
+        ["callArg", "plainCall", "0", "setupFn#server"],
+        ["call", "plainCall", "main#plain"],
+        ["binds", "main#plain", "plainFn"],
+        ["func", "plainFn"],
+        ["paramOf", "plainFn", "0", "plainFn#server"],
+        ["readsProperty", "getRead", "plainFn#server", "get"],
+        ["call", "getCall", "getRead"],
+        ["callArg", "nextCall", "0", "plainFn#server"],
+        ["call", "nextCall", "main#next"],
+        ["binds", "main#next", "main#nextTaken"],
+        ["readsProperty", "main#nextTaken", "main#helpers", "next"],
+        ["holdsProperty", "helpers", "next", "nextFn"],
+        ["func", "nextFn"],
+        ["paramOf", "nextFn", "0", "nextFn#server"],
+        ["readsProperty", "postRead", "nextFn#server", "post"],
+        ["call", "postCall", "postRead"],
+      ],
+      FURTHER_HOLDERS_QUESTION,
+    );
+
+    expect(uses.calls).toEqual([
+      { call: "getCall", method: "get" },
+      { call: "postCall", method: "post" },
+    ]);
+    expect([...uses.taken]).toEqual(["nextCall", "setupCall"]);
+    expect([...uses.into]).toEqual(["plainCall"]);
   });
 
   it("stops at the call into such a function when it isn't asked", () => {
@@ -92,16 +138,37 @@ describe("where an app goes", () => {
     expect([...uses.taken, ...uses.into]).toEqual([]);
   });
 
+  const BOTH: HeldQuestion[] = [HOLDERS_QUESTION, FURTHER_HOLDERS_QUESTION];
+  const CALLED: Facts = [...TAKEN_OUT, ["call", "setupCall", "main#setup"]];
+
+  it.each([
+    ["in one group", () => {}],
+    ["after the first one's rows went", closeGroup],
+  ])(
+    "gives each question what it finds alone, whichever comes first, %s",
+    (_, between) => {
+      for (const order of [BOTH, [...BOTH].reverse()]) {
+        const db = databaseOf(CALLED);
+        for (const question of [...order, ...order]) {
+          expect(usesIn(db, question)).toEqual(usesAfter(CALLED, question));
+          between(db);
+        }
+      }
+    },
+  );
+
   it("doesn't follow it through a `bind`, which moves the arguments", () => {
-    const uses = usesAfter([
-      ...TAKEN_OUT,
-      [TAKEN_OUT_QUESTION, "made"],
-      ["call", "setupCall", "main#bound"],
-      ["call", "main#bound", "bindRead"],
-      ["readsProperty", "bindRead", "main#setup", "bind"],
-      ["returnsReceiver", "bind"],
-      ["callArg", "main#bound", "1", "main#options"],
-    ]);
+    const uses = usesAfter(
+      [
+        ...TAKEN_OUT,
+        ["call", "setupCall", "main#bound"],
+        ["call", "main#bound", "bindRead"],
+        ["readsProperty", "bindRead", "main#setup", "bind"],
+        ["returnsReceiver", "bind"],
+        ["callArg", "main#bound", "1", "main#options"],
+      ],
+      FURTHER_HOLDERS_QUESTION,
+    );
 
     expect(uses.places).not.toContain("setupFn#server");
     expect(uses.arguments).toEqual(["setupCall"]);
@@ -109,13 +176,15 @@ describe("where an app goes", () => {
   });
 
   it("doesn't follow it into the second choice of `custom || setup`", () => {
-    const uses = usesAfter([
-      ...TAKEN_OUT,
-      [TAKEN_OUT_QUESTION, "made"],
-      ["call", "setupCall", "main#either"],
-      ["fallbackBranch", "main#either", "main#custom"],
-      ["fallbackBranch", "main#either", "main#setup"],
-    ]);
+    const uses = usesAfter(
+      [
+        ...TAKEN_OUT,
+        ["call", "setupCall", "main#either"],
+        ["fallbackBranch", "main#either", "main#custom"],
+        ["fallbackBranch", "main#either", "main#setup"],
+      ],
+      FURTHER_HOLDERS_QUESTION,
+    );
 
     expect(uses.places).not.toContain("setupFn#server");
     expect([...uses.taken, ...uses.into]).toEqual([]);

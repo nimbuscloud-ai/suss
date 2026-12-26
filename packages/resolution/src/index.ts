@@ -58,11 +58,12 @@ export {
   stateHandedIn,
 } from "./handedIn.js";
 export {
+  FURTHER_HOLDERS_QUESTION,
+  type HeldQuestion,
   type HeldUses,
   HOLDERS_QUESTION,
   heldUsesOf,
   readHeldUses,
-  TAKEN_OUT_QUESTION,
 } from "./heldBy.js";
 export { boundByImport } from "./importBinding.js";
 export { type LoopedRead, loopedReadOf } from "./loopedRead.js";
