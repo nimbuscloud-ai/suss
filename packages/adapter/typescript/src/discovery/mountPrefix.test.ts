@@ -1633,6 +1633,28 @@ describe("a router whose variable has the same name as another in its file", () 
       ["/one/a", "/two/b"],
     ],
     [
+      "in two helpers taken out of a CommonJS module",
+      {
+        "/helpers.js": `
+          const { Router } = require("express");
+          const one = (app) => {
+            const r = Router();
+            r.get("/a", (req, res) => { res.json({}); });
+            app.use("/one", r);
+          };
+          const two = (app) => {
+            const r = Router();
+            r.get("/b", (req, res) => { res.json({}); });
+            app.use("/two", r);
+            app.get("/c", (req, res) => { res.json({}); });
+          };
+          module.exports = { one, two };
+        `,
+        "/app.js": `const express = require("express");\nconst { one, two } = require("./helpers");\n${START}`,
+      },
+      ["/c", "/one/a", "/two/b"],
+    ],
+    [
       "in two helpers with a file each",
       {
         "/one.ts": `${IMPORTS}${ONE}`,
