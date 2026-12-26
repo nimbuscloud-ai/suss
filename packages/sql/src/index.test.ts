@@ -440,6 +440,14 @@ describe("a WITH clause in front of a write", () => {
     ).toEqual(["job_runs", "jobs"]);
   });
 
+  it("reads a clause when the text ends before the statement after it", () => {
+    expect(
+      readSqlAccess("WITH due AS (SELECT id FROM jobs)").map(
+        (access) => access.table,
+      ),
+    ).toEqual(["jobs"]);
+  });
+
   it("reads a clause whose name the statement quotes", () => {
     expect(
       readSqlAccess(
