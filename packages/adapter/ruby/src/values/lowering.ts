@@ -1051,7 +1051,14 @@ function bodyOf(block: RbNode): RbNode[] {
 
 /** A method without a line in it is usually there for a subclass to define, so its `nil` isn't what the call gives. */
 function isEmptyMethod(method: RbNode): boolean {
-  return METHOD_TYPES.has(method.type) && bodyOf(method).length === 0;
+  if (!METHOD_TYPES.has(method.type)) {
+    return false;
+  }
+  const body = field(method, "body");
+  return (
+    body === null ||
+    (body.type === "body_statement" && named(body).length === 0)
+  );
 }
 
 /**

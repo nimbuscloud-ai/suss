@@ -1124,6 +1124,15 @@ describe("branches and choices", () => {
     },
   );
 
+  it.each([
+    ['def pick = "a"', "pick"],
+    ['def pick = "a"', "pick()"],
+    ["def pick(code) = code", 'pick("a")'],
+  ])("reads `%s`, called as `%s`", async (method, call) => {
+    const value = await subjectOf(`${method}\nsubject = ${call}`);
+    expect(literalsIn(value)).toEqual(["a"]);
+  });
+
   describe.each(["pick", "pick()"])(
     "what a method keeps, read by `%s`",
     (call) => {
