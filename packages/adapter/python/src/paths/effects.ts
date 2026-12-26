@@ -35,7 +35,6 @@ import type { Database } from "@suss/datalog";
 import type {
   ConditionInfo,
   EffectArg,
-  EffectSite,
   PlacedEffect,
   RawCondition,
   RawEffect,
@@ -423,7 +422,7 @@ export function effectSitesIn(
   body: PyNode | null,
   nodes: readonly PyNode[],
   facts: Database | undefined,
-): (node: PyNode) => EffectSite {
+): StatementSites<PyNode, PyNode>["plainSiteOf"] {
   if (body === null || nodes.length === 0) {
     return (node) => ({ line: rangeOf(node).start });
   }
