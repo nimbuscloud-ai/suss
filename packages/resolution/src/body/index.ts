@@ -10,6 +10,7 @@ export {
   keyOfVariable,
   NOT_COUNTED,
 } from "./body.js";
+export { CapturesInFile } from "./captures.js";
 export { runsToTheEnd } from "./ending.js";
 export { listingOf } from "./listingOf.js";
 export {
@@ -18,6 +19,17 @@ export {
   type FilePlaces,
   MadeBody,
 } from "./madeBody.js";
+export {
+  added,
+  at,
+  BodyMaking,
+  Exit,
+  isTrue,
+  not,
+  readOf,
+  testValue,
+  written,
+} from "./making.js";
 export {
   type Fragment,
   type Visitor,

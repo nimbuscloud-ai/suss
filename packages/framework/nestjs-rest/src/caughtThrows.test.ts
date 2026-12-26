@@ -102,6 +102,49 @@ export class ItemsController {
 
 const sorted = (statuses: string[]) => [...statuses].sort();
 
+describe("a NestJS route with a loop that never ends", () => {
+  it.each([
+    [
+      "sends what its return and its throw send",
+      `for (let attempt = 1; ; attempt++) {
+         try {
+           return { stored: await this.items.count() };
+         } catch (error) {
+           if (attempt < 3) { continue; }
+           throw new ConflictException();
+         }
+       }`,
+      ["200", "409"],
+    ],
+    [
+      "sends the empty response after a break, beside the one of its return",
+      `while (true) {
+         const count = await this.items.count();
+         if (count === 0) { break; }
+         if (count > 3) { return { stored: count }; }
+       }`,
+      ["200", "200"],
+    ],
+    [
+      "sends what is written after the loop when a break gets there",
+      `while (true) {
+         const count = await this.items.count();
+         if (count === 0) { break; }
+         if (count > 3) { return { stored: count }; }
+       }
+       throw new ConflictException();`,
+      ["200", "409"],
+    ],
+    [
+      "keeps its one path when nothing ends the loop",
+      "while (true) { await this.items.count(); }",
+      ["200"],
+    ],
+  ])("%s", async (_, body, expected) => {
+    expect(sorted(await responses(body))).toEqual(expected);
+  });
+});
+
 describe("what a NestJS route throws under a try", () => {
   it.each([
     ["return this.items.find(id);", ["200", "404"]],

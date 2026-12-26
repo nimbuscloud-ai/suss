@@ -49,7 +49,7 @@ export const FAILURE_CAUSES: readonly FailureCause[] = [
           "field of a shared object that a function gives back",
           "shared name that gets an object from a function",
         ],
-        seeds: [28, 82, 90],
+        seeds: [28, 41, 82, 90],
       },
       python: {
         cases: [

@@ -196,6 +196,8 @@ interface Ran<Cond> {
   /** Functions that run in place, and calls that end the path, in the order they run. */
   readonly statements: StructuredStatement<Cond>[];
   readonly callbacks: Callback<Cond>[];
+  /** Functions the step stores, without passing them to a call. */
+  readonly stored: Callback<Cond>[];
   /** Functions the step gives back. */
   readonly later: Callback<Cond>[];
   /** The earlier parts of the statement that the step is in. */
@@ -207,10 +209,14 @@ interface Ran<Cond> {
 const nothingRan = <Cond>(): Ran<Cond> => ({
   statements: [],
   callbacks: [],
+  stored: [],
   later: [],
   places: [],
   ended: null,
 });
+
+const hasFunctions = <Cond>({ callbacks, stored, later }: Ran<Cond>): boolean =>
+  callbacks.length + stored.length + later.length > 0;
 
 type OfKind<Kind extends Step["kind"]> = Extract<Step, { readonly kind: Kind }>;
 
@@ -286,11 +292,12 @@ class Reading<Cond> {
 
   /** The start of a step, with what the parts before it did. */
   private started(): Ran<Cond> {
-    const { callbacks, later, places } = this.unfinished;
+    const { callbacks, stored, later, places } = this.unfinished;
     this.unfinished = nothingRan();
     return {
       ...nothingRan(),
       callbacks: [...callbacks],
+      stored: [...stored],
       later: [...later],
       places: [...places],
     };
@@ -302,7 +309,7 @@ class Reading<Cond> {
   }
 
   private apart(ran: Ran<Cond>): StructuredStatement<Cond>[] {
-    if (ran.callbacks.length + ran.later.length + ran.places.length === 0) {
+    if (!hasFunctions(ran) && ran.places.length === 0) {
       return [];
     }
     const statement: StructuredStatement<Cond> = {
@@ -441,8 +448,7 @@ class Reading<Cond> {
       return [];
     }
     const isNeeded =
-      ran.callbacks.length + ran.later.length + ran.places.length > 0 ||
-      this.isAsked(step);
+      hasFunctions(ran) || ran.places.length > 0 || this.isAsked(step);
     if (!isNeeded && !isCounted) {
       return [];
     }
@@ -510,6 +516,7 @@ class Reading<Cond> {
     for (const value of step.values.filter(isFunction)) {
       ran.later.push(...this.aside(value, null));
     }
+    returnedByName(step.values, ran);
     const { from, isWritten } = step;
     const runsOn = !isWritten && around.endsHere.has(from);
     const exit =
@@ -914,6 +921,7 @@ class Reading<Cond> {
     visit: (visitor: Visitor) => void,
   ): Ran<Cond> {
     const ran = this.started();
+    let isInCall = false;
     const visitor: Visitor = {
       ...readsAll(() => visitor),
       expression: (one) => {
@@ -922,7 +930,8 @@ class Reading<Cond> {
         }
 
         if (one.kind === "function") {
-          ran.callbacks.push(...this.aside(one, null));
+          const to = isInCall ? ran.callbacks : ran.stored;
+          to.push(...this.aside(one, null));
           return;
         }
 
@@ -932,7 +941,10 @@ class Reading<Cond> {
         }
 
         const functions = functionsOf(one);
+        const wasInCall = isInCall;
+        isInCall = true;
         visitCall(one, visitor);
+        isInCall = wasInCall;
         const here = one === last ? around : withMoreAfter(around);
         for (const value of functions) {
           this.runFunction(value, one, here, ran);
@@ -964,7 +976,7 @@ class Reading<Cond> {
     if (ending.unless === undefined) {
       // The callbacks before it still ran, though the statement never does.
       ran.statements.push(...this.apart(ran), exit);
-      for (const done of [ran.callbacks, ran.later, ran.places]) {
+      for (const done of [ran.callbacks, ran.stored, ran.later, ran.places]) {
         done.length = 0;
       }
       ran.ended = exit;
@@ -1271,11 +1283,29 @@ const isFunction = (value: Expression): value is FunctionValue =>
   value.kind === "function";
 
 /**
+ * Puts a function that is given back by its own name with the ones that run
+ * later. For `return function walk(node) { walk(node.next); }` a body writes
+ * `walk` first and returns what it reads from it, in the function's place.
+ */
+function returnedByName<Cond>(
+  values: readonly Expression[],
+  ran: Ran<Cond>,
+): void {
+  for (const { kind, start } of values) {
+    const at = ran.stored.findIndex((one) => one.start === start);
+    if (kind === "read" && at !== -1) {
+      ran.later.push(...ran.stored.splice(at, 1));
+    }
+  }
+}
+
+/**
  * The functions that a statement has. The callbacks are in the order they're
  * written in. A body has a function's value later than a call beside it.
  */
-const functionsIn = <Cond>({ callbacks, later }: Ran<Cond>) => ({
+const functionsIn = <Cond>({ callbacks, stored, later }: Ran<Cond>) => ({
   ...(callbacks.length === 0 ? {} : { callbacks: inOrder(callbacks) }),
+  ...(stored.length === 0 ? {} : { stored: inOrder(stored) }),
   ...(later.length === 0 ? {} : { later: inOrder(later) }),
 });
 
@@ -1289,7 +1319,10 @@ const inOrder = <Cond>(
 /** Whether a statement only passes its paths on, so another one like it adds nothing. */
 const isPlain = <Cond>(
   statement: StructuredStatement<Cond> | undefined,
-): boolean => statement?.kind === "opaque" && statement.callbacks === undefined;
+): boolean =>
+  statement?.kind === "opaque" &&
+  statement.callbacks === undefined &&
+  statement.stored === undefined;
 
 /** A test with nothing in its arms, so a path goes on from each. */
 const bothWays = <Cond>(

@@ -38,6 +38,8 @@ export interface HandlerBody<Cond, Terminal>
   again: readonly Terminal[];
   /** Every other place the body ends at. */
   otherEnds: readonly Terminal[];
+  /** Whether one of those is a jump, like `continue`, so a raise of a kept error may still run. */
+  goesOn: (end: Terminal) => boolean;
   /**
    * Whether this place may not raise the caught error on after all: a
    * handler inside this one is around it, the name may have been bound
@@ -75,7 +77,15 @@ export function raisesAgainOf<Cond, Terminal>(
     ),
     ...(kept === undefined
       ? []
-      : fallthrough.map((path) => raisedOn(path, body.testOf, kept.unsure))),
+      : [
+          ...fallthrough.map((path) =>
+            raisedOn(path, body.testOf, kept.unsure),
+          ),
+          ...body.otherEnds
+            .filter(body.goesOn)
+            .flatMap(pathsTo)
+            .map((path) => raisedOn(path, body.testOf, true)),
+        ]),
   ];
   if (raised.length === 0) {
     return undefined;

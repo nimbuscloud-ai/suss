@@ -1325,6 +1325,37 @@ describe("edge cases", () => {
     expect(branches.some((b) => b.isDefault)).toBe(false);
   });
 
+  it("keeps an endless loop on a path when a return is written after it", () => {
+    const project = createProject();
+    const fn = getExportedFunction(
+      project,
+      `
+      export async function work() {
+        while (true) {
+          const message = await receive();
+          await save(message);
+        }
+        return done();
+      }
+    `,
+    );
+
+    const patterns: TerminalPattern[] = [
+      { kind: "return", match: { type: "returnStatement" }, extraction: {} },
+      {
+        kind: "return",
+        match: { type: "functionFallthrough" },
+        extraction: {},
+      },
+    ];
+    const branches = extractRawBranches(fn, patterns).branches;
+    expect(
+      branches.map(({ effects }) =>
+        effects.map((e) => (e.type === "invocation" ? e.callee : null)),
+      ),
+    ).toEqual([["receive", "save"]]);
+  });
+
   it("emits fall-through for an empty body", () => {
     const project = createProject();
     const fn = getExportedFunction(project, "export function noop() {}");

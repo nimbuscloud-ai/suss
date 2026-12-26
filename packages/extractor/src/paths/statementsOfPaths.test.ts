@@ -791,7 +791,7 @@ describe("statementsOfPaths, functions passed to a call", () => {
     expect(pathsTo(body, "early", "save", "done")).toEqual({
       early: ["some iteration of: forever, a"],
       save: ["some iteration of: forever, not a, not b"],
-      done: ["some iteration of: forever, not a, b"],
+      done: ["not loop exited via return: forever"],
     });
   });
 
@@ -809,14 +809,14 @@ describe("statementsOfPaths, functions passed to a call", () => {
     });
   });
 
-  it("goes on after a block that nothing stops, so that what it does is on a path", () => {
+  it("gets nothing past a block that nothing stops", () => {
     const body = bodyOf((method) => [
       forever((self) => [run("save"), unwritten(back(self))]),
       back(method, call("done")),
     ]);
     expect(pathsTo(body, "save", "done")).toEqual({
       save: ["some iteration of: forever"],
-      done: ["always"],
+      done: [],
     });
   });
 
@@ -928,6 +928,26 @@ describe("statementsOfPaths, functions passed to a call", () => {
       ),
     ]);
     expect(resultsOf(body)).toEqual({ later: ["always", "a", "not a"] });
+  });
+
+  it("tells a function that is only stored from one that a call gets", () => {
+    const testing = () => fn((self) => [when("a", [back(self)]), end(self)]);
+    const kept = { ...keep(testing()), isWritten: true };
+    const body = bodyOf((self) => [
+      kept,
+      run(call("later", testing())),
+      end(self),
+    ]);
+    const { statements } = statementsOfPaths(body, [], QUESTIONS);
+    expect(
+      statements.map(({ callbacks = [], stored = [] }) => ({
+        callbacks: callbacks.length,
+        stored: stored.length,
+      })),
+    ).toEqual([
+      { callbacks: 0, stored: 1 },
+      { callbacks: 1, stored: 0 },
+    ]);
   });
 
   it("keeps the branches of a function that is given back out of the return", () => {
