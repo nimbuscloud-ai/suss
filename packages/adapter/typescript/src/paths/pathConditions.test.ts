@@ -467,6 +467,20 @@ describe("computePathConditions: sound degradation on declined shapes", () => {
       ["k.length > 6", expect.stringContaining("path budget exceeded")],
     ]);
   });
+
+  it("keeps the tests of a returned function that calls itself out of the return", () => {
+    const fn = getFunction(`
+      export function make(edges: any, result: string[]) {
+        return function walk(node: string) {
+          if (edges[node]) { walk(edges[node]); }
+          if (!result.includes(node)) { result.push(node); }
+        };
+      }
+    `);
+    const [outer] = returnTerminals(fn);
+    const result = computePathConditions(fn, [outer]);
+    expect(result.byTerminal.get(outer)).toEqual([[]]);
+  });
 });
 
 describe("computePathConditions: switch lowering", () => {
