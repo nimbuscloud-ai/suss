@@ -30,6 +30,7 @@ export {
   testValue,
   written,
 } from "./making.js";
+export { tryAt } from "./tryAt.js";
 export {
   type Fragment,
   type Visitor,

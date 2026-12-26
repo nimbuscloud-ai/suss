@@ -16,7 +16,7 @@ import {
   terminalsByStatement,
   UnmodeledFlow,
 } from "@suss/extractor";
-import { type Visitor, visitStep } from "@suss/resolution/body";
+import { tryAt } from "@suss/resolution/body";
 
 import { bodiesOf } from "../body/index.js";
 import { NO_BARRIERS, startsItsOwnScope } from "../walk/descent.js";
@@ -27,7 +27,7 @@ import {
   questionsAbout,
 } from "./bodyQuestions.js";
 
-import type { Steps, Try } from "@suss/resolution/body";
+import type { Steps } from "@suss/resolution/body";
 import type { ConditionNode } from "../conditions.js";
 
 export interface StatementsIn {
@@ -96,31 +96,6 @@ function stepsOfClause(clause: CatchClause | Block): Steps {
   return Node.isCatchClause(clause)
     ? step.handlers.flatMap(({ steps }) => steps)
     : step.cleanup;
-}
-
-function tryAt(steps: Steps, place: Span): Try | null {
-  let found: Try | null = null;
-  const visitor: Visitor = {
-    step: (one) => {
-      if (one.start > place.start || one.end < place.end) {
-        return;
-      }
-
-      if (one.kind === "try" && one.start === place.start) {
-        found = one;
-        return;
-      }
-      visitStep(one, visitor);
-    },
-    expression: () => {},
-    target: () => {},
-    test: () => {},
-    fragment: () => {},
-  };
-  for (const step of steps) {
-    visitor.step(step);
-  }
-  return found;
 }
 
 // ---------------------------------------------------------------------------
