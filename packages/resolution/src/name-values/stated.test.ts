@@ -51,6 +51,31 @@ describe("NameValues", () => {
     ]);
   });
 
+  it("states every read under its own key, and the join of two reads once", () => {
+    const values = new NameValues(
+      {
+        reads: new Map([
+          ["r1", "join"],
+          ["r2", "join"],
+        ]),
+        joins: new Map([["join", [at(1), at(2)]]]),
+      },
+      { describe: () => VALUE, valueOf: (write) => `value of ${write}` },
+    );
+    const db = new Database();
+    values.stateReads(db);
+
+    expect(["r1", "r3"].map((read) => values.isKnown(read))).toEqual([
+      true,
+      false,
+    ]);
+    expect(db.facts("binds")).toEqual([
+      ["r1", "join"],
+      ["r2", "join"],
+    ]);
+    expect(db.facts("mayHold")).toHaveLength(2);
+  });
+
   it("states nothing for a read no write comes before", () => {
     expect(factsFor(null, {}, {})).toEqual([]);
   });

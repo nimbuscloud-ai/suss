@@ -63,9 +63,9 @@ function writesAt(
 
 describe("statementsOf", () => {
   it("runs the children of a node without a flow in order", () => {
-    expect(writesAt([{ children: [node(write("a")), read("r")] }])).toEqual([
-      "a",
-    ]);
+    const parts = [node(write("a")), read("r")];
+    expect(writesAt([{ children: parts }])).toEqual(["a"]);
+    expect(writesAt([{ does: "inOrder", parts }])).toEqual(["a"]);
   });
 
   it("runs nothing for a node that does nothing", () => {
@@ -217,6 +217,36 @@ describe("statementsOf", () => {
       body: [read("r"), write("a"), sometimes(leave("redo"))],
     });
     expect(writesAt([rerun])).toEqual(["a"]);
+  });
+
+  it("leaves out what does nothing to a name, and keeps a way out", () => {
+    const loop = (...round: Parameters<typeof statementsOf<Made>>[0]): Made =>
+      node({ does: "repeat", before: [], endless: true, round });
+    const guard = (...body: Parameters<typeof statementsOf<Made>>[0]): Made =>
+      node({ does: "guard", body, handlers: [], after: [], cleanup: [] });
+    const named = node({
+      does: "labelled",
+      label: "here",
+      body: sometimes(leave("break", "here")),
+    });
+    const idle = [
+      node({ does: "repeat", before: [], test: [], round: [named] }),
+      node({
+        does: "switch",
+        first: [],
+        cases: [{ first: [], body: [leave("break")], falls: false }],
+        endsOnBreak: true,
+      }),
+      node({ does: "rerun", body: [] }),
+      guard(),
+    ];
+    expect(statementsOf(idle, LANGUAGE)).toEqual([]);
+    expect(
+      statementsOf([node(write("a"))], { ...LANGUAGE, matters: () => false }),
+    ).toEqual([]);
+    expect(() =>
+      writesAt([write("a"), loop(guard(leave("return"))), read("r")]),
+    ).toThrow("no path gets to r");
   });
 
   it("lets any part of an unknown statement run, any number of times", () => {
