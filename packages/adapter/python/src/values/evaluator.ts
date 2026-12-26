@@ -254,8 +254,10 @@ function valueOfLocal(
   name: PyNode,
   key: string,
 ): PyNode | null {
-  const value = name.type === "identifier" ? nodeOfKey(roots, key) : null;
-  return value === null || value.id === name.id ? null : value;
+  return name.type === "identifier" &&
+    localWithValue(fileOfKey(key), name.tree, key) !== null
+    ? nodeOfKey(roots, key)
+    : null;
 }
 
 /**

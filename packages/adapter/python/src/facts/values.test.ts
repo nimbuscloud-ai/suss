@@ -1773,7 +1773,6 @@ describe("python value facts", () => {
     );
     const [funcKey] = rows(db, "func")[0] ?? [];
     const [read] = returnedKeys(db);
-    expect(rowsOf(db, "readsName", read)).toEqual([[read, `${funcKey}#count`]]);
     const [[, write] = []] = rowsOf(db, "binds", read);
     expect(rowsOf(db, "writesUnstated", write)).toHaveLength(1);
     expect(rows(db, "binds").map((row) => row[0])).not.toContain(
@@ -1801,9 +1800,8 @@ describe("python value facts", () => {
     const keys = rows(db, "binds").map((row) => row[0]);
     expect(keys.filter((key) => key === `${outerKey}#total`)).toHaveLength(2);
     const [read] = returnedKeys(db);
-    expect(rowsOf(db, "readsName", read)).toEqual([
-      [read, `${outerKey}#total`],
-    ]);
+    const [[, join] = []] = rowsOf(db, "binds", read);
+    expect(rowsOf(db, "mayHold", join)).toHaveLength(2);
   });
 
   it("makes a with-target the function's own name with no value settled", async () => {

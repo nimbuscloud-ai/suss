@@ -94,6 +94,12 @@ export {
 } from "./name-values/fromBody.js";
 export { type NamePoints, pointsOf } from "./name-values/points.js";
 export {
+  type AskedInBodies,
+  type AskedVariable,
+  type PlacesOfFile,
+  ReadsOfNames,
+} from "./name-values/readsOfNames.js";
+export {
   hasNoSource,
   keyOfWrite,
   NameValues,

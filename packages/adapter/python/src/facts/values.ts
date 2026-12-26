@@ -158,7 +158,7 @@ export function readKey(
   }
   return (
     loopVariableKey(filePath, node) ??
-    ownReadKey(filePath, node) ??
+    rewrittenReadKey(filePath, node) ??
     nameKeyIn(filePath, scopeOfName(node, enclosing), node.text)
   );
 }
@@ -817,7 +817,7 @@ function valueKey(emitter: Emitter, value: PyNode): string {
   }
   return (
     loopVariableKey(emitter.filePath, value) ??
-    ownReadKey(emitter.filePath, value) ??
+    rewrittenReadKey(emitter.filePath, value) ??
     nameKey(emitter.filePath, emitter.enclosing, value.text)
   );
 }
@@ -2847,6 +2847,7 @@ function namesOf(filePath: string, { rootNode }: PyNode["tree"]): NamesOfTree {
       imports,
       written: [...written.values()],
       keyAt: (at) => nodeId(filePath, at),
+      keepsEveryRead: treesWithEveryName.has(rootNode.tree),
     });
     const importedInside = importedNamesIn(
       imports.filter((one) => enclosingFunction(one) !== null),
@@ -2953,14 +2954,12 @@ export function localsGiven(filePath: string, value: PyNode): string[] {
     .map(({ key }) => keyOfValue.get(key) ?? key);
 }
 
-/** The key a read of a rewritten name has for itself, or null for any other node. */
-function ownReadKey(filePath: string, name: PyNode): string | null {
+/** The key of what a rewritten name has where this reads it, or null for any other node. */
+function rewrittenReadKey(filePath: string, name: PyNode): string | null {
   const rewritten = rewrittenNamesOf(filePath, name.tree);
-  if (rewritten === null || !rewritten.texts.has(name.text)) {
-    return null;
-  }
-  const key = nodeId(filePath, name);
-  return rewritten.points.reads.has(key) ? key : null;
+  return rewritten?.texts.has(name.text) === true
+    ? rewritten.reads.keyOf(nodeId(filePath, name))
+    : null;
 }
 
 /** The parameter a name reads and where its function writes it again, or null for a name that isn't one of those. */
@@ -2969,8 +2968,11 @@ export function parameterWrittenAgain(
   name: PyNode,
 ): RewrittenParameter<PyNode> | null {
   const rewritten = rewrittenNamesOf(filePath, name.tree);
-  const key = rewritten?.nameOfRead.get(nodeId(filePath, name));
-  const found = key === undefined ? undefined : rewritten?.names.get(key);
+  if (rewritten?.texts.has(name.text) !== true) {
+    return null;
+  }
+  const key = rewritten.reads.nameOf(nodeId(filePath, name));
+  const found = key === null ? undefined : rewritten.names.get(key);
   return found === undefined ||
     found.owner === null ||
     found.parameter === null ||

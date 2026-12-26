@@ -2,18 +2,18 @@
  * What a local written more than once has at each place that reads it.
  *
  * The body of each method, block and lambda with such locals is read once,
- * and so is the file's own. A read that no path gets to, such as one after
+ * when somebody asks, and so is the file's own. A read that no path gets to, such as one after
  * a `return`, isn't known here, and neither is a name under a syntax error.
  * The caller gives those the key of the whole name, which has every value
  * the name may take.
  */
 
 import {
-  type NamePoints,
-  NameValues,
+  type AskedInBodies,
+  type AskedVariable,
   type NameWrite,
-  pointsOf,
-  statementsOfBody,
+  ReadsOfNames,
+  type WrittenPoints,
 } from "@suss/resolution";
 
 import { LAMBDA_TYPE, METHOD_TYPES, statementsOf } from "../ast.js";
@@ -28,13 +28,17 @@ import type { LocalWrite, NameWrites } from "./locals.js";
 
 /** The locals of a file that have a different value in different places. */
 export interface RewrittenNames {
+  /** What they're called, to rule another identifier out before anybody reads the bodies. */
+  readonly texts: ReadonlySet<string>;
+  readonly reads: ReadsOfNames;
+  /** The variables behind them, found when somebody asks for the first time. */
+  readonly variables: () => VariablesOfNames;
+}
+
+export interface VariablesOfNames {
   /** By the key every mention of the name shares. */
   readonly names: ReadonlyMap<string, NameWrites>;
-  /** The text of each of them, to rule another identifier out early. */
-  readonly texts: ReadonlySet<string>;
-  readonly points: NamePoints;
-  /** The key of the name behind each read, by the read's key. */
-  readonly nameOfRead: ReadonlyMap<string, string>;
+  readonly askedIn: AskedInBodies;
   /** What gives a value at each point: a parameter by its variable, and any other write by its place. */
   readonly given: ReadonlyMap<string, Given>;
 }
@@ -54,57 +58,48 @@ export interface KeysOfFile {
   readonly keyOfName: (group: NameWrites) => string;
 }
 
-/** Reads the bodies with locals they write more than once, or gives null for a file without any. `written` is every name the file writes. */
+export interface NamesOfFile extends KeysOfFile {
+  /** Every name the file writes. */
+  readonly written: readonly NameWrites[];
+  readonly keepsEveryRead: boolean;
+}
+
+/** The locals a file writes more than once, or null for a file without any. */
 export function rewrittenNamesIn(
   root: RbNode,
-  written: readonly NameWrites[],
-  file: KeysOfFile,
+  file: NamesOfFile,
 ): RewrittenNames | null {
-  const several = written.filter(
+  const several = file.written.filter(
     (group) => group.writes.length > 1 && !isConstant(group),
   );
   if (several.length === 0) {
     return null;
   }
-  const { names, askedIn, given } = variablesOf(several, root, file);
+  let found: VariablesOfNames | null = null;
+  const variables = (): VariablesOfNames => {
+    found ??= variablesOf(several, root, file);
+    return found;
+  };
+  const source = root.text;
   const textAt = ({ startIndex, endIndex }: Offsets): string =>
     source.slice(startIndex - root.startIndex, endIndex - root.startIndex);
-  const source = root.text;
 
-  const reads = new Map<string, string | null>();
-  const joins = new Map<string, readonly string[]>();
-  const nameOfRead = new Map<string, string>();
-  for (const [index, [body, asked]] of [...askedIn].entries()) {
-    const statements = statementsOfBody(
-      body,
-      {
-        nameOf: (variable) => asked.get(variable)?.id ?? null,
-        keyOf: ({ start, end }, use, variable) => {
-          const place = { startIndex: start, endIndex: end };
-          const key = file.keyOfNode(place);
-          // A bare `super` reads every parameter at one place, and `=~` writes every group at one.
-          if (textAt(place) !== variable.name) {
-            return keyOfOneName(key, variable.name);
-          }
-          const name = asked.get(variable)?.key;
-          if (use === "read" && name !== undefined) {
-            nameOfRead.set(key, name);
-          }
-          return key;
-        },
-      },
-      KNOWN_CALLS,
-    );
-    const points = pointsOf(statements, `${file.path}:join${index}.`);
-    points.reads.forEach((point, read) => {
-      if (nameOfRead.has(read)) {
-        reads.set(read, point);
+  const reads = new ReadsOfNames(() => variables().askedIn, {
+    path: file.path,
+    keyOf: ({ start, end }, use, { name }) => {
+      const place = { startIndex: start, endIndex: end };
+      const key = file.keyOfNode(place);
+      if (textAt(place) === name) {
+        return key;
       }
-    });
-    points.joins.forEach((inputs, join) => joins.set(join, inputs));
-  }
-  const texts = new Set([...names.values()].map((group) => group.name));
-  return { names, texts, points: { reads, joins }, nameOfRead, given };
+      // A bare `super` reads every parameter at one place, and `=~` writes every group at one.
+      return use === "read" ? null : keyOfOneName(key, name);
+    },
+    known: KNOWN_CALLS,
+    keepsEveryRead: file.keepsEveryRead,
+  });
+  const texts = new Set(several.map((group) => group.name));
+  return { texts, reads, variables };
 }
 
 const keyOfOneName = (key: string, name: string | null): string =>
@@ -122,17 +117,7 @@ export function writtenNamesIn(root: RbNode): NameWrites[] {
 const isConstant = ({ writes }: NameWrites): boolean =>
   writes.some(({ target }) => target.type === "constant");
 
-interface AskedVariable {
-  readonly id: string;
-  /** The key of its name, which two blocks that both write `row_id` share. */
-  readonly key: string;
-}
-
-interface VariablesOfNames extends Pick<RewrittenNames, "names" | "given"> {
-  readonly askedIn: ReadonlyMap<Body, ReadonlyMap<Variable, AskedVariable>>;
-}
-
-/** The variables behind each name. In Ruby each of those two blocks has a `row_id` of its own. */
+/** The variables behind each name. Two blocks that both write `row_id` each have one of their own, and the names share a key. */
 function variablesOf(
   groups: readonly NameWrites[],
   root: RbNode,
@@ -196,13 +181,14 @@ export interface ValuesOfFile extends KeysOfFile {
   ) => Pick<NameWrite, "value" | "placeholder" | "construction">;
 }
 
-/** States what each read of the names has, under the read's own key. */
+/** States what each read of the names has. */
 export function stateRewrittenReads(
   db: Database,
-  { points, nameOfRead, given }: RewrittenNames,
+  { reads, variables }: RewrittenNames,
   file: ValuesOfFile,
 ): void {
-  const values = new NameValues(points, {
+  const { names, given } = variables();
+  const written: WrittenPoints = {
     describe: (point) => {
       const write = given.get(point)?.write;
       if (write === undefined) {
@@ -225,11 +211,8 @@ export function stateRewrittenReads(
         ? (file.describe(write).value ?? key)
         : file.keyOfValue(write.value);
     },
-  });
-  for (const read of points.reads.keys()) {
-    values.stateRead(db, read, read);
-    db.add("readsName", [read, nameOfRead.get(read) as string]);
-  }
+  };
+  reads.state(db, written, (name) => names.get(name)?.owner === null);
 }
 
 /** Whether the first thing a name has is what a caller or a loop gives it. */

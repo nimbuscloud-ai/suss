@@ -2,18 +2,18 @@
  * What a name written more than once has at each place that reads it.
  *
  * The caller says which names a file writes and where. The body of each
- * function with such names is read once. A read that no path gets to, such
- * as one after a `return`, isn't known here, and neither is a name that a
- * class body has for itself or one under a syntax error. The caller gives
- * those the key of the whole name, which has every value the name may take.
+ * function with such names is read once, when somebody asks about a read.
+ * A read that no path gets to, such as one after a `return`, isn't known
+ * here, and neither is a name that a class body has for itself or one
+ * under a syntax error. The caller gives those the key of the whole name,
+ * which has every value the name may take.
  */
 
 import {
+  type AskedInBodies,
+  type AskedVariable,
   keyOfWrite,
-  type NamePoints,
-  NameValues,
-  pointsOf,
-  statementsOfBody,
+  ReadsOfNames,
   type WrittenPoint,
 } from "@suss/resolution";
 
@@ -66,6 +66,7 @@ export interface NamesOfFile {
   readonly written: readonly WrittenName[];
   /** The key of the node with these offsets. */
   readonly keyAt: (at: Pick<PyNode, "startIndex" | "endIndex">) => string;
+  readonly keepsEveryRead: boolean;
 }
 
 /** The names of a file that have a different value in different places. */
@@ -74,12 +75,10 @@ export interface RewrittenNames {
   readonly names: ReadonlyMap<string, WrittenName>;
   /** The text of each of them, to rule another identifier out early. */
   readonly texts: ReadonlySet<string>;
-  readonly points: NamePoints;
-  /** The key of the name behind each read, by the read's key. */
-  readonly nameOfRead: ReadonlyMap<string, string>;
+  readonly reads: ReadsOfNames;
 }
 
-/** Reads the bodies with names they write more than once, or gives null for a file without any. */
+/** The names a file writes more than once, or null for a file without any. */
 export function rewrittenNamesIn(
   root: PyNode,
   file: NamesOfFile,
@@ -96,45 +95,24 @@ export function rewrittenNamesIn(
     return null;
   }
 
-  const reads = new Map<string, string | null>();
-  const joins = new Map<string, readonly string[]>();
-  const nameOfRead = new Map<string, string>();
-  const askedIn = askedInEachBody(names.values(), bodiesOf(root, file.path));
-  for (const [index, [body, asked]] of [...askedIn].entries()) {
-    const statements = statementsOfBody(
-      body,
-      {
-        nameOf: (variable) => asked.get(variable)?.id ?? null,
-        keyOf: ({ start, end }, use, variable) => {
-          const key = file.keyAt({ startIndex: start, endIndex: end });
-          const name = asked.get(variable)?.key;
-          if (use === "read" && name !== undefined) {
-            nameOfRead.set(key, name);
-          }
-          return key;
-        },
-      },
-      KNOWN_CALLS,
-    );
-    const points = pointsOf(statements, `${file.path}:join${index}.`);
-    points.reads.forEach((point, read) => reads.set(read, point));
-    points.joins.forEach((inputs, join) => joins.set(join, inputs));
-  }
   const texts = new Set([...names.values()].map((one) => one.name));
-  return { names, texts, points: { reads, joins }, nameOfRead };
-}
-
-interface AskedVariable {
-  /** Different for each variable, also for two with the same key. */
-  readonly id: string;
-  /** The key the facts give its name. */
-  readonly key: string;
+  const reads = new ReadsOfNames(
+    () => askedInEachBody(names.values(), bodiesOf(root, file.path)),
+    {
+      path: file.path,
+      keyOf: ({ start, end }) =>
+        file.keyAt({ startIndex: start, endIndex: end }),
+      known: KNOWN_CALLS,
+      keepsEveryRead: file.keepsEveryRead,
+    },
+  );
+  return { names, texts, reads };
 }
 
 function askedInEachBody(
   names: Iterable<WrittenName>,
   bodies: FileScopes,
-): Map<Body, Map<Variable, AskedVariable>> {
+): AskedInBodies {
   const askedIn = new Map<Body, Map<Variable, AskedVariable>>();
   const ask = ({ body, names }: Scope, name: string, one: AskedVariable) => {
     const variable = names.get(name);
@@ -166,10 +144,10 @@ export interface ValuesOfFile {
   readonly keyTakenBy: (write: RawWrite) => string | null;
 }
 
-/** States what each read of the names has, under the read's own key. */
+/** States what each read of the names has. */
 export function stateRewrittenReads(
   db: Database,
-  { names, points, nameOfRead }: RewrittenNames,
+  { names, reads }: RewrittenNames,
   file: ValuesOfFile,
 ): void {
   const given = new Map<string, Given>();
@@ -191,14 +169,14 @@ export function stateRewrittenReads(
       }
     }
   }
-  const values = new NameValues(points, {
-    describe: (point) => describeGiven(given.get(point), file),
-    valueOf: (point) => keyOfGiven(point, given.get(point), file),
-  });
-  for (const read of points.reads.keys()) {
-    values.stateRead(db, read, read);
-    db.add("readsName", [read, nameOfRead.get(read) as string]);
-  }
+  reads.state(
+    db,
+    {
+      describe: (point) => describeGiven(given.get(point), file),
+      valueOf: (point) => keyOfGiven(point, given.get(point), file),
+    },
+    (name) => names.get(name)?.owner === null,
+  );
 }
 
 /** What writes a name that gets an element, which other facts describe. */

@@ -193,8 +193,8 @@ function groupOwnerOf(node: RbNode, enclosing: RbNode | null): RbNode | null {
  * Some names are keyed on their node instead of on the name. The tree has
  * no node for the `receiver.method` part of a call, so the callee is keyed
  * on the method name's node. A bare name that Ruby runs as a method is the
- * call itself. A read of a rewritten local has its own key, since what the
- * local has depends on the place. A local that one write gives its value
+ * call itself. A read of a rewritten local has a key that only the reads
+ * with the same value share. A local that one write gives its value
  * has the key of that value.
  */
 export function readKey(
@@ -209,7 +209,9 @@ export function readKey(
     return key;
   }
   const { rewritten, keyOfValue } = namesOf(filePath, node.tree);
-  return ownReadKey(filePath, node, rewritten) ?? keyOfValue.get(key) ?? key;
+  return (
+    rewrittenReadKey(filePath, node, rewritten) ?? keyOfValue.get(key) ?? key
+  );
 }
 
 /** The same, with one key for every mention of a name, to ask whether two mentions are of the same one. */
@@ -260,10 +262,14 @@ function namesOf(filePath: string, tree: RbTree): NamesOfTree {
   let found = byPath.get(filePath);
   if (found === undefined) {
     const written = writtenNamesIn(tree.rootNode);
-    const file = keysOfFile(filePath);
+    const keepsEveryName = treesWithEveryName.has(tree);
     found = {
-      rewritten: rewrittenNamesIn(tree.rootNode, written, file),
-      ...keysOfValues(filePath, treesWithEveryName.has(tree) ? [] : written),
+      rewritten: rewrittenNamesIn(tree.rootNode, {
+        ...keysOfFile(filePath),
+        written,
+        keepsEveryRead: keepsEveryName,
+      }),
+      ...keysOfValues(filePath, keepsEveryName ? [] : written),
     };
     byPath.set(filePath, found);
   }
@@ -353,17 +359,15 @@ const keysOfFile = (path: string): KeysOfFile => ({
   keyOfName: (group) => scopedNameKey(path, group),
 });
 
-/** The key a read of a rewritten name has for itself, or null for any other name. */
-function ownReadKey(
+/** The key of what a rewritten name has where this reads it, or null for any other name. */
+function rewrittenReadKey(
   filePath: string,
   node: RbNode,
   rewritten: RewrittenNames | null,
 ): string | null {
-  if (rewritten === null || !rewritten.texts.has(node.text)) {
-    return null;
-  }
-  const key = nodeId(filePath, node);
-  return rewritten.points.reads.has(key) ? key : null;
+  return rewritten?.texts.has(node.text) === true
+    ? rewritten.reads.keyOf(nodeId(filePath, node))
+    : null;
 }
 
 /**
@@ -376,8 +380,11 @@ export function parameterWrittenAgain(
   name: RbNode,
 ): RewrittenParameter<RbNode> | null {
   const rewritten = rewrittenNamesOf(filePath, name.tree);
-  const key = rewritten?.nameOfRead.get(nodeId(filePath, name));
-  const found = key === undefined ? undefined : rewritten?.names.get(key);
+  if (rewritten?.texts.has(name.text) !== true) {
+    return null;
+  }
+  const key = rewritten.reads.nameOf(nodeId(filePath, name));
+  const found = key === null ? undefined : rewritten.variables().names.get(key);
   const [parameter, ...others] = (found?.writes ?? []).filter(
     (write) => write.fromParameter,
   );
@@ -2949,7 +2956,10 @@ function emitScopeWrites(
     }
     // A read before the first write leads to a parameter's key, so the key
     // has what a caller or a loop passes and nothing else.
-    if (rewritten?.names.has(key) === true && startsAsParameter(group)) {
+    if (
+      startsAsParameter(group) &&
+      rewritten?.variables().names.has(key) === true
+    ) {
       emitCandidates(emitter, key, {
         ...group,
         writes: group.writes.filter((write) => write.fromParameter),
