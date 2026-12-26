@@ -3,8 +3,8 @@
  * leaves, on every path that ran its `defer` statement, last deferred
  * first, and it does not branch the path: the lowering reads `defer` as
  * an ordinary statement and leaves the deferred literal's body out. A
- * reader that places effects puts a deferred call's effects after the
- * path's own, through `inRunOrder`.
+ * reader that places effects gives a deferred call's site its order, and
+ * `effectsFiringOn` puts its effects after the path's own.
  *
  * A deferred function that calls `recover()` can stop a panic, and the
  * path the function then leaves by is not one the lowering can see. So
@@ -93,29 +93,4 @@ export function recoveringDeferOf(
         : callsRecover(one.literal, names),
     ) ?? null
   );
-}
-
-/**
- * The effects of one path in the order they run: the path's own first,
- * then each deferred call's, last deferred first. A path that ends the
- * process runs none of the deferred calls, since `os.Exit` and
- * `log.Fatal` do not return to run them.
- */
-export function inRunOrder<E>(
-  effects: readonly E[],
-  deferredOf: (effect: E) => DeferredCall | null,
-  endsProcess: boolean,
-): E[] {
-  const own = effects.filter((effect) => deferredOf(effect) === null);
-  if (endsProcess) {
-    return own;
-  }
-  const deferred = effects
-    .map((effect) => ({ effect, order: deferredOf(effect)?.order }))
-    .filter(
-      (one): one is { effect: E; order: number } => one.order !== undefined,
-    )
-    .sort((a, b) => b.order - a.order)
-    .map((one) => one.effect);
-  return [...own, ...deferred];
 }

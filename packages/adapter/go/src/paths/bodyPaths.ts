@@ -5,9 +5,9 @@
  * whether a return fails, and adds what the engine cannot see: the paths
  * a `goto` takes, and a break the lowering could not place.
  *
- * A caller that builds branches reads each exit's paths, the calls
- * `deferred` lists after a path's own (`inRunOrder`), and the goroutines
- * `spawned` lists as units of their own.
+ * A caller that builds branches reads each exit's paths. It runs the calls
+ * `deferred` lists after a path's own, and gives the goroutines `spawned`
+ * lists units of their own.
  */
 
 import {

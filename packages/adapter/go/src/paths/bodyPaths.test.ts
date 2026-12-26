@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { goFixture } from "../__fixtures__/goProject.js";
 import { bodyReadingIn, goBodyPaths } from "./bodyPaths.js";
-import { deferredCallAt, inRunOrder } from "./deferred.js";
+import { deferredCallAt } from "./deferred.js";
 import { spawnedCallAt } from "./spawned.js";
 
 import type { ConditionInfo } from "@suss/extractor";
@@ -230,7 +230,7 @@ func now() int64
 });
 
 describe("a deferred call", () => {
-  it("is listed in order, and runs after the path's own calls, last deferred first", async () => {
+  it("is listed in order, and a call it runs or is written in it is found there", async () => {
     const at = await project({
       "app/app.go": `package app
 
@@ -262,15 +262,16 @@ func Work(name string) {
     ]);
     expect(deferredOf(name)).toBeNull();
     expect(
-      inRunOrder(calls, deferredOf, false).map(
-        (call) => call.childForFieldName("function")?.text,
-      ),
-    ).toEqual(["open", "audit", "flush", "close"]);
-    expect(
-      inRunOrder(calls, deferredOf, true).map(
-        (call) => call.childForFieldName("function")?.text,
-      ),
-    ).toEqual(["open", "audit"]);
+      calls.map((call) => [
+        call.childForFieldName("function")?.text,
+        deferredOf(call)?.order,
+      ]),
+    ).toEqual([
+      ["open", undefined],
+      ["close", 0],
+      ["flush", 1],
+      ["audit", undefined],
+    ]);
     expect(paths.recovers).toBeNull();
   });
 

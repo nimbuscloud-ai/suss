@@ -26,6 +26,7 @@ function moduleFrom(dir: string, text: string): GoModule {
     goVersion: file.go,
     toolchain: file.toolchain,
     requires: file.requires,
+    indirect: file.indirect,
     replaces: file.replaces,
     ignores: file.ignores,
   };
@@ -78,6 +79,27 @@ describe("parseModFile", () => {
       ["example.com/kit/v2", "v2.0.3"],
       ["example.com/clock", "v0.0.0-20250101000000-abcdef012345"],
       ["example.com/quoted", "v1.0.0"],
+    ]);
+  });
+
+  it("marks a requirement the go command wrote as indirect", () => {
+    const file = parseModFile(
+      [
+        "module example.com/shop",
+        "",
+        "require example.com/ledger v1.4.0 // indirect",
+        "",
+        "require (",
+        "\texample.com/kit v2.0.3 // indirect; pinned for a fix",
+        "\texample.com/clock v1.0.0 // the indirect one is example.com/kit",
+        "\texample.com/tax v0.3.0",
+        ")",
+      ].join("\n"),
+      ROOT,
+    );
+    expect([...file.indirect]).toEqual([
+      "example.com/ledger",
+      "example.com/kit",
     ]);
   });
 

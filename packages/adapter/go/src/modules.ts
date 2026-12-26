@@ -24,6 +24,8 @@ export interface ModFile {
   toolchain: string | null;
   /** Each required module path and the version required. */
   requires: Map<string, string>;
+  /** The required modules marked `// indirect`, which no package here imports. */
+  indirect: Set<string>;
   replaces: Replacement[];
   /** The `ignore` lines, as written: `./web` is under the module root, `web` is a folder of that name anywhere in it. */
   ignores: string[];
@@ -52,6 +54,7 @@ export interface GoModule {
   readonly goVersion: string | null;
   readonly toolchain: string | null;
   readonly requires: ReadonlyMap<string, string>;
+  readonly indirect: ReadonlySet<string>;
   readonly replaces: readonly Replacement[];
   readonly ignores: readonly string[];
 }
@@ -129,6 +132,8 @@ interface Token {
 interface Statement {
   verb: string;
   args: Token[];
+  /** The text after `//` on the line, or an empty string. */
+  comment: string;
 }
 
 /**
@@ -143,6 +148,7 @@ export function parseModFile(text: string, dir: string): ModFile {
     go: null,
     toolchain: null,
     requires: new Map(),
+    indirect: new Set(),
     replaces: [],
     ignores: [],
     uses: [],
@@ -152,12 +158,21 @@ export function parseModFile(text: string, dir: string): ModFile {
       statement.args.map((token) => token.text),
       into,
       dir,
+      statement.comment,
     );
   }
   return into;
 }
 
-type Directive = (args: string[], into: ModFile, dir: string) => void;
+type Directive = (
+  args: string[],
+  into: ModFile,
+  dir: string,
+  comment: string,
+) => void;
+
+/** The go command writes `// indirect`, or `// indirect; ` in front of a comment that was there. */
+const MARKED_INDIRECT = /^\s*indirect(?:\s*$|;\s)/;
 
 const DIRECTIVES: Record<string, Directive> = {
   module: ([modulePath], into) => {
@@ -169,9 +184,14 @@ const DIRECTIVES: Record<string, Directive> = {
   toolchain: ([name], into) => {
     into.toolchain ??= name ?? null;
   },
-  require: ([modulePath, version], into) => {
-    if (modulePath !== undefined && version !== undefined) {
-      into.requires.set(modulePath, version);
+  require: ([modulePath, version], into, _dir, comment) => {
+    if (modulePath === undefined || version === undefined) {
+      return;
+    }
+
+    into.requires.set(modulePath, version);
+    if (MARKED_INDIRECT.test(comment)) {
+      into.indirect.add(modulePath);
     }
   },
   replace: (args, into, dir) => {
@@ -234,7 +254,7 @@ function statementsIn(text: string): Statement[] {
   const statements: Statement[] = [];
   let block: string | null = null;
   for (const line of text.split("\n")) {
-    const tokens = tokensIn(line);
+    const { tokens, comment } = tokensIn(line);
     const [first, ...rest] = tokens;
     if (first === undefined) {
       continue;
@@ -245,7 +265,7 @@ function statementsIn(text: string): Statement[] {
         block = null;
         continue;
       }
-      statements.push({ verb: block, args: tokens });
+      statements.push({ verb: block, args: tokens, comment });
       continue;
     }
 
@@ -256,7 +276,7 @@ function statementsIn(text: string): Statement[] {
 
     const emptyBlock = isBare(rest[0], "(") && isBare(rest[1], ")");
     if (!emptyBlock) {
-      statements.push({ verb: first.text, args: rest });
+      statements.push({ verb: first.text, args: rest, comment });
     }
   }
   return statements;
@@ -269,7 +289,7 @@ function isBare(token: Token | undefined, text: string): boolean {
 const SPACE = /[ \t\r]/;
 const ENDS_A_BARE_TOKEN = /[ \t\r()"`]/;
 
-function tokensIn(line: string): Token[] {
+function tokensIn(line: string): { tokens: Token[]; comment: string } {
   const tokens: Token[] = [];
   let at = 0;
   while (at < line.length) {
@@ -280,14 +300,14 @@ function tokensIn(line: string): Token[] {
     }
 
     if (line.startsWith("//", at)) {
-      break;
+      return { tokens, comment: line.slice(at + 2) };
     }
 
     const read = tokenAt(line, at, char);
     tokens.push(read.token);
     at = read.end;
   }
-  return tokens;
+  return { tokens, comment: "" };
 }
 
 function tokenAt(

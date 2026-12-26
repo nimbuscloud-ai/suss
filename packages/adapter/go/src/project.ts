@@ -8,8 +8,8 @@
  * which the go command never builds, and marks its files as test code.
  *
  * Discovery reads test code from names and folders. `testCodeIn` then
- * reads each file's imports, which need a parse, and adds the packages
- * under a `fixtures` folder that only test code imports. DESIGN.md has
+ * reads what needs a parse, and adds the files only a test build compiles
+ * and the `fixtures` packages only test code imports. DESIGN.md has
  * the rules and the reasons for them.
  */
 
@@ -25,10 +25,11 @@ import type { GoModule, GoWorkspace, ModuleGraph } from "./modules.js";
 /**
  * Why a file is test code. `testName` is a `_test.go` file or a folder
  * suss counts as test code in every language, such as `testing`.
- * `testdata` is a file under a `testdata` folder. `fixtures` is a
- * package under a `fixtures` folder that no production file imports.
+ * `testdata` is a file under a `testdata` folder, and `buildTag` one
+ * that only a test build compiles. `fixtures` is a package under a
+ * `fixtures` folder that no production file imports.
  */
-export type TestCodeReason = "testName" | "testdata" | "fixtures";
+export type TestCodeReason = "testName" | "testdata" | "buildTag" | "fixtures";
 
 export interface GoSourceFile {
   /** Absolute. */
@@ -37,8 +38,8 @@ export interface GoSourceFile {
   readonly packageDir: string;
   /** The module whose go.mod is nearest above the file, or null when none is, or it could not be read. */
   readonly module: GoModule | null;
-  /** Why the file's name or folder makes it test code. `testCodeIn` adds fixtures, which need imports. */
-  readonly testCode: Exclude<TestCodeReason, "fixtures"> | null;
+  /** Why the file's name or folder makes it test code. `testCodeIn` adds the reasons that need the file parsed. */
+  readonly testCode: Exclude<TestCodeReason, "buildTag" | "fixtures"> | null;
 }
 
 export interface GoPackage {
@@ -87,8 +88,9 @@ export function discoverGoProject(projectRoot: string): GoProject {
   const modules: GoModule[] = [];
   const files: GoSourceFile[] = [];
 
-  const moduleAt = (dir: string): GoModule | null => {
-    const module = readGoModule(dir, root, unread);
+  const moduleAt = (dir: string, inTestdata: boolean): GoModule | null => {
+    // A test can keep a go.mod that doesn't parse in testdata on purpose.
+    const module = readGoModule(dir, root, inTestdata ? [] : unread);
     if (module !== null) {
       modules.push(module);
     }
@@ -106,7 +108,7 @@ export function discoverGoProject(projectRoot: string): GoProject {
     const module = entries.some(
       (entry) => entry.isFile() && entry.name === "go.mod",
     )
-      ? moduleAt(dir)
+      ? moduleAt(dir, inTestdata)
       : above;
 
     for (const entry of entries) {
@@ -141,6 +143,27 @@ export function discoverGoProject(projectRoot: string): GoProject {
   };
 }
 
+/** The project with only the files `keeps` accepts, and the packages that still have one. */
+export function withFiles(
+  project: GoProject,
+  keeps: (file: GoSourceFile) => boolean,
+): GoProject {
+  const files = project.files.filter(keeps);
+  return { ...project, files, packages: packagesOf(files) };
+}
+
+/**
+ * The project without the files that only `go test` reads: `_test.go`
+ * files and everything under `testdata`. A file in a folder such as
+ * `testing` stays, since other packages can import that folder.
+ */
+export function withoutTestFiles(project: GoProject): GoProject {
+  return withFiles(
+    project,
+    (file) => file.testCode !== "testdata" && !file.path.endsWith("_test.go"),
+  );
+}
+
 function readGoModule(
   dir: string,
   root: string,
@@ -164,6 +187,7 @@ function readGoModule(
     goVersion: file.go,
     toolchain: file.toolchain,
     requires: file.requires,
+    indirect: file.indirect,
     replaces: file.replaces,
     ignores: file.ignores,
   };
@@ -283,16 +307,20 @@ export type ImportsByFile = ReadonlyMap<string, readonly string[]>;
  * file imports it. Each fixture package starts out as test code, and
  * one that a production file imports stops being test code, until
  * nothing changes. So a fixture that only another test fixture imports
- * stays test code, and so does one nothing imports.
+ * stays test code, and so does one nothing imports. `inTestBuilds` has
+ * the files whose build constraint only a test build meets.
  */
 export function testCodeIn(
   project: GoProject,
   imports: ImportsByFile,
+  inTestBuilds: ReadonlySet<string>,
 ): Map<string, TestCodeReason> {
   const reasons = new Map<string, TestCodeReason>();
   for (const file of project.files) {
-    if (file.testCode !== null) {
-      reasons.set(file.path, file.testCode);
+    const tagged = inTestBuilds.has(file.path) ? "buildTag" : null;
+    const reason = file.testCode ?? tagged;
+    if (reason !== null) {
+      reasons.set(file.path, reason);
     }
   }
 

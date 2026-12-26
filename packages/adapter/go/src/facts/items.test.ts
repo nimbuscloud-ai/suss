@@ -353,6 +353,40 @@ func probe() int { return store.Helper() }
     ).toEqual([]);
   });
 
+  it("is visible to every test when a build tag puts it in the package, and never to production code", async () => {
+    const at = await project({
+      ...TESTED,
+      "store/memory.go": `//go:build test
+
+package store
+
+func Memory() int { return 3 }
+`,
+      "web/page.go": `package web
+
+import "example.com/app/store"
+
+func other() int { return store.Memory() }
+`,
+      "web/web_test.go": `package web
+
+import "example.com/app/store"
+
+func probe() int { return store.Memory() }
+`,
+    });
+    const memory = at.key(
+      "store/memory.go",
+      "func Memory",
+      "function_declaration",
+    );
+    const read = (file: string): string[] =>
+      at.comesTo(at.key(file, "store.Memory", "selector_expression"));
+
+    expect(read("web/web_test.go")).toContain(memory);
+    expect(read("web/page.go")).toEqual([]);
+  });
+
   it("keeps a test's write to a package variable out of what production code reads", async () => {
     const at = await project(TESTED);
     const now = nameKey(at.path("store"), "now");
@@ -573,5 +607,155 @@ func pair() (left Kind, /* the label */ right string) {
       `0 ${nameKey(pair, "left")}`,
       `1 ${nameKey(pair, "right")}`,
     ]);
+  });
+});
+
+const STORE = {
+  "store/store.go": `package store
+
+type Repo interface {
+	Find(id int, /* the key */ name string) error
+	Log(string, ...any)
+	Close()
+}
+
+type Store struct{}
+
+func (s *Store) Find(a, // first
+	b string) error {
+	return nil
+}
+
+func (Store) Log(format string, args ...any) {}
+
+func helper(a, b int) {}
+`,
+  "store/store_test.go": `package store
+
+type fakeRepo struct{}
+
+func (fakeRepo) Close() {}
+`,
+  "store/mocks/repo.go": `package mocks
+
+type Repo struct{}
+`,
+  "store/storetest/repo.go": `package storetest
+
+type Repo struct{}
+`,
+  "internal/testlib/repo.go": `package testlib
+
+type Repo struct{}
+`,
+  "store/cache.go": `package store
+
+import (
+	"io"
+	"os"
+	locks "sync"
+
+	"github.com/acme/rest"
+)
+
+type Cache struct {
+	*locks.RWMutex
+	rest.Repository
+	locks.WaitGroup
+	os.ProcAttr
+	*os.Root
+}
+
+type Source interface {
+	io.Closer
+	Next() bool
+}
+`,
+};
+
+describe("what tells which interfaces a type implements", () => {
+  const file = "store/store.go";
+
+  it("marks an interface type", async () => {
+    const at = await project(STORE);
+
+    expect(
+      at.rows("interfaceType", at.key(file, "Repo interface", "type_spec")),
+    ).toEqual([""]);
+    expect(
+      at.rows("interfaceType", at.key(file, "Store struct", "type_spec")),
+    ).toEqual([]);
+  });
+
+  it("counts a method's parameters past comments, with a name list, an unnamed one and a variadic one", async () => {
+    const at = await project(STORE);
+    const count = (text: string, type: string): string[] =>
+      at.rows("paramCount", at.key(file, text, type));
+
+    expect(count("Find(id int", "method_elem")).toEqual(["2"]);
+    expect(count("Log(string", "method_elem")).toEqual(["2"]);
+    expect(count("Close()", "method_elem")).toEqual(["0"]);
+    expect(count("func (s *Store) Find", "method_declaration")).toEqual(["2"]);
+    expect(count("func (Store) Log", "method_declaration")).toEqual(["2"]);
+    expect(count("func helper", "function_declaration")).toEqual([]);
+  });
+
+  it("numbers a parameter past a comment before it", async () => {
+    const at = await project(STORE);
+    const find = at.key(file, "func (s *Store) Find", "method_declaration");
+
+    expect(at.rows("paramOf", find)).toEqual([
+      `0 ${nameKey(find, "a")}`,
+      `1 ${nameKey(find, "b")}`,
+    ]);
+  });
+
+  it("marks a type in test code, a mocks folder or a test helper package, and no other", async () => {
+    const at = await project(STORE);
+    const marked = (relative: string, text: string): string[] =>
+      at.rows("typeInTests", at.key(relative, text, "type_spec"));
+
+    expect(marked("store/store_test.go", "fakeRepo struct")).toEqual([""]);
+    expect(marked("store/mocks/repo.go", "Repo struct")).toEqual([""]);
+    expect(marked("store/storetest/repo.go", "Repo struct")).toEqual([""]);
+    expect(marked("internal/testlib/repo.go", "Repo struct")).toEqual([""]);
+    expect(marked(file, "Store struct")).toEqual([]);
+  });
+
+  it("states the methods of a standard library base by its import, and none for another library's", async () => {
+    const at = await project(STORE);
+    const cache = "store/cache.go";
+    const methods = (text: string): string[] =>
+      at.rows("libraryMethod", at.key(cache, text, "qualified_type")).sort();
+
+    expect(methods("locks.RWMutex")).toEqual([
+      "Lock 0",
+      "RLock 0",
+      "RLocker 0",
+      "RUnlock 0",
+      "TryLock 0",
+      "TryRLock 0",
+      "Unlock 0",
+    ]);
+    expect(methods("io.Closer")).toEqual(["Close 0"]);
+    expect(methods("rest.Repository")).toEqual([]);
+    expect(
+      at.rows("extends", at.key(cache, "Cache struct", "type_spec")),
+    ).toContain(at.key(cache, "locks.RWMutex", "qualified_type"));
+  });
+
+  it("states a standard library base as the module's go line sees it, and no other library's", async () => {
+    const at = await project(STORE);
+    const cache = "store/cache.go";
+    const known = (text: string): string[] =>
+      at.rows("libraryType", at.key(cache, text, "qualified_type"));
+    const methods = (text: string): string[] =>
+      at.rows("libraryMethod", at.key(cache, text, "qualified_type")).sort();
+
+    expect(methods("locks.WaitGroup")).toEqual(["Add 1", "Done 0", "Wait 0"]);
+    expect(known("os.ProcAttr")).toEqual([""]);
+    expect(methods("os.ProcAttr")).toEqual([]);
+    expect(known("os.Root")).toEqual([]);
+    expect(known("rest.Repository")).toEqual([]);
   });
 });

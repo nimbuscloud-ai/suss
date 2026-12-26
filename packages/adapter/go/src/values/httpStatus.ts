@@ -1,13 +1,29 @@
 /**
- * net/http's `Status*` constants, so `http.StatusCreated` reads as 201
- * when `http` is the file's import of `net/http`. gin, chi and echo all
+ * net/http's `Status*` and `Method*` constants. `http.StatusCreated` reads
+ * as 201 and `http.MethodGet` as "GET" where `http` is net/http. Routers all
  * write these, so they are stated once here and no pack repeats them. A
- * project's own status constants come through the facts instead.
- *
- * The names and numbers are Go's own, from `src/net/http/status.go`.
+ * project's own constants come through the facts instead. The spellings
+ * are Go's, from its `status.go` and `method.go`.
  */
 
 export const NET_HTTP = "net/http";
+
+export const HTTP_METHOD: Readonly<Record<string, string>> = {
+  MethodGet: "GET",
+  MethodHead: "HEAD",
+  MethodPost: "POST",
+  MethodPut: "PUT",
+  MethodPatch: "PATCH",
+  MethodDelete: "DELETE",
+  MethodConnect: "CONNECT",
+  MethodOptions: "OPTIONS",
+  MethodTrace: "TRACE",
+};
+
+/** The verb net/http gives a `Method*` name, or null for any other name. */
+export function httpMethodString(name: string): string | null {
+  return Object.hasOwn(HTTP_METHOD, name) ? (HTTP_METHOD[name] ?? null) : null;
+}
 
 export const HTTP_STATUS: Readonly<Record<string, number>> = {
   StatusContinue: 100,

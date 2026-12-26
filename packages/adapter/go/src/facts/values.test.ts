@@ -292,6 +292,138 @@ func Run(kind string, id int, s string) {
     ).toHaveLength(1);
   });
 
+  it("reads Pair[Kind](x) as a conversion when Pair comes from a dot import, or from nowhere the run read", async () => {
+    const at = await project({
+      "types/types.go": "package types\n\ntype Pair[T any] struct{ Left T }\n",
+      [file]: `package shop
+
+import . "example.com/app/types"
+
+type Kind string
+
+func Run(x int) {
+	_ = Pair[Kind](x)
+	_ = Missing[Kind](x)
+}
+`,
+    });
+
+    expect(at.db.facts("choosesWrittenEntry")).toEqual([]);
+  });
+
+  it("gives a list what is appended to it, and any entry of a list that is spread there", async () => {
+    const at = await project({
+      [file]: `package shop
+
+type Queue struct{ jobs []func() }
+
+func Fill(q *Queue, more []func(), job func()) {
+	list := []func(){}
+	list = append(list, job, more...)
+	q.jobs = append(q.jobs, job)
+	copied := append(list, job)
+	list = append(more, job)
+	_ = copied
+}
+`,
+    });
+    const fn = at.key(file, "func Fill", "function_declaration");
+    const [list, job] = [nameKey(fn, "list"), nameKey(fn, "job")];
+    const jobs = at.key(file, "q.jobs", "selector_expression", 1);
+    const spread = at.key(file, "more...", "variadic_argument");
+
+    const added = at.db.facts("holdsUnderKey");
+    expect(added).toHaveLength(3);
+    expect(added).toEqual(
+      expect.arrayContaining([
+        [list, job],
+        [list, spread],
+        [jobs, job],
+      ]),
+    );
+    expect(at.rows("choosesWrittenEntry", spread)).toEqual([
+      nameKey(fn, "more"),
+    ]);
+  });
+
+  it("calls a generic function with its type written out, whatever the call passes", async () => {
+    const at = await project({
+      "conv/conv.go": `package conv
+
+func Each[T any](xs []T, fn func(T)) {}
+`,
+      [file]: `package shop
+
+import "example.com/app/conv"
+
+type Order struct{}
+
+func Pick[T any](a, b T) T { return a }
+
+func Run[U any](a, b U, orders []Order, show func(Order)) {
+	Pick[int](1, 2)
+	Pick[U](a, b)
+	Pick[*Order](nil, nil)
+	Pick[[]byte](nil, nil)
+	conv.Each[Order](orders, show)
+	chosen := Pick[int]
+	chosen(1, 2)
+}
+`,
+    });
+    const pick = at.key(file, "func Pick", "function_declaration");
+    const calls = [
+      "Pick[int](1, 2)",
+      "Pick[U](a, b)",
+      "Pick[*Order](nil, nil)",
+      "Pick[[]byte](nil, nil)",
+      "chosen(1, 2)",
+    ];
+
+    for (const call of calls) {
+      const [callee] = at.rows("call", at.key(file, call, "call_expression"));
+      expect(at.resolvesTo(callee ?? ""), call).toEqual([pick]);
+    }
+    const [each] = at.rows(
+      "call",
+      at.key(file, "conv.Each[Order](orders, show)", "call_expression"),
+    );
+    expect(at.resolvesTo(each ?? "")).toEqual([
+      at.key("conv/conv.go", "func Each", "function_declaration"),
+    ]);
+    expect(at.db.facts("choosesWrittenEntry")).toEqual([]);
+  });
+
+  it("reads an entry when the index is a value, even one that shares a type's name", async () => {
+    const at = await project({
+      [file]: `package shop
+
+type Kind string
+
+func Run(steps map[string]func(int, int), kind string, at *string, Kind string) {
+	steps[kind](1, 2)
+	steps[*at](1, 2)
+	steps[Kind](1, 2)
+	steps[unknown](1, 2)
+}
+`,
+    });
+    const steps = nameKey(
+      at.key(file, "func Run", "function_declaration"),
+      "steps",
+    );
+
+    for (const read of [
+      "steps[kind]",
+      "steps[*at]",
+      "steps[Kind]",
+      "steps[unknown]",
+    ]) {
+      const key = at.key(file, read, "index_expression");
+      expect(at.rows("choosesWrittenEntry", key), read).toEqual([steps]);
+    }
+  });
+
   it("calls a function that shadows a builtin as itself", async () => {
     const at = await project({
       [file]: `package shop
@@ -340,6 +472,70 @@ func Weights(s string) {
     expect(at.rows("computedKeyAt", literal)).toEqual([
       `0 ${nameKey(at.path("shop"), "Low")}`,
     ]);
+  });
+
+  it("numbers the elements of a struct or a named type, each under its field, its key or its position", async () => {
+    const at = await project({
+      [file]: `package shop
+
+type Pair struct{ A, B int }
+
+type Sizes map[string]int
+
+func Make() {
+	_ = Pair{B: 2, A: 1}
+	_ = Pair{3, 4}
+	_ = Sizes{"small": 5}
+}
+`,
+    });
+    const rowsOf = (text: string) => {
+      const literal = at.key(file, text, "composite_literal");
+      return [
+        at.rows("holdsProperty", literal),
+        at.rows("writtenEntryAt", literal),
+      ];
+    };
+    const int = (text: string) => at.key(file, text, "int_literal");
+
+    expect(rowsOf("Pair{B")).toEqual([
+      [`A ${int("1")}`, `B ${int("2")}`],
+      [`0 ${int("2")} value`, `1 ${int("1")} value`],
+    ]);
+    expect(rowsOf("Pair{3")).toEqual([
+      [`0 ${int("3")}`, `1 ${int("4")}`],
+      [`0 ${int("3")} value`, `1 ${int("4")} value`],
+    ]);
+    expect(rowsOf("Sizes{")).toEqual([
+      [`small ${int("5")}`],
+      [`0 ${int("5")} value`],
+    ]);
+  });
+});
+
+describe("a value that goes through a channel", () => {
+  it("is under a key of the channel, and a receive reads one of them", async () => {
+    const at = await project({
+      [file]: `package shop
+
+func Pass(ch chan int) {
+	ch <- 7
+	got := <-ch
+	_ = got
+}
+`,
+    });
+    const channel = nameKey(
+      at.key(file, "func Pass", "function_declaration"),
+      "ch",
+    );
+
+    expect(at.rows("holdsUnderKey", channel)).toEqual([
+      at.key(file, "7", "int_literal"),
+    ]);
+    expect(
+      at.rows("choosesWrittenEntry", at.key(file, "<-ch", "unary_expression")),
+    ).toEqual([channel]);
   });
 });
 
@@ -532,6 +728,40 @@ func Loop(ch chan *Parcel) {
       method(at, "func (p *Parcel) Ship"),
     ]);
   });
+
+  it("reads one entry through the element's name, and may call what isn't declared as a collection", async () => {
+    const at = await project({
+      [file]: `package shop
+
+func Loop(ch chan int, all []int, given Sizes) {
+	for _, one := range all {
+		_ = one
+	}
+	for i := range all {
+		_ = i
+	}
+	for got := range ch {
+		_ = got
+	}
+	for range 3 {
+	}
+	for range given {
+	}
+}
+`,
+      "shop/sizes.go": "package shop\n\ntype Sizes map[string]int\n",
+    });
+    const fn = at.key(file, "func Loop", "function_declaration");
+    const readBy = (name: string) =>
+      at.rows("choosesWrittenEntry", at.key(file, name, "identifier"));
+    const loop = at.key(file, "range given", "range_clause");
+
+    expect(readBy("one := range")).toEqual([nameKey(fn, "all")]);
+    expect(readBy("i := range")).toEqual([]);
+    expect(readBy("got := range")).toEqual([nameKey(fn, "ch")]);
+    expect(at.db.facts("loopsOver")).toEqual([[loop, nameKey(fn, "given")]]);
+    expect(at.db.has("makesCall", [fn, loop])).toBe(true);
+  });
 });
 
 describe("writes to a field", () => {
@@ -554,6 +784,54 @@ func Weigh(given *Parcel) {
     ]);
     expect(at.rows("storesProperty", nameKey(fn, "given"))).toEqual([
       `Weight ${at.key(file, "4", "int_literal")} unplaced`,
+    ]);
+  });
+
+  it("makes a write through a pointer receiver the method's own, in a closure too", async () => {
+    const at = await project({
+      "shop/models.go": MODELS,
+      [file]: `package shop
+
+func (p *Parcel) Weigh() {
+	p.Weight = 1
+	p.Weight = 2
+	each(func() { p.Label = "a" })
+}
+
+func (p *Parcel) Pick(heavy bool) {
+	if heavy {
+		p.Weight = 8
+	} else {
+		p.Weight = 9
+	}
+}
+
+func (p Parcel) Copy() {
+	p.Weight = 7
+}
+`,
+    });
+    const method = (name: string) =>
+      at.key(
+        file,
+        `func (p ${name === "Copy" ? "" : "*"}Parcel) ${name}(`,
+        "method_declaration",
+      );
+    const int = (text: string) => at.key(file, text, "int_literal");
+
+    const label = at.key(file, '"a"', "interpreted_string_literal");
+    expect(at.rows("storesProperty", method("Weigh"))).toEqual(
+      [`Label ${label} receiver`, `Weight ${int("2")} receiver`].sort(),
+    );
+    expect(at.rows("storesProperty", nameKey(method("Weigh"), "p"))).toEqual([
+      `Weight ${int("1")} unplaced`,
+    ]);
+    expect(at.rows("storesProperty", method("Pick"))).toEqual(
+      [`Weight ${int("8")} receiver`, `Weight ${int("9")} receiver`].sort(),
+    );
+    expect(at.rows("storesProperty", method("Copy"))).toEqual([]);
+    expect(at.rows("storesProperty", nameKey(method("Copy"), "p"))).toEqual([
+      `Weight ${int("7")} unplaced`,
     ]);
   });
 

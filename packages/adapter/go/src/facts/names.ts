@@ -20,7 +20,9 @@ import {
 
 import type { Database } from "@suss/datalog";
 import type { ChainReads, NameReads, NameWrite } from "@suss/resolution";
+import type { MockReason } from "../mocks.js";
 import type { GoNode } from "../parser.js";
+import type { GoRelease } from "../standardLibrary.js";
 import type { PropertyWrites } from "./stores.js";
 
 /** A node's key: its file and byte span, the way every tree-sitter adapter keys one. */
@@ -348,11 +350,13 @@ function typeParameterNames(owner: GoNode): GoNode[] {
 }
 
 function readFunctionScope(fn: GoNode, into: ScopeTable): void {
-  const from = fn.startIndex;
   for (const name of typeParameterNames(fn)) {
-    declare(into, "typeParameter", name, from);
+    declare(into, "typeParameter", name, fn.startIndex);
   }
 
+  // A parameter is in scope in the body alone, so the type of
+  // `user user.User` is still read off the package.
+  const from = fn.childForFieldName("body")?.startIndex ?? fn.endIndex;
   for (const name of parameterNamesIn(fn.childForFieldName("receiver"))) {
     declare(into, "receiver", name, from);
   }
@@ -384,15 +388,20 @@ function readForScope(loop: GoNode, into: ScopeTable): void {
   }
 }
 
-/** A clause of a type switch declares the switch's alias again, as one of the clause's type. */
+/**
+ * A clause of a type switch declares the switch's alias again, as one of
+ * the clause's type. It is in scope after the types the clause lists.
+ */
 function readClauseScope(clause: GoNode, into: ScopeTable): void {
   const owner = clause.parent;
   const alias =
     owner?.type === "type_switch_statement"
       ? owner.childForFieldName("alias")
       : null;
+  const from =
+    clause.childrenForFieldName("type").at(-1)?.endIndex ?? clause.startIndex;
   for (const name of alias?.namedChildren ?? []) {
-    declare(into, "caseVariable", name, clause.startIndex);
+    declare(into, "caseVariable", name, from);
   }
   declareStatementsOf(clause, into);
 }
@@ -451,6 +460,22 @@ export function scopeTableOf(
   return table;
 }
 
+/** The names a function's signature declares, in scope only in its body. */
+const SIGNATURE_KINDS: ReadonlySet<LocalKind> = new Set([
+  "parameter",
+  "receiver",
+  "result",
+]);
+
+/** Whether a declaration is in scope at `read`, or is the one `read` makes itself in a signature. */
+function inScopeAt(declaration: LocalDeclaration, read: GoNode): boolean {
+  return (
+    declaration.from <= read.startIndex ||
+    (SIGNATURE_KINDS.has(declaration.kind) &&
+      declaration.name.startIndex === read.startIndex)
+  );
+}
+
 /** The innermost scope around `read` that declares its name before it. */
 export function localDeclarationOf(
   read: GoNode,
@@ -461,7 +486,7 @@ export function localDeclarationOf(
     }
 
     const declaration = scopeTableOf(at).get(read.text);
-    if (declaration !== undefined && declaration.from <= read.startIndex) {
+    if (declaration !== undefined && inScopeAt(declaration, read)) {
       return { scope: at, declaration };
     }
   }
@@ -485,6 +510,8 @@ export interface GoPackageNames {
   readonly names: ReadonlyMap<string, DeclaringSides>;
   /** The names the package declares as a type or an alias, so `new(x)` can tell a type from a value. */
   readonly typeNames: ReadonlySet<string>;
+  /** The ones among them that are a function's type, as `type Visitor func(n int)` is. */
+  readonly functionTypes: ReadonlySet<string>;
   /** The names it declares with `var`, so `table[kind](x)` can tell an index from a generic type. */
   readonly variableNames: ReadonlySet<string>;
   /** Whether the package has production files, which read `key`. */
@@ -505,12 +532,20 @@ export interface GoImportBinding {
   readonly scope: string | null;
   /** The names that package exports, for a dot import of one in the run. */
   readonly exported: ReadonlySet<string> | null;
+  /** The names that package declares as a type or an alias. Null for a package outside the run. */
+  readonly types: ReadonlySet<string> | null;
+  /** The ones among them that are a function's type. */
+  readonly functionTypes: ReadonlySet<string> | null;
 }
 
 /** What a file can read: its package's names and its own imports. */
 export interface GoFileNames {
   readonly path: string;
   readonly inTests: boolean;
+  /** Why a file whose name does not make it test code is a mock or a test helper. */
+  readonly mock: MockReason | null;
+  /** The Go release whose standard library the file's module asks for. */
+  readonly goRelease: GoRelease;
   readonly package: GoPackageNames;
   /** Each named import, by the name it binds. */
   readonly imports: ReadonlyMap<string, GoImportBinding>;
@@ -650,7 +685,43 @@ const PEELS: Record<
       : null;
   },
   call_expression: (file, node) => newOfValue(file, node),
+  index_expression: (file, node) => genericFunctionOf(file, node),
 };
+
+/**
+ * The `Map` of `Map[int]`, a generic function with its type written out.
+ * The grammar parses `Map[int](xs, fn)` the way it parses a call of a
+ * table's entry, `steps[kind](xs, fn)`, so what the index refers to
+ * decides.
+ */
+export function genericFunctionOf(
+  file: GoFileNames,
+  expression: GoNode,
+): GoNode | null {
+  const index = expression.childForFieldName("index");
+  return index !== null && indexesByType(file, index)
+    ? expression.childForFieldName("operand")
+    : null;
+}
+
+/** Whether an index is a type, `int` or `*Order`. One the file can't place is taken for a value. */
+function indexesByType(file: GoFileNames, index: GoNode): boolean {
+  if (index.type === "unary_expression") {
+    const operand = index.childForFieldName("operand");
+    return (
+      index.childForFieldName("operator")?.text === "*" &&
+      operand !== null &&
+      indexesByType(file, operand)
+    );
+  }
+
+  if (index.type !== "identifier") {
+    return false;
+  }
+  const read = readName(file, index);
+  const placed = read.kind !== "undeclared" && read.kind !== "dotImport";
+  return placed && READS_A_TYPE[read.kind](read, index.text, file);
+}
 
 /** The expression a value is written as once the wrappers around it are taken off. */
 export function peeledValue(file: GoFileNames, expression: GoNode): GoNode {
@@ -1045,14 +1116,62 @@ export function specValueAt(
   return { key, node: name, part: null };
 }
 
+/** The key of the nil a variable starts with, as in `var visit func(n int)`, or null for one declared with a value. */
+export function startingNil(file: GoFileNames, spec: SpecEntry): string | null {
+  return spec.values.length === 0 ? nilOfType(file, spec.type) : null;
+}
+
+/**
+ * The key of the nil a variable of a function type starts with, or null
+ * for a variable of any other type. The type's own node gives the key,
+ * since nothing in the source spells this nil.
+ */
+export function nilOfType(
+  file: GoFileNames,
+  type: GoNode | null,
+): string | null {
+  return type !== null && isFunctionType(file, type)
+    ? nodeKey(file.path, type)
+    : null;
+}
+
+/** Whether a type is a function's, written out or declared as one in this run, `type Visitor func(n int)`. */
+export function isFunctionType(file: GoFileNames, type: GoNode): boolean {
+  const base =
+    type.type === "parenthesized_type" ? type.namedChildren[0] : type;
+  if (base?.type === "qualified_type") {
+    const imported = importedPackageOf(file, base.childForFieldName("package"));
+    const name = base.childForFieldName("name")?.text ?? "";
+    return imported?.binding.functionTypes?.has(name) === true;
+  }
+
+  if (base?.type !== "type_identifier") {
+    return base?.type === "function_type";
+  }
+  const read = readName(file, base);
+  if (read.kind === "local") {
+    const declared =
+      read.declaration.name.parent?.childForFieldName("type") ?? null;
+    return (
+      read.declaration.kind === "type" &&
+      declared !== null &&
+      isFunctionType(file, declared)
+    );
+  }
+  return read.kind === "package" && file.package.functionTypes.has(base.text);
+}
+
 /**
  * One write to a name. `value` is the key of what it writes, or null when
  * the write states no value of its own: a declaration with no value, the
- * flag of `v, ok := m[k]`, `x++` or `x += 1`. `given` marks a parameter's
- * first value, which a caller passes.
+ * flag of `v, ok := m[k]`, `x++` or `x += 1`. `startsNil` is the key of
+ * the nil such a declaration leaves in a variable of a function type.
+ * Calling nil panics, so a call runs what another write put there.
+ * `given` marks a parameter's first value, which a caller passes.
  */
 interface RawWrite {
   readonly value: string | null;
+  readonly startsNil: string | null;
   readonly node: GoNode | null;
   readonly part: number | null;
   readonly narrows: boolean;
@@ -1077,19 +1196,23 @@ function narrowsName(file: GoFileNames, node: GoNode, name: string): boolean {
   return appended !== null && startsAtName(appended, name, NAME_READS);
 }
 
+/** What a name has before the body writes it: a caller's argument, or a zero value, which `startsNil` keys for a function type. */
+type NameStart = Pick<RawWrite, "given" | "startsNil">;
+
+export const GIVEN_BY_CALLER: NameStart = { given: true, startsNil: null };
+
 interface KeyWrites {
   readonly name: string;
   /** The statement list the writes are ordered in, or null for a package-level name. */
   readonly list: GoNode | null;
-  /** What the name starts with before the body writes it: a caller's argument, a zero value, or nothing. */
-  readonly start: "given" | "zero" | null;
+  readonly start: NameStart | null;
   readonly writes: RawWrite[];
 }
 
 /**
- * Every write to every name of one package, collected over all of its
- * files and then settled. A package-level name can be written from any
- * file, so nothing is settled before the whole package is read.
+ * The writes to some names, collected and then settled. Any file that
+ * imports a package can write its variables, so nothing about those is
+ * settled before every package is read.
  */
 export class NameWrites {
   private readonly byKey = new Map<string, KeyWrites>();
@@ -1099,12 +1222,18 @@ export class NameWrites {
     file: GoFileNames,
     key: string,
     name: string,
-    write: { value: WrittenValue | null; at: GoNode; scope: GoNode | null },
+    write: {
+      value: WrittenValue | null;
+      startsNil?: string | null;
+      at: GoNode;
+      scope: GoNode | null;
+    },
   ): void {
     const list = write.scope === null ? null : statementListOf(write.scope);
     const value = write.value;
     this.entry(key, name, list).writes.push({
       value: value?.key ?? null,
+      startsNil: write.startsNil ?? null,
       node: value?.node ?? null,
       part: value?.part ?? null,
       narrows: value !== null && narrowsName(file, value.node, name),
@@ -1115,9 +1244,15 @@ export class NameWrites {
   }
 
   /** A declaration of a package-level name, which runs in no order with the others. */
-  declare(key: string, name: string, value: string | null, at: GoNode): void {
+  declare(
+    key: string,
+    name: string,
+    given: { value: string | null; startsNil: string | null; at: GoNode },
+  ): void {
+    const { value, startsNil, at } = given;
     this.entry(key, name, null).writes.push({
       value,
+      startsNil,
       node: null,
       part: null,
       narrows: false,
@@ -1129,10 +1264,9 @@ export class NameWrites {
 
   /**
    * A parameter, which starts with what its caller passed, or a named
-   * result, which starts with its zero value. Neither needs a fact until
-   * the body writes it.
+   * result, which starts with its zero value.
    */
-  starts(key: string, name: string, fn: GoNode, start: "given" | "zero"): void {
+  starts(key: string, name: string, fn: GoNode, start: NameStart): void {
     const existing = this.byKey.get(key);
     this.byKey.set(key, {
       name,
@@ -1158,6 +1292,9 @@ export class NameWrites {
       const writes = withStart(entry);
       if (writes.length > 0) {
         emitWrites(db, key, entry, writes);
+      } else if (entry.start?.given === false) {
+        // A named result the body never writes is only a declaration.
+        db.add("noValue", [key]);
       }
     }
   }
@@ -1170,11 +1307,11 @@ function withStart(entry: KeyWrites): readonly RawWrite[] {
     return entry.writes;
   }
   const start: RawWrite = {
+    ...entry.start,
     value: null,
     node: null,
     part: null,
     narrows: false,
-    given: entry.start === "given",
     at: first.at,
     direct: false,
   };
@@ -1199,8 +1336,9 @@ function describeWrite(write: RawWrite, name: string): NameWrite {
   const node = write.node;
   const built = node === null ? null : constructionText(node);
   return {
-    value: write.given ? name : write.value,
-    placeholder: node?.type === "nil" && write.part === null,
+    value: write.given ? name : (write.value ?? write.startsNil),
+    placeholder:
+      write.startsNil !== null || (node?.type === "nil" && write.part === null),
     construction:
       built === null || write.part === null ? built : `${built}[${write.part}]`,
     narrowsName: write.narrows,
@@ -1239,6 +1377,13 @@ function emitCandidates(
   let unstated = false;
   let stated = 0;
   for (const write of writes) {
+    if (write.startsNil !== null && writes.length > 1) {
+      db.add("mayHold", [key, write.startsNil]);
+      db.add("writtenValue", [write.startsNil]);
+      db.add("placeholderValue", [write.startsNil]);
+      continue;
+    }
+
     if (write.value === null) {
       unstated = true;
       if (!write.given) {
@@ -1262,7 +1407,10 @@ function emitCandidates(
 export interface GoFactContext {
   readonly db: Database;
   readonly file: GoFileNames;
+  /** The writes to names declared inside this package's functions. */
   readonly writes: NameWrites;
+  /** The writes to package-level names, over every package. */
+  readonly packageWrites: NameWrites;
   readonly stores: PropertyWrites;
 }
 
@@ -1315,12 +1463,28 @@ function writeExisting(
 ): void {
   const target = writeTargetOf(ctx.file, name);
   if (target !== null) {
-    ctx.writes.write(ctx.file, target.key, name.text, {
+    const writes = target.scope === null ? ctx.packageWrites : ctx.writes;
+    writes.write(ctx.file, target.key, name.text, {
       value,
       at: statement,
       scope: target.scope,
     });
   }
+}
+
+/** The key of the variable `hooks.OnSave` writes in another package of the run. A test's write stays out of what production code reads. */
+function importedVariable(
+  file: GoFileNames,
+  selector: GoNode,
+): { key: string; scope: null } | null {
+  const operand = selector.childForFieldName("operand");
+  const field = selector.childForFieldName("field");
+  const imported =
+    operand?.type === "identifier" ? importedPackageOf(file, operand) : null;
+  const scope = imported?.binding.scope ?? null;
+  return scope === null || field === null || file.inTests
+    ? null
+    : { key: nameKey(scope, field.text), scope: null };
 }
 
 /**
@@ -1332,6 +1496,10 @@ function writeTargetOf(
   file: GoFileNames,
   name: GoNode,
 ): { key: string; scope: GoNode | null } | null {
+  if (name.type === "selector_expression") {
+    return importedVariable(file, name);
+  }
+
   if (name.type !== "identifier" || name.text === BLANK) {
     return null;
   }
@@ -1415,6 +1583,7 @@ export function collectLocalSpecs(
       const key = nameKey(scopeKey, name.text);
       ctx.writes.write(ctx.file, key, name.text, {
         value: specValueAt(ctx.db, ctx.file, entry, index),
+        startsNil: startingNil(ctx.file, entry),
         at: declaration,
         scope,
       });
@@ -1500,7 +1669,8 @@ function declaredTypeOf(file: GoFileNames, value: GoNode): GoNode | null {
     : null;
 }
 
-function collectionKindOf(
+/** What a value is declared as next to it, or null when it isn't declared as a collection there. */
+export function collectionKindOf(
   file: GoFileNames,
   over: GoNode,
 ): CollectionKind | null {
