@@ -8,6 +8,7 @@
 import { describe, expect, it } from "vitest";
 
 import { createTypeScriptAdapter } from "@suss/adapter-typescript";
+import { readWrapperMetadata } from "@suss/behavioral-ir";
 import { createTestProject } from "@suss/test-project";
 
 import { expressFramework } from "./index.js";
@@ -111,6 +112,40 @@ describe("middleware from a package on the list", () => {
       'import * as Sentry from "@sentry/node";',
       "Sentry.Handlers.errorHandler()",
     ],
+    ['const xss = require("xss-clean");', "xss()"],
+    ['import { xss } from "express-xss-sanitizer";', "xss()"],
+    ['import nocache from "nocache";', "nocache()"],
+    ['import * as requestIp from "request-ip";', "requestIp.mw()"],
+    [
+      'import httpContext from "express-http-context";',
+      "httpContext.middleware",
+    ],
+    ['import layouts from "express-ejs-layouts";', "layouts"],
+    [
+      'import winston from "express-winston";',
+      "winston.logger({ transports })",
+    ],
+    [
+      'import promBundle from "express-prom-bundle";',
+      "promBundle({ buckets })",
+    ],
+    ['import addRequestId from "express-request-id";', "addRequestId()"],
+    [
+      'import i18next from "i18next"; import * as i18n from "i18next-http-middleware";',
+      "i18n.handle(i18next)",
+    ],
+    ['import * as rTracer from "cls-rtracer";', "rTracer.expressMiddleware()"],
+    ['import swagger from "swagger-ui-express";', "swagger.serve"],
+    [
+      'import gzip from "express-static-gzip";',
+      'gzip("dist", { index: false })',
+    ],
+    ['import sirv from "sirv";', 'sirv("public")'],
+    [
+      'import Rollbar from "rollbar"; const rollbar = new Rollbar({ accessToken });',
+      "rollbar.errorHandler()",
+    ],
+    ['import lusca from "lusca";', "lusca.xframe('DENY')"],
   ])("leaves no gap, after %s, for %s", async (imports, written) => {
     for (const app of [
       { imports, before: `app.use(${written});` },
@@ -125,6 +160,74 @@ describe("middleware from a package on the list", () => {
       expect(gapsOf(route)).toEqual([]);
     }
   });
+
+  it.each([
+    [
+      'import OpenApiValidator from "express-openapi-validator";',
+      'OpenApiValidator.middleware({ apiSpec: "./openapi.yaml" })',
+      [400, 401, 403, 404, 405, 406, 413, 415, 500],
+    ],
+    [
+      'import { celebrate, Segments } from "celebrate";',
+      "celebrate({ [Segments.BODY]: schema })",
+      [400, 500],
+    ],
+    [
+      'import fileUpload from "express-fileupload";',
+      "fileUpload({ abortOnLimit: true })",
+      [413, 500],
+    ],
+    [
+      'import graphqlUploadExpress from "graphql-upload/graphqlUploadExpress.mjs";',
+      "graphqlUploadExpress({ maxFiles: 10 })",
+      [400, 413],
+    ],
+    [
+      'import { graphqlUploadExpress } from "graphql-upload";',
+      "graphqlUploadExpress()",
+      [400, 413],
+    ],
+    [
+      'import { requiredScopes } from "express-oauth2-jwt-bearer";',
+      'requiredScopes("read:items")',
+      [401, 403],
+    ],
+    [
+      'import { requiresAuth } from "express-openid-connect";',
+      "requiresAuth()",
+      [302, 401],
+    ],
+    [
+      'import apicache from "apicache";',
+      'apicache.middleware("5 minutes")',
+      [304],
+    ],
+    [
+      'const guard = require("express-jwt-permissions")();',
+      'guard.check("admin")',
+      [403],
+    ],
+    [
+      'import { doubleCsrf } from "csrf-csrf"; const csrf = doubleCsrf({ getSecret });',
+      "csrf.doubleCsrfProtection",
+      [403],
+    ],
+    ['import lusca from "lusca";', "lusca.csrf()", [403]],
+    [
+      'import { clerkMiddleware } from "@clerk/express";',
+      "clerkMiddleware()",
+      [307, 400],
+    ],
+  ])(
+    "lists the statuses its library may send, after %s, for %s",
+    async (imports, written, statuses) => {
+      const route = await routeOf({ imports, before: `app.use(${written});` });
+      expect(statusesOf(route)).toEqual(["200"]);
+      expect(gapsOf(route)).toEqual([]);
+      const [wrapper] = readWrapperMetadata(route)?.applied ?? [];
+      expect(wrapper?.library?.mayAlso).toMatchObject({ statuses });
+    },
+  );
 
   it.each([
     ["a strategy", 'passport.authenticate("jwt", { session: false })', "401"],
@@ -188,6 +291,17 @@ describe("middleware from a package on the list", () => {
     [
       'import basicAuth from "express-basic-auth";',
       "basicAuth({ users })",
+      "401",
+    ],
+    ['import auth from "http-auth";', "auth.connect(auth.basic(users))", "401"],
+    [
+      'import auth from "http-auth"; import authConnect from "http-auth-connect";',
+      "authConnect(auth.basic(users))",
+      "401",
+    ],
+    [
+      'import { auth } from "express-oauth2-jwt-bearer";',
+      "auth({ audience, issuerBaseURL })",
       "401",
     ],
   ])(
