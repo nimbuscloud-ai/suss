@@ -562,6 +562,32 @@ describe("a read the program uses only behind a presence test", () => {
     ]);
   });
 
+  it("knows the value is there after a test of its type, a case, or an else that leaves", async () => {
+    expect(
+      await handlerReads([
+        'if isinstance(os.getenv("A"), str):',
+        '    use(os.getenv("A"))',
+        'match os.getenv("B"):',
+        "    case None:",
+        "        pass",
+        "    case _:",
+        '        use(os.getenv("B"))',
+        'if os.getenv("C"):',
+        "    enable()",
+        "else:",
+        "    return None",
+        'use(os.getenv("C"))',
+      ]),
+    ).toEqual([
+      { name: "A", defaulted: true },
+      { name: "A", defaulted: true },
+      { name: "B", defaulted: true },
+      { name: "B", defaulted: true },
+      { name: "C", defaulted: true },
+      { name: "C", defaulted: true },
+    ]);
+  });
+
   it("finds nothing about the variable in a test on anything else", async () => {
     expect(
       await handlerReads([

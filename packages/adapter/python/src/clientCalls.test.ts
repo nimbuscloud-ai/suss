@@ -5,6 +5,7 @@ import {
   fieldsWithDefault,
   neededKeys,
   replacePredicateRefs,
+  shapeWhereSent,
 } from "@suss/behavioral-ir";
 import { assessConfidence, raiseLeaves } from "@suss/extractor";
 import {
@@ -531,6 +532,106 @@ describe("a function that calls a request function", () => {
       httpclient({ body: ["json"] }),
     );
     expect(keysNeededIn(unit, "json")).toEqual(keys);
+  });
+
+  /** What a client with these lines after the request needs of the body, on any of its paths. */
+  const neededAfter = async (lines: string): Promise<string[]> => {
+    const [unit] = await loading(lines);
+    const needed = (unit?.branches ?? []).flatMap(({ expectedInput }) => {
+      const body =
+        expectedInput?.type === "record"
+          ? expectedInput.properties.json
+          : undefined;
+      return body?.type === "record" ? neededKeys(body) : [];
+    });
+    return [...new Set(needed.map((keys) => keys.join("|")))];
+  };
+
+  const loading = (lines: string) =>
+    unitsIn(
+      [
+        "import httpclient",
+        "",
+        "def load(options):",
+        '    body = httpclient.get("/orders").json()',
+        '    m = "F"',
+        ...lines.split("\n").map((line) => `    ${line}`),
+        "    return m",
+      ].join("\n"),
+      httpclient({ body: ["json"] }),
+    );
+
+  it.each([
+    'if body.get("error"):\n    m = body["error"]["message"]',
+    'if body.get("error"):\n    m = body["error"]\nelif body.get("message"):\n    m = body["message"]',
+    'if "error" in body:\n    m = body["error"]["message"]',
+    'if "error" not in body:\n    m = "G"\nelse:\n    m = body["error"]["message"]',
+    'if "error" not in body:\n    return None\nm = body["error"]["message"]',
+    'if not body.get("error"):\n    raise ValueError()\nm = body["error"]["message"]',
+    'if isinstance(body.get("error"), dict):\n    m = body["error"]["message"]',
+    'if body.get("error") is not None:\n    m = body["error"]["message"]',
+    'if body.get("error") and options:\n    m = body["error"]["message"]',
+    'if body.get("error"):\n    m = [body["error"]["message"] for one in options]',
+    'error = body.get("error")\nif error:\n    m = error["message"]',
+    'error = body.get("error")\nif isinstance(error, dict):\n    m = error["message"]\nelif isinstance(error, str):\n    m = error',
+    'if (error := body.get("error")):\n    m = error["message"]',
+    'm = body["error"] if "error" in body else None',
+    'm = "error" in body and body["error"]["message"]',
+    'match body.get("error"):\n    case None:\n        m = "G"\n    case _:\n        m = body["error"]["message"]',
+    'try:\n    m = body["error"]["message"]\nexcept KeyError:\n    m = "G"',
+    'try:\n    m = body["error"]\nexcept LookupError:\n    m = "G"',
+  ])("copes without a field after the test in %j", async (lines) => {
+    expect(await neededAfter(lines)).toEqual([]);
+  });
+
+  it.each([
+    ['m = body["error"]', ["error"]],
+    ['error = body.get("error")\nm = error', ["error"]],
+    ['if "error" not in body:\n    m = body["error"]["message"]', ["error"]],
+    [
+      'if body.get("error"):\n    m = "G"\nelse:\n    m = body["error"]["message"]',
+      ["error"],
+    ],
+    ['if body.get("error"):\n    m = "G"\nm = body["error"]', ["error"]],
+    ['m = body["error"]\nif body.get("error"):\n    m = "G"', ["error"]],
+    ['if body["error"]["message"]:\n    m = "G"', ["error"]],
+    [
+      'if body.get("error"):\n    m = body["error"]\nm = m + body["detail"]',
+      ["detail"],
+    ],
+    ['if options.get("error"):\n    m = "G"\nm = body["error"]', ["error"]],
+    ['if body.get("code") == "LIMIT":\n    m = "limit"', ["code"]],
+    // `except Exception` catches every bug as well, so it isn't about the key.
+    ['try:\n    m = body["error"]\nexcept Exception:\n    m = "G"', ["error"]],
+    ['try:\n    m = body["error"]\nexcept ValueError:\n    m = "G"', ["error"]],
+  ])("needs a field with no test in front of it in %j", async (lines, keys) => {
+    expect(await neededAfter(lines)).toEqual(keys);
+  });
+
+  // A read behind a test of anything but its own field is left out of every path.
+  it.fails(
+    "needs a field that is read after a test of another one",
+    async () => {
+      expect(
+        await neededAfter('if "message" in body:\n    m = body["detail"]'),
+      ).toEqual(["detail"]);
+    },
+  );
+
+  it.each([
+    ['page = body["page"]\nm = page["next"] if page else None', true],
+    ['page = body["page"]\nif page is not None:\n    m = page["next"]', true],
+    ['m = body["page"] and body["page"]["next"]', true],
+    ['m = body["page"]["next"]', false],
+    ['if "page" in body:\n    m = body["page"]["next"]', false],
+    ['page = body["page"]\nm = "G" if page else page["next"]', false],
+  ])("copes with null for the page in %j: %j", async (lines, copes) => {
+    const [unit] = await loading(lines);
+    const reads = unit?.branches.at(-1)?.expectedInput;
+    const json = reads?.type === "record" ? reads.properties.json : undefined;
+    const page = json?.type === "record" ? json.properties.page : undefined;
+    const sent = page === undefined ? undefined : shapeWhereSent(page);
+    expect(sent?.type === "record" && sent.nullSafe === true).toBe(copes);
   });
 
   it.each([

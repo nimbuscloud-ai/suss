@@ -15,34 +15,22 @@
 
 import {
   decidesResponse,
-  namesInDefaults,
+  keyedReads,
   placesInResponse,
   readShapeOf,
   readsOn,
-  whenMissingAt,
 } from "@suss/extractor";
 
 import { children, field, isFunction, NodeSet } from "./ast.js";
 import { factSourceOf } from "./factSource.js";
 import { sourcesOf } from "./facts/resolve.js";
-import { callArguments } from "./facts/values.js";
+import { defaultGivenTo, keyedReading, keyRead } from "./keyedReading.js";
 import { effectSitesIn } from "./paths/effects.js";
-import {
-  nodeOfResolutionKey,
-  resolutionKeyOf,
-  stringValueOf,
-} from "./values/evaluator.js";
-import { peelValue } from "./values/lowering.js";
+import { nodeOfResolutionKey, resolutionKeyOf } from "./values/evaluator.js";
 
 import type { StatusMembers } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
-import type {
-  DefaultNamesReading,
-  Fallback,
-  RawBranch,
-  ReadHop,
-  ResponseReading,
-} from "@suss/extractor";
+import type { RawBranch, ReadHop, ResponseReading } from "@suss/extractor";
 import type { PyNode } from "./parser.js";
 
 /** What reading a caller's response needs. */
@@ -76,95 +64,27 @@ export function withResponseReads(
       ? [{ node, path }]
       : [];
   });
-  const fallbacks = fallbackReading(
-    new NodeSet(placed.map(({ node }) => node)),
-    reads.facts,
+  const fieldReads = keyedReads(
+    body,
+    { placed, placeOf },
+    keyedReading(new NodeSet(placed.map(({ node }) => node)), reads.facts),
   );
-  const inDefaults = namesInDefaults(body, fallbacks).flatMap((node) => {
-    const path = placeOf(node);
-    return path === null ? [] : [{ node, path }];
-  });
-  const taken = [...placed, ...inDefaults];
   const siteOf = effectSitesIn(
     body,
-    taken.map(({ node }) => node),
+    fieldReads.map(({ node }) => node),
     reads.facts,
   );
-  const fieldReads = taken.map(({ node, path }) => ({
-    path,
-    whenMissing: whenMissingAt(node, fallbacks),
-    site: siteOf(node),
+  const sited = fieldReads.map(({ node, read, readGuard }) => ({
+    ...read,
+    site: siteOf(node, readGuard),
   }));
   const decides = decidesResponse(reads.statusMembers);
   return branches.map((branch) => {
     const expectedInput = readShapeOf(
-      fieldReads.filter((one) => readsOn(one.site, branch, decides)),
+      sited.filter((one) => readsOn(one.site, branch, decides)),
     );
     return expectedInput === null ? branch : { ...branch, expectedInput };
   });
-}
-
-/**
- * How Python writes a fallback and a test, for the shared rule on what a
- * read does when the key is missing. `fieldReads` says which calls read a
- * field, since `client.get(url, body["id"])` gives no default.
- */
-function fallbackReading(
-  fieldReads: NodeSet,
-  facts: Database,
-): DefaultNamesReading<PyNode> {
-  return {
-    childrenOf: (node) => children(node).filter((child) => !isFunction(child)),
-    // In `body.get("id")` the parser calls `get` an identifier too.
-    isName: (node) =>
-      node.type === "identifier" &&
-      (node.parent === null || field(node.parent, "attribute")?.id !== node.id),
-    readOff: (node) =>
-      fieldReads.has(node) ? (keyRead(node, facts)?.from ?? null) : null,
-    idOf: (node) => node.id,
-    around: ({ parent }) => {
-      const around = parent?.type === "argument_list" ? parent.parent : parent;
-      return around?.type === "block" ? null : around;
-    },
-    peeled: peelValue,
-    fallbackAt: (node) => {
-      if (fieldReads.has(node)) {
-        return defaultGivenTo(node);
-      }
-      const sides = operandsOf(node, "or");
-      return sides === null
-        ? null
-        : { first: sides.left, otherwise: sides.right };
-    },
-    testedBy: (node) =>
-      node.type === "conditional_expression"
-        ? node.namedChild(1)
-        : (operandsOf(node, "and")?.left ?? null),
-    throwsWhenMissing: (read) => read.type === "subscript",
-  };
-}
-
-function operandsOf(
-  node: PyNode,
-  operator: "and" | "or",
-): { left: PyNode; right: PyNode } | null {
-  if (
-    node.type !== "boolean_operator" ||
-    field(node, "operator")?.text !== operator
-  ) {
-    return null;
-  }
-  const left = field(node, "left");
-  const right = field(node, "right");
-  return left === null || right === null ? null : { left, right };
-}
-
-/** The `b` of `value.get("a", b)`. A default of `None` is what `get` gives back without one. */
-function defaultGivenTo(read: PyNode): Fallback<PyNode> | null {
-  const given = read.type === "call" ? callArguments(read)[1] : undefined;
-  return given?.kind !== "positional" || given.node.type === "none"
-    ? null
-    : { first: null, otherwise: given.node, alwaysRuns: true };
 }
 
 /** Every read of a settled key in the body. A nested function's reads are its own. */
@@ -182,31 +102,6 @@ function readsIn(body: PyNode, facts: Database): PyNode[] {
   };
   visit(body);
   return found;
-}
-
-/** `value["key"]` or `value.get("key")`: what is read, and the key. */
-function keyRead(
-  node: PyNode,
-  facts: Database,
-): { from: PyNode; key: string } | null {
-  if (node.type === "subscript") {
-    const from = field(node, "value");
-    const index = field(node, "subscript");
-    const key = index === null ? null : stringValueOf(index, facts);
-    return from === null || key === null ? null : { from, key };
-  }
-  const callee = node.type === "call" ? field(node, "function") : null;
-  if (
-    callee?.type !== "attribute" ||
-    field(callee, "attribute")?.text !== "get"
-  ) {
-    return null;
-  }
-  const from = field(callee, "object");
-  const [first] = callArguments(node);
-  const key =
-    first?.kind === "positional" ? stringValueOf(first.node, facts) : null;
-  return from === null || key === null ? null : { from, key };
 }
 
 function responseReading(reads: ResponseReads): ResponseReading<PyNode> {
