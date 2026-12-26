@@ -202,8 +202,19 @@ export interface FittedProgram {
   readonly empty: readonly string[];
 }
 
-/** The last one built from each program. A run seldom needs a second. */
+/** The last one built from each program. */
 const fitted = new WeakMap<OnDemandRules, FittedProgram>();
+
+/**
+ * From how many rows on a database gets a program of its own. Building one
+ * takes about 20 ms. On generated facts, the rules it leaves out would have
+ * cost more than that somewhere between 10,000 and 20,000 rows.
+ */
+export const ROWS_WORTH_A_PROGRAM = 10_000;
+
+function rowsIn(db: Database): number {
+  return db.relations.reduce((total, { tuples }) => total + tuples.length, 0);
+}
 
 /**
  * The relations that can get their first row once questions are asked: the
@@ -226,17 +237,29 @@ const FILLED_LATER: ReadonlySet<string> = new Set([
  * relation the shared rules read. Go has no keyword arguments, for
  * example, and a rule that ends in one would still have every call of a
  * function looked up first.
+ *
+ * Building one takes longer than all the questions about a small database,
+ * so small ones share a program. That one leaves out only what is empty in
+ * each of them, which is less every time, so a large one gets its own.
  */
 export function fittedTo(db: Database, program: OnDemandRules): FittedProgram {
   const source = writtenAs.get(program);
   if (source === undefined) {
     return { program, empty: [] };
   }
+  const last = fitted.get(program);
+  const shares = last !== undefined && rowsIn(db) < ROWS_WORTH_A_PROGRAM;
+  if (shares && last.empty.every((relation) => isEmpty(db, relation))) {
+    return last;
+  }
+  const leftOut = shares ? new Set(last.empty) : null;
   const { live, empty } = liveRules(
     source.rules,
-    (relation) => FILLED_LATER.has(relation) || !isEmpty(db, relation),
+    (relation) =>
+      FILLED_LATER.has(relation) ||
+      leftOut?.has(relation) === false ||
+      !isEmpty(db, relation),
   );
-  const last = fitted.get(program);
   if (last !== undefined && tupleKey(last.empty) === tupleKey(empty)) {
     return last;
   }

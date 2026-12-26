@@ -3546,6 +3546,18 @@ that read those always stay in. When a relation that kept a rule out gets its
 first row between two questions, the group closes, and the next one
 starts with that rule back in and asks the earlier questions again.
 
+Rewriting those rules and planning their joins takes about 20 ms, which
+is more than every question about a small database costs. So the small
+databases of one process share a program. When one has rows in a relation
+that the last program left out, `fittedTo` builds a program that leaves
+out only what is empty in both, and that one fits the next database more
+often. A test file has a database for each test, and builds a few
+programs in place of one per test.
+
+After many databases the shared program leaves almost nothing out. That
+would slow a large project down, so a database with
+`ROWS_WORTH_A_PROGRAM` rows or more gets its own.
+
 A group with notes keeps every rule. Its readers have to see that a
 question looked in an empty relation: a cached answer depends on that
 relation staying empty, and the TypeScript store loads a file because a

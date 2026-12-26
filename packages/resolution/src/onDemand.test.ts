@@ -25,6 +25,7 @@ import {
   evaluate,
   lit,
   notLit,
+  type OnDemandRules,
   rule,
   type Tuple,
   variable,
@@ -335,12 +336,17 @@ const arbQuestions = fc.array(
   { minLength: 1, maxLength: 5 },
 );
 
-function ask(db: Database, asking: string, row: readonly string[]): void {
+function ask(
+  db: Database,
+  asking: string,
+  row: readonly string[],
+  program: OnDemandRules = resolutionProgram(),
+): void {
   const [key, site] = row as [string, string];
   if (asking === "wantedUnder") {
-    askResolutionUnder(db, [[key, site]]);
+    askResolutionUnder(db, [[key, site]], program);
   } else {
-    askResolutionRows(db, [row], asking);
+    askResolutionRows(db, [row], asking, program);
   }
 }
 
@@ -744,23 +750,29 @@ describe("deriving the resolution rules on demand", () => {
           const whole = fill(early);
           // A database whose notes are kept runs every rule.
           keepNotes(whole);
-          for (const db of [fitted, whole]) {
+          // The rounds would share a program, and it would soon leave nothing out.
+          const ofThisRound = resolutionProgram([]);
+          for (const [db, program] of [
+            [fitted, ofThisRound],
+            [whole, resolutionProgram()],
+          ] as const) {
             const [last, ...before] = questions;
             for (const [asking, row] of before) {
-              ask(db, asking, row);
+              ask(db, asking, row, program);
             }
             for (const [relation, row] of late) {
               db.add(relation, row);
             }
             if (last !== undefined) {
-              ask(db, ...last);
+              ask(db, ...last, program);
             }
           }
           expect(answersFrom(fitted)).toEqual(answersFrom(whole));
           answered += Object.values(answersFrom(whole)).flat().length;
         },
       ),
-      { numRuns: 150, seed: PROPERTY_SEED },
+      // Each round builds two programs, which is most of its time.
+      { numRuns: 60, seed: PROPERTY_SEED },
     );
     expect(answered).toBeGreaterThan(100);
   });

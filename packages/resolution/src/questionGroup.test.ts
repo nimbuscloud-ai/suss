@@ -3,12 +3,14 @@ import { describe, expect, it } from "vitest";
 import { Database } from "@suss/datalog";
 
 import { DependencyLedger } from "./dependencyLedger.js";
+import { RESOLUTION_QUESTIONS, RESOLUTION_RULES } from "./index.js";
 import {
   askResolution,
   askResolutionUnder,
   fittedTo,
   observeDemand,
   queryFacts,
+  ROWS_WORTH_A_PROGRAM,
   resolutionProgram,
 } from "./program.js";
 import {
@@ -167,5 +169,59 @@ describe("a group of questions", () => {
     askResolutionUnder(db, [["run", "site"]]);
 
     expect(openGroup(db, PROGRAM)).toBe(group);
+  });
+
+  it("shares a program between databases, and leaves out only the rules that none of them needs", () => {
+    const program = resolutionProgram([]);
+    const names = databaseOf(TWO_NAMES);
+    const members = databaseOf([
+      ["func", "load"],
+      ["objectValue", "box"],
+      ["holdsProperty", "box", "run", "load"],
+      ["readsProperty", "box.run", "box", "run"],
+    ]);
+
+    const forNames = fittedTo(names, program);
+    askResolution(members, ["box.run"], "wanted", program);
+    const forBoth = fittedTo(members, program);
+
+    expect(comesTo(members, "box.run")).toEqual(["load"]);
+    expect(forNames.empty).toContain("holdsProperty");
+    expect(forBoth.empty).not.toContain("holdsProperty");
+    expect(forBoth.empty).not.toContain("binds");
+    expect(forBoth.empty).toContain("callKeywordArg");
+    expect(fittedTo(names, program)).toBe(forBoth);
+  });
+
+  it("gives a large database a program of its own, also after many small ones whose program leaves nothing out", () => {
+    const program = resolutionProgram([]);
+    const rules = [...RESOLUTION_RULES, ...RESOLUTION_QUESTIONS];
+    const derived = new Set(rules.map(({ head }) => head.relation));
+    const statedOnce = rules
+      .flatMap(({ body }) => body)
+      .filter(({ relation }) => !derived.has(relation))
+      .map(({ relation, terms }): [string, ...string[]] => [
+        relation,
+        ...terms.map(() => "x"),
+      ]);
+    const small = Array.from({ length: 8 }, (_, one) =>
+      databaseOf(statedOnce.filter((_, at) => at % 8 === one)),
+    );
+    const large = databaseOf(
+      Array.from({ length: ROWS_WORTH_A_PROGRAM }, (_, at) => [
+        "binds",
+        `name${at}`,
+        "load",
+      ]),
+    );
+
+    const shared = small.map((db) => fittedTo(db, program)).at(-1);
+    const own = fittedTo(large, program);
+
+    expect(shared?.empty).toEqual([]);
+    expect(own.empty).toEqual(fittedTo(large, resolutionProgram([])).empty);
+    expect(own.empty).toContain("holdsProperty");
+    expect(fittedTo(large, program)).toBe(own);
+    expect(small.map((db) => fittedTo(db, program)).at(-1)?.empty).toEqual([]);
   });
 });
