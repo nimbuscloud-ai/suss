@@ -20,6 +20,7 @@ import {
   type TypeNode,
 } from "ts-morph";
 
+import { pathsEndingIn, pathsUnder } from "@suss/behavioral-ir";
 import { joinMountedPath, staysInItsFunction } from "@suss/resolution";
 
 import { recordFileDependency } from "../depTracking.js";
@@ -79,6 +80,8 @@ import type {
   PatternPack,
   RouteHook,
   RouteOptions,
+  UncertainPath,
+  UnreadPath,
 } from "@suss/extractor";
 import type { SlashBefore } from "@suss/resolution";
 import type { LocalDeclaration } from "../facts/assignments.js";
@@ -169,7 +172,7 @@ export interface RouterMounts {
   /** Which paths written on it get a slash behind the prefix. */
   slashBefore?: SlashBefore;
   /** Why a prefix in `paths` may be wrong, for each one that may be. */
-  doubts?: ReadonlyMap<string, string>;
+  doubts?: ReadonlyMap<string, UncertainPath>;
 }
 
 export function discoverRegistrationCalls(
@@ -493,14 +496,36 @@ function placementsRead(
   return written === null ? [{}] : placementsOf(written, at.placed);
 }
 
-/** Where a route is served. One whose path wasn't read keeps its method, and may be under any of its router's mounts. */
+/** The path a route gets while its router's mounts are put in front of one that wasn't read. */
+const ANY_PATH = pathsUnder("");
+
+/** Where a route is served. One whose path wasn't read keeps its method, and may be anywhere under its router's mounts. */
 function placedRoute(
   { method, path }: OptionsRoute,
   placed: OptionsCall["placed"],
 ): RoutePlacement[] {
   return path === null
-    ? [{ routeInfo: { method, path } }]
+    ? [
+        {
+          routeInfo: { method, path },
+          unreadPath: {
+            why: "suss couldn't read the path this route is registered with",
+            ...fitsOf(placed({ method, path: ANY_PATH })),
+          },
+        },
+      ]
     : placed({ method, path });
+}
+
+/** The paths a route fits when it's served at one of these places, unless one of them says nothing about where it is. */
+function fitsOf(places: readonly RoutePlacement[]): Pick<UnreadPath, "fits"> {
+  const fits = places.flatMap(({ routeInfo, uncertainPath }) => {
+    const path = routeInfo?.path ?? null;
+    return path === null || path === ANY_PATH || uncertainPath !== undefined
+      ? []
+      : [path];
+  });
+  return fits.length === places.length && fits.length > 0 ? { fits } : {};
 }
 
 /** Where a route written in the call is served, with a gap when its method or its path wasn't read. */
@@ -705,7 +730,15 @@ function declinedRegistration(
       nameKind: "label",
       ...(route === null
         ? {}
-        : { routeInfo: { method: route.method, path: null } }),
+        : {
+            routeInfo: { method: route.method, path: null },
+            unreadPath: {
+              why: `suss can't tell which of ${receiver.candidates} apps this route is on`,
+              ...(route.path === null
+                ? {}
+                : { fits: [pathsEndingIn(route.path)] }),
+            },
+          }),
       registeredBy: { call, as: "lastArgument" },
       unfollowed: {
         callee: callee.getText(),
@@ -802,7 +835,12 @@ function numberedLabel(label: string, seen: number): string {
 /** The fields of a unit that say which route it is. */
 export type RoutePlacement = Pick<
   DiscoveredUnit,
-  "routeInfo" | "mount" | "onRouter" | "unreadBinding" | "uncertainPath"
+  | "routeInfo"
+  | "mount"
+  | "onRouter"
+  | "unreadBinding"
+  | "uncertainPath"
+  | "unreadPath"
 >;
 
 /**
@@ -838,9 +876,11 @@ export function routePlacements(
     };
   });
   if (unread) {
+    const why = `${routeWhere(written)} is on a router mounted under itself, or in more places than suss lists`;
     placed.push({
       routeInfo: { method: written.method, path: null },
-      unreadBinding: `${routeWhere(written)} is on a router mounted under itself, or in more places than suss lists, so this route has no path and doesn't pair with anything`,
+      unreadBinding: `${why}, so this route has no path and doesn't pair with anything`,
+      unreadPath: { why, fits: [pathsEndingIn(written.path)] },
     });
   }
   return placed;
@@ -1611,17 +1651,18 @@ function noteBeside(
   beside: BesideMounts,
   reading: MountReading,
 ): void {
-  const { args, written, targets } = placed;
+  const { args, written, defaulted } = placed;
   const underAGuess = placed.doubt !== undefined;
+  const routers = placed.targets.map((target) => target.node);
   // A default taken over an unread prefix still places the routes, as a
   // client's default places its call, but the base may be anything.
-  if (written === null || placed.defaulted) {
+  if (written === null || defaulted) {
     const inPlace = args[mount.prefixPosition] ?? null;
     noteUnprefixedMount(
       call,
       placed.pathless && !underAGuess ? null : inPlace,
       args,
-      { router: targets.length > 0, underAGuess },
+      { routers, defaulted, underAGuess },
       beside,
       reading,
     );
@@ -1631,7 +1672,7 @@ function noteBeside(
       call,
       args,
       mount.targetPosition,
-      targets.map((target) => target.node),
+      routers,
       prefix,
       beside,
       reading,

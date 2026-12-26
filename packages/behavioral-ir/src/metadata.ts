@@ -1091,6 +1091,16 @@ export const HttpMetadataSchema = z.object({
    */
   pathUncertain: z.boolean().optional(),
   /**
+   * Set when suss couldn't read a part of the route's path, with why.
+   * `fits` lists the paths the whole one fits, with `{path*}` where the
+   * part is missing: `/admin/{path*}` for a route on a router at
+   * `/admin`, and `/{path*}/orders` for one whose prefix is missing.
+   * Without `fits` the route may be at any path.
+   */
+  unreadPath: z
+    .object({ why: z.string(), fits: z.array(z.string()).optional() })
+    .optional(),
+  /**
    * True when a path of this client returns the response its request
    * produced, as it came back, so its caller and not this unit handles
    * the status. A generated SDK function, `return client.get({ url })`,

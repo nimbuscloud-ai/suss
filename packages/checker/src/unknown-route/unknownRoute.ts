@@ -4,11 +4,12 @@
  * Pairing leaves such a call among the unpaired consumers, beside every
  * call to another company's API and every call suss could not read in
  * full. This pass reports one only when suss settled which service the
- * call goes to, read its whole path, read that service's
- * whole route table along with what else serves requests there, and
- * found nothing that can take the call. A call whose service it could
- * not settle goes under `unchecked.routes` with the reason. The README
- * beside this file says why each condition is there.
+ * call goes to, read its whole path, and found nothing in that service
+ * that can take the call.
+ *
+ * A call goes under `unchecked` instead when its service isn't settled,
+ * or when a route that suss couldn't read may take it. The README beside
+ * this file says why each condition is there.
  */
 
 import {
@@ -31,14 +32,27 @@ import {
   opensWithBase,
   originHost,
   routePathsMeet,
-  UNREAD_METHOD_LABEL,
 } from "@suss/ir-core";
 
 import { markedLow, sideReason } from "../confidence.js";
 import { methodUnreadAt } from "../methodUnread.js";
 import { isRoute } from "../pairing/servingCode.js";
 import { serversNotRead } from "../unread/unreadServers.js";
+import {
+  callLabel,
+  type RestCall,
+  respondsTo,
+  routeMethod,
+  routePath,
+} from "./restRoute.js";
 import { besideCall } from "./servedBeside.js";
+import {
+  groupedByRoute,
+  type TakenCall,
+  type UnreadRoute,
+  type UnreadRouteGroup,
+  unreadRouteTaking,
+} from "./unreadRoutes.js";
 
 import type {
   BehavioralSummary,
@@ -59,11 +73,10 @@ export interface UncheckedRoute {
   reason: string;
 }
 
-interface RestCall {
-  /** Null when suss couldn't read the method, which pairing only leaves unpaired when no route meets the path. */
-  method: string | null;
-  path: string;
-  host?: string;
+/** What the pass found: the calls to a missing route, and the ones a route suss couldn't read may take. */
+export interface UnknownRoutes {
+  findings: Finding[];
+  unreadRoutes: UnreadRouteGroup[];
 }
 
 /** The routes one workspace serves, and what its packs say serves requests beside them. */
@@ -100,10 +113,11 @@ export function checkUnknownRoutes(
   unpairedConsumers: readonly BehavioralSummary[],
   unchecked: UncheckedRoute[],
   unread: UnreadRecord = [],
-): Finding[] {
+): UnknownRoutes {
   const services = servicesIn(production);
   const deployment = deploymentOf([...production]);
   const findings: Finding[] = [];
+  const taken: TakenCall[] = [];
   for (const consumer of unpairedConsumers) {
     const binding = consumer.identity.boundaryBinding;
     if (
@@ -120,43 +134,37 @@ export function checkUnknownRoutes(
     if (call === null) {
       continue;
     }
-    const notJudged = (reason: string) => {
-      unchecked.push({
-        consumer: summaryIdentifier(consumer),
-        name: consumer.identity.name,
-        call: callLabel(call),
-        reason,
-      });
-    };
     const target = targetOf(consumer, binding, call, services, deployed);
+    const listed = {
+      consumer: summaryIdentifier(consumer),
+      name: consumer.identity.name,
+      call: callLabel(call),
+    };
     if (target.kind === "unsettled") {
-      notJudged(target.reason);
+      unchecked.push({ ...listed, reason: target.reason });
       continue;
     }
 
     if (target.kind === "service") {
-      const { service } = target;
-      const found = missingRouteFinding(
-        consumer,
-        binding,
-        grounded,
-        call,
-        service,
-      );
+      const { service, onlyOneRead } = target;
+      const missing = missingRoute(consumer, binding, grounded, call, service);
+      taken.push({ call: listed, routes: missing.unread });
       const [server] =
-        found.length === 0
+        missing.finding.length === 0
           ? []
-          : serversNotRead(target.onlyOneRead ? null : service.name, unread);
+          : serversNotRead(onlyOneRead ? null : service.name, unread);
       if (server === undefined) {
-        findings.push(...found);
-      } else {
-        notJudged(
-          `none of the routes suss read takes it, and suss didn't read ${server}, so the route may be there`,
-        );
+        findings.push(...missing.finding);
+        continue;
       }
+
+      unchecked.push({
+        ...listed,
+        reason: `none of the routes suss read takes it, and suss didn't read ${server}, so the route may be there`,
+      });
     }
   }
-  return findings;
+  return { findings, unreadRoutes: groupedByRoute(taken) };
 }
 
 /**
@@ -225,7 +233,7 @@ export function severalMethodsUnchecked(
       {
         consumer: summaryIdentifier(consumer),
         name: consumer.identity.name,
-        call: `${UNREAD_METHOD_LABEL} ${grounded.semantics.path}`,
+        call: callLabel({ method: null, path: grounded.semantics.path }),
         reason: `${methodUnreadAt(consumer)}, and the routes at its path serve ${methods.join(" and ")}`,
       },
     ];
@@ -369,17 +377,27 @@ function servesUnder(route: BehavioralSummary, prefix: string): boolean {
   );
 }
 
+/** What the pass says of one call: a finding, the routes suss couldn't read that may take it, or neither. */
+interface MissingRoute {
+  finding: Finding[];
+  unread: UnreadRoute[];
+}
+
+const NOT_MISSING: MissingRoute = { finding: [], unread: [] };
+
 /**
- * The finding for a call no route in its service can take, or nothing
- * when the service's table is not complete enough to say so.
+ * The finding for a call no route in its service can take, or the routes
+ * suss couldn't read that may take it. Neither when a route or something
+ * beside the routes serves it, or when the service's table is not
+ * complete enough to say.
  */
-function missingRouteFinding(
+function missingRoute(
   consumer: BehavioralSummary,
   written: BoundaryBinding,
   grounded: BoundaryBinding,
   call: RestCall,
   service: Service,
-): Finding[] {
+): MissingRoute {
   const beside = [...service.beside].map(([pack, entries]) =>
     besideCall({ pack, entries }, call.method, call.path),
   );
@@ -387,7 +405,7 @@ function missingRouteFinding(
     !tableIsComplete(service) ||
     beside.some(({ serves }) => serves.length > 0)
   ) {
-    return [];
+    return NOT_MISSING;
   }
   const meeting = service.routes.filter((route) => {
     const binding = route.identity.boundaryBinding;
@@ -398,8 +416,17 @@ function missingRouteFinding(
   // guess that the two are equal. A method suss couldn't read may be any.
   const { method } = call;
   if (meeting.some((route) => method === null || respondsTo(route, method))) {
-    return [];
+    return NOT_MISSING;
   }
+
+  const unread = [
+    ...service.routes.flatMap((route) => unreadRouteTaking(route, call) ?? []),
+    ...beside.flatMap((one) => one.unread),
+  ];
+  if (unread.length > 0) {
+    return { finding: [], unread };
+  }
+
   const otherMethods = [
     ...new Set(meeting.flatMap((route) => routeMethod(route) ?? [])),
   ].sort();
@@ -423,15 +450,14 @@ function missingRouteFinding(
     severity: "error",
     target: { service: service.name, routes: service.routes.length, nearby },
   };
-  return [
-    [
-      ...doubtedRoute(service, call),
-      ...beside.flatMap(({ doubts }) => doubts),
-    ].reduce(markedLow, finding),
+  const reasons = [
+    ...doubtedRoute(service, call),
+    ...beside.flatMap(({ doubts }) => doubts),
   ];
+  return { finding: [reasons.reduce(markedLow, finding)], unread: [] };
 }
 
-/** Why a route of the service may serve the call after all, when its path may be missing a prefix. */
+/** Why a route of the service may serve the call after all, when its path is in doubt and suss read every part of it. */
 function doubtedRoute(service: Service, call: RestCall): string[] {
   const doubted = service.routes.find((route) => mayServeUnder(route, call));
   return doubted === undefined
@@ -452,19 +478,6 @@ function mayServeUnder(route: BehavioralSummary, call: RestCall): boolean {
     prefixLength > 0 &&
     routePathsMeet(path, `/${called.slice(prefixLength).join("/")}`) &&
     (call.method === null || respondsTo(route, call.method))
-  );
-}
-
-/**
- * Whether a request with this method to the route's path gets a response,
- * from the route or from its framework. A HEAD does where the route
- * serves GET, in most frameworks.
- */
-function respondsTo(route: BehavioralSummary, method: string): boolean {
-  const { alsoServes = [], answeredFor = [] } = readHttpMetadata(route) ?? {};
-  return (
-    methodsAgree(routeMethod(route), method) ||
-    [...alsoServes, ...answeredFor].includes(method.toUpperCase())
   );
 }
 
@@ -494,29 +507,22 @@ function missingRouteSentence(
   return `${calls} does not serve that path. Every call gets a 404.`;
 }
 
-/** The call as `GET /orders/{id}`, or `(method unread) /orders/{id}` when suss couldn't read the method. */
-function callLabel(call: RestCall): string {
-  return `${call.method ?? UNREAD_METHOD_LABEL} ${call.path}`;
-}
-
 /**
- * Whether "no route matches" means the route is not there: every route
- * has a method and a path, none takes every path, and each has its
- * pack's statement of what else serves requests in this service. A
- * route below a base the deployment sets leaves the table incomplete,
- * since the base may be any path and nothing in the run says which.
+ * Whether "no route matches" means the route is not there, or is one
+ * suss couldn't read: no route takes every path, and each has its pack's
+ * statement of what else serves requests in this service. A route below
+ * a base the deployment sets leaves the table incomplete, since the base
+ * may be any path and nothing in the run says which.
  */
 function tableIsComplete(service: Service): boolean {
   return service.routes.every((route) => {
     const path = routePath(route);
     const pack = route.identity.boundaryBinding?.recognition;
     return (
-      path !== null &&
-      !opensWithBase(path) &&
-      routeMethod(route) !== null &&
       pack !== undefined &&
       readServedBesideMetadata(route)?.pack === pack &&
-      !isCatchAll(normalizePath(path))
+      (path === null ||
+        (!opensWithBase(path) && !isCatchAll(normalizePath(path))))
     );
   });
 }
@@ -624,14 +630,4 @@ function servicesIn(
 
 function workspaceOf(summary: BehavioralSummary): string {
   return summary.location.workspace ?? "";
-}
-
-function routePath(route: BehavioralSummary): string | null {
-  const semantics = route.identity.boundaryBinding?.semantics;
-  return semantics?.name === "rest" ? semantics.path : null;
-}
-
-function routeMethod(route: BehavioralSummary): string | null {
-  const semantics = route.identity.boundaryBinding?.semantics;
-  return semantics?.name === "rest" ? semantics.method : null;
 }

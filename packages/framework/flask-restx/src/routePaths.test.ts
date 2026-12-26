@@ -257,6 +257,37 @@ describe("a route below a prefix suss can't read", () => {
     ]);
   });
 
+  it.each([
+    [
+      "the API's prefix and the route's path, below a registration",
+      `${BLUEPRINT}app.register_blueprint(bp, url_prefix=load())\n${listedOn("api")}`,
+      "/{path*}/v1/list",
+    ],
+    [
+      "the route's path, below the API's prefix",
+      `${OWN}\napi = Api(bp, prefix=load())\n${listedOn("api")}`,
+      "/{path*}/list",
+    ],
+    [
+      "the route's path, below a path that replaces the namespace's",
+      `api = Api(app)\nns = Namespace("orders", path="/o")\napi.add_namespace(ns, path=load())\n${listedOn("ns")}`,
+      "/{path*}/list",
+    ],
+    [
+      "the namespace's path and the route's, below the API's prefix",
+      `api = Api(app, prefix=load())\nns = Namespace("orders")\napi.add_namespace(ns)\n${listedOn("ns").replace("/list", "/<int:order_id>")}`,
+      "/{path*}/orders/{order_id}",
+    ],
+    [
+      "nothing, for a path that goes on with the last part of the prefix",
+      `api = Api(app)\nns = Namespace("orders", path=load())\napi.add_namespace(ns)\n${listedOn("ns").replace("/list", "list")}`,
+      "/{path*}/",
+    ],
+  ])("surely ends in %s", async (_what, source, end) => {
+    const [route] = await routesOf(source);
+    expect(readHttpMetadata(route)?.unreadPath?.fits).toEqual([end]);
+  });
+
   it("says why at low confidence", async () => {
     const [route] = await routesOf(
       `api = Api(app)\nns = Namespace("orders", path=load())\napi.add_namespace(ns)\n${listedOn("ns")}`,
@@ -266,6 +297,24 @@ describe("a route below a prefix suss can't read", () => {
       reason:
         "The router this route is declared on declares a prefix that is not a string literal, so the path here may be missing a prefix or have the wrong one",
     });
+  });
+
+  it.each([
+    ["one parameter", `"/<int:order_id>"`, "/{order_id}"],
+    ["nothing", `""`, "/"],
+  ])("has no path when the rest is %s", async (_what, own, rest) => {
+    const [said] = await pathsOf(`
+api = Api(app)
+ns = Namespace("orders", path=load())
+api.add_namespace(ns)
+
+@ns.route(${own})
+class One(Resource):
+    def get(self, **kwargs):
+        return []
+`);
+    expect(said).toContain("declares a prefix that is not a string literal");
+    expect(said).toContain(`The part suss read is \`${rest}\``);
   });
 
   it("has a certain path where the namespace is added with a path that reads", async () => {

@@ -41,6 +41,7 @@ When suss can't read a path, it depends on why:
 | --- | --- |
 | One prefix, such as `Namespace("orders", path=load())` or `Api(prefix=settings.PREFIX)` | The rest of its path, at low confidence, with the reason |
 | The object an `Api` is built on, such as `Api(make_blueprint())`, or an `app` that `init_app` gets as a parameter | The same |
+| Either of those, when the rest of the path is only parameters, such as `/{order_id}` | No path, with the reason |
 | The route's own path, as in `@ns.route(PATHS[0])` | Nothing. The class isn't listed |
 | Where the namespace is added, because no call to `add_namespace` reaches it | No path, with the reason |
 | Which path a blueprint has, because it's registered twice or on another blueprint | No path, with the reason |

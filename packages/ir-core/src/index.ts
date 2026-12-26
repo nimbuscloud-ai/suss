@@ -171,6 +171,7 @@ export {
   spansBuckets,
   unreadAgreementBinding,
   withinScope,
+  withoutOpenName,
   withoutOwnHost,
   withRewrittenPaths,
 } from "./boundaryKey.js";
@@ -235,6 +236,8 @@ export {
   opensWithBase,
   pathAfterBase,
   pathShape,
+  pathsEndingIn,
+  pathsUnder,
   routeOf,
   routePathAdmits,
   routePathsMeet,

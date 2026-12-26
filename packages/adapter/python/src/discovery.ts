@@ -22,7 +22,12 @@ import {
   walkDescendants,
   writtenReading,
 } from "@suss/extractor";
-import { patternHole, rangedHole } from "@suss/ir-core";
+import {
+  pathsEndingIn,
+  pathsUnder,
+  patternHole,
+  rangedHole,
+} from "@suss/ir-core";
 import { joinedTablePath, methodsReadBy } from "@suss/recognize";
 import { constantOf, literalOf, pathOf, takenOverUnread } from "@suss/values";
 
@@ -116,6 +121,8 @@ import type {
   RawProvenance,
   Reading,
   SourceRange,
+  UncertainPath,
+  UnreadPath,
 } from "@suss/extractor";
 import type { HoleRange } from "@suss/ir-core";
 import type { AnnotationContext } from "./annotations.js";
@@ -144,7 +151,11 @@ import type {
   Verdict,
 } from "./requestValidation.js";
 import type { RouteModel } from "./returnedModel.js";
-import type { DeclaredRoute, DeclaredRouteIndex } from "./routeTables.js";
+import type {
+  DeclaredRoute,
+  DeclaredRouteIndex,
+  PrefixDoubt,
+} from "./routeTables.js";
 import type { ModuleBinding, Scope } from "./scope.js";
 import type { PythonWrapperIndex, RouteWrapperQuery } from "./wrappers.js";
 
@@ -599,8 +610,10 @@ interface RoutePathEntry {
   routePath: Reading<PathTemplateReading>;
   /** Set when several mounts serve the router and this is one of them. */
   mount?: { siblings: number; prefix: string };
-  /** Why the path may be missing a prefix or have the wrong one. */
-  uncertainPath?: string;
+  /** Set when the path may be missing a prefix or have the wrong one. */
+  uncertainPath?: UncertainPath;
+  /** Set when a part of the path wasn't read, which leaves the binding without one. */
+  unreadPath?: UnreadPath;
 }
 
 /** What a route says when the router it is declared on gives it no path, with the reason worded to follow "the router this route is declared on". */
@@ -609,8 +622,48 @@ function routerUnread(reason: string): string {
 }
 
 /** The same, for a route that keeps the part of its path that read. */
-function pathInDoubt(reason: string): string {
-  return `The router this route is declared on ${reason}, so the path here may be missing a prefix or have the wrong one`;
+function pathInDoubt(reason: string): UncertainPath {
+  return {
+    why: `The router this route is declared on ${reason}, so the path here may be missing a prefix or have the wrong one`,
+    missingPrefix: true,
+  };
+}
+
+/**
+ * What is known of a path whose prefix wasn't read: that it has one of
+ * these ends. One that starts inside a segment, `s/list` after an unread
+ * `/order`, counts from the first whole segment.
+ */
+function knownEnd(
+  pattern: PythonDiscoveryPattern,
+  ends: readonly string[] | null,
+  reason: string,
+): UnreadPath {
+  return {
+    why: `the router this route is declared on ${reason}`,
+    ...(ends === null
+      ? {}
+      : {
+          fits: ends.map((end) =>
+            pathsEndingIn(routePathIn(pattern, end.replace(/^[^/]+/, ""))),
+          ),
+        }),
+  };
+}
+
+/** What is known of a path the decorator doesn't give, from the prefix in front of it. A `doubt` means the prefix wasn't read either. */
+function knownStart(
+  pattern: PythonDiscoveryPattern,
+  prefix: string,
+  doubt: PrefixDoubt | undefined,
+): UnreadPath {
+  const start = pathsUnder(routePathIn(pattern, prefix));
+  return {
+    why: "the path in this route's decorator is not a string literal",
+    ...(doubt !== undefined || start === pathsUnder("")
+      ? {}
+      : { fits: [start] }),
+  };
 }
 
 /**
@@ -623,32 +676,55 @@ function declaredRoutePaths(
   pathArgument: Reading<string>,
   route: DeclaredRoute,
 ): RoutePathEntry[] {
+  const { table } = pattern.routes;
+  const written = pathArgument.kind === "written" ? pathArgument.value : null;
   if (route.kind === "unread") {
     return [
       {
         routePath: andThenReading(pathArgument, (_literal, range) =>
           unreadableReading(routerUnread(route.reason), range),
         ),
+        unreadPath: knownEnd(
+          pattern,
+          written === null ? null : [written],
+          route.reason,
+        ),
       },
     ];
   }
   const siblings = route.prefixes.length;
   return route.prefixes.map(({ prefix, doubt }) => {
+    // `@ns.route("")` below a prefix that wasn't read leaves nothing, and
+    // a binding can't have an empty path.
+    const nothing = doubt === undefined ? "" : "/";
     const routePath = andThenReading(
       andThenReading(pathArgument, (literal, range) =>
         writtenReading(
-          joinedTablePath(pattern.routes.table, prefix, literal),
+          joinedTablePath(table, prefix, literal) || nothing,
           range,
         ),
       ),
       (path, range) => readPathTemplate(pattern, path, range),
     );
-    return {
+    const at = {
       routePath,
       ...(siblings === 1 ? {} : { mount: { siblings, prefix } }),
-      ...(doubt === undefined || routePath.kind !== "written"
-        ? {}
-        : { uncertainPath: pathInDoubt(doubt) }),
+    };
+    if (written === null) {
+      return { ...at, unreadPath: knownStart(pattern, prefix, doubt) };
+    }
+
+    if (doubt === undefined || routePath.kind !== "written") {
+      return at;
+    }
+
+    const ends =
+      doubt.below?.map((below) => joinedTablePath(table, below, written)) ??
+      null;
+    return {
+      ...at,
+      uncertainPath: pathInDoubt(doubt.why),
+      unreadPath: knownEnd(pattern, ends, doubt.why),
     };
   });
 }
@@ -1802,6 +1878,9 @@ function buildRouteUnit(options: BuildRouteUnitOptions): RawCodeStructure {
     ...(options.mount !== undefined ? { mount: options.mount } : {}),
     ...(options.uncertainPath !== undefined
       ? { uncertainPath: options.uncertainPath }
+      : {}),
+    ...(options.unreadPath !== undefined
+      ? { unreadPath: options.unreadPath }
       : {}),
     ...(options.wrappers !== undefined && options.wrappers.length > 0
       ? { wrappers: options.wrappers }

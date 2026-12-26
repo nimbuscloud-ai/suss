@@ -32,8 +32,15 @@ export interface MountEdge {
   prefix: string | null;
   /** The framework's rule for this prefix, and for the paths written on the child. */
   slashBefore?: SlashBefore;
-  /** Why the prefix may be wrong, when the adapter worked it out from a guess. */
-  doubt?: string;
+  /** Set when the prefix may be wrong. */
+  doubt?: MountDoubt;
+}
+
+/** Why a prefix may be wrong. */
+export interface MountDoubt {
+  readonly why: string;
+  /** Whether a prefix wasn't read and is missing here. False when suss read this one and isn't sure of it. */
+  readonly missingPrefix: boolean;
 }
 
 /** Every mount edge, keyed by the mounted child. */
@@ -48,7 +55,7 @@ export interface MountedPaths {
   /** The rule to join a path written on the router with, from the mounts of the router itself. */
   slashBefore?: SlashBefore;
   /** Why a path may be wrong, for each one that every chain of mounts reaches through a doubt. */
-  doubts?: ReadonlyMap<string, string>;
+  doubts?: ReadonlyMap<string, MountDoubt>;
 }
 
 /** Past this many prefixes for one router, the rest count as unread. */
@@ -115,7 +122,7 @@ function pathsOf(
   }
 
   visiting.add(childId);
-  const composed = new Map<string, string | null>();
+  const composed = new Map<string, MountDoubt | null>();
   let unread = false;
   for (const { parentId, prefix, slashBefore, doubt = null } of own) {
     const parent = pathsOf(edges, memo, parentId, visiting);
@@ -126,16 +133,16 @@ function pathsOf(
 
     for (const parentPath of parent.paths) {
       const path = joinMountedPath(parentPath, prefix, slashBefore);
-      const why = parent.doubts?.get(parentPath) ?? doubt;
-      // One chain with no doubt in it is enough to be sure of the path.
-      composed.set(path, composed.get(path) === null ? null : why);
+      const found = parent.doubts?.get(parentPath) ?? doubt;
+      const known = composed.get(path);
+      composed.set(path, known === undefined ? found : lesser(known, found));
     }
   }
   visiting.delete(childId);
 
   const kept = [...composed].slice(0, PATHS_CAP);
-  const doubted = kept.flatMap(([path, why]): [string, string][] =>
-    why === null ? [] : [[path, why]],
+  const doubted = kept.flatMap(([path, doubt]): [string, MountDoubt][] =>
+    doubt === null ? [] : [[path, doubt]],
   );
   const slashBefore = own.find((edge) => edge.slashBefore)?.slashBefore;
   const result: MountedPaths = {
@@ -146,4 +153,16 @@ function pathsOf(
   };
   memo.set(childId, result);
   return result;
+}
+
+/** What is left of two doubts about one path. A chain of mounts with no doubt settles it, and one whose prefixes all read comes before one that is missing a prefix. */
+function lesser(
+  known: MountDoubt | null,
+  found: MountDoubt | null,
+): MountDoubt | null {
+  if (known === null || found === null) {
+    return null;
+  }
+
+  return found.missingPrefix ? known : found;
 }

@@ -14,9 +14,19 @@
 
 import path from "node:path";
 
-import { restBinding, wrapperFor, wrapperIndex } from "@suss/behavioral-ir";
+import {
+  readHttpMetadata,
+  restBinding,
+  wrapperFor,
+  wrapperIndex,
+} from "@suss/behavioral-ir";
 import { stampServedBeside } from "@suss/extractor";
-import { boundaryKey } from "@suss/ir-core";
+import {
+  agreementLabel,
+  boundaryKey,
+  pathsEndingIn,
+  pathsUnder,
+} from "@suss/ir-core";
 import {
   constructedFrom,
   imported,
@@ -44,7 +54,13 @@ import type {
   ValueRef,
 } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
-import type { CallOps, EntryPick, ModuleOps, ValueOps } from "@suss/extractor";
+import type {
+  CallOps,
+  EntryPick,
+  ModuleOps,
+  RootPath,
+  ValueOps,
+} from "@suss/extractor";
 import type { HeldUses } from "@suss/resolution";
 import type { BoundPythonFile } from "./boundFiles.js";
 import type { PythonFactSource } from "./factSource.js";
@@ -60,6 +76,7 @@ import type {
   PythonDiscoveryPattern,
   PythonPack,
 } from "./pack.js";
+import type { PyNode } from "./parser.js";
 import type { DeclaredRouteIndex } from "./routeTables.js";
 import type { PythonWrapperIndex } from "./wrappers.js";
 
@@ -91,6 +108,9 @@ export function stampPythonServedBeside(
       facts: run.facts,
       carriers: carriersOf(pack, calls),
       prefixes: routePrefixes(pack, run.routes),
+      roots: new Map(
+        pack.discovery.flatMap((pattern) => [...run.routes.roots(pattern)]),
+      ),
     };
     const sites = calls.flatMap(({ call, module }) =>
       declared.servers.flatMap((server) => {
@@ -105,7 +125,7 @@ export function stampPythonServedBeside(
       ...sites.flatMap((site) => siteEntries({ ...site, reading })),
       ...heldEntries(declared, sites, reading),
       ...unfollowedEntries(pack, run),
-      ...routesNothingServes(pack, summaries, run),
+      ...routesNothingLists(pack, summaries, run),
       ...respondingWrappers(pack, summaries, run),
     ];
     stampServedBeside(summaries, pack.name, entries, declared.otherMethods);
@@ -120,6 +140,8 @@ interface Reading {
   carriers: ReadonlySet<string>;
   /** Every prefix of every route the pack's tables declare, `/` included. */
   prefixes: readonly string[];
+  /** By construction site, the path in front of the routes on each root the pack's tables read. */
+  roots: ReadonlyMap<string, RootPath>;
   /** By construction site, each path the app registers a server under, null where one did not read. */
   registered: ReadonlyMap<string, readonly (string | null)[]>;
 }
@@ -447,11 +469,39 @@ function builtInEntries(
   }
   const served =
     builtIn.under === "routes"
-      ? at.reading.prefixes.map((prefix) => ({
-          path: routePathOf(at.reading.pack, joined(prefix, written)),
-        }))
+      ? servedUnderRoutes(at, written)
       : servedAt(at, [written]);
   return served.map((one) => entryAt(at, { by: "page", methods, ...one }));
+}
+
+/**
+ * Where the library serves one of its own paths under the app's prefix:
+ * under every prefix of a route, and every one of the path in front of
+ * the routes. When a part of that path did not read, only the end is known.
+ */
+function servedUnderRoutes(
+  at: CallSite,
+  written: string,
+): Pick<ServedBesideEntry, "path" | "unreadPath">[] {
+  const { pack, prefixes, roots } = at.reading;
+  const pathUnder = (prefix: string): string =>
+    routePathOf(pack, joined(prefix, written));
+  const root = roots.get(at.call.site?.() ?? "");
+  const own = typeof root?.path === "string" ? leadingPaths(root.path) : [];
+  const known = [...new Set([...prefixes, ...own])].map((prefix) => ({
+    path: pathUnder(prefix),
+  }));
+  return root?.path === null
+    ? [
+        ...known,
+        {
+          path: pathsEndingIn(pathUnder(root.below ?? "")),
+          unreadPath: {
+            why: "suss couldn't read the prefix it's served under",
+          },
+        },
+      ]
+    : known;
 }
 
 /**
@@ -523,7 +573,7 @@ function staticFolderEntries(at: CallSite): ServedBesideEntry[] {
     return anyPath;
   }
   const servedFrom = urlPath === false ? `/${path.basename(named)}` : urlPath;
-  return servedAt(at, [everythingUnder(servedFrom)]).map((one) =>
+  return servedAt(at, [pathsUnder(servedFrom)]).map((one) =>
     entryAt(at, { by: "static", methods, ...one }),
   );
 }
@@ -635,7 +685,7 @@ function mountEntries(serving: PyMountCall, at: CallSite): ServedBesideEntry[] {
   if (mountedAt === null) {
     return [entryAt(at, by)];
   }
-  return servedAt(at, [everythingUnder(mountedAt)]).map((one) =>
+  return servedAt(at, [pathsUnder(mountedAt)]).map((one) =>
     entryAt(at, { ...by, ...one }),
   );
 }
@@ -754,7 +804,7 @@ function unfollowedEntries(
       return gap.kind === "unread" && gap.at !== undefined
         ? {
             by: "mount" as const,
-            path: routePathOf(pack, everythingUnder(gap.at)),
+            path: routePathOf(pack, pathsUnder(gap.at)),
             ...where,
           }
         : { by: "unread" as const, ...where };
@@ -864,34 +914,55 @@ function routePrefixes(pack: PythonPack, routes: DeclaredRouteIndex): string[] {
   const prefixes = new Set<string>();
   for (const pattern of pack.discovery) {
     for (const route of routes.declared(pattern)) {
-      const segments = routePathIn(pattern, route.path ?? "")
-        .split("/")
-        .filter((one) => one !== "");
-      for (let count = 0; count < segments.length; count += 1) {
-        prefixes.add(`/${segments.slice(0, count).join("/")}`);
+      const paths = leadingPaths(routePathIn(pattern, route.path ?? ""));
+      for (const prefix of paths.slice(0, -1)) {
+        prefixes.add(prefix);
       }
     }
   }
   return [...prefixes].sort();
 }
 
+/** `/`, `/api` and `/api/orders`, for `/api/orders`. */
+function leadingPaths(path: string): string[] {
+  const segments = path.split("/").filter((one) => one !== "");
+  return [
+    "/",
+    ...segments.map((_one, at) => `/${segments.slice(0, at + 1).join("/")}`),
+  ];
+}
+
 /**
- * Each route the pack's table declares that no summary serves, such as
+ * Each route the pack's table declares that no summary lists, such as
  * a flask-restx resource whose own path the discovery could not read.
  * It may serve its path, or any path when the table could not read it.
  */
-function routesNothingServes(
+function routesNothingLists(
   pack: PythonPack,
   summaries: readonly BehavioralSummary[],
   run: ServedBesideRun,
 ): ServedBesideEntry[] {
   const served = new Set<string>();
+  const partlyRead: {
+    method: string | null;
+    location: BehavioralSummary["location"];
+  }[] = [];
   for (const summary of summaries) {
     const binding = summary.identity.boundaryBinding;
-    const key =
-      binding?.recognition === pack.name ? boundaryKey(binding) : null;
+    if (binding?.recognition !== pack.name) {
+      continue;
+    }
+
+    const key = boundaryKey(binding);
     if (key !== null) {
       served.add(key);
+    }
+
+    if (key === null || readHttpMetadata(summary)?.unreadPath !== undefined) {
+      partlyRead.push({
+        method: agreementLabel(binding),
+        location: summary.location,
+      });
     }
   }
   const entries = new Map<string, ServedBesideEntry>();
@@ -899,26 +970,38 @@ function routesNothingServes(
     for (const route of run.routes.declared(pattern)) {
       const path =
         route.path === null ? null : routePathIn(pattern, route.path);
-      const key =
-        path === null || route.method === null
-          ? null
-          : boundaryKey(
-              restBinding({
-                transport: pack.protocol,
-                method: route.method,
-                path,
-                recognition: pack.name,
-              }),
-            );
+      const declared = restBinding({
+        transport: pack.protocol,
+        method: route.method,
+        path,
+        recognition: pack.name,
+      });
+      const key = boundaryKey(declared);
       if (key !== null && served.has(key)) {
         continue;
       }
+
       const node = nodeOfResolutionKey(route.call.site?.() ?? "", run.facts);
+      const file = route.call.file?.() ?? "";
+      const lines = decoratedLines(node);
+      if (
+        key === null &&
+        lines !== null &&
+        partlyRead.some(
+          ({ method, location }) =>
+            location.file === file &&
+            method === agreementLabel(declared) &&
+            lines.start <= location.range.start &&
+            location.range.start <= lines.end,
+        )
+      ) {
+        continue;
+      }
       const entry: ServedBesideEntry = {
         by: "unread",
         ...(path === null ? {} : { path }),
         ...(route.method === null ? {} : { methods: [route.method] }),
-        file: route.call.file?.() ?? "",
+        file,
         line: node === null ? 1 : rangeOf(node).start,
         written: route.call.calleeText(),
       };
@@ -926,6 +1009,15 @@ function routesNothingServes(
     }
   }
   return [...entries.values()];
+}
+
+/** The lines of the function or class a decorator's call is on, or null for a call that isn't a decorator. */
+function decoratedLines(
+  call: PyNode | null,
+): { start: number; end: number } | null {
+  const decorated =
+    call?.parent?.type === "decorator" ? call.parent.parent : null;
+  return decorated === null ? null : rangeOf(decorated);
 }
 
 /** The path a pick states: undefined when the call passes nothing there, null when it passes something that does not read. */
@@ -951,13 +1043,6 @@ function textOf(value: ValueOps): string | false | null {
   return value.text();
 }
 
-function everythingUnder(prefix: string): string {
-  const trimmed = prefix.replace(/\/+$/, "");
-  const rooted =
-    trimmed === "" || trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
-  return `${rooted}/{path*}`;
-}
-
 function joined(prefix: string, rest: string): string {
   const head = prefix.replace(/\/+$/, "");
   const tail = rest.startsWith("/") ? rest : `/${rest}`;
@@ -972,7 +1057,7 @@ function routePathOf(pack: PythonPack, written: string): string {
 
 function entryAt(
   at: CallSite,
-  entry: Pick<ServedBesideEntry, "by" | "path" | "methods">,
+  entry: Pick<ServedBesideEntry, "by" | "path" | "methods" | "unreadPath">,
 ): ServedBesideEntry {
   const node = nodeOfResolutionKey(at.call.site?.() ?? "", at.reading.facts);
   return {

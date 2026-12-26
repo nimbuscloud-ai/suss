@@ -14,15 +14,19 @@ import {
   servesRequest,
   unreadAgreementBinding,
   withinScope,
+  withoutOpenName,
 } from "../boundaryKey.js";
 import { referenceName } from "../boundaryName.js";
 import { namesBoundaryExactly } from "../boundarySpelling.js";
 import {
   opensWithBase,
   pathAfterBase,
+  pathsEndingIn,
+  pathsUnder,
   restSemantics,
   routeOf,
   routePathAdmits,
+  routePathsMeet,
 } from "./rest.js";
 
 import type { Deployment } from "../deployment.js";
@@ -179,6 +183,71 @@ describe("a route below a base the deployment sets", () => {
     expect(namesBoundaryExactly("GET {RootPath}/api/repos", based)).toBe(true);
     expect(namesBoundaryExactly("GET /api/repos/{id}", based)).toBe(false);
     expect(namesBoundaryExactly("POST /api/repos", based)).toBe(false);
+  });
+});
+
+describe("a route whose path is missing its prefix", () => {
+  const route = (path: string | null): BoundaryBinding => ({
+    transport: "http",
+    semantics: { name: "rest", method: "GET", path },
+    recognition: "test",
+  });
+
+  it.each(["/cats", "/:id/history", "/{id}.json", "/cats/:id", "/v1/*", null])(
+    "keeps the path %s",
+    (path) => {
+      expect(withoutOpenName(route(path))).toBeNull();
+    },
+  );
+
+  it.each([
+    "/",
+    "/:id",
+    "/{id}/{version}",
+    "/:pk([0-9a-f]{8})",
+    "/:rest*",
+    "*",
+  ])("has no path without the prefix of %s", (path) => {
+    expect(withoutOpenName(route(path))).toEqual({
+      rest: path,
+      binding: route(null),
+    });
+  });
+
+  it("applies to no protocol whose names take no prefix", () => {
+    expect(
+      withoutOpenName({
+        transport: "queue",
+        semantics: {
+          name: "message-bus",
+          messageBus: "aws_sqs",
+          channel: null,
+        },
+        recognition: "test",
+      }),
+    ).toBeNull();
+  });
+});
+
+describe("a path with a part missing", () => {
+  it.each([
+    [pathsUnder("/admin"), "/admin/reports/1", true],
+    [pathsUnder("/admin/"), "/admin", true],
+    [pathsUnder("admin"), "/admin/reports", true],
+    [pathsUnder("/admin"), "/orders", false],
+    [pathsUnder("/admin"), "/administrators", false],
+    [pathsUnder("/orgs/:org"), "/orgs/7/reports", true],
+    [pathsUnder("/"), "/anything/at/all", true],
+    [pathsUnder(""), "/", true],
+    [pathsEndingIn("/orders"), "/api/v1/orders", true],
+    [pathsEndingIn("/orders"), "/orders", true],
+    [pathsEndingIn("/orders"), "/api/orders/1", false],
+    [pathsEndingIn("/:id"), "/api/1", true],
+    [pathsEndingIn("/"), "/api/v1", true],
+    [pathsEndingIn(pathsUnder("/admin")), "/v1/admin/reports", true],
+    [pathsEndingIn(pathsUnder("/admin")), "/v1/reports", false],
+  ])("%s fits %s: %s", (known, path, fits) => {
+    expect(routePathsMeet(known, path)).toBe(fits);
   });
 });
 

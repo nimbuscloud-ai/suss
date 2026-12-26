@@ -206,6 +206,15 @@ export function pathShape(path: string): string {
 }
 
 /**
+ * Whether a route path has any text besides its parameters. `/` and
+ * `/{id}` have none, so without its prefix such a path fits the calls of
+ * every other route with as many segments.
+ */
+function hasFixedText(path: string): boolean {
+  return /[\p{L}\p{N}]/u.test(pathShape(path));
+}
+
+/**
  * A route as a person writes it out: one word for the method, then an
  * absolute path, `POST /orders/{id}`, or a path below a base, as a
  * report labels a route the deployment serves under one,
@@ -264,6 +273,19 @@ export function routePathAdmits(
 /** Whether two declared route paths serve at least one request in common. */
 export function routePathsMeet(a: string, b: string): boolean {
   return pathsMeet(normalizePath(a), normalizePath(b));
+}
+
+/** The route path that fits every path under a prefix, `/admin/{path*}` for `/admin`. */
+export function pathsUnder(prefix: string): string {
+  const trimmed = prefix.replace(/\/+$/, "");
+  const rooted =
+    trimmed === "" || trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+  return `${rooted}/{path*}`;
+}
+
+/** The route path that fits every path with this end, `/{path*}/orders` for `/orders`. */
+export function pathsEndingIn(end: string): string {
+  return `/{path*}/${end.replace(/^\/+/, "")}`;
 }
 
 /**
@@ -408,6 +430,12 @@ export const restSemantics = defineBoundarySemantics({
     },
     agreementLabel(semantics) {
       return semantics.method?.toUpperCase() ?? null;
+    },
+    withoutOpenName(semantics) {
+      const { path } = semantics;
+      return path === null || hasFixedText(path)
+        ? null
+        : { rest: path, semantics: { ...semantics, path: null } };
     },
     spansBuckets(semantics) {
       return (

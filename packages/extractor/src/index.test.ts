@@ -1704,6 +1704,11 @@ describe("assessConfidence", () => {
     branches: [],
   };
 
+  const GUESSED_MIDDLEWARE = {
+    why: "suss took `cors()` to be middleware",
+    missingPrefix: false,
+  };
+
   it("returns 'high' when there are no conditions at all", () => {
     expect(assessConfidence(baseRaw)).toEqual({
       source: "inferred_static",
@@ -1741,14 +1746,14 @@ describe("assessConfidence", () => {
   it("gives the doubt about the path, and records the other one as a gap", () => {
     const raw: RawCodeStructure = {
       ...twoPathRaw,
-      uncertainPath: "suss took `cors()` to be middleware",
+      uncertainPath: GUESSED_MIDDLEWARE,
       platformUnsettled: "no package.json lists a or b",
     };
     const summary = assembleSummary(raw);
     expect(summary.confidence).toEqual({
       source: "inferred_static",
       level: "low",
-      reason: "suss took `cors()` to be middleware",
+      reason: GUESSED_MIDDLEWARE.why,
     });
     expect(readHttpMetadata(summary)?.pathUncertain).toBe(true);
     expect(summary.gaps.map((gap) => gap.description)).toContain(
@@ -1756,10 +1761,79 @@ describe("assessConfidence", () => {
     );
   });
 
+  it.each([
+    ["/:id", null],
+    ["/", null],
+    ["/:id/history", "/:id/history"],
+    ["/api/:id", "/api/:id"],
+  ])(
+    "gives a route written %s below an unread prefix the path %s",
+    (path, kept) => {
+      const why = "the mount at app.ts:4 has a prefix suss couldn't read";
+      const summary = assembleSummary({
+        ...twoPathRaw,
+        boundaryBinding: {
+          transport: "http",
+          semantics: { name: "rest", method: "GET", path },
+          recognition: "express",
+        },
+        uncertainPath: { why, missingPrefix: true },
+      });
+
+      expect(summary.identity.boundaryBinding?.semantics).toEqual({
+        name: "rest",
+        method: "GET",
+        path: kept,
+      });
+      expect(readHttpMetadata(summary)?.pathUncertain).toBe(
+        kept === null ? undefined : true,
+      );
+      expect(readHttpMetadata(summary)?.unreadPath).toEqual({
+        why,
+        fits: [`/{path*}${path}`],
+      });
+      expect(summary.confidence.level === "low").toBe(kept !== null);
+      expect(
+        summary.gaps.some((gap) =>
+          gap.description.includes(`${why}. The part suss read is \`${path}\``),
+        ),
+      ).toBe(kept === null);
+    },
+  );
+
+  it.each([
+    ["the path isn't in doubt", undefined, "high"],
+    ["suss read every prefix but isn't sure of one", GUESSED_MIDDLEWARE, "low"],
+  ])(
+    "keeps a path of parameters alone when %s",
+    (_when, uncertainPath, level) => {
+      const semantics = { name: "rest" as const, method: "GET", path: "/:id" };
+      const summary = assembleSummary({
+        ...twoPathRaw,
+        boundaryBinding: {
+          transport: "http",
+          semantics,
+          recognition: "express",
+        },
+        ...(uncertainPath === undefined ? {} : { uncertainPath }),
+      });
+
+      expect(summary.identity.boundaryBinding?.semantics).toEqual(semantics);
+      expect(summary.confidence.level).toBe(level);
+      expect(readHttpMetadata(summary)?.unreadPath).toBeUndefined();
+    },
+  );
+
+  it("keeps what the adapter knows of a path it couldn't read", () => {
+    const unreadPath = { why: "it's a constant", fits: ["/admin/{path*}"] };
+    const summary = assembleSummary({ ...twoPathRaw, unreadPath });
+    expect(readHttpMetadata(summary)?.unreadPath).toEqual(unreadPath);
+  });
+
   it("doesn't record an unread return twice when the path is in doubt too", () => {
     const raw: RawCodeStructure = {
       ...twoPathRaw,
-      uncertainPath: "suss took `cors()` to be middleware",
+      uncertainPath: GUESSED_MIDDLEWARE,
     };
     const gapsOf = (one: RawCodeStructure) => assembleSummary(one).gaps.length;
     expect(gapsOf({ ...raw, unmatchedReturns: 1 })).toBe(gapsOf(raw) + 1);
