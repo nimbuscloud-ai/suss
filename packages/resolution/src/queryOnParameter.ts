@@ -84,6 +84,7 @@ const RULES: readonly Rule[] = [
     "queryOnParam",
     [v("x"), v("p"), v("base")],
     [
+      lit("call", v("x"), v("c")),
       lit("queryOnArgument", v("x"), v("a"), v("base")),
       lit("refersToParam", v("a"), v("p")),
     ],
@@ -92,6 +93,7 @@ const RULES: readonly Rule[] = [
     "queryOnParam",
     [v("x"), v("p"), v("base")],
     [
+      lit("call", v("x"), v("c")),
       lit("queryOnArgument", v("x"), v("a"), v("base")),
       lit("queryOnParam", v("a"), v("p"), v("base")),
     ],
@@ -105,7 +107,8 @@ const RULES: readonly Rule[] = [
     ],
   ),
   // `queryOnArgument(r, a, base)`: the call r gives back a query on its
-  // argument a, passed by position or by name.
+  // argument a, passed by position or by name. Whoever asks says first
+  // that r is a call, or every value anybody follows adds a question.
   rule(
     "queryOnArgument",
     [v("r"), v("a"), v("base")],
@@ -134,6 +137,7 @@ export function queryOnParameterRules(instanceStep: Term): readonly Rule[] {
       "hop",
       [v("r"), v("cls"), instanceStep],
       [
+        lit("call", v("r"), v("c")),
         lit("queryOnArgument", v("r"), v("a"), v("base")),
         lit("objectOf", v("a"), v("cls")),
         lit("objectValue", v("cls")),

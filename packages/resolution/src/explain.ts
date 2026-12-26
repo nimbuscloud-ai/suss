@@ -216,7 +216,7 @@ const DEFAULT_PHRASES: Record<string, StepPhrase> = {
     };
   },
   [QUERY_ON_ARGUMENT_RULE]: ({ tuple, premises, describe }) => {
-    const [, argument, base] = premises[0].tuple;
+    const [, argument, base] = premises[1].tuple;
     return {
       reason: `${describe(tuple[0])} calls a function that gives back a query on ${describe(argument)}, which is one of ${describe(tuple[1])}`,
       assumptions: [
