@@ -89,6 +89,7 @@ import {
   functionAmong,
   functionMethodCall,
   functionTargetOf,
+  methodsOfUnion,
   type ReachableCandidate,
   resolveDecl,
 } from "./functionBehind.js";
@@ -304,10 +305,10 @@ function moduleScopeKey(sourceFile: SourceFile): string {
 type CallOutcome =
   | { readonly kind: "followed"; readonly candidate: ReachableCandidate }
   | {
-      /** A call that takes its function out of a table and may run any of these. */
+      /** A call that takes its function out of a table, or is made on a union of types, and may run any of these. */
       readonly kind: "possible";
       readonly candidates: readonly ReachableCandidate[];
-      /** Set when an entry came to no function, so the call may run something not followed. */
+      /** Set when an entry or a type came to no function, so the call may run something not followed. */
       readonly stop?: UnfollowedCall;
     }
   | {
@@ -399,6 +400,17 @@ function resolveCalleeExpression(
   if (onReceiver !== null) {
     return { kind: "followed", candidate: onReceiver };
   }
+  const ofUnion = methodsOfUnion(callee, declarations);
+  if (ofUnion !== null) {
+    const { candidates, unread } = ofUnion;
+    return {
+      kind: "possible",
+      candidates,
+      ...(unread.length === 0
+        ? {}
+        : { stop: { callee: calleeName, reason: whyUnread(unread, scan) } }),
+    };
+  }
   if (direct !== null) {
     return { kind: "followed", candidate: direct };
   }
@@ -446,6 +458,16 @@ function resolveCalleeExpression(
     scan,
     parameterIndex,
   );
+}
+
+/**
+ * Why the walk can't follow the method some types of a union have. A
+ * package's own method is no gap by itself. Next to a project class it is
+ * one, since the call is otherwise only known to run the class's method.
+ */
+function whyUnread(unread: Node[], scan: ScanContext): UnfollowedReason {
+  const reason = classifyStop(unread, scan.scanning);
+  return reason === "outsideRun" ? "noBody" : reason;
 }
 
 /**

@@ -56,6 +56,61 @@ export function functionAmong(
 }
 
 /**
+ * The methods `account.close()` may run when `account` is a `Gold | Plain`.
+ * The type checker lists the `close` of both under one name, and which of
+ * them comes first says nothing about the program. `unread` are the
+ * declarations of the types whose method has no body the walk can follow.
+ * Null when the types share one method, and when none of them can be followed.
+ */
+export function methodsOfUnion(
+  callee: Node,
+  declarations: readonly Node[],
+): { candidates: ReachableCandidate[]; unread: Node[] } | null {
+  if (declarations.length < 2) {
+    return null;
+  }
+  const types = declarationsByType(declarations);
+  if (types.length < 2 || !isCalledOnUnion(callee)) {
+    return null;
+  }
+  const candidates: ReachableCandidate[] = [];
+  const unread: Node[] = [];
+  for (const declared of types) {
+    const method = functionAmong(declared);
+    if (method === null) {
+      unread.push(...declared);
+    } else {
+      candidates.push(method);
+    }
+  }
+  return candidates.length === 0 ? null : { candidates, unread };
+}
+
+/** Declarations of one member, by the type they are written in. Overloads are one type's, and so is a class merged with an interface. */
+function declarationsByType(declarations: readonly Node[]): Node[][] {
+  const byType = new Map<unknown, Set<Node>>();
+  for (const declaration of declarations) {
+    const owner = declaration.getParent();
+    const type = owner?.getSymbol() ?? owner;
+    byType.set(type, (byType.get(type) ?? new Set()).add(declaration));
+  }
+  return [...byType.values()].map((declared) => [...declared]);
+}
+
+/** Whether the receiver has one of several types. One value of a type `Gold & Named` has a single method, whatever declares it. */
+function isCalledOnUnion(callee: Node): boolean {
+  return (
+    Node.isPropertyAccessExpression(callee) &&
+    callee
+      .getExpression()
+      .getType()
+      .getApparentType()
+      .getNonNullableType()
+      .isUnion()
+  );
+}
+
+/**
  * The project function a call comes down to, or null when a dependency
  * declares the callee and this run never read it. A `new` comes down to
  * the constructor it runs.

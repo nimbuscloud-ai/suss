@@ -534,7 +534,10 @@ export function linkCallsToSummaries(summaries: BehavioralSummary[]): void {
           continue;
         }
 
-        if (effect.declaredAt !== undefined) {
+        if (
+          effect.declaredAt !== undefined ||
+          effect.possibleDeclaredAt !== undefined
+        ) {
           placed.add(effect);
         }
 
@@ -698,6 +701,15 @@ function summaryReachedBy(
       declaredAt.receiverClass,
     );
   }
+  // The adapter found each function this one may run. A match by name
+  // would say it always runs the one in the caller's file.
+  if (
+    effect.possibleDeclaredAt !== undefined ||
+    effect.possibleSummaries !== undefined
+  ) {
+    return null;
+  }
+
   // A method call includes its receiver, and the last segment is the
   // function, which is what a summary is named after.
   const called = effect.callee.split(".").pop() ?? effect.callee;
