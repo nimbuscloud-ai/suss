@@ -13,6 +13,7 @@ import {
   clearRelations,
   constant,
   Database,
+  type Demand,
   deriveOnDemand,
   evaluate,
   lit,
@@ -317,6 +318,13 @@ describe("answering the same questions from less", () => {
   });
 });
 
+/** Each way a relation is asked for, with `b` where a demand fixes the column. */
+const ways = (demands: readonly Demand[]): string[] =>
+  demands.map(
+    ({ relation, bound }) =>
+      `${relation} ${bound.map((one) => (one ? "b" : "f")).join("")}`,
+  );
+
 describe("the rewrite itself", () => {
   const chain = [
     rule("reaches", [v("x"), v("y")], [lit("edge", v("x"), v("y"))]),
@@ -552,6 +560,140 @@ describe("the rewrite itself", () => {
     expect(reached(db, "answer")).toEqual(["a|leaf"]);
   });
 
+  describe("comparing where a walk arrives with a value the rule knows", () => {
+    /** Follows an edge at a time, and compares `x` with every `y` it's paired with. */
+    const LEADS_TO = [
+      rule("leadsTo", [v("x"), v("y")], [lit("edge", v("x"), v("y"))]),
+      rule(
+        "leadsTo",
+        [v("x"), v("z")],
+        [lit("leadsTo", v("x"), v("y")), lit("edge", v("y"), v("z"))],
+      ),
+    ];
+
+    const comparing = (relation: string): Rule =>
+      rule(
+        "answer",
+        [v("x"), v("y")],
+        [lit("compared", v("x"), v("y")), lit(relation, v("x"), v("y"))],
+      );
+
+    /** The ways one relation is asked for. */
+    const waysAskedFor = (rules: Rule[], relation: string): string[] =>
+      ways(deriveOnDemand(rules, ["answer"]).demands)
+        .filter((one) => one.startsWith(`${relation} `))
+        .map((one) => one.slice(relation.length + 1));
+
+    it("follows each value once, however many it's compared with", () => {
+      const db = new Database();
+      for (const at of [1, 2, 3, 4]) {
+        db.add("edge", [`name${at}`, `alias${at}`]);
+        db.add("edge", [`alias${at}`, `object${at}`]);
+        for (const other of [1, 2, 3, 4]) {
+          db.add("compared", [`name${at}`, `object${other}`]);
+        }
+      }
+      const { rules } = deriveOnDemand(
+        [...LEADS_TO, comparing("leadsTo")],
+        ["answer"],
+      );
+      evaluate(db, rules);
+      expect(reached(db, "answer")).toEqual(
+        [1, 2, 3, 4].map((at) => `name${at}|object${at}`),
+      );
+      expect(db.size("wanted:leadsTo")).toBe(4);
+    });
+
+    it("does the same for a relation that filters what a walk reaches", () => {
+      const rules = [
+        ...LEADS_TO,
+        rule(
+          "comesTo",
+          [v("x"), v("z")],
+          [lit("leadsTo", v("x"), v("z")), lit("flag", v("z"))],
+        ),
+        comparing("comesTo"),
+      ];
+      expect(waysAskedFor(rules, "comesTo")).toEqual(["bf"]);
+      expect(waysAskedFor(rules, "leadsTo")).toEqual(["bf"]);
+    });
+
+    it("does the same for the step a walk takes", () => {
+      const rules = [
+        rule("step", [v("x"), v("y")], [lit("edge", v("x"), v("y"))]),
+        rule("leadsTo", [v("x"), v("y")], [lit("step", v("x"), v("y"))]),
+        rule(
+          "leadsTo",
+          [v("x"), v("z")],
+          [lit("leadsTo", v("x"), v("y")), lit("step", v("y"), v("z"))],
+        ),
+        comparing("leadsTo"),
+        comparing("step"),
+      ];
+      expect(waysAskedFor(rules, "step")).toEqual(["bf"]);
+    });
+
+    it("keeps how a value was followed in the question", () => {
+      const kind = v("kind");
+      const rules = [
+        ...["value", "result"].map((way) =>
+          rule(
+            "step",
+            [v("x"), v("y"), constant(way)],
+            [lit("edge", v("x"), v("y"), constant(way))],
+          ),
+        ),
+        rule(
+          "leadsTo",
+          [v("x"), v("y"), kind],
+          [lit("step", v("x"), v("y"), kind)],
+        ),
+        rule(
+          "leadsTo",
+          [v("x"), v("z"), kind],
+          [
+            lit("leadsTo", v("x"), v("y"), constant("value")),
+            lit("step", v("y"), v("z"), kind),
+          ],
+        ),
+        rule(
+          "answer",
+          [v("x"), v("y")],
+          [
+            lit("compared", v("x"), v("y")),
+            lit("leadsTo", v("x"), v("y"), constant("result")),
+          ],
+        ),
+      ];
+      expect(waysAskedFor(rules, "leadsTo")).toEqual(["bfb"]);
+    });
+
+    it("asks from the other end when only that one is known", () => {
+      const rules = [
+        ...LEADS_TO,
+        rule(
+          "answer",
+          [v("x"), v("y")],
+          [lit("asked", v("y")), lit("leadsTo", v("x"), v("y"))],
+        ),
+      ];
+      expect(waysAskedFor(rules, "leadsTo")).toEqual(["fb"]);
+    });
+
+    it("still passes both on where the rules read back from the end", () => {
+      const rules = [
+        rule("leadsTo", [v("x"), v("y")], [lit("edge", v("x"), v("y"))]),
+        rule(
+          "leadsTo",
+          [v("x"), v("z")],
+          [lit("edge", v("y"), v("z")), lit("leadsTo", v("x"), v("y"))],
+        ),
+        comparing("leadsTo"),
+      ];
+      expect(waysAskedFor(rules, "leadsTo")).toEqual(["bb"]);
+    });
+  });
+
   it("tells apart two relations asked for different ways", () => {
     const rules = [
       rule("pair", [v("x"), v("y")], [lit("edge", v("x"), v("y"))]),
@@ -674,9 +816,7 @@ describe("the rewrite itself", () => {
         ],
       ),
     ];
-    const { rules: rewritten, demandDriven } = deriveOnDemand(rules, [
-      "answer",
-    ]);
+    const { rules: rewritten, demands } = deriveOnDemand(rules, ["answer"]);
     const argument = rewritten.find(
       (r) => r.head.relation.startsWith("reachesUnder") && r.body.length === 5,
     );
@@ -687,14 +827,9 @@ describe("the rewrite itself", () => {
       "entersUnder",
       "callArg",
     ]);
-    // Every variant asked for binds the key column: the value reached
-    // from, or the function entered.
-    expect(demandDriven.filter((name) => name.startsWith("wanted:"))).toEqual([
-      "wanted:reachesUnder:bbfbb",
-      "wanted:reachesUnder:bbffb",
-      "wanted:entersUnder:fbbb",
-      "wanted:entersUnder:fbbf",
-    ]);
+    // Each one binds the key column: the value reached from, or the
+    // function entered.
+    expect(ways(demands)).toEqual(["reachesUnder bbffb", "entersUnder fbbf"]);
 
     const db = new Database();
     db.add("hop", ["x", "p", "value"]);
@@ -705,7 +840,7 @@ describe("the rewrite itself", () => {
     db.add("asked", ["x"]);
     evaluate(db, rewritten);
     expect(reached(db, "answer")).toEqual(["x|a", "x|p"]);
-    expect(db.facts("wanted:entersUnder:fbbf")).toEqual([["f", "none"]]);
+    expect(db.facts("wanted:entersUnder")).toEqual([["f", "none"]]);
   });
 
   it("still counts a base relation's column that another rule matches with a constant", () => {

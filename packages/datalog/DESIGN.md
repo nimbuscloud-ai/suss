@@ -383,6 +383,31 @@ constants left out, the two literals tie at one fixed column each and
 written order puts `initializes` first. Summaries came out identical on
 five projects, and a Python service read 6% fewer rows.
 
+A demand doesn't always include every column that is fixed. Take a walk,
+which follows a value to everything it leads to:
+
+```
+leadsTo(x, z) <- leadsTo(x, y), step(y, z)
+comesTo(x, z) <- leadsTo(x, z), func(z)
+answer(x, z)  <- compared(x, z), comesTo(x, z)
+```
+
+`answer` knows both `x` and `z`, but it asks for `comesTo` with `x`
+alone. The recursive rule reads everything `x` leads to before it
+compares `z` with any of it, so a demand with `z` in it follows `x` as
+far as one without. It also adds a row for each `z` that `x` is compared
+with, and one more for each value on the way. Comparing a thousand values
+with two hundred objects used to take two hundred thousand demands and
+more for the steps, and takes a thousand now. A rule that knows only `z`
+still asks from `z`.
+
+`walkEnds` finds these relations in the rules. A recursive rule whose
+check reads its own relation first, from the same first value, makes a
+walk. The literal after it is the step. A relation whose check reads a
+walk first, from the same first value, is a walk too, which is how
+`comesTo` gets in. A column that says how a value was followed, such as
+the kind in `reaches`, stays in the demand.
+
 The rewrite costs two things. The companion relations are stored like
 any other, at a few tuples per value asked about, so a caller who asks
 about most of a program ends up deriving more than it would without

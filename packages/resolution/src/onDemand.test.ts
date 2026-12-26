@@ -522,6 +522,33 @@ describe("deriving the resolution rules on demand", () => {
     });
   });
 
+  it("asks where a value leads without saying where it might", () => {
+    // Saying so asked once for each pair of a value and an end, which was
+    // most of the rows a large question derived. A rule written so that the
+    // rewrite doesn't see the walk any more would bring those back.
+    const arrivesIn: Readonly<Record<string, readonly number[]>> = {
+      stepsTo: [1],
+      hop: [1],
+      nameHop: [1],
+      reaches: [1],
+      comesTo: [1],
+      givesBack: [1],
+      objectOf: [1],
+      reachesUnder: [2, 3],
+      comesToUnder: [2],
+      objectOfUnder: [2],
+    };
+    const askedFromBothEnds = PROGRAM.demands.filter(
+      ({ relation, bound }) =>
+        bound[0] && arrivesIn[relation]?.some((column) => bound[column]),
+    );
+    expect(askedFromBothEnds).toEqual([]);
+    const asked = new Set(PROGRAM.demands.map(({ relation }) => relation));
+    for (const relation of Object.keys(arrivesIn)) {
+      expect(asked, relation).toContain(relation);
+    }
+  });
+
   it("derives nothing a question takes back until a question is asked", () => {
     // A cleared row derived from the facts alone would come back only
     // while those facts are new, so a later question would go without it.

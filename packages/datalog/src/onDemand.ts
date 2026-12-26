@@ -164,6 +164,7 @@ export function deriveOnDemand(
     throw new Error(`a rule derives "${derived}", so no caller can state it`);
   }
   const labels = labelColumns(rules, derives);
+  const walks = walkEnds(rules, derives, labels);
 
   const asked = new Map<string, AdornedRelation>();
   const pending: AdornedRelation[] = [];
@@ -189,7 +190,7 @@ export function deriveOnDemand(
     const adorned = pending.pop() as AdornedRelation;
     for (const written of rulesByHead.get(adorned.relation) ?? []) {
       const r = boundFirst(written, adorned.adornment, labels);
-      const adornments = bodyAdornments(r, adorned.adornment, derives);
+      const adornments = bodyAdornments(r, adorned.adornment, derives, walks);
       r.body.forEach((literal, at) => {
         const adornment = adornments[at];
         if (adornment !== null) {
@@ -253,7 +254,7 @@ export function deriveOnDemand(
             ),
           ]
         : [];
-      const adornments = bodyAdornments(r, adorned.adornment, derives);
+      const adornments = bodyAdornments(r, adorned.adornment, derives, walks);
       const body: Literal[] = [];
       r.body.forEach((literal, at) => {
         const adornment = adornments[at];
@@ -488,6 +489,104 @@ function boundFirst(
   return { head: r.head, body: [...body, ...checks] };
 }
 
+/** Whether the term is a variable that is one of these terms too. */
+const isAmong = (term: Term, terms: readonly Term[]): boolean =>
+  term.type === "variable" &&
+  terms.some((one) => one.type === "variable" && one.name === term.name);
+
+/**
+ * The relations that follow a value from their first column, each with the
+ * columns that say where it arrives. A rule that checks one end of such a
+ * walk asks for every end, because the rules behind it do so anyway:
+ *
+ * - `leadsTo(x, z) <- leadsTo(x, y), edge(y, z)` reads everything `x`
+ *   leads to before it compares anything with `z`. So `leadsTo` is a walk,
+ *   and `edge` is its step, which it reads from every `y` on the way.
+ * - `comesTo(x, z) <- leadsTo(x, z), func(z)` passes its check on to a
+ *   walk from the same `x`, so it's one too.
+ *
+ * A rule counts only if a check of its head would read that literal first.
+ */
+function walkEnds(
+  rules: readonly Rule[],
+  derives: (relation: string) => boolean,
+  labels: LabelColumns,
+): WalkEnds {
+  const ends = new Map<string, Set<number>>();
+  /** Adds the columns where the literal has one of these terms, and says whether any is new. */
+  const endsAt = (
+    { relation, terms }: Pick<Literal, "relation" | "terms">,
+    arrived: readonly Term[],
+  ): boolean => {
+    const known = ends.get(relation) ?? new Set<number>();
+    const before = known.size;
+    terms.forEach((term, column) => {
+      if (column > 0 && isAmong(term, arrived)) {
+        known.add(column);
+      }
+    });
+    if (known.size > before) {
+      ends.set(relation, known);
+    }
+    return known.size > before;
+  };
+
+  const withBody = rules.filter((r) => r.body.length > 0);
+  const checks = withBody.flatMap((r) => {
+    const everyColumn = r.head.terms.map(() => true);
+    const [first, ...rest] = boundFirst(r, everyColumn, labels).body;
+    return derives(first.relation) && isAmong(first.terms[0], [r.head.terms[0]])
+      ? [{ head: r.head, first, rest }]
+      : [];
+  });
+
+  for (const { head, first, rest } of checks) {
+    if (first.relation !== head.relation) {
+      continue;
+    }
+    // A column with a constant here says how a value was followed.
+    const arrived = head.terms.filter(
+      (term, column) =>
+        first.terms[column].type === "variable" && !isAmong(term, first.terms),
+    );
+    endsAt(head, arrived);
+    const [step, ...others] = rest;
+    const isStep =
+      step !== undefined &&
+      others.length === 0 &&
+      derives(step.relation) &&
+      isAmong(step.terms[0], first.terms.slice(1));
+    if (isStep) {
+      endsAt(step, arrived);
+    }
+  }
+
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const { head, first } of checks) {
+      const reached = ends.get(first.relation);
+      const arrived = first.terms.filter((_, column) => reached?.has(column));
+      if (endsAt(head, arrived)) {
+        grew = true;
+      }
+    }
+  }
+  return ends;
+}
+
+/** Where a walk arrives, by relation. */
+type WalkEnds = ReadonlyMap<string, ReadonlySet<number>>;
+
+/** A walk from a value the rule knows, asked for every end it has. */
+const askedFromStart = (
+  adornment: Adornment,
+  ends: ReadonlySet<number> | undefined,
+): Adornment =>
+  adornment[0] && ends !== undefined
+    ? adornment.map((bound, column) => bound && !ends.has(column))
+    : adornment;
+
 /**
  * How each body literal is bound when the join reaches it, in body order,
  * or null where the literal refers to a relation no rule derives. Base
@@ -497,6 +596,7 @@ function bodyAdornments(
   r: Rule,
   headAdornment: Adornment,
   derives: (relation: string) => boolean,
+  walks: WalkEnds,
 ): (Adornment | null)[] {
   const bound = new Set<string>();
   r.head.terms.forEach((term, column) => {
@@ -506,8 +606,11 @@ function bodyAdornments(
   });
   return r.body.map((literal) => {
     const adornment = derives(literal.relation)
-      ? literal.terms.map(
-          (term) => term.type === "constant" || bound.has(term.name),
+      ? askedFromStart(
+          literal.terms.map(
+            (term) => term.type === "constant" || bound.has(term.name),
+          ),
+          walks.get(literal.relation),
         )
       : null;
     for (const term of literal.terms) {
