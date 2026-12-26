@@ -2,15 +2,15 @@
   "total": {
     "lines": {
       "total": 555,
-      "covered": 544,
+      "covered": 545,
       "skipped": 0,
-      "pct": 98.01
+      "pct": 98.19
     },
     "statements": {
       "total": 584,
-      "covered": 568,
+      "covered": 569,
       "skipped": 0,
-      "pct": 97.26
+      "pct": 97.43
     },
     "functions": {
       "total": 174,
@@ -20,9 +20,9 @@
     },
     "branches": {
       "total": 318,
-      "covered": 283,
+      "covered": 284,
       "skipped": 0,
-      "pct": 88.99
+      "pct": 89.3
     },
     "branchesTrue": {
       "total": 0,
@@ -164,9 +164,9 @@
   "src/listedFiles.ts": {
     "lines": {
       "total": 30,
-      "covered": 29,
+      "covered": 30,
       "skipped": 0,
-      "pct": 96.66
+      "pct": 100
     },
     "functions": {
       "total": 6,
@@ -176,15 +176,15 @@
     },
     "statements": {
       "total": 31,
-      "covered": 30,
+      "covered": 31,
       "skipped": 0,
-      "pct": 96.77
+      "pct": 100
     },
     "branches": {
       "total": 12,
-      "covered": 11,
+      "covered": 12,
       "skipped": 0,
-      "pct": 91.66
+      "pct": 100
     }
   },
   "src/liveSocket.ts": {
