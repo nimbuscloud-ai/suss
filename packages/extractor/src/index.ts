@@ -1947,6 +1947,7 @@ export {
 } from "./packHealth.js";
 export {
   firstLineOfError,
+  type ManifestUnread,
   NOTHING_UNREAD,
   type RegistrationUnread,
   type RunUnread,

@@ -47,8 +47,20 @@ async function extractWorkspace(): Promise<BehavioralSummary[]> {
     }),
     "packages/greeter/package.json": JSON.stringify({
       name: "@demo/greeter",
-      main: "src/index.ts",
+      exports: {
+        ".": "./dist/index.js",
+        "./body": {
+          types: "./dist/body.d.ts",
+          import: "./dist/body.js",
+          require: "./dist/body.cjs",
+        },
+      },
     }),
+    "packages/greeter/src/body/index.ts": `
+      export function parseBody(raw: string): string {
+        return raw.trim();
+      }
+    `,
     "packages/greeter/src/index.ts": `
       export function greet(name: string): string {
         return "hello " + name;
@@ -81,9 +93,14 @@ async function extractWorkspace(): Promise<BehavioralSummary[]> {
     }),
     "packages/app/src/main.ts": `
       import { createAdapterStamp, greet, messageSends } from "@demo/greeter";
+      import { parseBody } from "@demo/greeter/body";
 
       export function run(): string {
         return greet("world");
+      }
+
+      export function readBody(raw: string): string {
+        return parseBody(raw);
       }
 
       const stamp = createAdapterStamp({ moduleUrl: "demo" });
@@ -178,6 +195,26 @@ describe("the package-exports pack over a workspace on disk", () => {
         one.identity.boundaryBinding?.semantics.name === "function-call" &&
         one.identity.name.includes("useSends") &&
         exportPathOf(one)?.join(".") === "messageSends.methods",
+    );
+    expect(consumer).toBeDefined();
+  }, 30000);
+
+  it("pairs a subpath export backed by a folder index file with its consumer", async () => {
+    const summaries = await extractWorkspace();
+
+    const provider = summaries.find(
+      (one) =>
+        one.identity.boundaryBinding?.semantics.name === "function-call" &&
+        one.identity.boundaryBinding.semantics.package === "@demo/greeter" &&
+        exportPathOf(one)?.join(".") === "body.parseBody",
+    );
+    expect(provider).toBeDefined();
+
+    const consumer = summaries.find(
+      (one) =>
+        one.identity.boundaryBinding?.semantics.name === "function-call" &&
+        one.identity.name.includes("readBody") &&
+        exportPathOf(one)?.join(".") === "body.parseBody",
     );
     expect(consumer).toBeDefined();
   }, 30000);

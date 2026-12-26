@@ -49,6 +49,14 @@ export interface RunUnread {
   helpersUnmatched: Array<{ pack: string; helper: string }>;
   registrationsUnread: RegistrationUnread[];
   handlersNotFound: HandlerNotFound[];
+  manifestsUnread: ManifestUnread[];
+}
+
+/** A manifest a run could only read in part, such as a package.json entry with no source file. */
+export interface ManifestUnread {
+  /** Absolute path to the manifest file. */
+  manifest: string;
+  reason: string;
 }
 
 /** A call that registers something on an app in a way the pack doesn't read, such as Fastify's `app.register(orders)`. */
@@ -68,6 +76,7 @@ export const NOTHING_UNREAD: RunUnread = {
   helpersUnmatched: [],
   registrationsUnread: [],
   handlersNotFound: [],
+  manifestsUnread: [],
 };
 
 /** The record of a file this error made the run skip. */
@@ -129,6 +138,7 @@ export function runUnreadOf(args: {
   helpersUnmatched?: readonly { pack: string; helper: string }[];
   registrationsUnread?: readonly RegistrationUnread[];
   handlersNotFound?: readonly HandlerNotFound[];
+  manifestsUnread?: readonly ManifestUnread[];
 }): RunUnread {
   return {
     filesSkipped: distinctInOrder(args.filesSkipped ?? [], ({ file }) => file),
@@ -161,6 +171,10 @@ export function runUnreadOf(args: {
       args.handlersNotFound ?? [],
       ({ manifest, line, written, pack }) =>
         JSON.stringify([manifest, lineInOrder(line ?? 0), written, pack]),
+    ),
+    manifestsUnread: distinctInOrder(
+      args.manifestsUnread ?? [],
+      ({ manifest, reason }) => JSON.stringify([manifest, reason]),
     ),
   };
 }

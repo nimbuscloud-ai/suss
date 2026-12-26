@@ -65,6 +65,7 @@ import {
   type InvocationRecognizer,
   type LanguageAdapter,
   libraryEnvReadMarkers,
+  type ManifestUnread,
   mergeReadShapes,
   type PackRecognizer,
   type ParameterAddress,
@@ -276,6 +277,7 @@ import {
 } from "./moduleExports.js";
 import { moduleInitSummary, unreadModuleInitSummary } from "./moduleInit.js";
 import { moduleSurfacePack, settleTypeScriptModules } from "./moduleSurface.js";
+import { resolvePackageExportsCached } from "./packageExports.js";
 import { enclosingParameterReads, parameterReads } from "./parameterReads.js";
 import {
   addressAtRoles,
@@ -3505,6 +3507,7 @@ export function createTypeScriptAdapter(
     skipFailedFiles: config.skipFailedFiles === true,
     sourceFiles,
     projectFileSet,
+    sourceDir: source?.directory,
     runRoot,
     tallies,
     timer,
@@ -3979,6 +3982,8 @@ interface FileReading {
   mayWalk: (file: SourceFile) => boolean;
   /** What the closure walk may add to the project, which keeps `node_modules` out. */
   projectFileSet: ReadonlySet<string> | undefined;
+  /** The folder the adapter was pointed at (tsconfig folder or directory). */
+  sourceDir: string | undefined;
   runRoot: string | undefined;
   tallies: Map<string, PackTally>;
   timer: Timer;
@@ -4477,13 +4482,26 @@ function anythingWasHandedIn(
 }
 
 function unreadOfWalk(
-  { frameworks, sourceFiles, projectFileSet, tallies, runRoot }: FileReading,
+  {
+    frameworks,
+    sourceFiles,
+    projectFileSet,
+    sourceDir,
+    tallies,
+    runRoot,
+  }: FileReading,
   projectHelpers: ProjectHelperIndex,
   skipped: SkippedFiles,
   beside: ServedBesideRun,
   summaries: readonly BehavioralSummary[],
 ): RunUnread {
   const projectRoot = walkedRootOf(sourceFiles);
+  const allFiles = [
+    ...new Set([
+      ...sourceFiles.map((file): string => file.getFilePath()),
+      ...(projectFileSet ?? []),
+    ]),
+  ];
   return runUnreadOf({
     tallies,
     filesSkipped: skipped.list(),
@@ -4500,18 +4518,56 @@ function unreadOfWalk(
       frameworks.map(({ name, discovery }) => ({ name, patterns: discovery })),
       summaries,
       {
-        files: [
-          ...new Set([
-            ...sourceFiles.map((file): string => file.getFilePath()),
-            ...(projectFileSet ?? []),
-          ]),
-        ],
+        files: allFiles,
         skipped,
         extensions: SOURCE_SUFFIXES,
         root: runRoot,
       },
     ),
+    manifestsUnread: packageExportsUnread(frameworks, allFiles, sourceDir),
   });
+}
+
+function packageExportsUnread(
+  frameworks: readonly PatternPack[],
+  files: readonly string[],
+  sourceDir: string | undefined,
+): ManifestUnread[] {
+  const results: ManifestUnread[] = [];
+  for (const pack of frameworks) {
+    for (const pattern of pack.discovery) {
+      if (
+        pattern.match.type !== "packageExports" ||
+        pattern.match.packageJsonPath === undefined
+      ) {
+        continue;
+      }
+      const manifest = path.resolve(pattern.match.packageJsonPath);
+      const pkgDir = path.dirname(manifest);
+      const inRun =
+        files.some((file) => isSameOrUnder(file, pkgDir)) ||
+        (sourceDir !== undefined &&
+          (isSameOrUnder(pkgDir, sourceDir) ||
+            isSameOrUnder(sourceDir, pkgDir)));
+      if (!inRun) {
+        continue;
+      }
+      const { unresolved } = resolvePackageExportsCached(manifest);
+      for (const item of unresolved) {
+        if (
+          pattern.match.subPaths !== undefined &&
+          !pattern.match.subPaths.includes(item.subPath)
+        ) {
+          continue;
+        }
+        results.push({
+          manifest,
+          reason: item.reason,
+        });
+      }
+    }
+  }
+  return results;
 }
 
 function walkedRootOf(sourceFiles: readonly SourceFile[]): string | undefined {

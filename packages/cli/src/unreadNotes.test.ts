@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { NOTHING_UNREAD } from "@suss/extractor";
 
+import { formatManifestsUnread } from "./skippedLines.js";
 import { unreadRecordIn } from "./summaryFolder.js";
 import {
   contractUnreadPart,
@@ -150,6 +151,7 @@ describe("the parts of one read", () => {
               sides: [REST_PROVIDER],
             },
           ],
+          manifestsUnread: [],
         },
         formats: [{ directory: ".", format: ".vue", count: 2 }],
       }),
@@ -453,5 +455,38 @@ describe("the record of a folder of summaries", () => {
       },
       { ...shared, sides: [REST_PROVIDER, STORAGE_CONSUMER] },
     ]);
+  });
+
+  it("records and formats unresolved package manifest entries as manifestReadInPart", () => {
+    const readRoot = path.join(scratch, "packages/lib");
+    const manifest = path.join(readRoot, "package.json");
+    const reason =
+      'suss found no source file for the "./body" entry ("./dist/body.js")';
+
+    const parts = unreadPartsOfRun(
+      returned({
+        unread: {
+          ...NOTHING_UNREAD,
+          manifestsUnread: [{ manifest, reason }],
+        },
+      }),
+      PLACE,
+      { read: readRoot, run: scratch },
+    );
+
+    expect(parts).toEqual([
+      {
+        kind: "manifestReadInPart",
+        workspace: "@acme/gadget-api",
+        directory: ".",
+        language: "typescript",
+        sides: [{ semantics: "function-call", role: "provider" }],
+        manifest: "package.json",
+        reason,
+      },
+    ]);
+    expect(formatManifestsUnread([{ manifest, reason }], scratch)).toBe(
+      `Not read: packages/lib/package.json: part of it, because ${reason}.\n`,
+    );
   });
 });

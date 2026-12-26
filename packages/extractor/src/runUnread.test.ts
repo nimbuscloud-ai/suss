@@ -198,11 +198,38 @@ describe("runUnreadOf", () => {
         missing("a.handler", 3),
         missing("c.handler"),
       ],
+      manifestsUnread: [
+        {
+          manifest: "/app/packages/b/package.json",
+          reason:
+            'suss found no source file for the "./b" entry ("./dist/b.js")',
+        },
+        {
+          manifest: "/app/packages/a/package.json",
+          reason:
+            'suss found no source file for the "./a" entry ("./dist/a.js")',
+        },
+        {
+          manifest: "/app/packages/a/package.json",
+          reason:
+            'suss found no source file for the "./a" entry ("./dist/a.js")',
+        },
+      ],
     });
     expect(unread.handlersNotFound).toEqual([
       missing("c.handler"),
       missing("a.handler", 3),
       missing("b.handler", 12),
+    ]);
+    expect(unread.manifestsUnread).toEqual([
+      {
+        manifest: "/app/packages/a/package.json",
+        reason: 'suss found no source file for the "./a" entry ("./dist/a.js")',
+      },
+      {
+        manifest: "/app/packages/b/package.json",
+        reason: 'suss found no source file for the "./b" entry ("./dist/b.js")',
+      },
     ]);
     expect(unread.filesSkipped).toEqual([
       { file: "/app/a.ts", cause: "threw", message: "bang" },

@@ -4,10 +4,11 @@ import { unreadLine } from "@suss/behavioral-ir";
 import { pathInProject } from "@suss/behavioral-ir/files";
 
 import { feedbackFor } from "./feedback/feedbackFor.js";
-import { handlerNotFoundPart } from "./unreadNotes.js";
+import { handlerNotFoundPart, manifestUnreadPart } from "./unreadNotes.js";
 
 import type {
   HandlerNotFound,
+  ManifestUnread,
   SkippedFile,
   UnreadFunction,
 } from "@suss/extractor";
@@ -30,6 +31,24 @@ export function formatHandlersNotFound(
     rest <= 0
       ? ""
       : `Not read: ${rest} more ${rest === 1 ? "function" : "functions"} a deploy manifest declares.\n`,
+  ].join("");
+}
+
+/** One line for each manifest entry suss could not find a source file for. */
+export function formatManifestsUnread(
+  manifests: readonly ManifestUnread[],
+  projectRoot: string,
+): string {
+  const roots = { read: projectRoot, run: projectRoot };
+  const lines = manifests
+    .slice(0, HANDLERS_SHOWN)
+    .map((one) => `Not read: ${unreadLine(manifestUnreadPart(one, roots))}\n`);
+  const rest = manifests.length - lines.length;
+  return [
+    ...lines,
+    rest <= 0
+      ? ""
+      : `Not read: ${rest} more ${rest === 1 ? "entry" : "entries"} in a package manifest.\n`,
   ].join("");
 }
 

@@ -61,6 +61,7 @@ import { existingAmong } from "./existingAmong.js";
 import { makeIgnoredDirectory } from "./ignoredDirectory.js";
 import { packagesFound } from "./installedPackages.js";
 import { listingsChanged } from "./runReads.js";
+import { NOTHING_UNREAD, type RunUnread } from "./runUnread.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
 import type { StoredPaths } from "./cachePaths.js";
@@ -69,7 +70,6 @@ import type { FileStamp, RunStart } from "./cacheStamps.js";
 import type { PackStatement } from "./cacheStatements.js";
 import type { PackageLookups, PackagesFound } from "./installedPackages.js";
 import type { RunReads } from "./runReads.js";
-import type { RunUnread } from "./runUnread.js";
 
 // 19: the manifest has what each pack serves beside its routes, once.
 const SCHEMA_VERSION = "19";
@@ -1475,7 +1475,9 @@ async function readManifest<UnitData>(
 ): Promise<Manifest<UnitData> | null> {
   try {
     const manifest = paths.read(manifestPath) as Manifest<UnitData>;
-    return Array.isArray(manifest.shards) ? manifest : null;
+    return Array.isArray(manifest.shards)
+      ? { ...manifest, unread: { ...NOTHING_UNREAD, ...manifest.unread } }
+      : null;
   } catch {
     // A missing, unparseable or unreadable manifest is a miss. The worst
     // case is an extraction the cache could have saved.
