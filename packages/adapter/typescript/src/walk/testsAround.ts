@@ -31,6 +31,22 @@ export function testsIn(node: Node): Expression[] {
   return [node, ...node.getDescendants()].flatMap(testOf);
 }
 
+/** Whether `node` is in what its own statement, or an expression in it, tests before it goes on. */
+export function isInTest(node: Node): boolean {
+  let inner = node;
+  let outer = node.getParent();
+  while (outer !== undefined && !Node.isStatement(inner)) {
+    if (testOf(outer).some((test) => test === inner)) {
+      return true;
+    }
+
+    inner = outer;
+    outer = outer.getParent();
+  }
+
+  return false;
+}
+
 const SHORT_CIRCUITS: ReadonlySet<SyntaxKind> = new Set([
   SyntaxKind.AmpersandAmpersandToken,
   SyntaxKind.BarBarToken,

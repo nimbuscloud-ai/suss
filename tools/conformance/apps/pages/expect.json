@@ -1,0 +1,135 @@
+{
+  "app": "pages",
+  "rows": [
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/events",
+      "statuses": [200, 503],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": {
+        "200": ["items", "next"],
+        "503": ["error"]
+      }
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/messages",
+      "statuses": [200, 503],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": {
+        "200": ["items", "page"],
+        "503": ["error"]
+      }
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/reports",
+      "statuses": [200, 503],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": {
+        "200": ["archive"],
+        "503": ["error"]
+      }
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/archives",
+      "statuses": [200, 503],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": {
+        "200": ["total"],
+        "503": ["reason"]
+      }
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/accounts",
+      "statuses": [200],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": {
+        "200": ["region"]
+      }
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/limits",
+      "statuses": [200],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": {
+        "200": ["limit"]
+      }
+    },
+    {
+      "kind": "client",
+      "unit": "fetchEvents",
+      "method": "GET",
+      "path": "/events",
+      "handles": [503],
+      "reads": ["error", "items", "next"],
+      "when": "always"
+    },
+    {
+      "kind": "client",
+      "unit": "fetchMessages",
+      "method": "GET",
+      "path": "/messages",
+      "handles": [503],
+      "reads": ["error", "items", "page"],
+      "when": "always"
+    },
+    {
+      "kind": "client",
+      "unit": "fetchArchive",
+      "method": "GET",
+      "path": "/reports",
+      "handles": [503],
+      "reads": ["archive", "error"],
+      "when": "always"
+    },
+    {
+      "kind": "client",
+      "unit": "fetchArchive",
+      "method": "GET",
+      "path": "/archives",
+      "handles": [503],
+      "reads": ["reason", "total"],
+      "when": "always"
+    },
+    {
+      "kind": "client",
+      "unit": "fetchLimits",
+      "method": "GET",
+      "path": "/accounts",
+      "handles": [],
+      "reads": ["region"],
+      "when": "always"
+    },
+    {
+      "kind": "client",
+      "unit": "fetchLimits",
+      "method": "GET",
+      "path": "/limits",
+      "handles": [],
+      "reads": ["limit"],
+      "when": "always"
+    },
+    {
+      "kind": "env",
+      "name": "PAGES_URL",
+      "read": "defaulted",
+      "default": "http://localhost:8080"
+    }
+  ]
+}

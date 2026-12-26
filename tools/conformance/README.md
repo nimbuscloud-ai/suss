@@ -48,6 +48,12 @@ suss reports two clients. `fetchLines` tests a 409 in its own body after the cal
 
 The other routes are the ways a function can have callers suss can't list: a second caller that sends its request through a library, a function another package exports, and one that two other functions pass their response to. `getReturn` sends the request itself, and its callers give it the path.
 
+## The pages app
+
+`apps/pages/` has clients where one response decides what the next request asks for. Every client matches its route, so `check` has to report nothing.
+
+`fetchEvents` asks for one page after another and reads the cursor after the loop's body, which the path that throws never does. `fetchMessages` keeps the cursor in a name and copes with the `page: null` that the server sends last. `fetchArchive` and `fetchLimits` send two requests without a loop. The first uses one name for a value from each response, and the second uses one name for both responses.
+
 ## How a copy is compared
 
 The suite extracts the copy with the packs `languages.ts` gives, runs `check --json` and each `suss ask` question in `expect.json` over the summaries, and turns everything into rows that do not depend on the language:

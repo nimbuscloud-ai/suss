@@ -39,7 +39,7 @@ import {
 } from "../conditions.js";
 import { declaredByPackage } from "../facts/generatedModules.js";
 import { loadsBehind } from "../facts/moduleLoads.js";
-import { lineRangeOf, startLineOf } from "../lines.js";
+import { endLineOf, lineRangeOf, startLineOf } from "../lines.js";
 import { resolveAliasedSymbol } from "../moduleExports.js";
 import {
   callsInUnitBody,
@@ -52,6 +52,7 @@ import {
   NO_BARRIERS,
   withDescentStops,
 } from "../walk/descent.js";
+import { bodyRunBefore } from "../walk/loopBody.js";
 import { writesUndefined } from "../walk/undefinedValue.js";
 import { climbSyntax, peelSyntax } from "../walk/unwrap.js";
 import { nodeOfValue, type WalkArguments, walkArguments } from "./callOps.js";
@@ -545,7 +546,7 @@ function invocationAt(
       location: lineRangeOf(call),
     },
     node: call,
-    line: enclosingStatementLine(call),
+    line: enclosingStatementLine(call, func),
     cleansUpFrom: cleanupStartLine(call, func),
   };
 }
@@ -623,7 +624,7 @@ export function runInvocationRecognizers(
       walk,
       stated,
     );
-    const line = enclosingStatementLine(node);
+    const line = enclosingStatementLine(node, func);
     const preconditions = collectPreconditions(node, func);
     const cleansUpFrom = cleanupStartLine(node, func);
     const site: RecognizedEffectLocation[] = [];
@@ -820,7 +821,7 @@ function dispatchAccessRecognizers(
       stated,
       sites,
     );
-    const line = enclosingStatementLine(at);
+    const line = enclosingStatementLine(at, root);
     const preconditions = collectPreconditions(at, root);
     const cleansUpFrom = cleanupStartLine(at, root);
     for (const recognizer of recognizers) {
@@ -1161,7 +1162,7 @@ function collectPreconditions(node: Node, root: Node): RawCondition[] {
 /** Where a node in `root` is written, for `firesOn` to place it on branches the way it places a call. */
 export function siteOf(node: Node, root: Node): EffectSite {
   return {
-    line: enclosingStatementLine(node),
+    line: enclosingStatementLine(node, root),
     preconditions: collectPreconditions(node, root),
     cleansUpFrom: cleanupStartLine(node, root),
   };
@@ -1308,9 +1309,15 @@ function unwrapCasts(node: Node): Node {
  * The line of the statement enclosing `node`, which is the line branch
  * attribution goes by. Assembly compares it against where each
  * terminal ends, and the statement is the smallest thing that has an
- * order relative to a terminal.
+ * order relative to a terminal. What a loop runs after its body gets the
+ * line the body ends on, so a path that returns in the body ends first.
  */
-function enclosingStatementLine(node: Node): number {
+function enclosingStatementLine(node: Node, root: Node): number {
+  const body = bodyRunBefore(node, root);
+  if (body !== null) {
+    return endLineOf(body);
+  }
+
   let current: Node | undefined = node;
   while (current !== undefined) {
     if (Node.isStatement(current)) {

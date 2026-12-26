@@ -20,6 +20,8 @@ import {
 import { siteOf } from "../resolve/invocationEffects.js";
 import { propertyTakenBy } from "../walk/bindingPattern.js";
 import { isDescentStop } from "../walk/descent.js";
+import { bodyRunBefore } from "../walk/loopBody.js";
+import { isInTest } from "../walk/testsAround.js";
 import { peelValue } from "../walk/unwrap.js";
 import { withoutValue } from "./missingFields.js";
 
@@ -145,7 +147,7 @@ function responseReading(
     hopOf: (node) => hopOf(peeledNode(node), bodyMethods),
     writtenAfter: (stop, read) =>
       stop.getSourceFile() === read.getSourceFile() &&
-      stop.getStart() > read.getEnd(),
+      stop.getStart() > (bodyRunBefore(read) ?? read).getEnd(),
   };
 }
 
@@ -241,6 +243,12 @@ interface ValueRead {
   whenMissing: WhenMissing | null;
 }
 
+/** A read, and where in the response the value it starts from is. */
+interface PlacedRead {
+  readonly place: readonly string[];
+  readonly read: ValueRead;
+}
+
 /**
  * Every read in `subtree` that could be a read of the response: a name
  * the function declares, or a parenthesized call such as
@@ -320,7 +328,10 @@ function readOff(root: Node): ValueRead {
  * itself, such as `res.json()`, is one of its members. A method called
  * on anything inside it, such as `items.map(...)`, is not a field.
  */
-function fieldsOfRead(place: readonly string[], read: ValueRead): ResponseRead {
+function fieldsOfRead(
+  { place, read }: PlacedRead,
+  failsWithoutRoot: boolean,
+): ResponseRead {
   const onResponse = place.length === 0 && read.segments.length === 1;
   const segments =
     read.called && !onResponse ? read.segments.slice(0, -1) : read.segments;
@@ -331,8 +342,45 @@ function fieldsOfRead(place: readonly string[], read: ValueRead): ResponseRead {
         .filter((step) => step < segments.length)
         .map((step) => place.length + step),
     ),
+    readElsewhere:
+      failsWithoutRoot || isBoundByPattern(read.root) ? 0 : place.length,
     whenMissing: read.whenMissing,
   };
+}
+
+/** Whether a read goes on when its name has no value: `page` and `page?.id` do, and `page.id` throws. */
+function copesWithoutRoot({ segments, nullSafe }: ValueRead): boolean {
+  return segments.length === 0 || nullSafe.includes(0);
+}
+
+const placeKey = (path: readonly string[]): string => path.join("\0");
+
+/**
+ * The places in the response whose value the function tests somewhere. A
+ * test on `page?.id` is one on `page` as well, and on what `page` was read
+ * off. A test on `page.id` throws without a page, so it's only one on the id.
+ */
+function placesTested(placed: readonly PlacedRead[]): ReadonlySet<string> {
+  return new Set(
+    placed
+      .filter(({ read }) => isInTest(read.root))
+      .flatMap(({ place, read }) => {
+        const path = [...place, ...read.segments];
+        const known = copesWithoutRoot(read) ? 0 : place.length;
+        return path
+          .map((_, at) => at + 1)
+          .filter((length) => length > known)
+          .map((length) => placeKey(path.slice(0, length)));
+      }),
+  );
+}
+
+/** Whether a name comes out of `const { page: { next } } = body`, which reads the properties without an expression for each. */
+function isBoundByPattern(root: Node): boolean {
+  return (
+    Node.isIdentifier(root) &&
+    Node.isBindingElement(root.getSymbol()?.getValueDeclaration())
+  );
 }
 
 /** The names a function declares for values: its variables, destructured names and parameters. */
@@ -388,13 +436,18 @@ function storeReads(
       },
     },
   );
-  return reads.flatMap((read) => {
+  const placed = reads.flatMap((read) => {
     const place = placeOf(read.root);
-    if (place === null) {
-      return [];
-    }
+    return place === null ? [] : [{ place, read }];
+  });
+  const tested = placesTested(placed);
+  return placed.flatMap(({ place, read }) => {
     const id = reading.idOf(read.root);
-    const fields = fieldsOfRead(place, read);
+    const mayBeMissing = !orWritten.has(id) && !tested.has(placeKey(place));
+    const fields = fieldsOfRead(
+      { place, read },
+      mayBeMissing && !copesWithoutRoot(read),
+    );
     const taken = orWritten.has(id)
       ? readsWithDefault(fields, place, id)
       : [fields];
@@ -415,7 +468,7 @@ function readsWithDefault(
   const whenMissing: WhenMissing = { is: "another", of: id, among: 2 };
   return read.path.length === place.length
     ? [{ ...read, whenMissing: read.whenMissing ?? whenMissing }]
-    : [read, { path: place, whenMissing }];
+    : [read, { path: place, readElsewhere: read.readElsewhere, whenMissing }];
 }
 
 /**
@@ -606,6 +659,7 @@ function readsPerBranch(
           nullSafeAt: new Set(
             [...(read.nullSafeAt ?? [])].map((step) => start.length + step),
           ),
+          readElsewhere: start.length + (read.readElsewhere ?? 0),
         })),
     ),
   );
