@@ -212,3 +212,60 @@ describe("how a Python program exits", () => {
     });
   });
 });
+
+describe("a worker that receives and saves in a loop that never ends", () => {
+  const callsOnPaths = async (...ending: string[]) => {
+    const source = [
+      "import sys",
+      "",
+      "def work():",
+      "    while True:",
+      "        message = receive()",
+      ...ending.map((line) => `        ${line}`),
+      "        save(message)",
+      "    close()",
+      "",
+      "work()",
+      "",
+    ].join("\n");
+    return unit(await extract(source), "work").transitions.map(
+      ({ output, effects }) => [
+        output.type,
+        ...effects.flatMap((one) =>
+          one.type === "invocation" && one.callee !== "sys.exit"
+            ? [one.callee]
+            : [],
+        ),
+      ],
+    );
+  };
+
+  it("keeps both on the path that stays in the loop, without what comes after it", async () => {
+    expect(
+      await callsOnPaths("if message is None:", "    sys.exit(1)"),
+    ).toEqual([
+      ["exit", "receive", "save"],
+      ["return", "receive", "save"],
+    ]);
+  });
+
+  it("goes on after the loop when it breaks out of it", async () => {
+    expect(
+      await callsOnPaths(
+        "if message is None:",
+        "    break",
+        "if message.bad:",
+        "    sys.exit(1)",
+      ),
+    ).toEqual([
+      ["exit", "receive", "save"],
+      ["return", "receive", "save", "close"],
+    ]);
+  });
+
+  it("keeps both when nothing ends the loop", async () => {
+    const [only, ...others] = await callsOnPaths();
+    expect(others).toEqual([]);
+    expect(only).toEqual(expect.arrayContaining(["receive", "save"]));
+  });
+});

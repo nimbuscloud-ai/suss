@@ -14,10 +14,17 @@ import {
   closeGroup,
   closeIfFull,
   GROUP_ROWS,
+  keepNotes,
   openGroup,
 } from "./questionGroup.js";
 
 const PROGRAM = resolutionProgram();
+
+/** How many rows have a note of what they led to. */
+const noted = (db: Database): number =>
+  db.relations.flatMap(({ index, tuples }) =>
+    tuples.filter((row) => index.key(row).lead !== undefined),
+  ).length;
 
 /** The rows that go when a group closes. */
 function groupRows(db: Database): number {
@@ -107,17 +114,28 @@ describe("a group of questions", () => {
 
   it("drops the notes on answers too, which would keep every row they lead to", () => {
     const db = databaseOf(TWO_NAMES);
+    keepNotes(db);
     askResolution(db, ["run"]);
-    const noted = () =>
-      db.relations.flatMap(({ index, tuples }) =>
-        tuples.filter((row) => index.key(row).lead !== undefined),
-      ).length;
 
-    expect(noted()).toBeGreaterThan(0);
+    expect(noted(db)).toBeGreaterThan(0);
     closeGroup(db);
     expect(db.facts("wantedComesTo").length).toBeGreaterThan(0);
-    expect(noted()).toBe(0);
+    expect(noted(db)).toBe(0);
     expect(db.leadNotes).toBeNull();
+  });
+
+  it("makes notes for a ledger, and none when nobody follows them", () => {
+    const alone = databaseOf(TWO_NAMES);
+    askResolution(alone, ["run"]);
+    const observed = databaseOf(TWO_NAMES);
+    observeDemand(observed, new DependencyLedger([]));
+    askResolution(observed, ["run"]);
+
+    expect(noted(alone)).toBe(0);
+    expect(noted(observed)).toBeGreaterThan(0);
+    expect(comesTo(alone, "run")).toEqual(["load"]);
+    const group = openGroup(alone, PROGRAM);
+    expect(() => group.leadsOf("wanted", [["run"]])).toThrow("keepNotes");
   });
 
   it("closes when another ledger starts to listen, and the first one is told what it charged", () => {

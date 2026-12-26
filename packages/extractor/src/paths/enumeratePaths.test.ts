@@ -13,6 +13,7 @@ import {
   enumerateStructuredPaths,
   leavesOnEveryPath,
   PathBudgetExceeded,
+  pathsThatRespond,
   placeTerminals,
   UnmodeledFlow,
 } from "./enumeratePaths.js";
@@ -526,6 +527,25 @@ describe("enumerateStructuredPaths, try/catch/finally", () => {
     ).toThrow(UnmodeledFlow);
   });
 
+  it("follows a finally that jumps out of a block, when nothing before it ends", () => {
+    const site = "loop";
+    const jump: S = { kind: "exit", exit: "leave", exitKind: null, site };
+    const rounds: S = {
+      ...mkLoop("true", [mkTry([opq()], [[opq()]], [jump])]),
+      isEndless: true,
+    } as S;
+    const statements: S[] = [
+      { kind: "block", site, body: [rounds], exitKind: null },
+    ];
+
+    const { fallthrough } = enumerateStructuredPaths({
+      statements,
+      terminalsByStmt: new Map(),
+    });
+
+    expect(pathSigs(fallthrough)).toEqual(["<unconditional>"]);
+  });
+
   it("walks every handler, whether or not the one before it leaves", () => {
     const first = ret();
     const second = thr();
@@ -845,11 +865,13 @@ describe("leavesOnEveryPath", () => {
     expect(leavesOnEveryPath([mkIf(cond("a"), [ret()], [thr()])])).toBe(true);
     expect(leavesOnEveryPath([mkIf(cond("a"), [ret()], null)])).toBe(false);
     expect(leavesOnEveryPath([mkTry([ret()], [[opq()]], null)])).toBe(false);
+    expect(leavesOnEveryPath([mkTry([ret()], [], [ret()])])).toBe(true);
     expect(leavesOnEveryPath([])).toBe(false);
   });
 
-  it("is false for a body the engine does not model", () => {
-    expect(leavesOnEveryPath([mkTry([ret()], [], [ret()])])).toBe(false);
+  it("is false for a body with too many paths", () => {
+    const switches = Array.from({ length: 6 }, threeWaySwitch);
+    expect(leavesOnEveryPath([...switches, ret()])).toBe(false);
   });
 
   it("passes on an error that is not a reason to degrade, as enumerateOrDegrade does", () => {
@@ -1944,6 +1966,28 @@ describe("enumerateStructuredPaths, blocks that a path jumps out of", () => {
       skipped: [[], []],
     });
     expect(leavesOnEveryPath([either])).toBe(false);
+  });
+
+  it("gives a response at the end, and in a loop that nothing leaves", () => {
+    const responding = (rounds: S) =>
+      pathsThatRespond(
+        enumerateStructuredPaths<string, string>({
+          statements: [mkIf(cond("a"), [rounds], null)],
+          terminalsByStmt: new Map(),
+        }),
+      );
+    const worker = responding(endless(opq()));
+    expect(pathSigs(worker.fallthrough)).toEqual([
+      "negative:explicit:a",
+      "positive:explicit:a",
+    ]);
+    const throwing = mkIf(cond("b"), [thr()], null);
+    expect(responding(endless(throwing, opq()))).toEqual({
+      fallthrough: [[expect.objectContaining({ sourceText: "a" })]],
+      fallthroughEnds: ["endOfBody"],
+      fallthroughMarks: [[]],
+      fallthroughCaughtThrows: [[]],
+    });
   });
 
   it("runs no cleanup and no handler for a path that stays in the loop", () => {

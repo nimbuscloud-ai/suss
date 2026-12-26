@@ -237,6 +237,36 @@ with open(path) as file, lock:
 `,
   },
 
+  "several except* that one error can run, each around the one before it": {
+    source: `
+try:
+    run()
+except* KeyError:
+    x = 1
+except* ValueError as group:
+    x = 2
+else:
+    x = 3
+finally:
+    done()
+`,
+    listing: `
+  try
+  ~ try
+      run run()
+    handler for KeyError
+      write x = 1
+    otherwise
+      write x = 3
+  handler for ValueError
+    write group = caught
+    write x = 2
+  ~ unset group
+  cleanup
+    run done()
+`,
+  },
+
   "a class, whose names its own functions don't see": {
     source: `
 class Order(Base, metaclass=Meta):
@@ -306,7 +336,7 @@ import os.path, json as j
 from x import *
 try:
     run()
-except* ValueError as group:
+except find() or ValueError:
     x = 1
 exec "x = 1"
 `,
@@ -318,8 +348,9 @@ exec "x = 1"
 ~ run import x
   unknown
     run run()
-    run ValueError
-    write group = caught
+  ~ write t2 = find()
+  ~ if not t2 is true
+    ~ write t2 = ValueError
     write x = 1
   unknown
 `,
@@ -362,9 +393,135 @@ assert paid, "not paid"
   write g = t3
 ~ write t4 = size()
   write h = ((first < t4 and t4 < last))
-  if paid is true
-  otherwise
-  ~ throw AssertionError("not paid")
+  run paid
+`,
+  },
+
+  "sets, spreads and changes in place": {
+    source: `
+ids = {1, 2, *others}
+names = {row.name for row in rows}
+merged = {**first, "id": 1}
+raw = b"x"
+same = a is b
+rows[key()] += 1
+rows[0].total -= 1
+if (ready):
+    if isinstance(a, int):
+        start()
+`,
+    listing: `
+  write ids = set [1, 2, ...others]
+~ write t1 = set []
+~ loop over rows
+    declare row
+    write row = item
+  ~ write next place of t1 = row.name
+  write names = t1
+  write merged = {...first, id: 1}
+  write raw = unknown()
+  write same = (a is b)
+~ write t2 = rows
+~ write t3 = key()
+  write t2[t3] = (t2[t3] + 1), which changes the value
+~ write t4 = rows[0]
+  write t4.total = (t4.total - 1), which changes the value
+  if ready is true
+    if a is a int
+      run start()
+`,
+  },
+
+  "names for types": {
+    source: `
+type Rows[T] = list[T]
+type Pair = dict[str, int | None]
+type Known = shop.Order
+def first[T](rows: list[T], *, last: bool = False) -> T:
+    return rows[0]
+`,
+    listing: `
+  write Rows = list[T]
+  write Pair = dict[tuple [str, (int | None)]]
+  write Known = shop.Order
+  write first = function
+    function (rows: list[T] by positionOrName 0, last: bool by name) -> T
+      ~ if last is left out
+        ~ write last = false
+        return rows[0]
+`,
+  },
+
+  "types on a field and on a second write, and a name that a comprehension writes":
+    {
+      source: `
+type Count = int | list[int].Item
+def last(row, rows: dict[str, int | None].Item):
+    row.total: int = 0
+    count = 0
+    count: Count = 1
+    ids = [found := one.id for one in rows]
+    return found
+`,
+      listing: `
+  write Count = (int | list[int].Item)
+  write last = function
+    function (row by positionOrName 0, rows: dict[tuple [str, (int | None)]].Item by positionOrName 1)
+        write row.total = 0
+        write count = 0
+        write count = 1
+      ~ write t1 = []
+      ~ loop over rows
+          declare one
+          write one = item
+        ~ write t2 = one.id
+          write found = t2
+        ~ write next place of t1 = t2
+        write ids = t1
+        return found
+`,
+    },
+
+  "a print from Python 2, and a try that somebody is still writing": {
+    source: `
+print >>log, orders
+try:
+    save(orders)
+except KeyError as error
+    log(error)
+`,
+    listing: `
+  unknown
+    run log
+    run orders
+  unknown
+    run save(orders)
+    run KeyError
+    write unknown()[tuple []] = caught
+`,
+  },
+
+  "a match whose last case fits anything": {
+    source: `
+match order:
+    case str(text):
+        read(text)
+    case Point(0, y=place):
+        move(place)
+    case Refund() | _:
+        close(order)
+`,
+    listing: `
+~ write t1 = order
+  switch
+    when t1 is a str
+      write text = t1
+      run read(text)
+    when (t1 is a Point and unknown(t1) equals 0)
+      write place = t1.y
+      run move(place)
+    whatever is left
+      run close(order)
 `,
   },
 };

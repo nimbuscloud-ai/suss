@@ -164,7 +164,10 @@ export class LeadNotes {
 
   /** What this row led to so far. */
   leadOf(relation: Relation, tuple: Tuple): Lead {
-    const key = relation.index.key(tuple);
+    return this.leadAt(relation, relation.index.key(tuple));
+  }
+
+  private leadAt(relation: Relation, key: FactKey): Lead {
     if (key.lead === undefined) {
       key.lead = {
         relation,
@@ -197,7 +200,7 @@ export class LeadNotes {
     relations: readonly (Relation | undefined)[],
     values: readonly (Atom | undefined)[],
     head: Relation,
-    tuple: Tuple,
+    key: FactKey,
   ): void {
     const literal = this.startLiteralOf(plan);
     if (literal === NOTES_NOTHING) {
@@ -217,7 +220,7 @@ export class LeadNotes {
       }
       this.lastStarts[plan.id] = start;
     }
-    const to = this.leadOf(head, tuple);
+    const to = this.leadAt(head, key);
     if (to !== start) {
       add(start, to);
     }

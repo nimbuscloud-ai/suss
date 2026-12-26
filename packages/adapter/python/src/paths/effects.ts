@@ -9,7 +9,7 @@
  * its own.
  */
 
-import { sharedGatingConditions, statementSites } from "@suss/extractor";
+import { sharedGatingConditions, sitesOfNodes } from "@suss/extractor";
 import { settledLiteralOf } from "@suss/values";
 
 import {
@@ -20,15 +20,15 @@ import {
   runsAtModuleLoad,
   runsInline,
 } from "../ast.js";
-import { catchersIn, type HandlersIn, handlersIn } from "../caughtBy.js";
+import { catchesIn, type HandlersIn, handlersIn } from "../caughtBy.js";
 import { SUBSCRIPT_METHOD } from "../facts/languageWords.js";
 import { claimedLambdas } from "../lambdaClaims.js";
 import { guardInputs } from "../provenance.js";
 import { subscriptCalls } from "../subscriptCalls.js";
 import { askWrittenValues, evaluatedValue } from "../values/evaluator.js";
 import { caseTestedNodes } from "./caseArms.js";
-import { lowerPythonBody } from "./lowering.js";
 import { type GuardInputs, operandsOf, predicateOf } from "./predicates.js";
+import { bodyWithNodes } from "./statementsIn.js";
 
 import type { CaughtBy, Effect } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
@@ -411,12 +411,8 @@ function sitesIn(
   facts: Database | undefined,
   handlers: HandlersIn = handlersIn(body, facts),
 ): StatementSites<PyNode, PyNode> {
-  const catchers = catchersIn(handlers, facts);
-  return statementSites(nodes, {
-    body,
-    lower: (terminals) => lowerPythonBody(body, terminals, undefined, catchers),
-    firstLine: (node) => rangeOf(node).start,
-  });
+  const catches = catchesIn(handlers, facts);
+  return sitesOfNodes(bodyWithNodes(body, { catches }), nodes);
 }
 
 /**

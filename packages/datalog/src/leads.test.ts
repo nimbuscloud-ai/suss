@@ -506,14 +506,15 @@ describe("LeadNotes", () => {
     const passing = program.rules.find(
       ({ body }) => body[0]?.relation === "asked",
     ) as Rule;
+    const head = db.ensureRelation(passing.head.relation);
 
     expect(() =>
       notes.note(
         joinPlanOf(passing),
         passing.body.map(({ relation }) => db.ensureRelation(relation)),
         passing.body.flatMap(({ terms }) => terms.map(() => "a")),
-        db.ensureRelation(passing.head.relation),
-        ["a"],
+        head,
+        head.index.key(["a"]),
       ),
     ).toThrow("a row that asked doesn't have");
   });

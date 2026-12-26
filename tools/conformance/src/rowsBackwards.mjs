@@ -26,14 +26,14 @@ const IN_SOURCE_ORDER = new Set(["reachable", "wantedModuleExport"]);
 const derivedIn = new WeakMap();
 let turnedRound = 0;
 
-const { addToRelation, facts, lookup } = Database.prototype;
+const { addKey, facts, lookup } = Database.prototype;
 
-Database.prototype.addToRelation = function (relation, ...rest) {
+Database.prototype.addKey = function (relation, ...rest) {
   if (this.derivingDepth > 0 && !IN_SOURCE_ORDER.has(relation.name)) {
     const derived = derivedIn.get(this) ?? new Set();
     derivedIn.set(this, derived.add(relation.name));
   }
-  return addToRelation.call(this, relation, ...rest);
+  return addKey.call(this, relation, ...rest);
 };
 
 function backwards(read) {

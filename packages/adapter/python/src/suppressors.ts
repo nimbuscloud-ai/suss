@@ -22,9 +22,23 @@ const GIVES_BACK = "return_exceptions";
 
 /** The managers of a `with` that swallow what its body raises. */
 export function suppressorsOf(withStatement: PyNode): PyNode[] {
-  return managersOf(withStatement).filter((manager) =>
-    callsOneOf(manager, SWALLOWING_MANAGERS),
+  const clause = children(withStatement).find(
+    (child) => child.type === "with_clause",
   );
+  return children(clause ?? null)
+    .filter((item) => item.type === "with_item")
+    .flatMap((item) => suppressorIn(item) ?? []);
+}
+
+/** The manager one item of a `with` enters, when it swallows what the body raises. */
+export function suppressorIn(item: PyNode): PyNode | null {
+  const value = field(item, "value") ?? item.namedChild(0);
+  const entered = value?.type === "as_pattern" ? value.namedChild(0) : value;
+  return entered !== null &&
+    entered !== undefined &&
+    callsOneOf(entered, SWALLOWING_MANAGERS)
+    ? entered
+    : null;
 }
 
 /** Whether a call gathers what its arguments return, their exceptions included. */
@@ -40,21 +54,6 @@ export function gathersExceptions(call: PyNode, db?: Database): boolean {
     callsOneOf(call, GATHERING_CALLS) &&
     pythonTruthiness(evaluatedValue(value, db)) === true
   );
-}
-
-/** The expressions a `with` enters, each without its `as` target. */
-function managersOf(withStatement: PyNode): PyNode[] {
-  const clause = children(withStatement).find(
-    (child) => child.type === "with_clause",
-  );
-  return children(clause ?? null)
-    .filter((item) => item.type === "with_item")
-    .flatMap((item) => {
-      const value = field(item, "value") ?? item.namedChild(0);
-      const entered =
-        value?.type === "as_pattern" ? value.namedChild(0) : value;
-      return entered === null || entered === undefined ? [] : [entered];
-    });
 }
 
 /** Whether the node is a call to one of these, by the dotted path the file imports it as. */

@@ -22,6 +22,7 @@ import type { RawCondition } from "../index.js";
 import type {
   KeepsArms,
   StructuredPathConditionsInput,
+  StructuredPathConditionsResult,
 } from "./enumeratePaths.js";
 import type { Identified } from "./nodeIdentity.js";
 import type {
@@ -234,26 +235,46 @@ export function statementSites<
       statements.add(statements.get(key) ?? key);
     }
   });
-  const enumerated = enumerateCallStatements(keyed.lowered, [...statements]);
+  return sitesFrom<N, N, Cond>({
+    ...enumerateCallStatements(keyed.lowered, [...statements]),
+    keyOf: (node) => statementOfNode.get(node),
+    firstLine: (node, statement) => reading.firstLine(statement ?? node),
+  });
+}
 
+/** What the engine found, with the key it knows each node's statement by. */
+interface FoundStatements<N, Key, Cond>
+  extends Pick<
+    StructuredPathConditionsResult<Cond, Key>,
+    "byTerminal" | "placement"
+  > {
+  /** Undefined for a node that isn't in any statement. */
+  keyOf: (node: N) => Key | undefined;
+  /** The one-based line that the statement starts on, or else the node. */
+  firstLine: (node: N, key: Key | undefined) => number;
+}
+
+export function sitesFrom<N, Key, Cond>({
+  byTerminal,
+  placement,
+  keyOf,
+  firstLine,
+}: FoundStatements<N, Key, Cond>): StatementSites<N, Cond> {
   const pathsTo = (node: N): readonly ConditionInfo<Cond>[][] | undefined => {
-    const statement = statementOfNode.get(node);
-    return statement === undefined
-      ? undefined
-      : enumerated.byTerminal.get(statement);
+    const key = keyOf(node);
+    return key === undefined ? undefined : byTerminal.get(key);
   };
   const siteOf = (
     node: N,
     preconditions: readonly RawCondition[],
   ): EffectSite => {
-    const statement = statementOfNode.get(node);
-    const placement =
-      statement === undefined ? undefined : enumerated.placement.get(statement);
+    const key = keyOf(node);
+    const placed = key === undefined ? undefined : placement.get(key);
     return {
-      line: reading.firstLine(statement ?? node),
+      line: firstLine(node, key),
       preconditions,
-      cleansUpFrom: placement?.cleansUpFrom,
-      otherClauses: placement?.otherClauses,
+      cleansUpFrom: placed?.cleansUpFrom,
+      otherClauses: placed?.otherClauses,
     };
   };
   return {

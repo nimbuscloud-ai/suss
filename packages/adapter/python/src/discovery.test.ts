@@ -1614,8 +1614,8 @@ describe("discoverUnits: a raise the pack says the library responds with", () =>
         "return one",
       ],
       [
-        ["404", ["loop ended without break: ones"]],
-        ["200", ["!loop ended without break: ones"]],
+        ["404", ["!loop exited via break: ones"]],
+        ["200", ["some iteration of: ones", "one"]],
       ],
     ],
     ["a body that only raises", ["raise HTTPException(404)"], [["404", []]]],
@@ -2435,6 +2435,61 @@ describe("a handler whose finally returns after a try that does not", () => {
         return `${status} [${when.join(" & ")}]`;
       }),
     ).toEqual(["200 []", "200 [catch]"]);
+  });
+});
+
+describe("a route with a loop that never ends", () => {
+  const statusesOf = async (body: string[]) => {
+    const units = await unitsOf(routeRaising(body), [fastapiWithRaises]);
+    return outcomesOf(units[0])?.map(([outcome]) => outcome);
+  };
+
+  it.each([
+    [
+      "sends what its return and its raise send",
+      [
+        "while True:",
+        "    try:",
+        "        return load(item_id)",
+        "    except TimeoutError:",
+        "        if again():",
+        "            continue",
+        "        raise HTTPException(status_code=503)",
+      ],
+      ["200", "503"],
+    ],
+    [
+      "sends the empty response after a break, beside the one of its return",
+      [
+        "while True:",
+        "    found = load(item_id)",
+        "    if found is None:",
+        "        break",
+        "    if found.ready:",
+        "        return found",
+      ],
+      ["200", "200"],
+    ],
+    [
+      "sends what is written after the loop when a break gets there",
+      [
+        "while True:",
+        "    found = load(item_id)",
+        "    if found is None:",
+        "        break",
+        "    if found.ready:",
+        "        return found",
+        "raise HTTPException(status_code=404)",
+      ],
+      ["200", "404"],
+    ],
+    [
+      "keeps its one path when nothing ends the loop",
+      ["while True:", "    load(item_id)"],
+      ["200"],
+    ],
+  ])("%s", async (_, body, expected) => {
+    expect(await statusesOf(body)).toEqual(expected);
   });
 });
 

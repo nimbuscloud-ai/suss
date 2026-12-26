@@ -215,6 +215,20 @@ describe("whether a run comes out at the end", () => {
       (end) => [attempt([run()], [run()], [end()])],
     ],
     [
+      "when the cleanup lets a jump out of a loop go on",
+      true,
+      () => [
+        block((leave) => [loop(null, attempt([leave()], [run()], [run()]))]),
+      ],
+    ],
+    [
+      "when the cleanup returns after a jump out of a loop",
+      false,
+      (end) => [
+        block((leave) => [loop(null, attempt([leave()], [run()], [end()]))]),
+      ],
+    ],
+    [
       "after syntax nobody knows",
       true,
       (end) => [{ ...WRITTEN, kind: "unknown", steps: [end()] }],

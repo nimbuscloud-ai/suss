@@ -17,6 +17,7 @@ import {
 import {
   ASKING_RELATIONS,
   closeIfFull,
+  keepNotes,
   openGroup,
   RESOLUTION_QUESTIONS,
   RESOLUTION_RULES,
@@ -29,7 +30,9 @@ export class OpenQuestion {
   constructor(
     private readonly db: Database,
     private readonly program: OnDemandRules,
-  ) {}
+  ) {
+    keepNotes(db);
+  }
 
   /** Ask about `key` too, and say whether there is something to derive for it. */
   ask(asking: string, key: string): boolean {

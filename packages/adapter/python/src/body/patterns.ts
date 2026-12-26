@@ -6,7 +6,7 @@
 import { added, at, isTrue, written } from "@suss/resolution/body";
 
 import { allChildren, fields } from "../ast.js";
-import { type Making, partsOf } from "./making.js";
+import { hasWord, type Making, partsOf } from "./making.js";
 import { assign, elementAt, restOf, unknown } from "./targets.js";
 import { isEqual, isSame } from "./tests.js";
 
@@ -162,6 +162,10 @@ const together = (fits: readonly Fit[]): Fit => ({
 
 /** `Refund(amount=a) | Chargeback(amount=a)`. Which one fits decides where `a` is from. */
 function anyOf(pattern: PyNode, value: Value, making: Making): Fit {
+  // The `_` of `Refund() | _` has no node of its own that partsOf gives.
+  if (hasWord(pattern, "_")) {
+    return ANYTHING;
+  }
   const parts = partsOf(pattern);
   const fits = parts.map((part) => fitOf(part, value, making));
   if (fits.some(({ tests }) => tests.length === 0)) {

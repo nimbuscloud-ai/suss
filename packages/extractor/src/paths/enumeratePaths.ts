@@ -773,16 +773,16 @@ function stepTry<Cond, Terminal>(
     ...(stmt.elseBody ?? []),
     ...stmt.handlers.flat(),
   ];
-  const finallyEnds =
-    stmt.finallyBody !== null &&
-    (exitKindOfList(stmt.finallyBody) !== null ||
-      stmt.finallyBody.some((s) => containsTerminal(ctx, s)));
   const { finallyBody } = stmt;
-  if (
-    ctx.isResult !== null &&
-    finallyBody !== null &&
-    (finallyEnds || mayLeave(finallyBody))
-  ) {
+  if (finallyBody === null) {
+    return stepClauses(stmt, path, ctx);
+  }
+
+  const finallyEnds =
+    exitKindOfList(finallyBody) !== null ||
+    finallyBody.some((s) => containsTerminal(ctx, s));
+  const changesTheWay = finallyEnds || mayLeave(finallyBody);
+  if (ctx.isResult !== null && changesTheWay) {
     const leaving: WayOut<Cond, Terminal>[] = [];
     const ran = inside(ctx, { kind: "cleanup", leaving }, () =>
       stepClauses(stmt, path, ctx),
@@ -801,7 +801,7 @@ function stepTry<Cond, Terminal>(
   }
 
   const ran = stepClauses(stmt, path, ctx);
-  return finallyEnds && finallyBody !== null
+  return changesTheWay
     ? ran.flatMap((before) => enumerate(ctx, finallyBody, before))
     : ran;
 }
@@ -1529,6 +1529,7 @@ export function leavesOnEveryPath<Cond>(
     const { fallthroughEnds } = enumerateStructuredPaths<Cond, never>({
       statements,
       terminalsByStmt: new Map(),
+      isResult: () => true,
     });
     return !fallthroughEnds.includes("endOfBody");
   } catch (error) {
@@ -1666,6 +1667,32 @@ export interface StructuredPathConditionsResult<Cond, Terminal> {
  * runs what the loop does as well.
  */
 export type PathEnd = "endOfBody" | "loop" | "loopWithExits";
+
+type OffTheEnd<Cond, Terminal> = Pick<
+  StructuredPathConditionsResult<Cond, Terminal>,
+  "fallthrough" | "fallthroughEnds" | "fallthroughMarks"
+> & { fallthroughCaughtThrows?: (readonly CaughtThrow<Terminal>[])[] };
+
+/**
+ * The paths on which a handler gives the response of its end. A request
+ * gets none while the handler stays in a loop. So when a return or a throw
+ * can end the loop, only the path to that one is kept.
+ */
+export function pathsThatRespond<Cond, Terminal>(
+  paths: OffTheEnd<Cond, Terminal>,
+): OffTheEnd<Cond, Terminal> {
+  const responds = (_: unknown, at: number) =>
+    paths.fallthroughEnds[at] !== "loopWithExits";
+  const caught = paths.fallthroughCaughtThrows;
+  return {
+    fallthrough: paths.fallthrough.filter(responds),
+    fallthroughEnds: paths.fallthroughEnds.filter(responds),
+    fallthroughMarks: paths.fallthroughMarks.filter(responds),
+    ...(caught === undefined
+      ? {}
+      : { fallthroughCaughtThrows: caught.filter(responds) }),
+  };
+}
 
 /** A throw that one of a try's handlers caught, and so went into that handler with its path. */
 export interface CaughtThrow<Terminal> {
@@ -1919,10 +1946,7 @@ export function unmodeledFlowCondition<Cond>(
 export function enumerateOrDegrade<Cond, Terminal>(
   input: StructuredPathConditionsInput<Cond, Terminal>,
   terminals: Iterable<Terminal>,
-): StructuredPathConditionsResult<Cond, Terminal> & {
-  /** Why the engine gave up, or null when it read the whole body. */
-  degraded: string | null;
-} {
+): PathsOrReason<Cond, Terminal> {
   try {
     return { ...enumerateStructuredPaths(input), degraded: null };
   } catch (error) {
@@ -1930,28 +1954,47 @@ export function enumerateOrDegrade<Cond, Terminal>(
     if (reason === null) {
       throw error;
     }
-    const marker = unmodeledFlowCondition<Cond>(reason);
-    // A degraded path records no marks, since which ones it passed is
-    // what the engine could not work out.
-    const byTerminal = new Map<Terminal, ConditionInfo<Cond>[][]>();
-    const marks = new Map<Terminal, Terminal[][]>();
-    for (const terminal of terminals) {
-      byTerminal.set(terminal, [[marker]]);
-      marks.set(terminal, [[]]);
-    }
-    return {
-      byTerminal,
-      marks,
-      caughtThrows: new Map(),
-      fallthrough: [[marker]],
-      fallthroughEnds: ["endOfBody"],
-      fallthroughMarks: [[]],
-      fallthroughCaughtThrows: [[]],
-      placement: placeTerminals(input),
-      unread: new Map([...terminals].map((one) => [one, reason])),
-      degraded: reason,
-    };
+    return degradedPaths(reason, terminals, placeTerminals(input));
   }
+}
+
+export type PathsOrReason<Cond, Terminal> = StructuredPathConditionsResult<
+  Cond,
+  Terminal
+> & {
+  /** Why the engine gave up, or null when it read the whole body. */
+  degraded: string | null;
+};
+
+/** What `enumerateOrDegrade` gives for a body that can't be read, for this reason. */
+export function degradedPaths<Cond, Terminal>(
+  reason: string,
+  terminals: Iterable<Terminal>,
+  placement: Map<Terminal, TerminalPlacement> = new Map(),
+): PathsOrReason<Cond, Terminal> {
+  const marker = unmodeledFlowCondition<Cond>(reason);
+  // A degraded path records no marks, since which ones it passed is
+  // what the engine could not work out.
+  const byTerminal = new Map<Terminal, ConditionInfo<Cond>[][]>();
+  const marks = new Map<Terminal, Terminal[][]>();
+  const unread = new Map<Terminal, string>();
+  for (const terminal of terminals) {
+    byTerminal.set(terminal, [[marker]]);
+    marks.set(terminal, [[]]);
+    unread.set(terminal, reason);
+  }
+  return {
+    byTerminal,
+    marks,
+    caughtThrows: new Map(),
+    fallthrough: [[marker]],
+    fallthroughEnds: ["endOfBody"],
+    fallthroughMarks: [[]],
+    fallthroughCaughtThrows: [[]],
+    placement,
+    unread,
+    degraded: reason,
+  };
 }
 
 /**
@@ -1986,7 +2029,7 @@ export function enumerateCallStatements<Cond, Terminal>(
 }
 
 /** What to say about an error the engine threw, or null when it is not one of its own. */
-function reasonToDegrade(error: unknown): string | null {
+export function reasonToDegrade(error: unknown): string | null {
   if (error instanceof PathBudgetExceeded) {
     return error.message === "" ? "path budget exceeded" : error.message;
   }

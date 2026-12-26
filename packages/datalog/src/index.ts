@@ -275,23 +275,19 @@ export class Database {
     tag?: unknown,
     merge?: (stored: unknown, incoming: unknown) => unknown,
   ): AddOutcome {
-    return this.addToRelation(
-      this.ensureRelation(relationName),
-      tuple,
-      tag,
-      merge,
-    );
+    const relation = this.ensureRelation(relationName);
+    return this.addKey(relation, relation.index.key(tuple), tag, merge);
   }
 
-  /** @internal Add a fact directly to a resolved Relation without re-hashing its name. */
-  addToRelation(
+  /** @internal Add the fact this key of the relation is for, without looking the tuple up again. */
+  addKey(
     relation: Relation,
-    tuple: Tuple,
+    key: FactKey,
     tag?: unknown,
     merge?: (stored: unknown, incoming: unknown) => unknown,
   ): AddOutcome {
     const index = relation.index;
-    const key = index.key(tuple);
+    const tuple = key.tuple;
     if (index.has(key)) {
       let outcome: AddOutcome = "unchanged";
       if (merge !== undefined) {
@@ -703,7 +699,7 @@ interface EmitContext {
   planId: number;
   headName: string;
   headRel: Relation | undefined;
-  pending: Tuple[] | null;
+  pending: FactKey[] | null;
 }
 
 /** The relation this rule derives into, looked up by name once per database. */
@@ -717,9 +713,9 @@ function headRelationOf(emit: EmitContext): Relation {
   return headRel;
 }
 
-function emitTuple(emit: EmitContext, tuple: Tuple): void {
-  const headRel = headRelationOf(emit);
-  if (emit.db.addToRelation(headRel, tuple) === "added") {
+function emitFact(emit: EmitContext, headRel: Relation, key: FactKey): void {
+  if (emit.db.addKey(headRel, key) === "added") {
+    const { tuple } = key;
     addTo(emit.delta, headRel.name, tuple);
     if (emit.derived !== null) {
       let ledger = emit.derived.get(headRel.name);
@@ -727,7 +723,7 @@ function emitTuple(emit: EmitContext, tuple: Tuple): void {
         ledger = new Map();
         emit.derived.set(headRel.name, ledger);
       }
-      ledger.set(headRel.index.key(tuple), tuple);
+      ledger.set(key, tuple);
     }
     if (emit.addedHere !== null) {
       emit.addedHere.push([headRel.name, tuple]);
@@ -767,15 +763,16 @@ function evalStep(
   at: StepPlan,
 ): void {
   if (at.taken === plan.whole) {
-    const tuple = headTuple(plan, values);
+    const headRel = headRelationOf(emit);
+    const key = headRel.index.key(headTuple(plan, values));
     const { leadNotes } = emit.db;
     if (leadNotes !== null) {
-      leadNotes.note(plan, relations, values, headRelationOf(emit), tuple);
+      leadNotes.note(plan, relations, values, headRel, key);
     }
     if (emit.pending !== null) {
-      emit.pending.push(tuple);
+      emit.pending.push(key);
     } else {
-      emitTuple(emit, tuple);
+      emitFact(emit, headRel, key);
     }
     return;
   }
@@ -828,7 +825,7 @@ function evaluateRule(
   deltaIndex: number,
   seedRows: readonly Tuple[],
   budget: RowBudget,
-  selfBuf: Tuple[],
+  selfBuf: FactKey[],
 ): void {
   const db = emit.db;
   const deltaAt = deltaLiteral(plan, deltaIndex);
@@ -893,8 +890,9 @@ function evaluateRule(
     }
   }
   if (pending !== null && pending.length > 0) {
+    const headRel = headRelationOf(emit);
     for (let i = 0; i < pending.length; i++) {
-      emitTuple(emit, pending[i] as Tuple);
+      emitFact(emit, headRel, pending[i] as FactKey);
     }
     pending.length = 0;
   }
@@ -1797,7 +1795,7 @@ function runRules<Tag>(
 
   const runStratum = (stratum: Stratum): void => {
     let delta = new Map<string, Tuple[]>();
-    const selfBuf: Tuple[] = [];
+    const selfBuf: FactKey[] = [];
     const emit: EmitContext = {
       db,
       delta,
