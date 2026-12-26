@@ -1,26 +1,15 @@
 {
   "bugs": [
     {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "boundaryFieldUnknown",
-        "boundary": "{\"name\":\"graphql-operation\",\"operationName\":\"GetDeskHours\",\"operationType\":\"query\"}",
-        "severity": "warning",
-        "confidence": "high",
-        "field": "Query.deskHours",
-        "unit": "getDeskHours"
-      },
-      "bug": "NestJS GraphQL inherits @Query() deskHours from abstract BaseCatalogResolver onto DeskResolver, so GetDeskHours selects a valid root field. Because suss doesn't inherit resolver methods from undecorated base classes, check reports boundaryFieldUnknown on GetDeskHours."
-    },
-    {
       "row": {
         "kind": "resolver",
         "type": "Query",
         "field": "deskHours"
       },
-      "missing": true,
-      "bug": "NestJS GraphQL registers @Query() methods inherited from an abstract base class onto the @Resolver() subclass. suss doesn't discover resolver methods declared on an abstract base class without @Resolver()."
+      "removes": {
+        "args": ["desk"]
+      },
+      "bug": "NestJS GraphQL exposes @Args(\"desk\") as the desk argument on Query.deskHours. suss doesn't record individual argument names from @Args(\"desk\")."
     },
     {
       "row": {

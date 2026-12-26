@@ -247,7 +247,7 @@ describe("background jobs in Ruby", () => {
     expect(summaries.flatMap((summary) => sends(summary))).toEqual([]);
   });
 
-  it("runs an inherited perform on an empty job subclass", async () => {
+  it("runs an inherited perform on an empty job subclass, and reads no message from an empty mailer", async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-ruby-job-"));
     try {
       fs.writeFileSync(
@@ -257,6 +257,10 @@ describe("background jobs in Ruby", () => {
       fs.writeFileSync(
         path.join(tmpDir, "urgent_order_job.rb"),
         "class UrgentOrderJob < OrderJob\nend\n",
+      );
+      fs.writeFileSync(
+        path.join(tmpDir, "order_mailer.rb"),
+        "class OrderMailer < ActionMailer::Base\nend\n",
       );
       const { summaries } = await extractRubyProject({
         files: findRubyFiles(tmpDir),
@@ -269,6 +273,9 @@ describe("background jobs in Ruby", () => {
       expect(urgent?.identity.boundaryBinding?.semantics).toMatchObject({
         channel: "UrgentOrderJob",
       });
+      expect(
+        summaries.filter(({ identity }) => /Mailer/.test(identity.name)),
+      ).toEqual([]);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
