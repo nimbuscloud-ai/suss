@@ -21,8 +21,8 @@
     {
       "case": "reassigned-param",
       "language": "typescript",
-      "verdict": "missing",
-      "detail": "orders query GetOverride missing; users query GetOverride missing"
+      "verdict": "wrong",
+      "detail": "extra query GetOverride on runQuery"
     },
     {
       "case": "conditional-param",

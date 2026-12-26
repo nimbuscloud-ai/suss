@@ -1410,6 +1410,30 @@ describe("a call on what a model query gave back", () => {
     );
   });
 
+  it("follows a method read off what a condition or a helper looks up only sometimes", async () => {
+    writeItemModel();
+    write("app/main.py", [
+      ...APP_HEADER,
+      "from app.models import Item",
+      "",
+      "def find_item(session, item_id):",
+      "    return session.get(Item, item_id) if item_id else None",
+      "",
+      '@app.get("/items")',
+      "def read_item(session, item_id):",
+      "    item = find_item(session, item_id)",
+      "    item.deactivate()",
+      "    other = session.get(Item, item_id) if item_id else None",
+      "    return other.deactivate()",
+    ]);
+
+    const summaries = await extractWithModels();
+    const model = summaryIdentifier(unitNamed(summaries, "deactivate"));
+    const route = unitNamed(summaries, "read_item");
+    expect(callTo(route, "item.deactivate")).toBe(model);
+    expect(callTo(route, "other.deactivate")).toBe(model);
+  });
+
   it("follows a query chain the pack said narrows to one of the model", async () => {
     writeItemModel();
     write("app/main.py", [

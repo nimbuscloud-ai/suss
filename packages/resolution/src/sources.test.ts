@@ -40,7 +40,7 @@ describe("askSources", () => {
     ]);
   });
 
-  it("keeps the same path to a parameter that two reads lead to, whatever order the facts came in", () => {
+  it("gives both paths to a parameter that two reads lead to, whatever order the facts came in", () => {
     // `const id = flag ? req.query.id : req.body.id`
     const facts: Array<[string, ...string[]]> = [
       ["func", "handler"],
@@ -56,7 +56,10 @@ describe("askSources", () => {
       (askSources(databaseOf(stated), ["id"]).get("id") ?? []).map(
         ({ path }) => path,
       );
-    expect(pathsOf(facts)).toEqual([["query", "id"]]);
+    expect(pathsOf(facts)).toEqual([
+      ["body", "id"],
+      ["query", "id"],
+    ]);
     expect(pathsOf([...facts].reverse())).toEqual(pathsOf(facts));
   });
 
@@ -242,6 +245,75 @@ describe("askSources", () => {
         end: { is: "other" },
       },
     ]);
+  });
+
+  it("ends at the read of a name whose write has no value the source writes out", () => {
+    // total += 1; and, further down, total after an if that wrote it once more
+    const db = databaseOf([
+      ["binds", "/a.rb:40-45", "/a.rb:10-15="],
+      ["writesUnstated", "/a.rb:10-15="],
+      ["binds", "/a.rb:90-95", "/a.rb:join2"],
+      ["mayHold", "/a.rb:join2", "/a.rb:70-71"],
+      ["writtenValue", "/a.rb:70-71"],
+      ["writesUnstated", "/a.rb:join2"],
+      ["readsProperty", "/a.rb:90-101", "/a.rb:90-95", "size"],
+    ]);
+    const endsOf = (key: string) =>
+      askSources(db, [key])
+        .get(key)
+        ?.map((leaf) => [leaf.key, ...leaf.path, leaf.end.is]);
+    expect(endsOf("/a.rb:40-45")).toEqual([["/a.rb:40-45", "other"]]);
+    expect(endsOf("/a.rb:90-101")).toEqual([["/a.rb:90-95", "size", "other"]]);
+  });
+
+  /** Where `out` can be in what the request gives back, for the values each write gives `out`. */
+  const placesOf = (writes: Array<[string, ...string[]]>) =>
+    askSources(
+      databaseOf([
+        ["call", "request", "clientRef"],
+        ["binds", "out", "request"],
+        ...writes,
+      ]),
+      ["out"],
+      undefined,
+      "wantedInputRead",
+    )
+      .get("out")
+      ?.map(({ key, path }) => [key, ...path]);
+
+  it("gives both places of `out = out.data || out`", () => {
+    expect(
+      placesOf([
+        ["binds", "out", "either"],
+        ["fallbackBranch", "either", "dataRead"],
+        ["fallbackBranch", "either", "request"],
+        ["readsProperty", "dataRead", "request", "data"],
+      ]),
+    ).toEqual([["request"], ["request", "data"]]);
+  });
+
+  it("goes round a loop that reads `out = out.next` once", () => {
+    expect(
+      placesOf([
+        ["binds", "out", "nextRead"],
+        ["readsProperty", "nextRead", "out", "next"],
+      ]),
+    ).toEqual([["request"], ["request", "next"]]);
+  });
+
+  it("stops telling paths apart when each step doubles them", () => {
+    const steps = Array.from({ length: 30 }, (_, i) => i);
+    const places = placesOf([
+      ...steps.flatMap(
+        (i): Array<[string, ...string[]]> => [
+          ["binds", i === 0 ? "out" : `out${i}`, `read${i}`],
+          ["binds", i === 0 ? "out" : `out${i}`, `out${i + 1}`],
+          ["readsProperty", `read${i}`, `out${i + 1}`, `field${i}`],
+        ],
+      ),
+      ["binds", "out30", "request"],
+    ]);
+    expect(places?.length).toBe(8);
   });
 
   it("asks nothing for no values", () => {

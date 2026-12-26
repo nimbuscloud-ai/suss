@@ -158,6 +158,27 @@ describe("where a written or selected value came from", () => {
     ]);
   });
 
+  it("quotes the name for a write whose value the source doesn't write out", async () => {
+    const entries = await provenanceOf(`
+      declare function save(tenant: unknown, id: unknown): void;
+      declare function lookUp(): string[];
+      export function handler(event: { page: number; all: boolean }) {
+        let page = event.page;
+        page += 1;
+        let slug = "none";
+        if (event.all) {
+          [slug] = lookUp();
+        }
+        save(page, slug);
+        return 1;
+      }
+    `);
+    expect(entries.map(({ name, from }) => [name, from])).toEqual([
+      ["tenant", [{ type: "unresolved", sourceText: "page" }]],
+      ["id", [{ type: "unresolved", sourceText: "slug" }]],
+    ]);
+  });
+
   it("reads the unit's own parameter as its input, not as what its one caller passes", async () => {
     const direct = await provenanceOf(`
       declare function save(tenant: unknown, id: unknown): void;

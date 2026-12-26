@@ -1,20 +1,6 @@
 {
   "bugs": [
     {
-      "row": { "kind": "route", "path": "/reassign/kept" },
-      "missing": true,
-      "bug": "Express mounts the second router assigned to dropped under /reassign and serves GET /reassign/kept. suss cannot resolve the mount prefix of a reassigned router variable and leaves /kept unmounted."
-    },
-    {
-      "extra": {
-        "kind": "route",
-        "method": "GET",
-        "path": "/kept",
-        "statuses": [200]
-      },
-      "bug": "Express serves /kept only under /reassign. suss cannot resolve the mount prefix of the reassigned router variable and emits an unmounted GET /kept."
-    },
-    {
       "extra": {
         "kind": "route",
         "method": "GET",
@@ -24,80 +10,22 @@
       "bug": "Express never serves /dropped because the first router assigned to dropped is overwritten before app.use. suss still emits an unmounted GET /dropped."
     },
     {
-      "row": { "kind": "route", "path": "/reassign-first/a" },
-      "missing": true,
-      "bug": "Express mounts the first router assigned to both under /reassign-first and serves GET /reassign-first/a. suss cannot resolve the mount prefix when the router variable is reassigned."
-    },
-    {
-      "row": { "kind": "route", "path": "/reassign-second/b" },
-      "missing": true,
-      "bug": "Express mounts the second router assigned to both under /reassign-second and serves GET /reassign-second/b. suss cannot resolve the mount prefix when the router variable is reassigned."
-    },
-    {
-      "row": { "kind": "route", "path": "/reset/b" },
-      "missing": true,
-      "bug": "Express mounts the router created by the called reset closure under /reset and serves GET /reset/b. suss cannot resolve the mount prefix when a closure reassigns the router variable."
-    },
-    {
-      "row": { "kind": "route", "path": "/uncalled-reset/a" },
-      "missing": true,
-      "bug": "Express mounts uncalled under /uncalled-reset and serves GET /uncalled-reset/a because neverCalled is never invoked. suss treats the uncalled reassignment as a write and loses the /uncalled-reset prefix."
-    },
-    {
-      "row": { "kind": "route", "path": "/uncalled-reset/b" },
-      "missing": true,
-      "bug": "Express serves GET /uncalled-reset/b on uncalled because neverCalled is never invoked. suss treats the uncalled reassignment as a write and loses the /uncalled-reset prefix."
+      "extra": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/reset/a",
+        "statuses": [200]
+      },
+      "bug": "Express never serves /reset/a because the reset closure replaces the router before app.use. suss does not know which of the two routers the variable has after the call and mounts both under /reset."
     },
     {
       "extra": {
         "kind": "route",
         "method": "GET",
-        "path": "/a",
+        "path": "/if-replaced/base",
         "statuses": [200]
       },
-      "bug": "Express serves /a under /reassign-first and /uncalled-reset and never serves /reset/a. suss loses the mount prefixes on all three reassigned routers and collapses them into unmounted GET /a."
-    },
-    {
-      "extra": {
-        "kind": "route",
-        "method": "GET",
-        "path": "/b",
-        "statuses": [200]
-      },
-      "bug": "Express serves /b under /reassign-second, /reset, and /uncalled-reset. suss loses the mount prefixes on all three reassigned routers and collapses them into unmounted GET /b."
-    },
-    {
-      "row": { "kind": "route", "path": "/if-kept/base" },
-      "missing": true,
-      "bug": "Express keeps the original keptIf router when the if branch is not taken and serves GET /if-kept/base. suss cannot resolve the mount prefix of a conditionally reassigned router variable."
-    },
-    {
-      "row": { "kind": "route", "path": "/if-kept/after-if" },
-      "missing": true,
-      "bug": "Express serves GET /if-kept/after-if on keptIf under /if-kept. suss cannot resolve the mount prefix of a conditionally reassigned router variable."
-    },
-    {
-      "row": { "kind": "route", "path": "/if-replaced/after-if" },
-      "missing": true,
-      "bug": "Express serves GET /if-replaced/after-if on the replacement router mounted under /if-replaced. suss cannot resolve the mount prefix of a conditionally reassigned router variable."
-    },
-    {
-      "extra": {
-        "kind": "route",
-        "method": "GET",
-        "path": "/base",
-        "statuses": [200]
-      },
-      "bug": "Express serves /if-kept/base and does not serve /if-replaced/base. suss loses the literal mount prefixes on both conditionally reassigned router variables and emits unmounted GET /base."
-    },
-    {
-      "extra": {
-        "kind": "route",
-        "method": "GET",
-        "path": "/after-if",
-        "statuses": [200]
-      },
-      "bug": "Express serves /after-if under /if-kept and /if-replaced. suss loses the literal mount prefixes on both conditionally reassigned router variables and emits unmounted GET /after-if."
+      "bug": "Express never serves /if-replaced/base because the if branch runs and replaces the router. suss does not read which branch an environment variable picks and mounts both routers under /if-replaced."
     },
     {
       "row": { "kind": "route", "path": "/param-a/item" },
@@ -119,37 +47,13 @@
       "bug": "Express serves /item under /param-a and /param-b. suss loses the prefix parameter when mountByPrefix is called twice with different prefixes and emits unmounted GET /item."
     },
     {
-      "row": { "kind": "route", "path": "/loop/alpha/ping" },
-      "missing": true,
-      "bug": "Express mounts the first loop iteration's router under /loop/alpha and serves GET /loop/alpha/ping. suss finds a const router in the same loop with a template prefix, and loses the prefix when a let router variable is reassigned."
-    },
-    {
-      "row": { "kind": "route", "path": "/loop/beta/ping" },
-      "missing": true,
-      "bug": "Express mounts the second loop iteration's router under /loop/beta and serves GET /loop/beta/ping. suss loses the mount prefix when the let router variable is reassigned inside the loop."
-    },
-    {
-      "row": { "kind": "route", "path": "/loop/beta/tail" },
-      "missing": true,
-      "bug": "Express adds /tail after the loop to the last router mounted under /loop/beta and serves GET /loop/beta/tail. suss loses the mount prefix of the reassigned loop router and leaves /tail unmounted."
-    },
-    {
       "extra": {
         "kind": "route",
         "method": "GET",
-        "path": "/ping",
+        "path": "/loop/alpha/tail",
         "statuses": [200]
       },
-      "bug": "Express serves /ping under /loop/alpha and /loop/beta. suss loses the mount prefix on the reassigned loop router variable and emits unmounted GET /ping."
-    },
-    {
-      "extra": {
-        "kind": "route",
-        "method": "GET",
-        "path": "/tail",
-        "statuses": [200]
-      },
-      "bug": "Express serves /tail only under /loop/beta. suss loses the mount prefix on the reassigned loop router variable and emits unmounted GET /tail."
+      "bug": "Express serves /tail only under /loop/beta, on the router the last iteration built. suss counts every router the loop builds as one and mounts /tail under both prefixes."
     },
     {
       "row": { "kind": "route", "path": "/if-status" },

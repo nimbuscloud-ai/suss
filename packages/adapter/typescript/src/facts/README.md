@@ -329,6 +329,14 @@ Asking from the parameter instead would read every file that reaches
 the parameter's own file. For a service most of the project imports,
 that is most of the project.
 
+A local that starts as the environment and is written again, as in
+`let data = process.env; if (file) { data = { ...data, ...more }; }`,
+has a value of its own at each read. A read in a spread or a condition
+has no facts until a question reaches it, and this question is asked
+once. So the store states every read of such a local before it asks, in
+the files that write the environment and in those whose parameters are
+given it.
+
 The REST client wrappers use the same question. A generated HTTP client
 builds its request out of a parameter, so the path and the verb at the
 library call are holes. The store returns the calls that filled that
@@ -457,16 +465,8 @@ not guess. `resolveCallable` returns null when the rules reach two
 different functions, since picking one would make the answer depend on
 the order the facts arrived in.
 
-Nothing here models conditional exports or scope-sensitive dataflow.
-Discovery filters what comes back, and the precision is recovered there.
-
-Reassignment is modelled where control flow cannot change the answer. A
-name written straight through a module's statement list ends up with its
-last write. An importer sees that value, so that is the fact the
-extractor writes down. A write under a branch, in a loop, or in a
-function body could run any number of times. For those the extractor
-writes nothing down, and the name resolves to nothing instead of to
-whichever write came first.
+Nothing here models conditional exports. Discovery filters what comes
+back, and the precision is recovered there.
 
 ## Why a spread or a template hole has a key and no facts yet
 
@@ -562,26 +562,53 @@ could not see, which is less code to keep correct.
 
 ## What a name that is written again states
 
-`writesToBinding` lists a variable's writes, and the rules settle on one
-only when the function runs them in order and the last one wins. When
-they don't settle, each write's value is a `mayHold` row, as in the Ruby
-and Python facts, and `writesAllStated` lets a rule step to every one of
-them. A write whose value the source computes, as `count += 1` does,
-gives `writesUnstated` in its place. So do a loop variable and a `catch`
-variable, which start as an element and as what was thrown. A `let` with
-no initializer is undefined until a write runs, and that start isn't
-counted as a write.
+```ts
+let url = base;
+if (isTest) {
+  url = mock;
+}
+fetch(url); // base or mock
+url = other;
+log(url); // other
+```
 
-A name a pattern binds doesn't get that list. The emitter leaves one
-that is written again out of the facts.
+Each read of a local written more than once binds to the value it has
+there. `rewrittenNames.ts` walks a file once, the first time somebody
+asks about such a local in it, and works this out for every read of
+every one the file has. When one write reaches a read, the read binds to
+that write's value. When several do, it binds to the point where their
+paths meet. That point has a `mayHold` row for each of them, and
+`writesAllStated` lets a rule step to every one.
+[DESIGN.md](../../../../resolution/DESIGN.md#what-a-name-has-at-each-read)
+in the resolution package describes the walk, which the languages share,
+and `nameFlow.ts` says how each construct of TypeScript runs.
 
-A parameter's value comes from its callers. Most functions that write a
+A write whose value the source computes, as `count += 1` does, gives
+`writesUnstated` in place of a value. So do a loop variable, a `catch`
+variable and a name a pattern binds, which start as something no
+expression writes out. A `let` with no initializer is undefined until a
+write runs, and that start isn't counted as a write. A reader that needs
+to know asks `mayBeUnset`, which walks the file for that one variable and
+says whether a path gets to the read before any write.
+
+Another module reads a name after this one has run, and after any of its
+functions may have. `export { url }` leads to the declaration, so the
+walk adds a read there, once the last statement is done, for each such
+name the module declares. `export default url` runs once and takes the
+value `url` has at that moment, so it leads to the read in the statement.
+
+A read that no path gets to, such as one after a `return`, binds to the
+declaration too. For a name that belongs to a function the declaration
+has the last write when the function runs them all in order, and
+otherwise a `mayHold` row for each write `writesToBinding` lists.
+
+A parameter starts as what its callers pass. Most functions that write a
 parameter write `opts = opts || {}`, which fills in what a caller left
-out, and the emitter states that such a parameter is what its callers
-pass. `valuesReplacedIn` says which values a write replaces: `??` and
-`??=` replace null and undefined, `||` and `||=` replace every falsy
-value, and any other write replaces whatever was passed. The emitter
-leaves that last kind out of the facts.
+out, and a parameter written only that way stays what its callers pass.
+`valuesReplacedAt` says which values a write replaces: `??` and `??=`
+replace null and undefined, `||` and `||=` replace every falsy value,
+and any other write replaces whatever was passed. Only that last kind
+counts as a write.
 
 Two readers can still say what such a parameter is. The evaluator asks
 for it only where a run hasn't reached a write yet. `parameterReadBefore`
@@ -616,15 +643,3 @@ Every reader that follows a declaration to its value asks
 `for ... of`, a cast and a second `var` all write a name, and
 `walk/nameWrites.ts` lists them in one place, so add a new kind of write
 there.
-
-## Why a reassigned default export says nothing
-
-`export { x }` exports the live binding, so an importer reads whatever
-the last write left in `x`. `export default x` runs once and takes the
-value `x` has at that moment. A write after the statement changes the
-binding but not the default. The facts record only a binding's last
-write (`endsHolding`). That is correct for an export list and wrong for
-a default whose name is written again afterwards. So the emitter states
-a default through its declaration only when the name is written once.
-For a reassigned one it states nothing, since the value would depend on
-statement order and it would have to guess.

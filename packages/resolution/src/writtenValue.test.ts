@@ -679,6 +679,32 @@ describe("a parameter its callers fill", () => {
     expect(read(picked(["relay#n", "lit200"]))).toBe("lit200");
   });
 
+  describe("that its function may write again", () => {
+    const writtenAgain = (...calls: Parameters<typeof picked>): Database => {
+      const db = picked(...calls);
+      db.add("binds", ["pick#read", "pick:join0"]);
+      db.add("writesAllStated", ["pick:join0"]);
+      db.add("mayHold", ["pick:join0", "pick#code"]);
+      db.add("mayHold", ["pick:join0", "lit404"]);
+      db.add("passedOrWritten", ["pick#code"]);
+      db.add("writtenValue", ["lit404"]);
+      return db;
+    };
+
+    it("has no single value when nothing calls the function", () => {
+      expect(read(writtenAgain([]))).toBeNull();
+    });
+
+    it("has no single value when the only caller passes on a parameter nothing fills", () => {
+      expect(read(writtenAgain(["relay#n"]))).toBeNull();
+    });
+
+    it("has what the write gives when a caller passes the same", () => {
+      expect(read(writtenAgain(["lit404"]))).toBe("lit404");
+      expect(read(writtenAgain(["lit200"]))).toBeNull();
+    });
+  });
+
   it("still gives a subject reader what the other callers passed", () => {
     const db = picked(["lit200", "request.code"]);
     read(db);

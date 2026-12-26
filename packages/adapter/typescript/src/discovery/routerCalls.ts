@@ -7,6 +7,7 @@
 
 import { Node, SyntaxKind } from "ts-morph";
 
+import { declaresALocal, readsMayDiffer } from "../facts/assignments.js";
 import { factKeyOf, nodeId } from "../facts/extract.js";
 import { resolveAliasedSymbol } from "../moduleExports.js";
 import { createPerFileCache } from "../perFileCache.js";
@@ -109,6 +110,15 @@ function throughObject(value: Node, following: Following): RouterCalls | null {
   }
 
   const declared = declarationOf(read);
+  if (
+    declared !== undefined &&
+    declaresALocal(declared) &&
+    readsMayDiffer(declared)
+  ) {
+    const here = following.resolution?.valueAtRead(read) ?? null;
+    return here === null ? null : followed(here, following);
+  }
+
   if (Node.isBindingElement(declared)) {
     const taken = declared.getFirstAncestor(Node.isVariableDeclaration);
     const from = taken?.getInitializer();

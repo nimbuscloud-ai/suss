@@ -48,9 +48,14 @@ export function followedPastSeveralWrites(
 }
 
 function mayBeSeveral(passed: Node): boolean {
-  const declarations = Node.isIdentifier(passed)
-    ? declarationsBehind(referencedSymbol(passed))
-    : [passed];
+  // The `load` of `{ load }` has the same key as the property, which is
+  // the node the store gives for it.
+  const name = Node.isShorthandPropertyAssignment(passed)
+    ? passed.getNameNode()
+    : passed;
+  const declarations = Node.isIdentifier(name)
+    ? declarationsBehind(referencedSymbol(name))
+    : [name];
   return valuesInNoOrder(declarations).length > 0;
 }
 

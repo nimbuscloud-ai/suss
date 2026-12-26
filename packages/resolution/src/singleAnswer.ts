@@ -8,6 +8,7 @@
  * aside when the key has another answer. A member a subclass overrides is
  * set aside when the key reads it through that subclass; the demand
  * rewrite refuses negation, so that happens here rather than in a rule.
+ * Of several writes that build the same thing, the last one counts.
  * A written-as question also sets aside a key's match against itself,
  * since a call is written as itself. A function does come to itself, so
  * the other questions keep that row. A call is written as nothing when
@@ -193,10 +194,36 @@ function settle(
   answers: readonly string[],
   overrides: OverrideRelations | null,
 ): string[] {
-  const kept = withoutPlaceholders(db, [...new Set(answers)]);
+  const distinct = withoutPlaceholders(db, [...new Set(answers)]);
+  const kept = distinct.filter((answer) => !isBuiltAgain(db, answer, distinct));
   return overrides === null
     ? kept
     : withoutOverridden(db, key, kept, overrides);
+}
+
+/** Whether a later one of these answers is a write of the same name that builds what this one builds. */
+function isBuiltAgain(
+  db: Database,
+  answer: string,
+  answers: readonly string[],
+): boolean {
+  return (
+    answers.length > 1 &&
+    db
+      .lookup("builtAgain", 0, answer)
+      .some((row) => answers.includes(String(row[1])))
+  );
+}
+
+/**
+ * What a written-value question that was asked about `key` set aside,
+ * because a later write of the name builds the same thing. Each is an
+ * object of its own, which matters to a reader that collects what is
+ * done to one, such as the routes added to a router.
+ */
+export function earlierBuildsOf(db: Database, key: string): string[] {
+  const answers = answersIn(db, WRITTEN_VALUES, key);
+  return answers.filter((answer) => isBuiltAgain(db, answer, answers));
 }
 
 function withoutPlaceholders(

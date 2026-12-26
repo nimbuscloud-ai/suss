@@ -6,8 +6,10 @@ import { type CallExpression, Node } from "ts-morph";
 
 import {
   decidesResponse,
+  everyPlaceInResponse,
   placesInResponse,
   readShapeOf,
+  readsAtPlaces,
   readsOn,
 } from "@suss/extractor";
 
@@ -29,6 +31,7 @@ import type { StatusMembers, TypeShape } from "@suss/behavioral-ir";
 import type {
   BranchEnding,
   EffectSite,
+  PlaceInResponse,
   ReadHop,
   ReadStop,
   ResponsePropertyMapping,
@@ -245,7 +248,7 @@ interface ValueRead {
 
 /** A read, and where in the response the value it starts from is. */
 interface PlacedRead {
-  readonly place: readonly string[];
+  readonly place: PlaceInResponse;
   readonly read: ValueRead;
 }
 
@@ -420,7 +423,7 @@ function storeReads(
   const reads = valueReadsIn(func, declaredNamesIn(func));
   const reading = responseReading(isResponse, bodyMethods, resolution);
   const orWritten = new Set<string | number>();
-  const placeOf = placesInResponse(
+  const placesOf = everyPlaceInResponse(
     reads.map((read) => read.root),
     {
       ...reading,
@@ -436,23 +439,27 @@ function storeReads(
       },
     },
   );
-  const placed = reads.flatMap((read) => {
-    const place = placeOf(read.root);
-    return place === null ? [] : [{ place, read }];
-  });
-  const tested = placesTested(placed);
-  return placed.flatMap(({ place, read }) => {
+  const placed = reads.map((read) => ({ read, places: placesOf(read.root) }));
+  const tested = placesTested(
+    placed.flatMap(({ read, places }) =>
+      places.map((place) => ({ place, read })),
+    ),
+  );
+  return placed.flatMap(({ read, places }) => {
     const id = reading.idOf(read.root);
-    const mayBeMissing = !orWritten.has(id) && !tested.has(placeKey(place));
-    const fields = fieldsOfRead(
-      { place, read },
-      mayBeMissing && !copesWithoutRoot(read),
-    );
-    const taken = orWritten.has(id)
-      ? readsWithDefault(fields, place, id)
-      : [fields];
+    const readsAt = (place: PlaceInResponse): ResponseRead[] => {
+      const mayBeMissing = !orWritten.has(id) && !tested.has(placeKey(place));
+      const fields = fieldsOfRead(
+        { place, read },
+        mayBeMissing && !copesWithoutRoot(read),
+      );
+      return orWritten.has(id) ? readsWithDefault(fields, place, id) : [fields];
+    };
     const site = siteOf(read.root, func);
-    return taken.map((one) => ({ read: one, site }));
+    return readsAtPlaces(places.map(readsAt), id).map((one) => ({
+      read: one,
+      site,
+    }));
   });
 }
 

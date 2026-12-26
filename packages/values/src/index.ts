@@ -34,6 +34,7 @@ export {
   type Origin,
   type Parameter,
   parameter,
+  type RewrittenParameter,
   type Row,
   readingMethods,
   type Site,

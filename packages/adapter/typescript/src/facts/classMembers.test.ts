@@ -90,6 +90,22 @@ describe("a static and an instance method of one name", () => {
     expect(resolvedBody(assignedTo(project, "handler"))).toBe(INSTANCE_LIST);
   });
 
+  it.each([
+    ["a ternary", "export const handler = (ready ? new Orders() : null).list;"],
+    ["an and", "export const handler = (ready && new Orders()).list;"],
+    [
+      "what a function returns under a condition",
+      `const open = () => (ready ? new Orders() : null);
+       export const handler = open().list;`,
+    ],
+  ])("resolves a read off an instance through %s", (_what, source) => {
+    const project = projectOf(`${ORDERS}
+      declare const ready: boolean;
+      ${source}
+    `);
+    expect(resolvedBody(assignedTo(project, "handler"))).toBe(INSTANCE_LIST);
+  });
+
   it("resolves `this` in a static method to the class, and in an instance method to an instance", () => {
     const project = projectOf(ORDERS);
     expect(resolvedBody(readIn(project, "pick", "this.list"))).toBe(

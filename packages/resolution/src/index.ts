@@ -90,6 +90,28 @@ export {
   type SlashBefore,
 } from "./mount.js";
 export {
+  type Case,
+  type Flow,
+  type InlineFlow,
+  type Language,
+  type Part,
+  type Parts,
+  statementsOf,
+} from "./name-values/flow.js";
+export {
+  mentionsOf,
+  type NamedFunction,
+  partsThatSay,
+} from "./name-values/mentions.js";
+export { type NamePoints, pointsOf } from "./name-values/points.js";
+export {
+  keyOfWrite,
+  NameValues,
+  type WrittenPoint,
+  type WrittenPoints,
+} from "./name-values/stated.js";
+export { declarationKeysOf } from "./nameDeclaration.js";
+export {
   type ChainReads,
   type NameReads,
   type OrderedWrite,
@@ -190,6 +212,7 @@ export { ELEMENTS_RUN_QUESTION, readElementsRun } from "./runsElement.js";
 export { explainResolvedKey, proofRules } from "./session.js";
 export {
   answersFor,
+  earlierBuildsOf,
   givenBackFunction,
   resolvedFunctions,
   settledFunction,
@@ -248,6 +271,7 @@ export type {
   StepContext,
   StepPhrase,
 } from "./explain.js";
+export type { Statement } from "./name-values/statements.js";
 export type {
   ExplainResolvedKeyOptions,
   ExplainStats,
@@ -819,6 +843,20 @@ const STATED_RULES = [
       lit("objectOf", v("a"), v("cls")),
     ],
     "declared import finder",
+  ),
+
+  // A conditional is one of the class an arm of it is one of. An arm that
+  // comes to no class, like the missing `else` of Ruby's `find(id) if id`,
+  // makes no claim, the way a branch of a fallback doesn't.
+  rule(
+    "hop",
+    [v("x"), v("cls"), INSTANCE_STEP],
+    [
+      lit("conditionalBranch", v("x"), v("b")),
+      lit("reaches", v("b"), v("cls"), INSTANCE_STEP),
+      lit("objectValue", v("cls")),
+    ],
+    "instance in one arm",
   ),
 
   // A block opened over a library's own constructor. The pack says

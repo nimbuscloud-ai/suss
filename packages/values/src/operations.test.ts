@@ -178,6 +178,20 @@ describe("equals and negated", () => {
     expect(equals(text("a"), hole("x"))).toEqual(hole("value"));
   });
 
+  it("settles a comparison with null or undefined", () => {
+    const empty = record([]);
+    expect(equals(constant(undefined), constant(undefined))).toEqual(
+      constant(true),
+    );
+    expect(equals(constant(null), constant(undefined))).toEqual(
+      constant(false),
+    );
+    expect(equals(text("a"), constant(undefined))).toEqual(constant(false));
+    expect(equals(constant(undefined), empty)).toEqual(constant(false));
+    expect(equals(empty, empty)).toEqual(hole("value"));
+    expect(equals(hole("x"), constant(undefined))).toEqual(hole("value"));
+  });
+
   it("negates a constant or the emptiness of a literal", () => {
     expect(negated(constant(true))).toEqual(constant(false));
     expect(negated(text(""))).toEqual(constant(true));

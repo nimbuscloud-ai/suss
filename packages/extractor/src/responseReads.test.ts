@@ -4,6 +4,7 @@ import { optionalShape } from "@suss/behavioral-ir";
 
 import {
   decidesResponse,
+  everyPlaceInResponse,
   placesInResponse,
   readShapeOf,
 } from "./responseReads.js";
@@ -100,18 +101,51 @@ describe("placesInResponse", () => {
     expect(placeOf("resp")).toBeNull();
   });
 
-  it("leaves a value unplaced when its walks reach two places in the response", () => {
-    const placeOf = placesInResponse(
-      ["either"],
-      reading({
-        either: [
-          { node: "request", path: ["first"] },
-          { node: "request", path: ["second"] },
-        ],
-      }),
-    );
+  describe("a value whose walks reach several places in the response", () => {
+    const walks = {
+      either: [
+        { node: "request", path: ["first"] },
+        { node: "request", path: ["second"] },
+        { node: "request", path: ["first"] },
+      ],
+      orOther: [
+        { node: "request", path: ["first"] },
+        { node: "store", path: [] },
+      ],
+      many: ["a", "b", "c", "d", "e"].map((name) => ({
+        node: "request",
+        path: [name],
+      })),
+    };
 
-    expect(placeOf("either")).toBeNull();
+    it("has no single place", () => {
+      const placeOf = placesInResponse(["either"], reading(walks));
+
+      expect(placeOf("either")).toBeNull();
+    });
+
+    it("can be at each of them, once, and so can a member of it", () => {
+      const placesOf = everyPlaceInResponse(
+        ["either", "either.id"],
+        reading(walks),
+      );
+
+      expect(placesOf("either")).toEqual([["first"], ["second"]]);
+      expect(placesOf("either.id")).toEqual([
+        ["first", "id"],
+        ["second", "id"],
+      ]);
+    });
+
+    it("is unplaced when it can be something else, or too many places", () => {
+      const placesOf = everyPlaceInResponse(
+        ["orOther", "many"],
+        reading(walks),
+      );
+
+      expect(placesOf("orOther")).toEqual([]);
+      expect(placesOf("many")).toEqual([]);
+    });
   });
 
   it("leaves a value unplaced when its walk reaches no request", () => {

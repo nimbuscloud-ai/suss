@@ -40,6 +40,7 @@ import type {
   Lowering,
   Origin,
   Parameter,
+  RewrittenParameter,
   Row,
   Site,
   Statement,
@@ -126,15 +127,14 @@ export function typescriptLowering(options: LoweringOptions): Lowering<Node> {
         return null;
       }
 
-      const target = parameterReadBefore(read) ?? read;
       if (site !== undefined) {
-        return resolution.resolveEvaluatedValueUnder(target, site);
+        return resolution.resolveEvaluatedValueUnder(read, site);
       }
       return (
-        resolution.resolveEvaluatedValue(target) ??
-        resolution.resolveObject(target)
+        resolution.resolveEvaluatedValue(read) ?? resolution.resolveObject(read)
       );
     },
+    parameterWrittenAgain,
     callable: (node) => {
       const call = peelValue(node);
       if (
@@ -257,31 +257,20 @@ function noteDeclaringFiles(declarations: readonly Node[]): void {
   }
 }
 
-/**
- * The parameter a name is, when its own function writes it again and the
- * run follows every one of those writes. The facts leave such a name out.
- * A run asks only where it hasn't reached a write, and there the name is
- * what the caller passed.
- */
-function parameterReadBefore(name: Node): ParameterDeclaration | null {
+/** A parameter whose writes only fill in what a caller left out has facts of its own, so it isn't one of these. */
+function parameterWrittenAgain(read: Node): RewrittenParameter<Node> | null {
+  const name = peelValue(read);
   const [declared] = Node.isIdentifier(name)
     ? (referencedSymbol(name)?.getDeclarations() ?? [])
     : [];
-  if (
-    !Node.isParameterDeclaration(declared) ||
+  return !Node.isParameterDeclaration(declared) ||
     keepsWhatCallersPass(declared)
-  ) {
-    return null;
-  }
-  const root = declared.getParent();
-  const isFollowed = (written: Node): boolean => {
-    const statement = assignmentStatementOf(written);
-    return statement !== null && siteOf(statement)?.root === root;
-  };
-  return siteOf(name)?.root === root &&
-    writeTargetsOf(declared).every(isFollowed)
-    ? declared
-    : null;
+    ? null
+    : {
+        root: declared.getParent(),
+        parameter: declared,
+        writes: writeTargetsOf(declared),
+      };
 }
 
 /** The statement a write is, or null for one inside an expression or a pattern, which a run doesn't read. */

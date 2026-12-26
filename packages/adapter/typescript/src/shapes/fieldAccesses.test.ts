@@ -1,12 +1,14 @@
 import { Node, type Project } from "ts-morph";
 import { describe, expect, it } from "vitest";
 
+import { optionalShape } from "@suss/behavioral-ir";
 import { createTestProject } from "@suss/test-project";
 
 import { fetchRequests } from "../__fixtures__/fetchRequests.js";
 import { createTypeScriptAdapter } from "../adapter.js";
 import { findResponseVariable } from "./fieldAccesses.js";
 
+import type { TypeShape } from "@suss/behavioral-ir";
 import type { PatternPack } from "@suss/extractor";
 
 // ---------------------------------------------------------------------------
@@ -646,6 +648,53 @@ describe("expectedInput on client transitions", () => {
     ]);
   });
 
+  const read: TypeShape = { type: "unknown" };
+  const fields = (properties: Record<string, TypeShape>): TypeShape => ({
+    type: "record",
+    properties,
+  });
+  const itemsIfThere: TypeShape = {
+    type: "record",
+    properties: { items: optionalShape(read) },
+    nullSafe: true,
+  };
+
+  it.each([
+    [
+      "each read where its variable is at that line",
+      "const kind = body.kind; body = body.data; return [kind, body.items];",
+      fields({ kind: read, data: fields({ items: read }) }),
+    ],
+    [
+      "`items` in both when an `if` may have unwrapped the body",
+      "if (isWrapped) { body = body.data; } return body.items;",
+      fields({ data: itemsIfThere, items: optionalShape(read) }),
+    ],
+    [
+      "`items` in both when the body stands in for missing data",
+      "body = body.data || body; return body.items;",
+      fields({
+        data: optionalShape(itemsIfThere),
+        items: optionalShape(read),
+      }),
+    ],
+  ])("puts %s", async (_title, rest, json) => {
+    const project = createProject();
+    project.createSourceFile(
+      "consumer.ts",
+      `export async function load(isWrapped: boolean) {
+        const res = await fetch("/orders");
+        let body = await res.json();
+        ${rest}
+      }`,
+    );
+    const adapter = createTypeScriptAdapter({ project, frameworks: [webPack] });
+    const [summary] = await adapter.extractAll();
+    expect(summary?.transitions.map((t) => t.expectedInput)).toEqual([
+      fields({ json }),
+    ]);
+  });
+
   it("puts a read on the branches whose guards it is written under", async () => {
     const project = createProject();
     project.createSourceFile(
@@ -822,6 +871,37 @@ describe("expectedInput on client transitions", () => {
       }
     },
   );
+
+  it("gives both objects the fields read off a name that is one of them", async () => {
+    const reads = await bodyReadPerBranch(`
+      declare function use(...values: unknown[]): void;
+      export async function chart() {
+        const res = await fetch("/chart");
+        const body = await res.json();
+        const shown = body.data ?? body.previous;
+        use(shown?.title ?? "none", shown?.items);
+      }
+    `);
+
+    const optional = (shape: object) => ({
+      type: "union",
+      variants: [shape, { type: "undefined" }],
+    });
+    const fields = record(
+      { title: optional(unknown), items: optional(unknown) },
+      { nullSafe: true },
+    );
+    const paths = [
+      ["data", "title"],
+      ["previous", "title"],
+    ];
+    expect(reads).toEqual([
+      record(
+        { data: optional(fields), previous: optional(fields) },
+        { readsWithDefault: [{ paths }] },
+      ),
+    ]);
+  });
 
   it.each([
     [

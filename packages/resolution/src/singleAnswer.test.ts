@@ -4,6 +4,7 @@ import { Database } from "@suss/datalog";
 
 import {
   answersFor,
+  earlierBuildsOf,
   givenBackFunction,
   resolvedFunctions,
   settledFunction,
@@ -52,6 +53,35 @@ describe("the answers to a written-as question", () => {
     expect(writtenAnswersFor(db, "written", "q")).toEqual([]);
     db.add("written", ["q", "r"]);
     expect(writtenAnswersFor(db, "written", "q")).toEqual(["r"]);
+  });
+});
+
+describe("a name whose writes build the same thing", () => {
+  const builtTwice = (): Database => {
+    const db = new Database();
+    db.add("wantedIsWrittenAs", ["router", "first"]);
+    db.add("wantedIsWrittenAs", ["router", "last"]);
+    db.add("wantedIsWrittenAs", ["early", "first"]);
+    db.add("builtAgain", ["first", "last"]);
+    return db;
+  };
+
+  it("comes to the last of them", () => {
+    expect(
+      writtenAnswersFor(builtTwice(), "wantedIsWrittenAs", "router"),
+    ).toEqual(["last"]);
+  });
+
+  it("comes to an earlier one where only that write reaches", () => {
+    expect(
+      writtenAnswersFor(builtTwice(), "wantedIsWrittenAs", "early"),
+    ).toEqual(["first"]);
+  });
+
+  it("still lists the earlier ones for a reader that wants each object", () => {
+    const db = builtTwice();
+    expect(earlierBuildsOf(db, "router")).toEqual(["first"]);
+    expect(earlierBuildsOf(db, "early")).toEqual([]);
   });
 });
 

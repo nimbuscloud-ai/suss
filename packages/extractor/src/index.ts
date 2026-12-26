@@ -246,10 +246,13 @@ export {
   valueToReadFurtherFrom,
   writtenReading,
 } from "./reading.js";
+export { readsAtPlaces } from "./readsAtPlaces.js";
 export { type RequestFields, requestFieldsOf } from "./requestFields.js";
 export { requestKey } from "./requestKey.js";
 export {
   decidesResponse,
+  everyPlaceInResponse,
+  type PlaceInResponse,
   placesInResponse,
   type ReadHop,
   type ReadStop,

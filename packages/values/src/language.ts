@@ -179,6 +179,16 @@ export interface Site<N> {
   readonly path: readonly N[];
 }
 
+/** A parameter that its own function writes again. */
+export interface RewrittenParameter<N> {
+  /** The function that declares it. */
+  readonly root: N;
+  /** Where the function declares it. `writtenTo` gives this what the callers pass. */
+  readonly parameter: N;
+  /** The name at each place that writes it, a nested function's included. */
+  readonly writes: readonly N[];
+}
+
 export interface Lowering<N> {
   expression(node: N): Expression<N>;
   statement(node: N): Statement<N>;
@@ -192,6 +202,13 @@ export interface Lowering<N> {
    * behind the name was created at that site.
    */
   writtenTo(node: N, site?: string): N | null;
+  /**
+   * The parameter a name reads, for one its own function also writes.
+   * `writtenTo` gives such a read what the caller passed and the later
+   * writes together. A run that hasn't met any of the writes knows it is
+   * the first, and asks about the parameter. Null for any other name.
+   */
+  parameterWrittenAgain?(read: N): RewrittenParameter<N> | null;
   /** The function a callee resolves to, through wrappers and barrels. */
   callable(node: N): N | null;
   /** Whether a function nested in `root` writes to, or calls a method on, `name`. */

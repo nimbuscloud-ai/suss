@@ -396,6 +396,60 @@ describe("a finder Ruby writes with no arguments", () => {
   });
 });
 
+describe("a finder that a condition decides about", () => {
+  /** The class behind `account`, or nothing. */
+  const modelsBehind = async (...lines: string[]): Promise<string[]> => {
+    const db = await runFactsFor(
+      [...MODEL_SOURCE.split("\n"), ...lines, ""].join("\n"),
+    );
+    addFinders(db, "first", "find_by", "where");
+    const account = classBehind(db, "f.rb#Account");
+    return objectsBehind(db, "f.rb#account").map((key) =>
+      key === account ? "Account" : key,
+    );
+  };
+
+  it.each([
+    ["an if after it", "account = (Account.first if ready)"],
+    ["an unless after it", "account = (Account.first unless ready)"],
+    ["a ternary with nil", "account = ready ? Account.first : nil"],
+    [
+      "an if with two arms",
+      "account = if ready then Account.first else Account.find_by(id: 1) end",
+    ],
+    [
+      "a case",
+      "account = case kind when :a then Account.first when :b then nil end",
+    ],
+    ["an and", "account = ready && Account.first"],
+  ])("steps to the class through %s", async (_what, line) => {
+    expect(await modelsBehind(line)).toEqual(["Account"]);
+  });
+
+  it("steps to the class through a method that ends in one", async () => {
+    expect(
+      await modelsBehind(
+        "def pending",
+        "  id = session[:id]",
+        "  Account.find_by(id: id) if id",
+        "end",
+        "account = pending",
+      ),
+    ).toEqual(["Account"]);
+  });
+
+  it("steps to the class through a query that each write narrows", async () => {
+    expect(
+      await modelsBehind(
+        "query = Account.where(open: true)",
+        "query = if mine then query.where(owner: me) else query.where(shared: true) end",
+        "query = query.where(late: true) if late",
+        "account = query.first",
+      ),
+    ).toEqual(["Account"]);
+  });
+});
+
 /** The call whose callee is this property read, which is the whole `a.b` expression. */
 function callOf(db: Database, callee: string): string {
   return String(db.facts("call").find((row) => String(row[1]) === callee)?.[0]);

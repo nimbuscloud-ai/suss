@@ -255,6 +255,27 @@ describe("explainResolutionProof", () => {
     ]);
   });
 
+  it("says which arm of a conditional gives the instance", () => {
+    const db = evaluated([
+      ["objectValue", "Account"],
+      ["binds", "AccountRef", "Account"],
+      ["call", "made", "AccountRef"],
+      ["conditionalBranch", "either", "made"],
+    ]);
+
+    const proof = proofOf(db, "comesTo", ["either", "Account"]);
+    const explained = explainResolutionProof(proof, { describe: say });
+
+    expect(explained?.steps).toEqual([
+      expect.objectContaining({
+        rule: "instance in one arm",
+        reason:
+          "either is a conditional, and one arm of it, made, gives an instance of Account",
+        notes: ["made makes an instance of Account"],
+      }),
+    ]);
+  });
+
   it("surfaces a class-declared finder such as a scope as an assumption", () => {
     const db = evaluated([
       ["objectValue", "Asset"],

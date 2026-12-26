@@ -175,6 +175,10 @@ describe("operators", () => {
     expect(constant("export const subject = 1 !== 1;")).toBe(false);
     expect(constant("export const subject = 1 != 2;")).toBe(true);
     expect(constant("export const subject = !true;")).toBe(false);
+    expect(constant('export const subject = "a" === undefined;')).toBe(false);
+    expect(constant("export const subject = null === undefined;")).toBe(false);
+    expect(constant("export const subject = null == undefined;")).toBe(true);
+    expect(constant('export const subject = "a" != null;')).toBe(true);
   });
 
   it("takes the resolvable side of a fallback", () => {
@@ -862,14 +866,17 @@ describe("functions", () => {
 
 describe("a parameter its own function writes again", () => {
   /** What `send` is given, in a function its one caller passes "/orders". */
-  function sent(body: string): readonly string[] | null {
+  function sent(
+    body: string,
+    caller = 'fetchFrom("/orders");',
+  ): readonly string[] | null {
     const file = createTestProject().createSourceFile(
       "/repo.ts",
       `declare const flag: boolean;
        declare const rows: any;
        declare function send(url: string): void;
        function fetchFrom(url: any) { ${body} }
-       fetchFrom("/orders");`,
+       ${caller}`,
     );
     const [url] = file
       .getDescendantsOfKind(SyntaxKind.CallExpression)
@@ -887,8 +894,21 @@ describe("a parameter its own function writes again", () => {
     ['url = url + "/1"; send(url);', ["/orders/1"]],
     ['url = url || "/carts"; send(url);', ["/orders"]],
     ['url ??= "/carts"; send(url);', ["/orders"]],
+    ['if (url === undefined) { url = "/carts"; } send(url);', ["/orders"]],
+    [
+      'if (!url) { url = "/carts"; } rows.forEach(() => { send(url); });',
+      ["/orders"],
+    ],
+    ['url = "/carts"; rows.forEach(() => { send(url); });', ["/carts"]],
   ])("reads what %s sends", (body, paths) => {
     expect(sent(body)).toEqual(paths);
+  });
+
+  it.each([
+    'if (!url) { url = "/carts"; } send(url);',
+    'if (!url) { url = "/carts"; } rows.forEach(() => { send(url); });',
+  ])("doesn't take %s to send the default when nobody calls it", (body) => {
+    expect(sent(body, "")).toBeNull();
   });
 
   it.each([
