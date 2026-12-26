@@ -228,6 +228,17 @@ function rowsBeyondFacts(db: Database): string[] {
     .sort();
 }
 
+/** Every answer to one question, whichever question's rows it came from. */
+function answersTo(db: Database, value: string): string[] {
+  return db.relations
+    .filter(({ name }) => name.startsWith("answer"))
+    .flatMap(({ name, tuples }) =>
+      tuples
+        .filter(([first]) => first === value)
+        .map((row) => textOf(name, row)),
+    );
+}
+
 /**
  * The rows a question leads to have to be everything it derives in a
  * database of its own. Some random rules derive rows from facts alone,
@@ -265,9 +276,9 @@ describe("which rows a question needed", () => {
     );
   });
 
-  it("include the ones it derives alone when a rule reads another row before the question", () => {
-    // One question's rows can match a rule of another one here, so there
-    // may be more of them than the question derives alone, never fewer.
+  it("include its answers and the ones it derives alone when a rule reads another row before the question", () => {
+    // A row of another question can give this one an answer it doesn't
+    // find alone, so there may be more rows than alone, never fewer.
     let readLate = 0;
     fc.assert(
       fc.property(
@@ -292,7 +303,10 @@ describe("which rows a question needed", () => {
             readLate += needed.filter((row) =>
               row.startsWith("answerQ"),
             ).length;
-            expect(led).toEqual(expect.arrayContaining(needed));
+            const answers = answersTo(shared.db, asked);
+            expect(led).toEqual(
+              expect.arrayContaining([...needed, ...answers]),
+            );
           }
         },
       ),
