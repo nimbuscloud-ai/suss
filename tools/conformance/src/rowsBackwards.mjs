@@ -7,8 +7,8 @@
  * come in the order the files were read, so those stay as they are, and
  * so does everything the engine itself reads.
  *
- * With `TURNED_ROUND` set, it writes to that file how many answers with
- * two rows or more it turned round. This replaces methods of the engine
+ * With `TURNED_ROUND` set, it writes to that file how many answers it
+ * turned round, those with one row included. This replaces methods of the engine
  * by name, so without the count a renamed field would go unnoticed.
  */
 
@@ -43,7 +43,7 @@ function backwards(read) {
       return rows;
     }
 
-    turnedRound += rows.length > 1 ? 1 : 0;
+    turnedRound += rows.length > 0 ? 1 : 0;
     return [...rows].reverse();
   };
 }
