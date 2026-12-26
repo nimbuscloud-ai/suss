@@ -1428,6 +1428,39 @@ describe("functions", () => {
     expect(methodOf(subject("a.rb"))).toBe("DELETE");
   });
 
+  it("reads a key of a hash a method returns with the call's own arguments", async () => {
+    const { subject } = await projectValues({
+      "a.rb": [
+        "def options_for(method)",
+        "  { method: method }",
+        "end",
+        'other = options_for("GET")',
+        'made = options_for("PUT")',
+        "subject = made[:method]",
+      ].join("\n"),
+    });
+    expect(literalOf(subject("a.rb"))).toBe("PUT");
+  });
+
+  it("keeps a hash a method returns from inside an if", async () => {
+    const { subject } = await projectValues({
+      "a.rb": [
+        "def options_for(fresh)",
+        "  if fresh",
+        '    return { method: "POST" }',
+        "  end",
+        '  { method: "GET" }',
+        "end",
+        "subject = options_for(params[:fresh])",
+      ].join("\n"),
+    });
+    const value = subject("a.rb");
+    expect(
+      value.kind === "record" &&
+        literalsOf(value.fields.get("method")?.value ?? hole("method"), 4),
+    ).toEqual(["GET", "POST"]);
+  });
+
   it("reads a file the project did not bind without the facts", async () => {
     const { db } = await projectValues({ "a.rb": 'subject = "/a"' });
     const tree = await parseRuby('P = "/b"\nsubject = P');

@@ -92,6 +92,18 @@ function piecesOf(value: Value): readonly Piece[] {
   return forced.pieces;
 }
 
+/** Each text the `method` field of a record can have, or null where there is no such record. */
+function methodsOf(value: Value): readonly string[] | null {
+  const forced = force(value);
+  const method =
+    forced.kind === "record" ? forced.fields.get("method")?.value : undefined;
+  return method === undefined
+    ? null
+    : piecesOf(method).flatMap((piece) =>
+        piece.kind === "text" ? piece.options : [],
+      );
+}
+
 describe("Evaluator", () => {
   describe("strings", () => {
     it("folds a template over literal bindings", () => {
@@ -227,6 +239,122 @@ describe("Evaluator", () => {
       const target = call(null, "helper", [name("input")], { calls: helper });
       module([helper, expr(target)]);
       expect(literalOf(evaluate(target))).toBe("/x");
+    });
+
+    it("keeps a record an inlined call returns from inside an arm", () => {
+      const helper = fn(
+        ["flag"],
+        [
+          branch(name("flag"), [ret(record({ method: lit("POST") }))], []),
+          ret(record({ method: lit("GET") })),
+        ],
+      );
+      const target = call(null, "helper", [name("input")], { calls: helper });
+      module([helper, expr(target)]);
+      expect(methodsOf(evaluate(target))).toEqual(["GET", "POST"]);
+    });
+
+    it("reads a field of a record an inlined call returns", () => {
+      const helper = fn([], [ret(record({ method: lit("POST") }))]);
+      const direct = member(
+        call(null, "helper", [], { calls: helper }),
+        "method",
+      );
+      const throughName = member(name("made"), "method");
+      module([
+        helper,
+        expr(direct),
+        declare({ made: call(null, "helper", [], { calls: helper }) }),
+        expr(throughName),
+      ]);
+      expect(literalOf(evaluate(direct))).toBe("POST");
+      expect(literalOf(evaluate(throughName))).toBe("POST");
+    });
+
+    it("leaves out a returned record that refers to an object its arm changed", () => {
+      const wrapped = () => record({ inner: name("shared") });
+      const helper = fn(
+        ["flag"],
+        [
+          declare({ shared: record({ method: lit("GET") }) }),
+          branch(
+            name("flag"),
+            [
+              assign(member(name("shared"), "method"), lit("POST")),
+              ret(wrapped()),
+            ],
+            [],
+          ),
+          ret(wrapped()),
+        ],
+      );
+      const target = call(null, "helper", [name("input")], { calls: helper });
+      module([helper, expr(target)]);
+      expect(force(evaluate(target)).kind).toBe("hole");
+
+      // What the outer call returns refers to the record that was left out.
+      const outer = fn(
+        ["flag"],
+        [
+          branch(
+            name("flag"),
+            [ret(record({ method: lit("POST"), body: target }))],
+            [],
+          ),
+          ret(record({ method: lit("GET") })),
+        ],
+      );
+      const around = call(null, "outer", [name("input")], { calls: outer });
+      module([helper, outer, expr(around)]);
+      expect(methodsOf(evaluate(around))).toEqual(["GET", "POST"]);
+    });
+
+    it("keeps a returned record that refers to the same object twice, in a list and beside it", () => {
+      const helper = fn(
+        ["flag"],
+        [
+          branch(
+            name("flag"),
+            [
+              declare({ first: record({ id: lit("a") }) }),
+              ret(
+                record({
+                  method: lit("POST"),
+                  first: name("first"),
+                  all: array(name("first")),
+                }),
+              ),
+            ],
+            [],
+          ),
+          ret(record({ method: lit("GET") })),
+        ],
+      );
+      const target = call(null, "helper", [name("input")], { calls: helper });
+      module([helper, expr(target)]);
+      expect(methodsOf(evaluate(target))).toEqual(["GET", "POST"]);
+    });
+
+    it("leaves what an arm that returned changed out of the statements after it", () => {
+      const target = member(name("shared"), "method");
+      module([
+        fn(
+          [],
+          [
+            declare({ shared: record({ method: lit("GET") }) }),
+            branch(
+              name("flag"),
+              [
+                assign(member(name("shared"), "method"), lit("POST")),
+                ret(record({ method: lit("PUT") })),
+              ],
+              [],
+            ),
+            expr(target),
+          ],
+        ),
+      ]);
+      expect(literalOf(evaluate(target))).toBe("GET");
     });
 
     it("gives a function that always throws no value", () => {

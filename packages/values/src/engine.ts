@@ -1006,6 +1006,8 @@ export class Evaluator<N extends object> {
         : rest.reduce((acc, other) => this.joinedStates(acc, other), first);
     if (this.sound) {
       this.keepWhatArmsReturned(joined, ended);
+    } else {
+      this.keepWhatArmsMade(joined, ended);
     }
     if (first === undefined) {
       return { returns, completes: false };
@@ -1172,6 +1174,23 @@ export class Evaluator<N extends object> {
             ? content
             : join(kept, content),
         );
+      }
+    }
+  }
+
+  /**
+   * A plain run keeps only the objects an arm that returned made itself,
+   * which a return can refer to and nothing after the branch can, so the
+   * statements after it read the same state as before. One that refers
+   * to an object from before the branch the arm changed is left out,
+   * since it would read that object as the other arms leave it.
+   */
+  private keepWhatArmsMade(target: State, ended: readonly State[]): void {
+    for (const arm of ended) {
+      for (const [id, content] of arm.heap) {
+        if (!target.heap.has(id) && readsAsArmLeft(id, arm, target)) {
+          target.heap.set(id, content);
+        }
       }
     }
   }
@@ -1569,11 +1588,11 @@ export class Evaluator<N extends object> {
   ): Value {
     const object = this.expression(objectNode, state, depth);
     if (object.kind === "deferred") {
-      // An object read from outside this function is already
-      // materialized, so there is no heap to follow. When it is not a
-      // record or a sequence, the lowering resolves the member read.
+      // A call the run deferred gives a reference to what it made, which
+      // its run kept. When the object is not a record or a sequence, the
+      // lowering resolves the member read.
       return this.deferred(() => {
-        const content = force(object);
+        const content = this.contentOf(object, state);
         return (
           this.memberOf(content, name, node) ??
           this.readOffUnread(content, this.outerValue(node))
@@ -2295,6 +2314,34 @@ function widenAway(content: Value): Value {
     return hole("value");
   }
   return content;
+}
+
+/**
+ * Whether every object from before a branch that an object an arm made
+ * refers to, however deep, has the same content in the arm as in
+ * `target`, so the object reads the same in either.
+ */
+function readsAsArmLeft(made: number, arm: State, target: State): boolean {
+  const seen = new Set<number>();
+  const pending = [made];
+  for (let id = pending.pop(); id !== undefined; id = pending.pop()) {
+    if (seen.has(id)) {
+      continue;
+    }
+    seen.add(id);
+    const left = arm.heap.get(id) ?? hole("value");
+    const kept = target.heap.get(id);
+    if (kept !== undefined && !sameValue(left, kept)) {
+      return false;
+    }
+    for (const inside of valuesInside(left)) {
+      const forced = force(inside);
+      if (forced.kind === "ref") {
+        pending.push(forced.id);
+      }
+    }
+  }
+  return true;
 }
 
 /** The values a record or a list keeps, one level down. */

@@ -601,6 +601,36 @@ describe("functions", () => {
     ).toBe("/p");
   });
 
+  it("keeps an object a function returns from inside an if", () => {
+    const value = subjectOf(`
+      declare const fresh: boolean;
+      function options(flag: boolean) {
+        if (flag) {
+          return { method: "POST" };
+        }
+        return { method: "GET" };
+      }
+      export const subject = options(fresh);
+    `);
+    expect(
+      value.kind === "record" &&
+        literalsOf(value.fields.get("method")?.value ?? hole("method"), 4),
+    ).toEqual(["GET", "POST"]);
+  });
+
+  it("reads a field of an object a call returns with the call's own arguments", () => {
+    expect(
+      literal(`
+        function options(method: string) {
+          return { method };
+        }
+        const other = options("GET");
+        const made = options("PUT");
+        export const subject = made.method;
+      `),
+    ).toBe("PUT");
+  });
+
   it("fills a destructured parameter from the argument", () => {
     expect(
       literal(`
