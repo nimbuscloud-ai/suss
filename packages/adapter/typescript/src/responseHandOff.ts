@@ -16,11 +16,12 @@
 import { Node } from "ts-morph";
 
 import { predicateRefs } from "@suss/behavioral-ir";
-import { MAX_HELPER_PATHS, mergeReadShapes } from "@suss/extractor";
+import { mergeReadShapes, pathsForCaller } from "@suss/extractor";
 
 import { recordFileDependency } from "./depTracking.js";
 import { namesTakenAgainIn } from "./helperArguments.js";
 import { substitutePredicate } from "./predicates.js";
+import { thenLikeCall } from "./promiseThen.js";
 import {
   collectParameterFieldAccesses,
   findResponseAccessor,
@@ -82,6 +83,44 @@ export function responseHandedAt(
   call: CallExpression,
   options: ResponseHandOffOptions,
 ): HandedResponse | null {
+  return handedToCallback(call, options) ?? handedAsArgument(call, options);
+}
+
+/**
+ * The function that `.then(handle)` runs with the response. One written
+ * out there, `.then((res) => ...)`, is part of the caller already.
+ */
+function handedToCallback(
+  call: CallExpression,
+  options: ResponseHandOffOptions,
+): HandedResponse | null {
+  const chained = thenLikeCall(call);
+  const callback = call.getArguments()[0];
+  if (
+    chained?.method !== "then" ||
+    callback === undefined ||
+    Node.isArrowFunction(callback) ||
+    Node.isFunctionExpression(callback)
+  ) {
+    return null;
+  }
+  const response = handedValueOf(chained.receiver, options);
+  if (!isResponseValue(response, options)) {
+    return null;
+  }
+  const helper = projectFunction(options.resolution.resolveCallable(callback));
+  const parameter = helper?.getParameters()[0]?.getNameNode();
+  if (helper === null || !Node.isIdentifier(parameter)) {
+    return null;
+  }
+  recordFileDependency(helper.getSourceFile().getFilePath());
+  return { helper, passed: new Map([[parameter.getText(), response]]) };
+}
+
+function handedAsArgument(
+  call: CallExpression,
+  options: ResponseHandOffOptions,
+): HandedResponse | null {
   const handsResponse = call
     .getArguments()
     .some(
@@ -108,8 +147,7 @@ export function responseHandedAt(
 
 /**
  * The helper's paths in the caller's terms, from the paths read in its
- * body. Null when no path tests the response, or when there are too many
- * paths to splice.
+ * body. Null when no path tests the response.
  */
 export function helperPathsFor(
   { helper, passed }: HandedResponse,
@@ -118,27 +156,18 @@ export function helperPathsFor(
 ): RawBranch[] | null {
   const fields = fieldsReadInHelper(helper, read, passed, options);
   const takenAgain = namesTakenAgainIn(helper);
+  const branches = read.map((branch, index) => {
+    const expectedInput = fields[index] ?? null;
+    return {
+      ...inCallerTerms(branch, passed, takenAgain),
+      ...(expectedInput === null ? {} : { expectedInput }),
+    };
+  });
   const from = {
     file: helper.getSourceFile().getFilePath(),
     name: writtenNameOf(helper),
   };
-  const branches = read.map((branch, index) => {
-    const expectedInput = fields[index] ?? null;
-    const taken = inCallerTerms(branch, passed, takenAgain);
-    return {
-      ...taken,
-      conditions: taken.conditions.map((condition) => ({ ...condition, from })),
-      ...(expectedInput === null ? {} : { expectedInput }),
-    };
-  });
-  const testsResponse = branches.some((branch) =>
-    branch.conditions.some(
-      (condition) =>
-        condition.structured !== null &&
-        readsResponse(condition.structured, options),
-    ),
-  );
-  return testsResponse && branches.length <= MAX_HELPER_PATHS ? branches : null;
+  return pathsForCaller(branches, from, (test) => readsResponse(test, options));
 }
 
 /**

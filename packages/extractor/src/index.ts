@@ -133,12 +133,11 @@ export {
   handOffAt,
   handOffEnding,
   helperPathsOnVariables,
-  MAX_HELPER_PATHS,
-  mergeReadShapes,
   onHelperNamesAsText,
   reachingEnd,
   splitAtHandOffs,
 } from "./helperHandOff.js";
+export { MAX_HELPER_PATHS, pathsForCaller } from "./helperPaths.js";
 export {
   type LibraryEnvVars,
   libraryEnvReadMarkers,
@@ -154,6 +153,7 @@ export {
   type PassedValue,
   refusalRaised,
 } from "./libraryWrappers.js";
+export { mergeReadShapes } from "./mergedReads.js";
 export { stampModuleImports } from "./moduleImports.js";
 export { type ModuleInitOptions, moduleInitStructure } from "./moduleInit.js";
 export {
@@ -493,6 +493,8 @@ export interface RawCondition {
    * is, so it does not count as code suss could not read.
    */
   testedByFramework?: true;
+  /** Set when the condition replaces tests that suss did read, so it doesn't count as code suss could not read either. */
+  readAndLeftOut?: true;
   /**
    * For a `catch`, the file and lines of the try whose handler the path
    * entered. Every catch prints as `catch`, and the split compares two by
@@ -1604,7 +1606,9 @@ function bodyConfidence(raw: RawCodeStructure): ConfidenceInfo {
   }
 
   const written = raw.branches.flatMap((branch) =>
-    branch.conditions.filter((c) => c.testedByFramework !== true),
+    branch.conditions.filter(
+      (c) => c.testedByFramework !== true && c.readAndLeftOut !== true,
+    ),
   );
   const opaque = written.filter(
     (c) => !c.structured || c.structured.type === "opaque",
