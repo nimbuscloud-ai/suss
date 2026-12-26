@@ -11,8 +11,6 @@
 
 import { readServedBesideMetadata, unreadWords } from "@suss/behavioral-ir";
 
-import { servesCall } from "../unknown-route/servedBeside.js";
-
 import type {
   BehavioralSummary,
   ServedBesideEntry,
@@ -93,7 +91,7 @@ function serverIn(part: UnreadPart): string | null {
 export interface RouterNotFollowed {
   /** Worded to follow "suss couldn't follow". */
   where: string;
-  mayServe(method: string | null, path: string): boolean;
+  entry: ServedBesideEntry;
 }
 
 /**
@@ -117,15 +115,7 @@ export function routersNotFollowed(
   return [...byFunction.values()]
     .sort((one, other) => other.length - one.length)
     .flatMap(([entry]) =>
-      entry === undefined
-        ? []
-        : [
-            {
-              where: callAt(entry),
-              mayServe: (method: string | null, path: string) =>
-                servesCall(entry, method, path),
-            },
-          ],
+      entry === undefined ? [] : [{ where: callAt(entry), entry }],
     );
 }
 

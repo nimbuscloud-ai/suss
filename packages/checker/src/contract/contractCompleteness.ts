@@ -7,6 +7,7 @@ import {
 } from "@suss/ir-core";
 
 import { makeSide } from "../coverage/responseMatch.js";
+import { servesCall } from "../unknown-route/servedBeside.js";
 import {
   projectOf,
   routersNotFollowed,
@@ -161,14 +162,14 @@ function servedElsewhere(
     };
   }
 
-  const serving = routersNotFollowed(handlers).map(({ where, mayServe }) => ({
+  const serving = routersNotFollowed(handlers).map(({ where, entry }) => ({
     where,
     stubs: missing.filter((stub) => {
       const semantics = stub.identity.boundaryBinding?.semantics;
       return (
         semantics?.name === "rest" &&
         semantics.path !== null &&
-        mayServe(semantics.method, semantics.path)
+        servesCall(entry, semantics.method, semantics.path)
       );
     }),
   }));
