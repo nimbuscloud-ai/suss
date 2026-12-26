@@ -19,6 +19,7 @@ import { NEST_GUARDS } from "./libraryGuards.js";
 import { NEST_PIPES } from "./libraryPipes.js";
 import {
   NEST_APPLICATION,
+  NEST_PARAMETER_ROLES,
   NEST_ROUTE_WRAPPERS,
   REQUEST_METHODS,
 } from "./routeWrappers.js";
@@ -233,22 +234,7 @@ export function nestjsRestFramework(
 
     inputMapping: {
       type: "decoratedParams",
-      decoratorRoleMap: {
-        Body: "requestBody",
-        Param: "pathParams",
-        Query: "queryParams",
-        Headers: "headers",
-        Req: "request",
-        Request: "request",
-        Res: "response",
-        Response: "response",
-        Next: "next",
-        Session: "session",
-        Ip: "ip",
-        HostParam: "host",
-        UploadedFile: "file",
-        UploadedFiles: "files",
-      },
+      decoratorRoleMap: NEST_PARAMETER_ROLES,
       takesResponse: {
         roles: ["response", "next"],
         unlessOption: "passthrough",

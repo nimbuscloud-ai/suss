@@ -494,7 +494,7 @@ The file has to import at least one of the method decorators from `importModule`
 
 - `runs` is `before` for one that may respond and stop the request, `around` for one that may also change what the handler sends, and `onThrow` for an error handler.
 - `method` is the method the framework calls on one. suss summarizes that method where the project wrote it, and adds what it sends to the route.
-- `onParameters` is for one that runs on the handler's parameters. It says which parameter decorators give it a value.
+- `onParameters` is for one that runs on the handler's parameters. It says which parameter decorators give it a value, and `roles` says which part of the request each one reads, such as `{ Param: "pathParams" }`.
 - `middleware` gives the methods of a chain such as `consumer.apply(log).exclude("health").forRoutes(CatsController)`. Its `onApplication` is for `app.use(path?, ...middleware)`, where the path is the whole path of a request.
 - `onParameters.checksClass` is for one that checks a value against the rules on a class, NestJS's `ValidationPipe`. It says which packages' decorators are rules, so the route of a class without any rule doesn't get the status.
 

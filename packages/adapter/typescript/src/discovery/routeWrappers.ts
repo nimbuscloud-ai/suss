@@ -143,7 +143,7 @@ function wrapping(found: readonly ListedWrapper[]): RouteWrapping {
   const distinct = new Map<string, WrapperReference>();
   for (const { reference } of found) {
     const key = sameWrapper(reference);
-    distinct.set(key, distinct.get(key) ?? reference);
+    distinct.set(key, onBoth(distinct.get(key) ?? reference, reference));
   }
   return distinct.size === 0 ? {} : { routeWrappers: [...distinct.values()] };
 }
@@ -153,8 +153,24 @@ function wrapping(found: readonly ListedWrapper[]): RouteWrapping {
  * listed twice may send another status each time. Two guards may share
  * the method of the class they extend, which runs the same for both.
  */
-function sameWrapper({ unread, ...reference }: WrapperReference): string {
+function sameWrapper({
+  unread,
+  onlyInput: _part,
+  ...reference
+}: WrapperReference): string {
   return JSON.stringify([reference, unread?.because]);
+}
+
+/** The first of two references to one wrapper. A pipe on a path parameter and on a query one runs for both parts. */
+function onBoth(
+  first: WrapperReference,
+  second: WrapperReference,
+): WrapperReference {
+  if (first.onlyInput === second.onlyInput) {
+    return first;
+  }
+  const { onlyInput: _part, ...rest } = first;
+  return rest;
 }
 
 /** The wrappers decorators list, read once per class. */
@@ -274,17 +290,32 @@ class WrapperDecorators {
       return [];
     }
 
+    const { roles } = form.onParameters ?? {};
     if (wrapper.classCheck === undefined || check === undefined) {
-      return [wrapper];
+      return [runningOnOnly(onlyRole(parameters, roles), wrapper)];
     }
     this.classRules ??= new ClassRules(check, this.reading.resolution);
     const rules = this.classRules;
-    const classes = parameters
+    const typed = parameters
       .filter(({ applied }) =>
         applied.some(({ name }) => name !== null && check.on.includes(name)),
       )
-      .flatMap(({ node }) => rules.typedBy(node) ?? []);
-    return checkingClasses(wrapper, wrapper.classCheck, classes);
+      .flatMap((parameter) => {
+        const cls = rules.typedBy(parameter.node);
+        return cls === null ? [] : [{ parameter, cls }];
+      });
+    const only =
+      wrapper.classCheck.checksMoreWith === undefined
+        ? onlyRole(
+            typed.map(({ parameter }) => parameter),
+            roles,
+          )
+        : undefined;
+    return checkingClasses(
+      wrapper,
+      wrapper.classCheck,
+      typed.map(({ cls }) => cls),
+    ).map((one) => runningOnOnly(only, one));
   }
 
   private wrappersIn(
@@ -360,6 +391,29 @@ interface ParameterDecorator {
 interface DecoratedParameter {
   node: ParameterDeclaration;
   applied: readonly ParameterDecorator[];
+}
+
+/** The role all these parameters have, or undefined when they have several or one of them has none that suss knows. */
+function onlyRole(
+  parameters: readonly DecoratedParameter[],
+  roles: Readonly<Record<string, string>> = {},
+): string | undefined {
+  const found = new Set(
+    parameters.flatMap(({ applied }) =>
+      applied.map(({ name }) => (name === null ? undefined : roles[name])),
+    ),
+  );
+  const [only] = found;
+  return found.size === 1 ? only : undefined;
+}
+
+function runningOnOnly(
+  onlyInput: string | undefined,
+  wrapper: ListedWrapper,
+): ListedWrapper {
+  return onlyInput === undefined || wrapper.reference.library === undefined
+    ? wrapper
+    : { ...wrapper, reference: { ...wrapper.reference, onlyInput } };
 }
 
 /** A class check, for the classes of the parameters it runs on. It sends nothing for one without rules, unless an option says so. */

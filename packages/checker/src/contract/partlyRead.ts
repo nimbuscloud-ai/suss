@@ -14,6 +14,7 @@
 
 import {
   predicateRefs,
+  readHttpMetadata,
   readsBesideTheRequest,
   readWrapperMetadata,
   wrapperFor,
@@ -98,10 +99,51 @@ export function neverSentReason(
   provider: BehavioralSummary,
   transitionIds: readonly string[],
 ): string | null {
+  return doubtInEach(provider, transitionIds, outcomeDoubtReason);
+}
+
+/** The first reason to doubt one of these outcomes, or null when there is one that nothing puts in doubt. */
+function doubtInEach(
+  provider: BehavioralSummary,
+  transitionIds: readonly string[],
+  doubtOf: (transition: Transition) => string | null,
+): string | null {
   const reasons = provider.transitions
     .filter(({ id }) => transitionIds.includes(id))
-    .map(outcomeDoubtReason);
+    .map(doubtOf);
   return reasons.includes(null) ? null : (reasons[0] ?? null);
+}
+
+/** The role of an input that is a part of the request's path. */
+const PATH_PARAMS = "pathParams";
+
+/**
+ * Why this client may never get an outcome the framework sends when a
+ * value in the path doesn't fit the type the route declares. Clients
+ * mostly fill the path with an id they got from the service, and suss
+ * doesn't compare its type with the route's. Null for any other outcome.
+ */
+function pathValueFitsReason(transition: Transition): string | null {
+  return readHttpMetadata(transition)?.refusedInput === PATH_PARAMS
+    ? "the framework sends this status when a value in the path doesn't fit the type the route declares for it, and suss doesn't know whether this client can send one that doesn't"
+    : null;
+}
+
+/** Each finding marked low when the client gets the outcome it cites only by sending a path the route can't read. */
+export function lowWherePathMayFit(
+  findings: readonly Finding[],
+  provider: BehavioralSummary,
+): Finding[] {
+  return findings.flatMap((finding) =>
+    allMarkedLow(
+      [finding],
+      doubtInEach(
+        provider,
+        outcomesCitedAt(finding.provider),
+        pathValueFitsReason,
+      ),
+    ),
+  );
 }
 
 /**

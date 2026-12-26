@@ -40,6 +40,18 @@ It counts as covered when the consumer covers any member, whether that's a branc
 
 When the consumer doesn't cover any member of a range, the finding is reported once, saying `Provider produces statuses in the 4XX range but no consumer branch handles any of them`.
 
+#### A path value of the wrong type
+
+Some frameworks send a status themselves when a value in the path doesn't fit the type the route declares:
+
+```rust
+async fn show(Path(id): Path<u64>) -> Json<Order>   // axum sends 400 for /orders/abc
+```
+
+FastAPI sends 422 for `id: int`, and NestJS sends 400 for `@Param("id", ParseIntPipe)`. A client usually fills the path with an id it got from the service, and then that status never comes back. suss can't tell yet which values a client puts there, so the finding is low confidence and says so.
+
+It stays at high confidence when a query value or a body can cause the same status.
+
 #### One status in several situations
 
 When the provider returns one status under several conditions and the consumer has a single branch for it, the finding says `Provider returns status 200 in 3 different situations, and the consumer treats them all the same`, at info.

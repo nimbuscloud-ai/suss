@@ -100,13 +100,15 @@ type Tried =
  * A throw that ends a path, and whether it surely leaves the unit: a
  * handler around a call may have caught it. `doubt` is set where the
  * framework may not hand it to the error handlers at all, and `from` to
- * the wrapper it was raised in.
+ * the wrapper it was raised in. `refusedInput` is the part of the request
+ * the framework raised it for, when that is one part.
  */
 export interface Throw {
   exception: ExceptionRead;
   sure: boolean;
   from?: WrapperReference | undefined;
   doubt?: ConfidenceInfo;
+  refusedInput?: string | undefined;
 }
 
 export type Catch = "sure" | "uncertain";

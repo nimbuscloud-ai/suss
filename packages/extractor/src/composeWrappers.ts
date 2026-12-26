@@ -19,6 +19,7 @@ import {
   readWrapperMetadata,
   unfollowedCallGap,
   withAppliedWrappers,
+  withHttpMetadata,
   withinScope,
   withWrapperMetadata,
   wrapperFor,
@@ -643,6 +644,7 @@ function thrownBy(
         exception: exceptionOf(t),
         sure: !mayBeCaught(t),
         from: raisedIn(t),
+        refusedInput: readHttpMetadata(t)?.refusedInput,
         ...(doubt === undefined ? {} : { doubt }),
       },
     ];
@@ -732,12 +734,34 @@ function outcomesThrough(
       );
       const key = `${at} ${JSON.stringify(settled.output)}`;
       const before = kept.get(key);
-      if (before === undefined || doubts(settled) < doubts(before)) {
-        kept.set(key, settled);
-      }
+      const surer =
+        before === undefined || doubts(settled) < doubts(before)
+          ? settled
+          : before;
+      const sameInput =
+        before === undefined ||
+        readHttpMetadata(before)?.refusedInput === one.refusedInput;
+      kept.set(
+        key,
+        sentBecauseOf(surer, sameInput ? one.refusedInput : undefined),
+      );
     }
   });
   return [...kept.values()];
+}
+
+/** The outcome with the part of the request that made the framework raise what the handler caught, or without one. */
+function sentBecauseOf(
+  outcome: Transition,
+  refusedInput: string | undefined,
+): Transition {
+  const http = readHttpMetadata(outcome);
+  return http?.refusedInput === refusedInput
+    ? outcome
+    : {
+        ...outcome,
+        metadata: withHttpMetadata(outcome.metadata, { ...http, refusedInput }),
+      };
 }
 
 /** How many reasons there are to doubt an outcome happens as written. */

@@ -99,11 +99,19 @@ describe("extract over a Rust workspace", () => {
           `${kind} ${provider.summary} ${consumer.summary} ${description} ${confidence?.level ?? "high"}`,
       ),
     ).toEqual(
-      [400, 404].map(
-        (status) =>
-          `unhandledProviderCase api/src/orders.rs::show worker/src/main.rs::total_of Provider produces status ${status} but no consumer branch handles it high`,
+      [
+        ["400", "low"],
+        ["404", "high"],
+      ].map(
+        ([status, level]) =>
+          `unhandledProviderCase api/src/orders.rs::show worker/src/main.rs::total_of Provider produces status ${status} but no consumer branch handles it ${level}`,
       ),
     );
+    expect(findings[0]?.confidence?.reasons).toEqual([
+      expect.stringContaining(
+        "when a value in the path doesn't fit the type the route declares",
+      ),
+    ]);
   });
 
   it("writes paths relative to the project", async () => {

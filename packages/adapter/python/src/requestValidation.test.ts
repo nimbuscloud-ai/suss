@@ -10,6 +10,8 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { readHttpMetadata } from "@suss/behavioral-ir";
+
 import {
   fastapiTestRoutes,
   fastapiTestWrappers,
@@ -124,6 +126,10 @@ async function refusalIn(written: readonly string[]) {
     refused:
       refused === undefined ? null : (refused.confidence?.reason ?? "certain"),
     gaps: route?.gaps.map((gap) => gap.description),
+    part:
+      refused === undefined
+        ? undefined
+        : readHttpMetadata(refused)?.refusedInput,
   };
 }
 
@@ -226,6 +232,26 @@ describe("the response a library sends when an input doesn't validate", () => {
       "certain",
     );
   });
+
+  it.each([
+    ["id: int", "pathParams"],
+    ["id: Other", "pathParams"],
+    ["id: int, q: str = 'a'", "pathParams"],
+    ["id: int, db=Depends(search)", "pathParams"],
+    ["id: str, q: int", "queryParams"],
+    ["id: str, name: str = Body('a')", "requestBody"],
+    ["id: int, q: int", undefined],
+    ["id: int, q: Other = 'a'", undefined],
+    ["id: int, name: str = Body('a')", undefined],
+    ["id: int, q=Depends(nested)", undefined],
+    ["id: int, x=Depends(outside)", undefined],
+    ["id: int, form: LoginForm = Depends()", undefined],
+  ])(
+    "says which part of the request causes it when that is the only one: %s",
+    async (signature, part) => {
+      expect((await refusalOf(signature, '"/x/{id}"')).part).toBe(part);
+    },
+  );
 
   it("leaves self out of a class-based view, and has low confidence for what the class itself takes", async () => {
     const view = [

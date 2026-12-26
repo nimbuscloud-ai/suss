@@ -8,7 +8,7 @@ import { InMemoryFileSystemHost, Project } from "ts-morph";
 import { describe, expect, it } from "vitest";
 
 import { createTypeScriptAdapter } from "@suss/adapter-typescript";
-import { readWrapperMetadata } from "@suss/behavioral-ir";
+import { readHttpMetadata, readWrapperMetadata } from "@suss/behavioral-ir";
 import { createTestProject } from "@suss/test-project";
 
 import { nestjsRestFramework } from "./index.js";
@@ -469,6 +469,51 @@ describe("NestJS's ValidationPipe", () => {
       ).toEqual([]);
     },
   );
+});
+
+describe("the part of the request a pipe's status is for", () => {
+  it.each([
+    ["a path parameter", '@Param("id", ParseIntPipe) id: number', "pathParams"],
+    ["a query", '@Query("page", ParseIntPipe) page: number', "queryParams"],
+    ["one a project's decorator lists", "@CatId() id: number", "pathParams"],
+    [
+      "a class for the whole path",
+      "@Param(new ValidationPipe()) cat: CreateCat",
+      "pathParams",
+    ],
+    [
+      "the same one on two parts",
+      '@Param("id", ParseIntPipe) id: number, @Query("page", ParseIntPipe) page: number',
+      undefined,
+    ],
+    [
+      "a project's own kind of parameter",
+      "@Cat(ParseIntPipe) id: number",
+      undefined,
+    ],
+  ])("is there for %s", async (_, parameters, part) => {
+    const route = await routeOf(`@Get(":id") go(${parameters}) {}`);
+    const refused = (route?.transitions ?? []).filter(
+      (one) => readWrapperMetadata(one)?.from !== undefined,
+    );
+    expect(refused.map((one) => readHttpMetadata(one)?.refusedInput)).toEqual([
+      part,
+    ]);
+  });
+
+  it.each([
+    ["the one parameter with a class to check", "", "requestBody"],
+    ["two with one each", ", @Query() q: CreateKitten", undefined],
+  ])("is there for a pipe on the whole route and %s", async (_, more, part) => {
+    const route = await routeOf(
+      `@Post(":id") @UsePipes(new ValidationPipe()) go(@Param("id") id: string, @Body() cat: CreateCat${more}) {}`,
+    );
+    const [refused] = (route?.transitions ?? []).filter(
+      (one) => readWrapperMetadata(one)?.from !== undefined,
+    );
+    expect(refused).toBeDefined();
+    expect(refused && readHttpMetadata(refused)?.refusedInput).toBe(part);
+  });
 });
 
 describe("a NestJS version the pack doesn't list", () => {

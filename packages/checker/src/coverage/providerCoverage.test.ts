@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { withWrapperMetadata } from "@suss/behavioral-ir";
+import { withHttpMetadata, withWrapperMetadata } from "@suss/behavioral-ir";
 
 import {
   bodyFieldTruthy,
@@ -590,6 +590,59 @@ describe("checkProviderCoverage", () => {
         ["unhandledProviderCase", "warning", "low"],
       ],
     );
+  });
+
+  describe("a status the framework sends for a request that doesn't fit the route's types", () => {
+    const refused = (id: string, refusedInput: string): Transition => ({
+      ...transition(id, { output: response(422) }),
+      metadata: withHttpMetadata(undefined, { refusedInput }),
+    });
+    const reads = consumer("UserPage", [
+      transition("ct-200", {
+        conditions: [statusEq(200)],
+        output: { type: "return", value: null },
+      }),
+    ]);
+    const levelsFor = (...sent: Transition[]) =>
+      checkProviderCoverage(provider("getUser", sent), reads).map((f) => [
+        f.provider.transitionId,
+        f.confidence?.level ?? "high",
+      ]);
+
+    it("is low confidence when only a value in the path can cause it, and the reason says so", () => {
+      const findings = checkProviderCoverage(
+        provider("getUser", [refused("t-422", "pathParams")]),
+        reads,
+      );
+      expect(findings).toMatchObject([
+        {
+          kind: "unhandledProviderCase",
+          severity: "warning",
+          confidence: {
+            level: "low",
+            reasons: [
+              "the framework sends this status when a value in the path doesn't fit the type the route declares for it, and suss doesn't know whether this client can send one that doesn't",
+            ],
+          },
+        },
+      ]);
+    });
+
+    it("stays high for a body or a query, and for the same status sent by the handler", () => {
+      expect(
+        levelsFor(
+          refused("t-body", "requestBody"),
+          refused("t-query", "queryParams"),
+          refused("t-path", "pathParams"),
+          transition("t-own", { output: response(422) }),
+        ),
+      ).toEqual([
+        ["t-body", "high"],
+        ["t-query", "high"],
+        ["t-path", "low"],
+        ["t-own", "high"],
+      ]);
+    });
   });
 
   it("reports a status unhandled by a consumer suss read in part at its own severity, marked low", () => {

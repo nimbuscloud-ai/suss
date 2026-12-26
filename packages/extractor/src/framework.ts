@@ -1434,6 +1434,12 @@ export interface RouteWrapperForm {
     on: string[];
     /** Its others, `Req` for one. */
     notOn: string[];
+    /**
+     * The role of the parameter each decorator in `on` fills, `pathParams`
+     * for NestJS's `Param`. With it, what the wrapper sends says which part
+     * of the request it was sent for.
+     */
+    roles?: Readonly<Record<string, string>>;
     checksClass?: ClassCheck;
   };
   /**

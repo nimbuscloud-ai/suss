@@ -12,7 +12,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { extractPythonProject, findPythonFiles } from "@suss/adapter-python";
-import { readWrapperMetadata } from "@suss/behavioral-ir";
+import { readHttpMetadata, readWrapperMetadata } from "@suss/behavioral-ir";
 
 import { fastapiFramework } from "./index.js";
 
@@ -219,6 +219,31 @@ describe("what a FastAPI route sends for an error it raises", () => {
       Object.keys(sent).map((route) => [route, sentBy(summaries, route)]),
     );
     expect(said).toEqual(sent);
+  });
+
+  it("says which part of the request an error handler's status is for, when nothing else reaches it", async () => {
+    const summaries = await extracted({
+      "main.py": `${ROUTES}
+@app.get("/both/{key}")
+def both(key: int):
+    raise ValueError("x")
+
+${handler(518, "RequestValidationError", "ValueError")}`,
+    });
+    const inputs = (name: string) =>
+      summaries
+        .find((one) => one.identity.name === name)
+        ?.transitions.filter(
+          ({ output }) =>
+            output.type === "response" &&
+            output.statusCode?.type === "literal" &&
+            output.statusCode.value === 518,
+        )
+        .map((one) => readHttpMetadata(one)?.refusedInput);
+
+    expect(inputs("typed")).toEqual(["pathParams"]);
+    expect(inputs("value")).toEqual([undefined]);
+    expect(inputs("both")).toEqual([undefined]);
   });
 
   it("leaves a gap for an error whose class suss can't tell, and gives none of the handlers' statuses", async () => {

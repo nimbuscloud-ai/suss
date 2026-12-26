@@ -111,6 +111,19 @@ The unit then lists the function's parameters under `inputs`. [Summary format](/
 
 Keys are namespaced by boundary semantics: HTTP-scoped entries go under `metadata.http.*`, GraphQL under `metadata.graphql.*`. Semantics-neutral keys such as `metadata.derivedFromWrapper` stay at the top level. A tool that doesn't need any of it can ignore the field.
 
+#### `metadata.http.refusedInput`
+
+A framework may refuse a request before the handler runs, because a value doesn't fit the type the code declares for it. The transition for that response has `metadata.http.refusedInput`, with the part of the request that causes it: `pathParams`, `queryParams`, `requestBody` or another role an [input](#input) can have. `GET /orders/{id}` with `Path<u64>` has it on the 400 that axum sends:
+
+```json
+{
+  "output": { "type": "response", "statusCode": { "type": "literal", "value": 400 }, "…": "" },
+  "metadata": { "http": { "refusedInput": "pathParams" } }
+}
+```
+
+It's left out when more than one part can cause the response, or when suss couldn't read an input that may.
+
 #### `metadata.wrappers`
 
 `metadata.wrappers.applied` lists the middleware, filters and error handlers around a route, outermost first. Each entry has the `file` and `name` of the wrapper's own summary.

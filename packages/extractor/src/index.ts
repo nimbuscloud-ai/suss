@@ -766,6 +766,12 @@ export interface RawBranch {
   handedOn?: true;
   /** In a function that runs in front of many routes, the test of the request's path this branch depends on, as written. */
   testsRequestPath?: string;
+  /**
+   * On a branch where the framework refuses the request, the only part of
+   * it that can cause that, by the role an input has. Left out when
+   * several can, or the adapter doesn't know.
+   */
+  refusedInput?: string;
   isDefault: boolean;
   /** The fields a consumer reads off a response inside this branch. */
   expectedInput?: TypeShape | null;
@@ -1315,6 +1321,13 @@ export function assembleSummary(
         ...(handedOn ? { handedOn: true } : {}),
         ...(testsRequestPath === undefined ? {} : { testsRequestPath }),
         ...(tested.length === 0 ? {} : { tested }),
+      });
+    }
+
+    if (branch.refusedInput !== undefined) {
+      const { refusedInput } = branch;
+      transition.metadata = withHttpMetadata(transition.metadata, {
+        refusedInput,
       });
     }
     const why =
