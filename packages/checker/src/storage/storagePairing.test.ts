@@ -17,6 +17,7 @@ import type {
   Transition,
 } from "@suss/behavioral-ir";
 import type { ComparedPair } from "../pairing/comparedPair.js";
+import type { UncheckedStore } from "./unreadStores.js";
 
 function makeProvider(opts: {
   container: string | null;
@@ -1114,6 +1115,32 @@ describe("an access whose unit was told which store to reach", () => {
         caller({ kind: "identifier", name: "whicheverTable" }),
       ]).filter((f) => f.kind === "boundaryFieldUnknown"),
     ).toEqual([]);
+  });
+
+  it("lists the read as unchecked until every caller passes a table suss can read", () => {
+    const users = makeProvider({
+      container: "users",
+      fields: [{ name: "id" }],
+    });
+    const literal = caller({ kind: "string", value: "users" });
+    const unread = caller({ kind: "identifier", name: "whicheverTable" });
+    const uncheckedWith = (...callers: BehavioralSummary[]): string[] => {
+      const unchecked: UncheckedStore[] = [];
+      checkStorage(
+        [users, wrapper(), ...callers],
+        undefined,
+        undefined,
+        unchecked,
+      );
+      return unchecked.map(({ store }) => store);
+    };
+
+    expect(uncheckedWith(literal)).toEqual([]);
+    expect(uncheckedWith()).toEqual(["postgresql:{location.table}"]);
+    expect(uncheckedWith(unread)).toEqual(["postgresql:{location.table}"]);
+    expect(uncheckedWith(literal, unread)).toEqual([
+      "postgresql:{location.table}",
+    ]);
   });
 
   it("pairs with nothing when nobody calls the wrapper", () => {
@@ -2911,6 +2938,215 @@ describe("an access whose table suss read in part", () => {
     ).toMatchObject([
       [{ container: "archive_orders", storageSystem: "postgresql" }],
       [{ container: "users" }],
+    ]);
+  });
+});
+
+describe("a column that only a query on an unread table uses", () => {
+  interface Query {
+    container: string | null;
+    kind?: "read" | "write";
+    fields: string[];
+    selector?: string[];
+    storageSystem?: string;
+    scope?: string;
+    accessPath?: string;
+  }
+
+  const orders = makeProvider({
+    container: "orders",
+    fields: [{ name: "id" }, { name: "total" }, { name: "note" }],
+  });
+  const lookup = makeAccessSummary({
+    name: "lookup",
+    file: "src/orders.ts",
+    accesses: [{ container: "orders", kind: "read", fields: ["id"] }],
+  });
+
+  function querying(query: Query): BehavioralSummary {
+    return makeAccessSummary({
+      name: "export",
+      file: "src/export.ts",
+      accesses: [{ kind: "read", ...query }],
+    });
+  }
+
+  /** The unused columns of `orders`, each as `column level`, and what went unchecked. */
+  function checked(...summaries: BehavioralSummary[]): {
+    unused: string[];
+    reasons: string[];
+    unchecked: UncheckedStore[];
+  } {
+    const unchecked: UncheckedStore[] = [];
+    const unused = checkStorage(
+      [orders, lookup, ...summaries],
+      undefined,
+      undefined,
+      unchecked,
+    ).filter(({ kind }) => kind === "boundaryFieldUnused");
+    return {
+      unused: unused.map(
+        ({ description, confidence }) =>
+          `${/declares "(\w+)"/.exec(description)?.[1]} ${confidence?.level ?? "high"}`,
+      ),
+      reasons: unused.flatMap(({ confidence }) => confidence?.reasons ?? []),
+      unchecked,
+    };
+  }
+
+  it("is reported with low confidence and the query as the reason", () => {
+    const { unused, reasons, unchecked } = checked(
+      querying({ container: "{table}", fields: ["total"] }),
+    );
+
+    expect(unused).toEqual(["total low", "note high"]);
+    expect(reasons).toEqual([
+      'src/export.ts::export (line 1) reads "total" from postgresql:{table}, and suss couldn\'t tell which one that is',
+    ]);
+    expect(unchecked).toEqual([
+      {
+        consumer: "src/export.ts::export",
+        name: "export",
+        store: "postgresql:{table}",
+        kind: "read",
+        file: "src/export.ts",
+        line: 1,
+        reason: "suss couldn't read the name, and it may be orders",
+      },
+    ]);
+  });
+
+  it.each<[string, Query, string[]]>([
+    [
+      "a table suss read nothing of",
+      { container: null, fields: ["total"] },
+      ["total low", "note high"],
+    ],
+    [
+      "a column the query only filters on",
+      { container: null, fields: ["id"], selector: ["note"] },
+      ["total high", "note low"],
+    ],
+    [
+      "a query that reads every column",
+      { container: null, fields: ["*"] },
+      ["total low", "note low"],
+    ],
+    [
+      "a write",
+      { container: null, kind: "write", fields: ["note"] },
+      ["total high", "note low"],
+    ],
+  ])("is in doubt for %s", (_what, query, unused) => {
+    expect(checked(querying(query)).unused).toEqual(unused);
+  });
+
+  it("is in doubt for a part of the name when several tables fit it", () => {
+    const { unused, unchecked } = checked(
+      makeProvider({ container: "ordinals", fields: [{ name: "id" }] }),
+      querying({ container: "ord{rest}", fields: ["total"] }),
+    );
+
+    expect(unused).toEqual(["total low", "note high"]);
+    expect(unchecked.map(({ reason }) => reason)).toEqual([
+      "suss read only part of the name, and it may be orders or ordinals",
+    ]);
+  });
+
+  it("counts as used when the query's name fits one table only, and that query was compared", () => {
+    const { unused, unchecked } = checked(
+      querying({ container: "ord{rest}", fields: ["total"] }),
+    );
+
+    expect(unused).toEqual(["note high"]);
+    expect(unchecked).toEqual([]);
+  });
+
+  it.each<[string, Query]>([
+    [
+      "a part of the name that doesn't fit",
+      { container: "archive_{table}", fields: ["total"] },
+    ],
+    [
+      "another engine",
+      { container: null, storageSystem: "mysql", fields: ["total"] },
+    ],
+    [
+      "another database",
+      { container: null, scope: "reporting", fields: ["total"] },
+    ],
+    ["an index", { container: null, accessPath: "by-day", fields: ["total"] }],
+    ["a write without columns", { container: null, kind: "write", fields: [] }],
+  ])("stays certain for %s, which isn't listed either", (_what, query) => {
+    const { unused, unchecked } = checked(querying(query));
+
+    expect(unused).toEqual(["total high", "note high"]);
+    expect(unchecked).toEqual([]);
+  });
+
+  it("stays certain when another service runs the query", () => {
+    const inWorkspace = (
+      summary: BehavioralSummary,
+      workspace: string,
+    ): BehavioralSummary => ({
+      ...summary,
+      location: { ...summary.location, workspace },
+    });
+    const unchecked: UncheckedStore[] = [];
+    const findings = checkStorage(
+      [
+        inWorkspace(orders, "shop"),
+        inWorkspace(lookup, "shop"),
+        inWorkspace(querying({ container: null, fields: ["*"] }), "billing"),
+      ],
+      undefined,
+      undefined,
+      unchecked,
+    );
+
+    expect(findings.map(({ confidence }) => confidence)).toEqual([
+      undefined,
+      undefined,
+    ]);
+    expect(unchecked).toEqual([]);
+  });
+
+  it("is in doubt for a column that code writes only when the query reads it", () => {
+    const writes = makeAccessSummary({
+      name: "create",
+      file: "src/create.ts",
+      accesses: [
+        { container: "orders", kind: "write", fields: ["total", "note"] },
+      ],
+    });
+
+    expect(
+      checked(
+        writes,
+        querying({ container: null, kind: "write", fields: ["note"] }),
+        querying({ container: null, fields: ["total"] }),
+      ).unused,
+    ).toEqual(["total low", "note high"]);
+  });
+
+  it("lists a query once when several paths make it, and counts a long list of tables", () => {
+    const query = querying({ container: null, fields: ["total"] });
+    const [path] = query.transitions;
+    const { unchecked } = checked(
+      ...["users", "carts", "items"].map((container) =>
+        makeProvider({ container, fields: [{ name: "id" }] }),
+      ),
+      {
+        ...query,
+        transitions: path === undefined ? [] : [path, { ...path, id: "t1" }],
+      },
+    );
+
+    expect(unchecked.map(({ store, reason }) => [store, reason])).toEqual([
+      [
+        "postgresql:<unnamed container>",
+        "suss couldn't read the name, and it may be any of 4 declared here",
+      ],
     ]);
   });
 });

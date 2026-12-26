@@ -1927,6 +1927,50 @@ describe("suss ask across a grounded name", () => {
     expect(output).not.toContain("prod-orders-v1");
   });
 
+  it("says that a write may be to the table in the question when suss couldn't read its name", () => {
+    const again: BehavioralSummary = JSON.parse(
+      JSON.stringify(wrapper)
+        .replaceAll("putRow", "copyRow")
+        .replace('"{location.table}"', "null"),
+    );
+    const one =
+      "repo::src/orderStore.ts::putRow writes aws.dynamodb:{location.table} at line 14, and suss couldn't tell which one that is. It may be the one in this question";
+
+    expect(
+      askGrounded("what writes prod-subscribers-v1", [wrapper, provider])
+        .output,
+    ).toContain(`${one}.`);
+    expect(
+      askGrounded("what writes prod-subscribers-v1", [wrapper, again, provider])
+        .output,
+    ).toContain(
+      `${one}, and so may 1 more read or write that suss check lists.`,
+    );
+    expect(
+      askGrounded("what reads prod-subscribers-v1", [wrapper, provider]).output,
+    ).not.toContain("couldn't tell which one");
+  });
+
+  it("explains a name the caller passes once, and mentions one suss read nothing of", () => {
+    const unread: BehavioralSummary = JSON.parse(
+      JSON.stringify(wrapper)
+        .replaceAll("putRow", "copyRow")
+        .replace('"{location.table}"', "null"),
+    );
+    const { output } = askGrounded(
+      "what writes aws.dynamodb:prod-subscribers-v1",
+      [wrapper, unread, provider],
+    );
+
+    expect(output).toContain("the name is whatever its caller passes");
+    expect(output).toContain(
+      "copyRow writes aws.dynamodb:<unnamed container> at line 14, and suss couldn't tell which one that is.",
+    );
+    expect(output).not.toContain(
+      "putRow writes aws.dynamodb:{location.table} at line 14",
+    );
+  });
+
   it("says which input would connect a deployed name nothing grounds", () => {
     const { output, code } = askGrounded(
       "what writes aws.dynamodb:prod-subscribers-v1",

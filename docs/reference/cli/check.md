@@ -529,6 +529,7 @@ Each finding has its `confidence` and its `causes`, as [the findings catalog](/r
 | `unchecked.routes` | REST call suss couldn't compare with the route it goes to | `{ consumer, name, call, reason }` |
 | `unchecked.unreadRoutes` | group of routes suss couldn't read in full that may take the same calls | `{ routes, calls }` |
 | `unchecked.graphqlFields` | GraphQL root field whose resolver suss didn't find, although the service may have one | `{ consumer, name, field, reason }` |
+| `unchecked.stores` | read or write of a table, bucket or other store whose name suss couldn't read | `{ consumer, name, store, kind, file, line, reason }` |
 
 An environment read is listed when it's in a file the runtime loads and its handler's calls don't reach it (`notReached`), or when only a call through a table reaches it (`possibleCall`).
 
@@ -556,6 +557,26 @@ A call that no route takes is listed under `unchecked.unreadRoutes` when a route
 | `calls` | `{ consumer, name, call }` for each call. |
 
 A GraphQL field is listed when an operation selects it, suss didn't find its resolver, and either the schema declares it or suss couldn't read all of the service's resolvers. The reason gives the schema, or the file and line of the part suss couldn't read.
+
+#### `unchecked.stores`
+
+A read or write of a store is listed when suss couldn't read the store's name, such as `SELECT id FROM ${table}`, and a store declared in this run may be the one it goes to:
+
+```json
+{
+  "consumer": "shop::src/export.ts::exportRows",
+  "name": "exportRows",
+  "store": "postgresql:archive_{table}",
+  "kind": "read",
+  "file": "src/export.ts",
+  "line": 12,
+  "reason": "suss read only part of the name, and it may be archive_orders or archive_users"
+}
+```
+
+`store` is what suss did read. When only one declared store fits a name like `archive_{table}`, `check` compares the query with it and doesn't list it here. An access without a column isn't listed either, since the check compares columns.
+
+A column that only a listed query uses is [reported with low confidence](/reference/findings/generic#boundaryfieldunused). The text report says how many queries weren't checked and gives the unit and line of each.
 
 ### `--at` fields
 

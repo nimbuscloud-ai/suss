@@ -72,6 +72,10 @@ import {
 } from "./summaryFolder.js";
 import { loadSuppressionsOrEmpty } from "./suppressionsLoader.js";
 import {
+  uncheckedStoresHeading,
+  uncheckedStoreText,
+} from "./uncheckedStoreText.js";
+import {
   unreadRouteGroupText,
   unreadRoutesHeading,
 } from "./unreadRouteText.js";
@@ -2536,6 +2540,13 @@ function renderDirHuman(
   lines.push(...uncheckedRouteLines(result.unchecked.routes, all));
   lines.push(...unreadRouteLines(result.unchecked.unreadRoutes, all));
   lines.push(...uncheckedFieldLines(result.unchecked.graphqlFields, all));
+  lines.push(
+    ...listUnchecked(
+      uncheckedStoresHeading(result.unchecked.stores),
+      result.unchecked.stores.map(uncheckedStoreText),
+      all,
+    ),
+  );
 
   const testCode = unpairable.filter((u) => u.reason === "testCode").length;
   if (testCode > 0) {

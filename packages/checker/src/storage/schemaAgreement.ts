@@ -21,10 +21,10 @@ import {
   type InteractionIndex,
   providersOf,
 } from "../interactions/dispatcher.js";
+import { sameService } from "./sameStore.js";
 import {
   type DeclaredContainer,
   declaredContainers,
-  sameService,
 } from "./storagePairing.js";
 
 import type {

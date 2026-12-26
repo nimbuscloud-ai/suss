@@ -34,6 +34,7 @@ import {
   type ResolvedTarget,
   resolveTarget,
 } from "./target.js";
+import { uncheckedStoreText } from "./uncheckedStoreText.js";
 import { unreadRouteGroupText } from "./unreadRouteText.js";
 
 import type { BehavioralSummary, Finding } from "@suss/behavioral-ir";
@@ -71,6 +72,7 @@ interface ScopedView {
   uncheckedRoutes: CheckAllResult["unchecked"]["routes"];
   unreadRoutes: CheckAllResult["unchecked"]["unreadRoutes"];
   uncheckedFields: CheckAllResult["unchecked"]["graphqlFields"];
+  uncheckedStores: CheckAllResult["unchecked"]["stores"];
   gaps: UnitGaps[];
 }
 
@@ -158,6 +160,9 @@ function scopeTo(
         ? keyed(`gql:${one.field}`)
         : ids.has(one.consumer),
     ),
+    uncheckedStores: result.unchecked.stores.filter((one) =>
+      target.kind === "boundary" ? keyed(one.store) : ids.has(one.consumer),
+    ),
     gaps: gapsOn(target.summaries),
   };
 }
@@ -240,6 +245,7 @@ function asJson(target: ResolvedTarget, view: ScopedView): unknown {
       routes: view.uncheckedRoutes,
       unreadRoutes: view.unreadRoutes,
       graphqlFields: view.uncheckedFields,
+      stores: view.uncheckedStores,
     },
     gaps: view.gaps,
   };
@@ -359,6 +365,9 @@ function renderUnpaired(view: ScopedView): string[] {
   for (const { consumer, field, reason } of view.uncheckedFields) {
     lines.push(`  ${consumer} (${field}): ${reason}`);
   }
+  lines.push(
+    ...view.uncheckedStores.map((store) => `  ${uncheckedStoreText(store)}`),
+  );
   if (lines.length === 0) {
     return [];
   }

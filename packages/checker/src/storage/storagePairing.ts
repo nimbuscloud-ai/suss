@@ -47,6 +47,16 @@ import {
   type Grounding,
   groundReferences,
 } from "./grounding.js";
+import { enginesMatch, inSameStore } from "./sameStore.js";
+import {
+  accessesInDoubt,
+  columnInDoubt,
+  type StoreInDoubt,
+  storesInDoubt,
+  type UncheckedStore,
+  uncheckedStore,
+  uncheckedStores,
+} from "./unreadStores.js";
 
 import type {
   BehavioralSummary,
@@ -61,7 +71,7 @@ import type {
 import type { ComparedPair } from "../pairing/comparedPair.js";
 import type { NameCandidate, NameChoice } from "../pairing/mostSpecificName.js";
 
-type StorageAccessRecord = InteractionRecord<"storage-access"> & {
+export type StorageAccessRecord = InteractionRecord<"storage-access"> & {
   /** The effect's storage semantics, narrowed once for the claim loop. */
   semantics: StorageSemantics;
 };
@@ -79,19 +89,14 @@ export function checkStorage(
   index?: InteractionIndex,
   /** Where to record what this pass compared; see `ComparedPair`. */
   compared?: ComparedPair[],
+  /** Where to record the accesses whose store suss couldn't read. */
+  unchecked?: UncheckedStore[],
 ): Finding[] {
   const findings: Finding[] = [];
-  const idx = index ?? buildInteractionIndex(summaries);
-  const grounding = groundReferences(summaries);
-  const containers = declaredContainers(providersOf(idx, "storage"));
-  const reachedFor = reachedBy(grounding);
-  const accesses = withRelationAccessesPlaced(
-    containers,
-    accessRecords(idx),
-    reachedFor,
-  );
-  const claimed = claimAccesses(containers, accesses, reachedFor);
+  const { containers, claimed, inDoubt } = storageOf(summaries, index);
   findings.push(...claimed.findings);
+  unchecked?.push(...uncheckedStores(inDoubt));
+  const inDoubtOf = accessesInDoubt(inDoubt);
 
   for (const container of containers) {
     const { summary: provider, binding, semantics, contract } = container;
@@ -197,6 +202,7 @@ export function checkStorage(
     // alone would warn about every field of every table.
     if (!anyDefaultShapeRead && inScope.length > 0) {
       const unused: Finding[] = [];
+      const mayUse = inDoubtOf.get(container) ?? [];
       for (const field of contract.fields ?? []) {
         // The store computes a derived field, so nobody writes it and
         // neither check applies.
@@ -211,7 +217,10 @@ export function checkStorage(
           unused.push(
             markedLowForEach(
               makeFieldUnusedFinding(provider, binding, field.name),
-              [onlyFitReason(inScope)],
+              [
+                onlyFitReason(inScope),
+                columnInDoubt(mayUse, field.name, "readOrWritten"),
+              ],
             ),
           );
         } else if (isWritten && !isRead) {
@@ -221,7 +230,10 @@ export function checkStorage(
           unused.push(
             markedLowForEach(
               makeWriteOnlyFinding(provider, binding, field.name),
-              [onlyFitReason(writing)],
+              [
+                onlyFitReason(writing),
+                columnInDoubt(mayUse, field.name, "read"),
+              ],
             ),
           );
         }
@@ -231,6 +243,39 @@ export function checkStorage(
   }
 
   return findings;
+}
+
+/** The declared stores and the accesses of a run, and which of them belong together. */
+interface StorageOfRun {
+  grounding: Grounding;
+  containers: DeclaredContainer[];
+  accesses: StorageAccessRecord[];
+  reachedFor: (access: StorageAccessRecord) => ReachedName[];
+  claimed: Claims;
+  inDoubt: StoreInDoubt[];
+}
+
+function storageOf(
+  summaries: BehavioralSummary[],
+  index?: InteractionIndex,
+): StorageOfRun {
+  const idx = index ?? buildInteractionIndex(summaries);
+  const grounding = groundReferences(summaries);
+  const containers = declaredContainers(providersOf(idx, "storage"));
+  const reachedFor = reachedBy(grounding);
+  const accesses = withRelationAccessesPlaced(
+    containers,
+    accessRecords(idx),
+    reachedFor,
+  );
+  const claimed = claimAccesses(containers, accesses, reachedFor);
+  const inDoubt = storesInDoubt(
+    containers,
+    accesses,
+    claimed.possible,
+    grounding,
+  );
+  return { grounding, containers, accesses, reachedFor, claimed, inDoubt };
 }
 
 /**
@@ -292,7 +337,7 @@ interface Claims {
   findings: Finding[];
   links: ClaimLink[];
   /** The containers an access might reach, for a name read in part. */
-  possible: ClaimLink[];
+  possible: PossibleLink[];
 }
 
 /** An access that the check compares with a container. */
@@ -307,6 +352,12 @@ interface ClaimLink {
   container: DeclaredContainer;
   access: StorageAccessRecord;
   reached: ReachedName;
+}
+
+/** A container that a name read in part could be. */
+export interface PossibleLink extends ClaimLink {
+  /** Whether it's the only one, so the check compares the two all the same. */
+  compared: boolean;
 }
 
 function accessRecords(idx: InteractionIndex): StorageAccessRecord[] {
@@ -398,7 +449,7 @@ function claimAccesses(
   const byContainer = new Map<DeclaredContainer, ClaimedAccess[]>();
   const findings: Finding[] = [];
   const links: ClaimLink[] = [];
-  const possible: ClaimLink[] = [];
+  const possible: PossibleLink[] = [];
   for (const access of accesses) {
     for (const reached of reachedFor(access)) {
       const choice = claimantsOf(containers, access, reached);
@@ -410,10 +461,12 @@ function claimAccesses(
       }
       if (choice.chosen.length === 0) {
         const fitting = mightReach(containers, access, reached.name);
+        const only = onlyFit(fitting, access, reached.name);
         for (const { subject: container } of fitting) {
-          possible.push({ container, access, reached });
+          const compared = only.length > 0;
+          possible.push({ container, access, reached, compared });
         }
-        for (const container of onlyFit(fitting, access, reached.name)) {
+        for (const container of only) {
           claim(byContainer, container, { access, partOfName: reached.name });
         }
       }
@@ -856,25 +909,23 @@ export interface GroundedStorageProvider {
   names: string[];
 }
 
+/** An access whose store suss read nothing of, and every declared store it may be. */
+export interface UnreadStorageAccess extends UncheckedStore {
+  binding: BoundaryBinding;
+  mayBe: BehavioralSummary[];
+}
+
 export interface GroundedStorage {
   accesses: GroundedStorageAccess[];
   providers: GroundedStorageProvider[];
+  unread: UnreadStorageAccess[];
 }
 
 export function groundStorageAccesses(
   summaries: BehavioralSummary[],
 ): GroundedStorage {
-  const idx = buildInteractionIndex(summaries);
-  const grounding = groundReferences(summaries);
-  const containers = declaredContainers(providersOf(idx, "storage"));
-  const reachedFor = reachedBy(grounding);
-  const accesses = withRelationAccessesPlaced(
-    containers,
-    accessRecords(idx),
-    reachedFor,
-  );
-  const claimed = claimAccesses(containers, accesses, reachedFor);
-
+  const { grounding, containers, accesses, reachedFor, claimed, inDoubt } =
+    storageOf(summaries);
   const providersFor = providersByAccess(claimed.links);
   const mayReachFor = providersByAccess(claimed.possible);
 
@@ -922,6 +973,17 @@ export function groundStorageAccesses(
       binding: container.binding,
       names: container.names,
     })),
+    unread: inDoubt.flatMap((doubt) =>
+      doubt.inPart
+        ? []
+        : [
+            {
+              ...uncheckedStore(doubt),
+              binding: doubt.access.effect.binding,
+              mayBe: doubt.mayBe.map(({ summary }) => summary),
+            },
+          ],
+    ),
   };
 }
 
@@ -990,41 +1052,6 @@ function isSameReference(
   );
 }
 
-/** Whether an access goes to the store a container is declared in, whatever the container is called. */
-function inSameStore(
-  { summary, semantics }: DeclaredContainer,
-  access: StorageAccessRecord,
-): boolean {
-  return (
-    enginesAgree(semantics, access.semantics) &&
-    access.semantics.scope === semantics.scope &&
-    access.semantics.accessPath === semantics.accessPath &&
-    sameService(summary, access.summary)
-  );
-}
-
-/**
- * Whether a declared store and an access are about the same engine. A
- * store whose deploy configuration picks its engine from a variable
- * says which instance it is and not which engine, so it meets an access
- * on any of them. An access always records its own engine, since a
- * connection pool is for one product.
- */
-function enginesAgree(
-  declared: StorageSemantics,
-  access: StorageSemantics,
-): boolean {
-  return declared.storageSystem === null || enginesMatch(declared, access);
-}
-
-/** Whether both sides give the same engine. */
-function enginesMatch(
-  declared: StorageSemantics,
-  access: StorageSemantics,
-): boolean {
-  return declared.storageSystem === access.storageSystem;
-}
-
 /**
  * One access reaching two names can arrive at one container twice. It is
  * certain when one of the names is the container's own.
@@ -1055,25 +1082,6 @@ function onlyFitReason(claimed: readonly ClaimedAccess[]): string | null {
     claimed.some(({ partOfName }) => partOfName === null)
     ? null
     : `suss read only part of the name, "${first.partOfName}", and no other declared ${storageSystemLabel(first.access.semantics)} name fits it`;
-}
-
-/**
- * Whether a schema and an access belong to one service. Two services
- * both keep a users table under the scope "default", so the key alone
- * puts them together and each gets checked against the other's schema
- * at error severity (#121). A summary that states no workspace is a
- * single-project run, where every summary belongs to the one service.
- */
-export function sameService(
-  provider: BehavioralSummary,
-  access: BehavioralSummary,
-): boolean {
-  const providerService = provider.location.workspace;
-  const accessService = access.location.workspace;
-  if (providerService === undefined || accessService === undefined) {
-    return true;
-  }
-  return providerService === accessService;
 }
 
 /**
