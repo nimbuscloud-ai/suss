@@ -560,6 +560,21 @@ sends the rules back to the base facts. `settledBefore` remembers that
 the rules had seen everything up to that point, and lets them go on
 from there once the question itself is out again.
 
+### Leaving out rules that can't derive anything
+
+A question can't be answered by a rule that needs a relation with no
+rows, but the rewrite doesn't know that. For this rule it asks who calls
+`f` before the join gets to the empty relation:
+
+```
+passes(p, x) <- parameter(f, p), callsTo(f, c), keywordArgument(c, p, x)
+```
+
+`liveRules(rules, hasRows)` leaves such rules out before the rewrite. It
+goes on until nothing changes, since a relation that only those rules
+fill is empty too. It also returns the empty relations it found, and the
+caller has to build the program again once one of them gets a row.
+
 ### Separate relations for facts and conclusions
 
 Keep the facts you add and the facts the rules derive in separate
