@@ -32,6 +32,7 @@ import {
   allocationSitesOf,
   answersFromTestsLeftOut,
   askResolution,
+  callerQuestions,
   fileOfKey,
   givenBackFunction,
   nodeOfKey,
@@ -512,6 +513,7 @@ export function goFactSource(
       askResolution(db, [key], "wanted");
       return givenBackFunction(db, key);
     },
+    callers: callerQuestions(db),
     defaultedAt: (key) => copingFor(key)?.coping === "defaulted",
     fallbackOf: (key) => {
       const node = nodeAt(key);

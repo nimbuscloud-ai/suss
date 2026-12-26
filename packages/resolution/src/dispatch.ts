@@ -149,7 +149,11 @@ const ENTRY_FUNCTIONS = [
 ];
 
 /** Whether a name starts and ends with what the source writes out of the key at this read. */
-function matchesWrittenPart(db: Database, site: string, name: string): boolean {
+export function matchesWrittenPart(
+  db: Database,
+  site: string,
+  name: string,
+): boolean {
   return db.lookup("choosesEntryLike", 0, site).some((row) => {
     const prefix = String(row[2]);
     const suffix = String(row[3]);

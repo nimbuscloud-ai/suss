@@ -82,6 +82,7 @@ import {
   RECEIVER_RETURNS,
   RUNS_BLOCK_IN_PLACE,
   SENDING_METHODS,
+  SUBSCRIPT_METHOD,
 } from "./languageWords.js";
 import {
   collectWrites,
@@ -461,6 +462,10 @@ interface NamedWrites {
 /** A call of `callee`, and which side of test code the call is written on. */
 function addCall(emitter: Emitter, callKey: string, callee: string): void {
   add(emitter, "call", callKey, callee);
+  addSideOfTests(emitter, callKey);
+}
+
+function addSideOfTests(emitter: Emitter, callKey: string): void {
   if (!emitter.inTests) {
     add(emitter, "callOutsideTests", callKey);
   }
@@ -1579,7 +1584,26 @@ function emitKeyedElement(
   if (index !== undefined) {
     emitKeyedRead(emitter, node, object, index, node);
     emitWrittenKeyRead(emitter, node, object, index);
+    emitSubscript(emitter, node, object, index);
   }
+}
+
+/** On an object whose class has a `[]`, the subscript runs that method. */
+function emitSubscript(
+  emitter: Emitter,
+  site: RbNode,
+  object: RbNode,
+  key: RbNode,
+): void {
+  const siteKey = nodeId(emitter.filePath, site);
+  add(
+    emitter,
+    "subscript",
+    siteKey,
+    valueKey(emitter, object, site),
+    valueKey(emitter, key, site),
+  );
+  addSideOfTests(emitter, siteKey);
 }
 
 /**
@@ -3292,5 +3316,11 @@ export function emitValueFacts(
   emitLambdasIn(emitter, root);
   // Every store holding Ruby values needs the language's words, a single
   // file's and a why session's included, and a second file adds nothing.
-  addPackWords(db, { returnsReceiver: RECEIVER_RETURNS });
+  addPackWords(db, {
+    returnsReceiver: RECEIVER_RETURNS,
+    runsForSubscript: [
+      { method: SUBSCRIPT_METHOD, on: SELF_AS_INSTANCE_NAME },
+      { method: classMemberName(SUBSCRIPT_METHOD), on: SELF_AS_CLASS_NAME },
+    ],
+  });
 }

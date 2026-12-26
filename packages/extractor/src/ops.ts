@@ -226,6 +226,7 @@ export function byOrigin<T, A extends readonly unknown[] = []>(
 
 import type { Effect, TypeShape } from "@suss/behavioral-ir";
 import type { FieldReading } from "@suss/ir-core";
+import type { CallerQuestions } from "@suss/resolution";
 import type { DiscoveredSubUnitParent } from "./framework.js";
 import type { EffectArg } from "./index.js";
 
@@ -1720,6 +1721,8 @@ export interface FactSource {
    * into a factory, or a name written as one.
    */
   givesBack?(key: string): string | null;
+  /** From a function to the calls that run it. Unset in an adapter that can't say. */
+  readonly callers?: CallerQuestions;
   /** The module specifier as written, when the value at the key is a name the file imports. */
   importSpecifierOf?(key: string): string | null;
   /** Whether the call goes to a method the project wrote, which no library made. */

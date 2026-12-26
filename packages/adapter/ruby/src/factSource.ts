@@ -15,6 +15,7 @@
 import { referenceName } from "@suss/behavioral-ir";
 import {
   answersFor,
+  callerQuestions,
   classBodyCalls,
   classMemberOf,
   environmentsReaching,
@@ -288,6 +289,7 @@ export function rubyFactSource(
       resolveValues(db, [key]);
       return givenBackFunction(db, key);
     },
+    callers: callerQuestions(db, RUBY_PROGRAM),
     // A Ruby file requires another file and imports no names, so no
     // value has a specifier.
     importSpecifierOf: () => null,

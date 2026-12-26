@@ -30,6 +30,28 @@ export const LANGUAGE_WRAPPERS: readonly UnwrapsByName[] = [
 
 export const LANGUAGE_RECEIVER_RETURNS: readonly string[] = ["bind"];
 
+/** The methods the language gives every function. */
+export type FunctionMethod = "call" | "apply" | "bind";
+
+export interface FunctionMethodUse {
+  /** Whether calling the method runs the function, which `bind` does not. */
+  runs: boolean;
+  /** Which argument the function is handed first, or null when they go in an array. */
+  argumentsFrom: number | null;
+}
+
+/**
+ * `fn.call(self, a)` and `fn.apply(self, [a])` run `fn`, and
+ * `fn.bind(self)` hands back a function that runs it.
+ */
+export const FUNCTION_METHODS: Readonly<
+  Record<FunctionMethod, FunctionMethodUse>
+> = {
+  call: { runs: true, argumentsFrom: 1 },
+  apply: { runs: true, argumentsFrom: null },
+  bind: { runs: false, argumentsFrom: 1 },
+};
+
 /**
  * The globals that the language spec says only look at what they are
  * given and never run the program's code on an ordinary object.

@@ -34,6 +34,7 @@ import {
   answersFromTestsLeftOut,
   askResolution,
   askResolutionUnder,
+  callerQuestions,
   givenBackFunction,
   noteKeyRead,
   resolvedFunctions,
@@ -750,6 +751,7 @@ export function rustFactSource(db: Database): RustFactSource {
       askResolution(db, [key], "wanted");
       return givenBackFunction(db, key);
     },
+    callers: callerQuestions(db),
   };
 }
 

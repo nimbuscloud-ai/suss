@@ -34,9 +34,8 @@ export class OpenQuestion {
     keepNotes(db);
   }
 
-  /** Ask about `key` too, and say whether there is something to derive for it. */
-  ask(asking: string, key: string): boolean {
-    const row = [key];
+  /** Ask with this row too, and say whether there is something to derive for it. */
+  ask(asking: string, row: Tuple): boolean {
     const rows = this.asked.get(asking);
     if (rows === undefined) {
       this.asked.set(asking, [row]);

@@ -34,13 +34,15 @@ import {
 } from "./dependencyLedger.js";
 import {
   ANSWER_RELATIONS,
+  CALLERS_QUESTION,
   NAMESPACE_IMPORT_NAME,
+  PASSED_CALLEE_QUESTION,
   RESOLUTION_QUESTIONS,
   RESOLUTION_RULES,
 } from "./index.js";
 import {
   ASKING_RELATIONS,
-  askResolution,
+  askResolutionRows,
   askResolutionUnder,
   NAME_COLUMNS,
   observeDemand,
@@ -307,17 +309,24 @@ const arbFewFacts = fc.array(
   { minLength: 10, maxLength: 60 },
 );
 
-/** A question of any kind. Only one kind asks about a pair. */
+/** The questions that take more than a key to ask. */
+const COLUMNS_ASKED: Partial<Record<string, number>> = {
+  wantedUnder: 2,
+  [PASSED_CALLEE_QUESTION]: 3,
+};
+
+/** A question of any kind. An empty third column asks about the parameter itself, not a method of it. */
 const arbQuestions = fc.array(
   fc
     .tuple(
       fc.constantFrom(...ASKING_RELATIONS),
       fc.constantFrom("a", "b", "c"),
       fc.constantFrom("a", "b", "c"),
+      fc.constantFrom("a", "b", ""),
     )
-    .map(([asking, key, site]): [string, string[]] => [
+    .map(([asking, ...columns]): [string, string[]] => [
       asking,
-      asking === "wantedUnder" ? [key, site] : [key],
+      columns.slice(0, COLUMNS_ASKED[asking] ?? 1),
     ]),
   { minLength: 1, maxLength: 5 },
 );
@@ -327,7 +336,7 @@ function ask(db: Database, asking: string, row: readonly string[]): void {
   if (asking === "wantedUnder") {
     askResolutionUnder(db, [[key, site]]);
   } else {
-    askResolution(db, [key], asking);
+    askResolutionRows(db, [row], asking);
   }
 }
 
@@ -767,6 +776,7 @@ describe("deriving the resolution rules on demand", () => {
     expect(withNames.sort()).toMatchInlineSnapshot(`
       [
         "associationConstructor(key, name)",
+        "bindsArgumentsFrom(name, name)",
         "callArg(key, name, key)",
         "callKeywordArg(key, name, key)",
         "choosesNamedEntry(key, key, name)",
@@ -797,6 +807,8 @@ describe("deriving the resolution rules on demand", () => {
         "readsEntry(key, key, name)",
         "readsProperty(key, key, name)",
         "returnsReceiver(name)",
+        "runsForSubscript(name, key)",
+        "runsReceiver(name)",
         "soleImplementation(key, name, key)",
         "storesProperty(key, name, key, key)",
         "suppliesParameter(key, name)",
@@ -811,7 +823,11 @@ describe("deriving the resolution rules on demand", () => {
     fc.assert(
       fc.property(
         arbFewFacts,
-        arbQuestions,
+        // A function's calls are found by name, so `callersOf` notes a
+        // lookup, and the rows behind the question don't have to say enough.
+        arbQuestions.map((questions) =>
+          questions.filter(([asking]) => asking !== CALLERS_QUESTION),
+        ),
         fc.nat(),
         fc.boolean(),
         (facts, questions, pick, closing) => {

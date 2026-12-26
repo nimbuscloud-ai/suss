@@ -10,6 +10,7 @@
  */
 
 import {
+  callersAgain,
   EntryReuse,
   memberNamedAgain,
   noteLookup,
@@ -24,6 +25,7 @@ import {
 } from "./constantPath.js";
 import { describeDynamicBody } from "./defineMethod.js";
 import { envLookupAgain } from "./envReads.js";
+import { RUBY_PROGRAM } from "./facts/resolve.js";
 import { nodeId } from "./facts/values.js";
 import { rubyNodeOfKey } from "./values/evaluator.js";
 
@@ -283,7 +285,9 @@ export function lookAgainIn(
     const space = id.indexOf(" ");
     const again = space === -1 ? undefined : table[id.slice(0, space)];
     return again === undefined
-      ? (memberNamedAgain(ctx.facts, id) ?? envLookupAgain(ctx.facts, id))
+      ? (memberNamedAgain(ctx.facts, id) ??
+          callersAgain(ctx.facts, id, RUBY_PROGRAM) ??
+          envLookupAgain(ctx.facts, id))
       : again(id.slice(space + 1));
   };
 }

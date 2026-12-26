@@ -282,6 +282,14 @@ export function factSourceFor(
       at(key, [], (node) => store.classBodyCallsOf(node)),
     givesBack: (key) =>
       at(key, null, (node) => keyOf(store.resolveReturnedCallable(node))),
+    callers: {
+      callersOf: (functions) =>
+        store.callersOf(functions.flatMap((key) => nodeOf(key) ?? [])),
+      mayHaveUnreadCallers: (key) =>
+        at(key, true, (node) => store.mayHaveUnreadCallers(node)),
+      calleeChecksAt: (calls) => store.calleeChecksAt(calls),
+      calleesPassedAt: (questions) => store.calleesPassedAt(questions),
+    },
     importSpecifierOf: (key) =>
       at(key, null, (node) =>
         Node.isIdentifier(node)

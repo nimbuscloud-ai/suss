@@ -16,6 +16,7 @@ import {
   type AddRow,
   addEntryRows,
   addNamedRestRows,
+  addPackWords,
   addRestParameterRows,
   addSpreadRestRows,
   addTemplateRows,
@@ -25,6 +26,7 @@ import {
   REST_ENTRIES,
   restEntryKey,
   SELF_AS_CLASS_NAME,
+  SELF_AS_INSTANCE_NAME,
   type SelfForm,
   SPREAD_ENTRY,
   startsAtName,
@@ -65,6 +67,7 @@ import {
   INIT_METHOD,
   MAPPING_BUILTIN,
   POSITION_COUNTER,
+  SUBSCRIPT_METHOD,
 } from "./languageWords.js";
 import {
   type NamedRestUse,
@@ -500,6 +503,10 @@ interface NamedWrite extends ReceiverWrite {
 /** A call of `callee`, and which side of test code the call is written on. */
 function addCall(emitter: Emitter, callKey: string, callee: string): void {
   add(emitter, "call", callKey, callee);
+  addSideOfTests(emitter, callKey);
+}
+
+function addSideOfTests(emitter: Emitter, callKey: string): void {
   if (!emitter.inTests) {
     add(emitter, "callOutsideTests", callKey);
   }
@@ -1113,6 +1120,28 @@ function emitWrittenKeyRead(
   }
 }
 
+/** On an object whose class has a `__getitem__`, the subscript runs that method, unless it's assigned to. */
+function emitSubscript(
+  emitter: Emitter,
+  site: PyNode,
+  object: PyNode,
+  key: PyNode,
+): void {
+  const { parent } = site;
+  if (parent?.type === "assignment" && field(parent, "left")?.id === site.id) {
+    return;
+  }
+  const siteKey = nodeId(emitter.filePath, site);
+  add(
+    emitter,
+    "subscript",
+    siteKey,
+    valueKey(emitter, object),
+    valueKey(emitter, key),
+  );
+  addSideOfTests(emitter, siteKey);
+}
+
 /** The subscript of `a[i]`, when the source writes exactly one. */
 function singleSubscript(node: PyNode): PyNode | null {
   const written = fields(node, "subscript");
@@ -1595,6 +1624,7 @@ function emitExpressionFact(
     if (index !== null && container !== null) {
       emitKeyedRead(emitter, child, container, index);
       emitWrittenKeyRead(emitter, child, container, index);
+      emitSubscript(emitter, child, container, index);
     }
   }
   if (type === "dictionary") {
@@ -3530,4 +3560,8 @@ export function emitValueFacts(
       keyTakenBy: (write) => keyTakenBy(emitter, write),
     });
   }
+  // A second file adds nothing, and a why session reads one file alone.
+  addPackWords(db, {
+    runsForSubscript: [{ method: SUBSCRIPT_METHOD, on: SELF_AS_INSTANCE_NAME }],
+  });
 }

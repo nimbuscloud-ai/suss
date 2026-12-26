@@ -69,6 +69,10 @@ export const ASKING_RELATIONS: readonly string[] = [
   "wantedMethodSet",
   "wantedFieldInterfaces",
   "wantedPassed",
+  "wantedArrivals",
+  "wantedCallers",
+  "wantedCalleeCheck",
+  "wantedPassedCallee",
 ];
 
 /**
@@ -401,12 +405,37 @@ export function askResolution(
   asking = "wanted",
   program: OnDemandRules = resolutionProgram(),
 ): void {
-  const observer = observersByDb.get(db);
-  const { fresh, again } = splitByAsked(
+  askAbout(
     db,
-    asking,
     [...keys].map((key) => ({ key, row: [key] })),
+    asking,
+    program,
   );
+}
+
+/** `askResolution` for a question that takes more than one column to ask. */
+export function askResolutionRows(
+  db: Database,
+  rows: readonly (readonly string[])[],
+  asking: string,
+  program: OnDemandRules = resolutionProgram(),
+): void {
+  askAbout(
+    db,
+    rows.map((row) => ({ key: tupleKey(row), row })),
+    asking,
+    program,
+  );
+}
+
+function askAbout(
+  db: Database,
+  questions: readonly Question[],
+  asking: string,
+  program: OnDemandRules,
+): void {
+  const observer = observersByDb.get(db);
+  const { fresh, again } = splitByAsked(db, asking, questions);
   const needed = [...fresh, ...(observer?.askedAgain(asking, again) ?? [])];
   if (needed.length === 0) {
     return;

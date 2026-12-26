@@ -13,6 +13,7 @@
  */
 
 import {
+  callersAgain,
   EntryReuse,
   fileOfKey,
   memberNamedAgain,
@@ -308,6 +309,7 @@ export function lookAgainIn(args: {
     }
     return (
       memberNamedAgain(args.db, id) ??
+      callersAgain(args.db, id) ??
       args.wrapperIndex.lookAgain(id) ??
       envLookupAgain(factSourceOf(args.db), id)
     );
