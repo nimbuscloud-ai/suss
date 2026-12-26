@@ -64,16 +64,6 @@
       "bug": "Flask-RESTX mounts the Namespace created by the called nonlocal reset closure under /reset and serves GET /reset/b. suss loses the route when a Namespace variable is reassigned through nonlocal."
     },
     {
-      "row": { "kind": "route", "path": "/uncalled-reset/a" },
-      "missing": true,
-      "bug": "Flask-RESTX mounts uncalled under /uncalled-reset and serves GET /uncalled-reset/a because never_called is never invoked. suss treats the uncalled nonlocal reassignment as a write and drops the route."
-    },
-    {
-      "row": { "kind": "route", "path": "/uncalled-reset/b" },
-      "missing": true,
-      "bug": "Flask-RESTX serves GET /uncalled-reset/b on uncalled because never_called is never invoked. suss treats the uncalled nonlocal reassignment as a write and drops the route."
-    },
-    {
       "row": { "kind": "route", "path": "/if-status" },
       "instead": { "statuses": ["unread"] },
       "bug": "Flask-RESTX sends 200 or 202 depending on whether the if branch reassigns code. suss cannot tell which statuses a conditionally reassigned local sends and reports unread."
@@ -360,6 +350,32 @@
         "statuses": [419]
       },
       "bug": "Flask always sends 200 from GET /reassign/kept. Because suss attaches 419 from @app.before_request to every route on app, check flags getReassignKept for not handling 419."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /uncalled-reset/a",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getUncalledResetA",
+        "statuses": [419]
+      },
+      "bug": "Flask always sends 200 from GET /uncalled-reset/a. Because suss attaches 419 from @app.before_request to every route on app, check flags getUncalledResetA for not handling 419."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /uncalled-reset/b",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getUncalledResetB",
+        "statuses": [419]
+      },
+      "bug": "Flask always sends 200 from GET /uncalled-reset/b. Because suss attaches 419 from @app.before_request to every route on app, check flags getUncalledResetB for not handling 419."
     }
   ]
 }
