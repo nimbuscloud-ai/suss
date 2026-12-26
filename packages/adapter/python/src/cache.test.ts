@@ -882,6 +882,33 @@ describe("extractPythonProject's on-disk cache", () => {
       );
     });
 
+    it("calls another function through a local once the file it's imported from renames one", async () => {
+      const renamed = (given: string) =>
+        `from app.stores import ${given} as summarize\n`;
+      shopProject();
+      write(
+        "app/routes/orders.py",
+        ORDERS.replace("import *", "import summarize").replace(
+          "    return summarize()",
+          "    report = None\n    report = summarize\n    return report()",
+        ),
+      );
+      write(
+        "app/stores.py",
+        "def opened():\n    return 1\n\n\ndef closed():\n    return 2\n",
+      );
+      write("app/helpers.py", renamed("opened"));
+      const files = findPythonFiles(tmpDir);
+      const before = await bothRuns(files, []);
+      write("app/helpers.py", renamed("closed"));
+
+      const { cached, cold } = await bothRuns(files, []);
+
+      expect(before.cold).toContain('"summary":"app/stores.py::opened"');
+      expect(cold).toContain('"summary":"app/stores.py::closed"');
+      expect(cached).toBe(cold);
+    });
+
     it("hits after a file is written again with the same content", async () => {
       const files = shopProject();
       const diagnostics: CacheDiagnostic[] = [];

@@ -1227,6 +1227,30 @@ describe("extractRubyProject's on-disk cache", () => {
       );
     });
 
+    it("runs another method on a local once a file it isn't written in returns something else", async () => {
+      const store = (method: string) =>
+        `class ApplicationController\n  def current_store\n    ${method}.new\n  end\nend\n`;
+      const { files, packs } = shopProject();
+      write(
+        "app/controllers/orders_controller.rb",
+        "class OrdersController < ApplicationController\n  def index\n    found = nil\n    found = current_store\n    found.list\n  end\nend\n",
+      );
+      write("app/lib/open.rb", "class Open\n  def list\n    1\n  end\nend\n");
+      write(
+        "app/lib/closed.rb",
+        "class Closed\n  def list\n    2\n  end\nend\n",
+      );
+      write("app/controllers/application_controller.rb", store("Open"));
+      const before = await bothRuns(files(), packs, []);
+      write("app/controllers/application_controller.rb", store("Closed"));
+
+      const { cached, cold } = await bothRuns(files(), packs, []);
+
+      expect(before.cold).toContain('"summary":"app/lib/open.rb::Open.list"');
+      expect(cold).toContain('"summary":"app/lib/closed.rb::Closed.list"');
+      expect(cached).toBe(cold);
+    });
+
     it("hits after a file is written again with the same content", async () => {
       const { files, packs } = shopProject();
       const diagnostics: CacheDiagnostic[] = [];
