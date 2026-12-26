@@ -310,6 +310,21 @@ The caller has a fall-through branch with no conditions as well as the two arms.
 
 `readShapeOf` turns the reads into the record a transition stores, nesting reads that share a member. A method called on a field of the body, such as `order.lines.map(...)`, is not itself a field, and the TypeScript reader drops it. Python and Ruby count only a key read, and only one under one of the pack's body members, since an attribute of the response object, such as `status_code`, is not part of the body.
 
+A record is `nullSafe` when the code reads every field off it with `?.`, so the checker doesn't report it when the server can send null there. A read through a name doesn't know how the name's own expression read the object:
+
+```ts
+const next = body.page?.next;
+if (next) {
+  load(next);
+}
+```
+
+Both reads of `next` are at `page.next`, and neither has a `?.`. So `readElsewhere` says how many steps the name's expression took, and `readShapeOf` leaves the read out when it decides about those steps. `body.page?.next` is a read too, and it decides.
+
+Some code breaks when the name has no value. After `const page = body.meta?.page`, `page.id` throws when `meta` is null, so that read counts for `meta` as well. It doesn't count when the function tests `page` anywhere, or gives it a default. Like the rule for a missing field below, this one doesn't check that the test comes first. In TypeScript a name from `const { page: { next } } = body` counts for all its steps, because no expression in the pattern is a read.
+
+A read goes on a branch by the line of the statement around it, and a loop starts above its body. The condition of a `do ... while` and the third part of a `for` run after the body, so the TypeScript adapter gives them the line the body ends on. A path that throws in the body then doesn't read what the condition reads.
+
 ### A field the client can do without
 
 Many clients read an error body like this, because one server puts the text under `message` and another under `error`:

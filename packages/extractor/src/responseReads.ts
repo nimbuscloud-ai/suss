@@ -279,6 +279,13 @@ export function decidesResponse(
 export interface ResponseRead {
   path: readonly string[];
   nullSafeAt?: ReadonlySet<number>;
+  /**
+   * How many members, from the first on, another expression read, when this
+   * read copes with a missing value: the two of `next?.id` after
+   * `const next = body.page?.next`. That expression is a read of its own,
+   * and it says whether those steps are null-safe.
+   */
+  readElsewhere?: number | undefined;
   /** How the code copes when the value is missing. Null or left out for a read that needs the value. */
   whenMissing?: WhenMissing | null;
 }
@@ -307,7 +314,7 @@ export type WhenMissing =
  * the code copes without it. Fields the code takes one of are listed
  * together under `requiredAnyOf`, and fields it has a default for under
  * `readsWithDefault`. A record is `nullSafe` when every read of a field
- * off it is.
+ * off it is. A read through a name only counts for the steps after it.
  */
 export function readShapeOf(reads: readonly ResponseRead[]): TypeShape | null {
   return shapeOf(reads, choicesWithDefault(reads));
@@ -331,7 +338,12 @@ function shapeOf(
     }
     nested.set(head, [
       ...(nested.get(head) ?? []),
-      { ...read, path: tail, nullSafeAt: stepsAfterFirst(read.nullSafeAt) },
+      {
+        ...read,
+        path: tail,
+        nullSafeAt: stepsAfterFirst(read.nullSafeAt),
+        readElsewhere: Math.max(0, (read.readElsewhere ?? 0) - 1),
+      },
     ]);
   }
   const optional = new Set(
@@ -362,7 +374,10 @@ function shapeOf(
   const requiredAnyOf = oneOfEach(leaves).filter(({ keys }) =>
     keys.every((key) => optional.has(key) && !nested.has(key)),
   );
-  const nullSafe = counted.every((read) => read.nullSafeAt?.has(0) === true);
+  const readHere = counted.filter((read) => (read.readElsewhere ?? 0) === 0);
+  const nullSafe =
+    readHere.length > 0 &&
+    readHere.every((read) => read.nullSafeAt?.has(0) === true);
   return {
     type: "record",
     properties,
@@ -395,7 +410,11 @@ function objectShape(
 
 /** A read off an object that was tested first, which no more throws on a null than `?.` does. */
 function readIfThere(read: ResponseRead): ResponseRead {
-  return { ...read, nullSafeAt: new Set([0, ...(read.nullSafeAt ?? [])]) };
+  return {
+    ...read,
+    nullSafeAt: new Set([0, ...(read.nullSafeAt ?? [])]),
+    readElsewhere: 0,
+  };
 }
 
 const isTested = ({ whenMissing }: ResponseRead): boolean =>

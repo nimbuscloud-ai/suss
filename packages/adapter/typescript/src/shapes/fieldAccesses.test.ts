@@ -732,4 +732,128 @@ describe("expectedInput on client transitions", () => {
       },
     ]);
   });
+
+  /** For each branch of the client in `source`, the body it reads. */
+  async function bodyReadPerBranch(source: string): Promise<unknown[]> {
+    const project = createProject();
+    project.createSourceFile("consumer.ts", source);
+    const adapter = createTypeScriptAdapter({ project, frameworks: [webPack] });
+    const [summary] = await adapter.extractAll();
+    return (summary?.transitions ?? []).map(({ expectedInput }) =>
+      expectedInput?.type === "record"
+        ? (expectedInput.properties.json ?? null)
+        : null,
+    );
+  }
+
+  const record = (properties: object, more: object = {}) => ({
+    type: "record",
+    properties,
+    ...more,
+  });
+  const unknown = { type: "unknown" };
+
+  it.each([
+    ["read by name later", "const next = body.page?.next; use(next);", true],
+    [
+      "read off a name for the object",
+      "const page = body.page; const next = page?.next; use(next);",
+      true,
+    ],
+    ["read without `?.`", "const next = body.page.next; use(next);", false],
+    [
+      "taken by a pattern, beside a `?.`",
+      "const { page: { next } } = body; use(next, body.page?.next);",
+      false,
+    ],
+  ])(
+    "knows whether a field is null-safe when it's %s",
+    async (_, code, safe) => {
+      const reads = await bodyReadPerBranch(`
+      declare function use(...values: unknown[]): void;
+      export async function list() {
+        const res = await fetch("/items");
+        const body = await res.json();
+        ${code}
+      }
+    `);
+
+      expect(reads).toEqual([
+        record({
+          page: record({ next: unknown }, safe ? { nullSafe: true } : {}),
+        }),
+      ]);
+    },
+  );
+
+  it.each([
+    ["use(page);", true],
+    ["use(page?.id);", true],
+    ["if (page) { use(page.id); }", true],
+    ["if (page?.id) { use(page.id); }", true],
+    ["if (body.meta?.page) { use(page.id); }", true],
+    ["if (!page) { return null; } use(page.id);", true],
+    ["use(page ? page.id : null);", true],
+    ["use(page && page.id);", true],
+    ["use(page.id);", false],
+    ["use(page.trim());", false],
+    ["if (page.id) { use(page.id); }", false],
+  ])(
+    "after `const page = body.meta?.page`, takes `%s` as safe for a null `meta`: %s",
+    async (code, safe) => {
+      const reads = await bodyReadPerBranch(`
+      declare function use(...values: unknown[]): void;
+      export async function list() {
+        const res = await fetch("/items");
+        const body = await res.json();
+        const page = body.meta?.page;
+        ${code}
+      }
+    `);
+
+      const metas = reads.map((read) => {
+        const body = read as { properties: Record<string, object> } | null;
+        return body?.properties.meta;
+      });
+      expect(metas.length).toBeGreaterThan(0);
+      for (const meta of metas) {
+        expect(meta).toMatchObject({ type: "record" });
+        expect(meta !== undefined && "nullSafe" in meta).toBe(safe);
+      }
+    },
+  );
+
+  it.each([
+    [
+      "the condition of a `do ... while`",
+      (body: string) => `let data; do { ${body} } while (data.next);`,
+    ],
+    [
+      "the third part of a `for`",
+      (body: string) => `let data; for (;; use(data.next)) { ${body} }`,
+    ],
+  ])(
+    "puts a read in %s on no branch that ends in the body",
+    async (_, loop) => {
+      const reads = await bodyReadPerBranch(`
+      declare function use(...values: unknown[]): void;
+      export async function list() {
+        ${loop(`
+          const res = await fetch("/items");
+          if (!res.ok) {
+            const failed = await res.json();
+            throw new Error(failed.error);
+          }
+          data = await res.json();
+          use(data.items);
+        `)}
+      }
+    `);
+
+      expect(reads).toEqual([
+        record({ error: unknown }),
+        record({ items: unknown, next: unknown }),
+      ]);
+    },
+  );
 });

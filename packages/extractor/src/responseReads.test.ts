@@ -485,6 +485,47 @@ describe("readShapeOf", () => {
     });
   });
 
+  it("leaves the steps a name's own expression took to that expression", () => {
+    // `const next = body.page?.next; use(next)`, then the same with `body.page.next`.
+    const through = { path: ["page", "next"], readElsewhere: 2 };
+    const page = (more: object) => ({
+      type: "record",
+      properties: {
+        page: {
+          type: "record",
+          properties: { next: { type: "unknown" } },
+          ...more,
+        },
+      },
+    });
+    expect(
+      readShapeOf([
+        { path: ["page", "next"], nullSafeAt: new Set([1]) },
+        through,
+      ]),
+    ).toEqual(page({ nullSafe: true }));
+    expect(readShapeOf([{ path: ["page", "next"] }, through])).toEqual(
+      page({}),
+    );
+    expect(readShapeOf([through])).toEqual(page({}));
+  });
+
+  it("counts a read through a name for the steps after the name", () => {
+    // `const page = body?.page; if (page) { use(page.next); }`
+    expect(
+      readShapeOf([
+        { path: ["page"], nullSafeAt: new Set([0]) },
+        { path: ["page", "next"], readElsewhere: 1 },
+      ]),
+    ).toEqual({
+      type: "record",
+      properties: {
+        page: { type: "record", properties: { next: { type: "unknown" } } },
+      },
+      nullSafe: true,
+    });
+  });
+
   it("leaves a later step plain after a null-safe one earlier in the chain", () => {
     // `body?.parent.name`: a null body short-circuits, a null parent throws.
     expect(
