@@ -136,7 +136,7 @@ describe("what exportsOf lists per module shape", () => {
     expect(Node.isFunctionDeclaration(values[0])).toBe(true);
   });
 
-  it("a reassigned default says nothing, a reassigned list name resolves", () => {
+  it("a default keeps what the name had there, and a list name ends with the last write", () => {
     const project = createTestProject();
     const file = project.createSourceFile(
       "/pack.ts",
@@ -150,10 +150,13 @@ describe("what exportsOf lists per module shape", () => {
     );
     const store = new ResolutionStore();
     const table = store.exportsOf(file);
-    // The default took the value before the later write; the last write
-    // the facts know is the wrong claim, so there is no claim.
-    expect(table.get("default")).toBeUndefined();
-    expect(table.get("handler")).toHaveLength(1);
+    const [byDefault, byName] = ["default", "handler"].map((name) =>
+      (table.get(name) ?? []).map((value) =>
+        store.resolveCallable(value)?.getText(),
+      ),
+    );
+    expect(byDefault).toEqual(["() => 1"]);
+    expect(byName).toEqual(["() => 2"]);
   });
 
   it("a default that states an imported name flattens to its source", () => {

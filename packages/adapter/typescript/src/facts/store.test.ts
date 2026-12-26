@@ -1829,11 +1829,17 @@ describe("a binding written more than once", () => {
 
   it.each([
     ["is set to something else", "handler = later;"],
+    ["is set through a cast", "(handler as any) = later;"],
+    ["is set after a branch", "if (row) { handler = row; } handler = later;"],
+  ])("resolves a parameter to what it was set to when it %s", (_, write) => {
+    expect(registered("handler: any", write)).toContain("function later()");
+  });
+
+  it.each([
     ["is set in a branch", "if (row) { handler = later; }"],
     ["is set in a list pattern", "[handler] = row;"],
     ["is set in an object pattern", "({ handler } = row);"],
     ["is set by a loop's head", "for (handler of row) {}"],
-    ["is set through a cast", "(handler as any) = later;"],
     ["is set in a callback", "row.then(() => { handler = later; });"],
   ])("resolves a parameter to nothing when it %s", (_, write) => {
     expect(registered("handler: any", write)).toBeNull();
@@ -1848,12 +1854,15 @@ describe("a binding written more than once", () => {
   });
 
   it.each([
-    ["const { handler } = { handler: () => 1 };", true],
-    ["let { handler } = { handler: () => 1 };", true],
-    ["let { handler } = { handler: () => 1 }; handler = later;", false],
-    ["let { run: handler } = { run: () => 1 }; [handler] = row;", false],
-  ])("resolves %s", (written, resolves) => {
-    expect(registered("first: any", written) !== null).toBe(resolves);
+    ["const { handler } = { handler: () => 1 };", "() => 1"],
+    ["let { handler } = { handler: () => 1 };", "() => 1"],
+    [
+      "let { handler } = { handler: () => 1 }; handler = later;",
+      "declare function later(): string;",
+    ],
+    ["let { run: handler } = { run: () => 1 }; [handler] = row;", null],
+  ])("resolves what a pattern binds after %s", (written, expected) => {
+    expect(registered("first: any", written)).toBe(expected);
   });
 
   it("resolves to the one write that comes to a function when a loop writes an element nothing states", () => {
@@ -1889,22 +1898,32 @@ describe("a binding written more than once", () => {
     );
   });
 
-  it("resolves to nothing when the module reads it before the last write", () => {
+  it.each([
+    ["the module reads it before", "register(handler); handler = later;"],
+    [
+      "a branch wrote it before",
+      "if (slow) { handler = () => 'slow'; } handler = later;",
+    ],
+    [
+      "both arms write it",
+      "if (slow) { handler = later; } else { handler = later; }",
+    ],
+  ])("resolves to the last write when %s", (_, writes) => {
     const project = projectOf({
       "/mod.ts": `
+        declare const slow: boolean;
         declare function register(fn: unknown): void;
         function later() { return "later"; }
         let handler = () => "first";
-        register(handler);
-        handler = later;
+        ${writes}
         export { handler };
       `,
     });
     const store = new ResolutionStore();
 
-    expect(resolvedBody(store, bindingOf(project, "/mod.ts", "handler"))).toBe(
-      null,
-    );
+    expect(
+      resolvedBody(store, bindingOf(project, "/mod.ts", "handler")),
+    ).toContain('"later"');
   });
 
   it("reads a document off the write that survives", () => {
@@ -2023,6 +2042,102 @@ describe("a binding written more than once", () => {
     expect(
       store.resolveWrittenValue(bindingOf(project, "/mod.ts", "cachedClient")),
     ).toBe(null);
+  });
+});
+
+describe("reads of a local written more than once", () => {
+  const installed = (name: string, exported: string) => ({
+    [`/node_modules/${name}/index.d.ts`]: `export declare function ${exported}(): { send(): void };`,
+    [`/node_modules/${name}/package.json`]: JSON.stringify({
+      name,
+      types: "index.d.ts",
+    }),
+  });
+  const MODULES = ["@acme/billing", "@acme/mail"];
+
+  function readsOfClient(): Node[] {
+    const project = projectOf({
+      ...installed("@acme/billing", "openBilling"),
+      ...installed("@acme/mail", "openMail"),
+      "/mod.ts": `
+        import { openBilling } from "@acme/billing";
+        import { openMail } from "@acme/mail";
+        declare function run(value: unknown): void;
+        export function go(isTest: boolean) {
+          let client = openBilling();
+          run(client);
+          client = openMail();
+          run(client);
+          if (isTest) {
+            client = openBilling();
+          }
+          run(client);
+        }
+      `,
+    });
+    return project
+      .getSourceFileOrThrow("/mod.ts")
+      .getDescendantsOfKind(SyntaxKind.CallExpression)
+      .filter((call) => call.getExpression().getText() === "run")
+      .flatMap((call) => call.getArguments());
+  }
+
+  /** What each question gives for each read, asked in this order. */
+  function answers(reads: readonly Node[], order: readonly Node[]) {
+    const store = new ResolutionStore();
+    const byRead = new Map(
+      order.map((read) => [
+        read,
+        {
+          written: store.resolveWrittenValue(read)?.getText() ?? null,
+          origins: store.importOriginsOf(read, MODULES).map((o) => o.module),
+          billing: store
+            .subjectConstructionOf(read, "@acme/billing", "openBilling")
+            ?.getText(),
+          mail: store
+            .subjectConstructionOf(read, "@acme/mail", "openMail")
+            ?.getText(),
+        },
+      ]),
+    );
+    return reads.map((read) => byRead.get(read));
+  }
+
+  const EACH = [
+    {
+      written: "openBilling()",
+      origins: ["@acme/billing"],
+      billing: "openBilling()",
+      mail: undefined,
+    },
+    {
+      written: "openMail()",
+      origins: ["@acme/mail"],
+      billing: undefined,
+      mail: "openMail()",
+    },
+    {
+      written: null,
+      origins: expect.arrayContaining(MODULES),
+      billing: undefined,
+      mail: undefined,
+    },
+  ];
+
+  it("get what the name has there, whichever is asked about first", () => {
+    const reads = readsOfClient();
+
+    expect(answers(reads, reads)).toEqual(EACH);
+    expect(answers(reads, [...reads].reverse())).toEqual(EACH);
+  });
+
+  it("get it in one question too", () => {
+    const reads = readsOfClient();
+    const together = new ResolutionStore().resolveWrittenValues(reads);
+
+    expect(reads.map((read) => together.get(read)?.getText() ?? null)).toEqual(
+      EACH.map((one) => one.written),
+    );
   });
 });
 

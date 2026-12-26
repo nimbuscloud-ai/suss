@@ -14,6 +14,7 @@ import {
   type Lowering,
   type Parameter,
   parameter,
+  type RewrittenParameter,
   type Row,
   type Site,
   type Statement,
@@ -66,6 +67,8 @@ export interface TestNode {
   moduleBody?: TestNode[];
   /** Set on a name node to say what it resolves to elsewhere. */
   writtenTo?: TestNode;
+  /** Set on a name that reads a parameter its function writes again. */
+  rewritten?: RewrittenParameter<TestNode>;
   /** Set on a call node to say which function it calls. */
   calls?: TestNode;
   /** Set on a call node the engine can't follow that only reads what it is given. */
@@ -511,6 +514,7 @@ export const testLowering: Lowering<TestNode> = {
     return null;
   },
   writtenTo: (n) => n.writtenTo ?? null,
+  parameterWrittenAgain: (n) => n.rewritten ?? null,
   callable: (n) => n.calls ?? null,
   mutatedInNestedFunction: (root, text) =>
     root.mutatedNames?.includes(text) ?? false,

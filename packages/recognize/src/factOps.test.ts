@@ -2323,6 +2323,24 @@ describe("the comparisons, the class and the receiver a query reads, over the fa
     expect(opsAt("set").receiverValue?.()?.source?.()).toBe("client");
     expect(opsAt("send").receiverValue?.()).toBeNull();
   });
+
+  it("gives the calls that a later write of the name makes again", () => {
+    const db = new Database();
+    db.add("call", ["first", "Router"]);
+    db.add("call", ["again", "Router"]);
+    const facts = source({
+      db,
+      builtEarlier: (key) => (key === "router" ? ["first"] : []),
+    });
+    const earlier = (from: FactSource, key: string) =>
+      factValueOps(key, from)
+        .earlierCalls?.()
+        .map((call) => call.site?.());
+
+    expect(earlier(facts, "router")).toEqual(["first"]);
+    expect(earlier(facts, "again")).toEqual([]);
+    expect(earlier(source({ db }), "router")).toEqual([]);
+  });
 });
 
 describe("the columns a condition reads, over the facts", () => {
@@ -3085,6 +3103,19 @@ describe("what a route table asks of the facts", () => {
         .asCalls?.()
         .map((call) => call.site?.()),
     ).toEqual([]);
+  });
+
+  it("lists each call a function returns for a call to it, and none when it returns one", () => {
+    const returning = (...calls: string[]) =>
+      factValueOps(
+        "send",
+        source({ writtenAsEach: (key) => (key === "send" ? calls : []) }),
+      )
+        .asCalls?.()
+        .map((call) => call.site?.());
+    expect(returning("new", "put")).toEqual(["new", "put"]);
+    expect(returning("new")).toEqual([]);
+    expect(returning()).toEqual([]);
   });
 
   it("gives each value in the collection a call returns, and nothing where the adapter settles none", () => {

@@ -81,13 +81,16 @@ import {
 import { climbSyntax, peelValue, VALUE_WRAPPER_KINDS } from "../walk/unwrap.js";
 import {
   type BodyPropertyWrites,
+  declaresALocal,
   describeWrites,
   type FieldDeclaration,
   isWrittenAgain,
   keepsWhatCallersPass,
+  type LocalDeclaration,
   type MemberWritten,
   namedStoresOf,
   notePropertyWrite,
+  readsMayDiffer,
   storesToField,
   type UnplacedStore,
   unplacedStoresOf,
@@ -120,9 +123,11 @@ import {
   importEqualsSpecifierOf,
 } from "./moduleLoads.js";
 import { keepsItsEntries, restParameterBehind } from "./restParameters.js";
+import { nameValuesIn } from "./rewrittenNames.js";
 import { specifierTargets } from "./specifierTargets.js";
 
 import type { Database } from "@suss/datalog";
+import type { NameValues } from "@suss/resolution";
 import type {
   BinaryExpression,
   CallExpression,
@@ -131,6 +136,7 @@ import type {
   Decorator,
   ElementAccessExpression,
   ExportDeclaration,
+  Identifier,
   ImportDeclaration,
   JsxAttribute,
   JsxElement,
@@ -173,6 +179,8 @@ export interface NodeTable {
   seenImports: Set<Node>;
   /** Where each member read waits until something looks for its `binds`, or null when they are all stated at once. */
   unasked: MemberReferences | null;
+  /** What the locals a file writes more than once have at each read, or null for a file without any. */
+  rewritten: WeakMap<ts.SourceFile, NameValues | null>;
   /**
    * Dotted paths the packs call the process environment. Nothing in
    * this adapter knows which object that is; a pack says so.
@@ -229,6 +237,7 @@ export function createNodeTable(
     seenClasses: new Set(),
     seenImports: new Set(),
     unasked: null,
+    rewritten: new WeakMap(),
     environmentObjects,
     ...runtime,
     generated,
@@ -239,13 +248,19 @@ export function nodeId(node: Node): string {
   // One string per node, shared by every fact that mentions it, where a
   // fresh one per call kept a copy in each fact.
   const known = idByNode.get(node.compilerNode);
+  return known ?? rawNodeId(node.compilerNode, node.getSourceFile());
+}
+
+/** `nodeId`, for a compiler node of the file. */
+export function rawNodeId(raw: ts.Node, file: SourceFile): string {
+  const known = idByNode.get(raw);
   if (known !== undefined) {
     return known;
   }
   // Start alone is ambiguous: a call and its callee, or a declaration
   // and its name, begin at the same offset. The end disambiguates.
-  const id = `${node.getSourceFile().getFilePath()}:${node.getStart()}-${node.getEnd()}`;
-  idByNode.set(node.compilerNode, id);
+  const id = `${file.getFilePath()}:${raw.getStart(file.compilerNode)}-${raw.getEnd()}`;
+  idByNode.set(raw, id);
   return id;
 }
 
@@ -1482,14 +1497,14 @@ function settledWrite<T extends Node>(
 }
 
 /**
- * What a declaration's name comes down to. A name written once is its
- * initializer, and `binds` says so. A name written again is whatever
- * the last write left there, and saying `binds` about the initializer
- * would give every reader the value the name had before the module
- * finished.
+ * What a declaration's name comes down to for another module, or for a
+ * read the walk doesn't get to. A name written once is its initializer,
+ * and `binds` says so. A name the module writes again is what the module
+ * leaves in it once it's done.
  *
- * Which write that is comes from `valueLeftByWrites`. When it settles
- * on none of them, each write is recorded with `mayHold`.
+ * A name of a function has no such end, so `valueLeftByWrites` looks for
+ * the one write its other writes agree with. When it finds none, each
+ * write is recorded with `mayHold`.
  */
 function emitBindingValues(
   db: Database,
@@ -1516,6 +1531,10 @@ function emitBindingValues(
     if (over !== null) {
       fact(db, "elementOf", declarationId, emitValue(db, table, over));
     }
+    return;
+  }
+
+  if (stateKnownRead(db, table, declaration, declaration)) {
     return;
   }
 
@@ -1558,12 +1577,7 @@ function emitCandidateWrites(
 
 const reassignedUnstated = new Set<string>();
 
-/**
- * How many reassigned names this run settled on no one value for,
- * because control flow decides which write a reader sees. The number
- * says whether scoped reaching definitions is worth writing; the
- * design's order ends on measuring it.
- */
+/** How many names written again this run gave no one value, where the walk over the file couldn't say what a read gets. */
 export function reassignedNamesUnstated(): number {
   return reassignedUnstated.size;
 }
@@ -1970,6 +1984,14 @@ export function emitReferenceFacts(
       continue;
     }
 
+    if (
+      Node.isIdentifier(reference) &&
+      declaresALocal(declaration) &&
+      stateRewrittenRead(db, table, reference, declaration)
+    ) {
+      continue;
+    }
+
     if (Node.isVariableDeclaration(declaration)) {
       fact(db, "binds", referenceId, declarationId);
       emitBindingValues(db, table, declaration);
@@ -2019,6 +2041,84 @@ export function emitReferenceFacts(
       emitFunctionDeclaration(db, table, declaration);
     }
   }
+}
+
+/**
+ * What a local written more than once has where `reference` reads it. The
+ * read binds to that and not to the declaration, which has the values of
+ * every write. False for a local written once, and for a read the walk
+ * doesn't get to.
+ */
+function stateRewrittenRead(
+  db: Database,
+  table: NodeTable,
+  reference: Identifier,
+  declaration: LocalDeclaration,
+): boolean {
+  if (!stateKnownRead(db, table, reference, declaration)) {
+    return false;
+  }
+  fact(db, "readsName", nodeId(reference), nodeId(declaration));
+  return true;
+}
+
+/** `read` is the name where it is read, or the declaration for a read by another module. */
+function stateKnownRead(
+  db: Database,
+  table: NodeTable,
+  read: Identifier | LocalDeclaration,
+  declaration: LocalDeclaration,
+): boolean {
+  if (!readsMayDiffer(declaration)) {
+    return false;
+  }
+  const values = rewrittenValuesIn(db, table, read.getSourceFile());
+  const id = nodeId(read);
+  if (values === null || !values.isKnown(id)) {
+    return false;
+  }
+  values.stateRead(db, id, id);
+  return true;
+}
+
+/** What each read of a file's rewritten locals has, worked out the first time the file is asked about. */
+function rewrittenValuesIn(
+  db: Database,
+  table: NodeTable,
+  file: SourceFile,
+): NameValues | null {
+  const known = table.rewritten.get(file.compilerNode);
+  if (known !== undefined) {
+    return known;
+  }
+  const values = nameValuesIn(file, {
+    exitCalls: table.exitCalls,
+    keyOf: rawNodeId,
+    stateValue: (value) => emitValue(db, table, value),
+    noteNode: (node) => {
+      const id = nodeId(node);
+      table.byId.set(id, node);
+      return id;
+    },
+  });
+  table.rewritten.set(file.compilerNode, values);
+  return values;
+}
+
+/**
+ * States every read of a file's rewritten locals, for a question that
+ * needs all of them at once. A read inside a spread or a condition is
+ * stated only when a question reaches it, and the environment is asked
+ * about once, before any reader gets there. False for a file without one.
+ */
+export function stateRewrittenReadsIn(
+  db: Database,
+  table: NodeTable,
+  file: SourceFile,
+): boolean {
+  const values = rewrittenValuesIn(db, table, file);
+  values?.stateReads(db);
+  return values !== null;
 }
 
 /**
@@ -3655,9 +3755,8 @@ function emitLocalExportLists(
     }
   }
 
-  // `export default x` takes the value x has where the statement
-  // runs, not the live binding an export list gives, so a reassigned
-  // name is left unstated; the README beside this file says why.
+  // `export default x` takes the value x has where the statement runs,
+  // and an export list gives the live binding.
   for (const assignment of statementsOfKind(
     sourceFile,
     SyntaxKind.ExportAssignment,
@@ -3671,18 +3770,8 @@ function emitLocalExportLists(
     }
     const declarations = expression.getSymbol()?.getDeclarations() ?? [];
     for (const declaration of declarations) {
-      if (Node.isVariableDeclaration(declaration)) {
-        if (!isWrittenAgain(declaration)) {
-          emitExportedDeclaration(
-            db,
-            table,
-            filePath,
-            "default",
-            declaration,
-            emitExport,
-          );
-        }
-
+      if (declaresALocal(declaration) && readsMayDiffer(declaration)) {
+        emitExport(db, table, filePath, "default", expression);
         continue;
       }
       emitExportedDeclaration(

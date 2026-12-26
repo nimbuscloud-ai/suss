@@ -338,6 +338,26 @@ describe.each([
     });
   });
 
+  it.each([
+    ["a call", "return router;", "Made()"],
+    ["a field of what a call returns", "return { router };", "Made().router"],
+  ])(
+    "has its own mount when one variable is set to %s twice",
+    async (_, returned, value) => {
+      expect(
+        await routesOf({
+          "/made.ts": `import express, { Router } from "express";
+            export function Made() { const router = ${made}; ${returned} }`,
+          "/app.ts": `import express from "express"; import { Made } from "./made";
+            const app = express();
+            let one = ${value}; ${route("one", "/me")} app.use("/users", one);
+            one = ${value}; ${route("one", "/list")} app.use("/orders", one);
+            app.listen(3000);`,
+        }),
+      ).toEqual(APART);
+    },
+  );
+
   it("keeps the prefix when the function is called once", async () => {
     expect(
       await routesOf({

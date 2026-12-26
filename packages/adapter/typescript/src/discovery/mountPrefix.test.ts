@@ -1403,6 +1403,53 @@ describe("a router whose variable has the same name as another in its file", () 
     expect(pathsOf(await extracted(files))).toEqual(paths);
   });
 
+  it.each<[string, string, string[]]>([
+    [
+      "mounted once each, before and after the write",
+      `
+        r.get("/a", (req, res) => { res.json({}); });
+        app.use("/first", r);
+        r = Router();
+        r.get("/b", (req, res) => { res.json({}); });
+        app.use("/second", r);
+      `,
+      ["/first/a", "/second/b"],
+    ],
+    [
+      "mounted only after a write in a branch",
+      `
+        r.get("/a", (req, res) => { res.json({}); });
+        if (process.env.PLAIN === "1") {
+          r = Router();
+        }
+        r.get("/b", (req, res) => { res.json({}); });
+        app.use("/either", r);
+      `,
+      ["/either/a", "/either/b"],
+    ],
+    [
+      "passed through a function suss can't read",
+      `
+        r.get("/a", (req, res) => { res.json({}); });
+        r = traced(r);
+        r.get("/b", (req, res) => { res.json({}); });
+      `,
+      ["/a", "/b"],
+    ],
+  ])("written again, %s", async (_where, body, paths) => {
+    const summaries = await extracted({
+      "/app.ts": `${IMPORTS}
+        import { traced } from "tracing";
+        const app = express();
+        let r = Router();
+        ${body}
+        app.listen(3000);
+      `,
+    });
+
+    expect(pathsOf(summaries)).toEqual(paths);
+  });
+
   it("reads no route from a parameter that isn't the app", async () => {
     const summaries = await extracted({
       "/app.ts": `

@@ -16,8 +16,10 @@ node's start and end offsets. The TypeScript adapter keys a name that
 way too, and links each reference to its declaration with `binds`. The
 Python and Ruby adapters key a name on the scope that declares it plus
 the name, so every read of one name is the same key and needs no
-`binds` row. `refersToParam` accepts both spellings of a parameter
-read. A position or a count is written as a decimal string.
+`binds` row. In Python that is only so for a name written once, and
+each read of any other name is keyed on its node. `refersToParam`
+accepts both spellings of a parameter read. A position or a count is
+written as a decimal string.
 
 A line that ends by naming adapters is a fact only those adapters
 emit. The rest come from all three.
@@ -172,7 +174,14 @@ Names:
 
 ```
 binds(x, y)                 the name x is declared as y, or x is a
-                            reference to the declaration y
+                            reference to the declaration y. A read of a
+                            name written more than once binds to the
+                            value it has there, or to the join of the
+                            writes that may have given it one
+readsName(r, x)             the read r of a name written more than once
+                            is a read of x. No rule follows it, since r
+                            binds to one of x's values.
+                            declarationKeysOf reads it (TypeScript)
 endsHolding(x, y)           the name x is written more than once and
                             is left with y once the writes have run.
                             valueLeftByWrites picks y
@@ -183,6 +192,12 @@ writesAllStated(x)          every write to x states a value, so the
 writesUnstated(x)           a write to x states no value at all. The
                             value readers in this package read it, and
                             no rule does
+builtAgain(x, y)            x and y are two writes to one name that
+                            build the same thing, y the later one. When
+                            both are answers, answersFor sets x aside,
+                            and no rule reads it
+passedOrWritten(p)          a read of the parameter p can have what a
+                            caller passed or what a later write gave it
 fallbackBranch(x, b)        x is a fallback expression, a || b or
                             a ?? b, or a or b in Python and Ruby, and b
                             is one of its branches. Python also states
@@ -193,8 +208,9 @@ conditionalBranch(x, b)     x is a conditional expression and b is one
                             used as a value. Every language keeps a
                             conditional a written value, which the value
                             evaluator reads with its test, so only
-                            passedOn and a call through a table read
-                            in a branch read this
+                            passedOn, a call through a table read in a
+                            branch, and the step to the class an arm is
+                            one of read this
 instanceOf(x, cls)          x is one of cls, and nothing says which: a
                             method's receiver, or a name Python
                             annotates with a type. cls can be a name
@@ -987,6 +1003,74 @@ overrides both the class's own member and whatever the class inherits.
 Two cases keep both methods. A class with two bases that each write the
 method, where Python's method order would pick the first, and a Ruby
 class whose included modules both write it.
+
+## What a name has at each read
+
+```ts
+let url = base;
+if (isTest) {
+  url = mock;
+}
+fetch(url); // base or mock
+url = other;
+log(url); // other
+```
+
+A name written more than once has a different value in different places,
+so each read of it is a key of its own. The code in `name-values/` walks
+a body once and says where each read got its value. That is one write, or
+a join, which is the point where paths that wrote different values meet.
+
+```
+binds(fetch's url, join)    mayHold(join, base)
+binds(log's url, other)     mayHold(join, mock)
+                            writesAllStated(join)
+```
+
+A join can lead to another join, so a long body with many branches has
+about as many rows as it has writes and branches. Joins that lead to
+each other, as the ones of nested loops do, become one, and following
+`mayHold` from a join always ends.
+
+When every write behind a join builds the same thing, the answer is the
+last of them. The join still leads to each one, because each builds an
+object of its own, and a route added to the first router is served even
+when a later line may build another. The walk states `builtAgain` for
+the earlier ones, and `earlierBuildsOf` gives them to a reader that
+collects what is done to an object.
+
+Some writes give a value the source doesn't write out, such as a loop's
+target. Such a write has a key of its own, the target's with a `=` after
+it, so that an adapter can say `elementOf` or `entersAs` about it. The
+read, or the join, then has `writesUnstated`.
+
+An adapter supplies a table from its node types to a `Flow`, which says
+how a construct runs: which parts come first, which may be skipped,
+which go round, and where it leaves. A statement the table doesn't have
+counts as one that may run any part of itself, so nothing written before
+it is hidden. The walk lowers a body through the table into the few
+statements in `statements.ts` and goes through them in order, with one
+point for each name.
+
+- At the top of a loop a name has a join of what it had before the loop
+  and what the end of a round leaves in it.
+- A `catch` starts with a join of every value a name had in the `try`,
+  since a call anywhere in there may throw. What a `finally` leaves alone
+  has the value from the way into it.
+- A function can run at any time once it exists. It starts with what a
+  name had where the function was made and with every write after that.
+  What it writes to a name from outside can land after any other write,
+  so each later read of the name lists it. A function with a name exists
+  from the first statement of its scope that mentions the name, since
+  nothing can call it sooner. In Python and Ruby a `try` or a loop isn't
+  a scope, and code after it can call a function made in it. Such a
+  function exists from where it is written.
+
+Two methods check the walk. `reachingWrites.ts` works out the same
+answer with sets of writes, which costs too much to run on a project,
+and the tests compare the two on random programs. Each table is also
+checked with random programs in its language. A test runs them, and
+every value a read got has to be on the walk's list.
 
 ## What an instance reads
 
@@ -2275,6 +2359,23 @@ by the value asked about: `wantedSourceHop`, `wantedSourceRead`,
 the members. `sourceLeavesOf` rebuilds the walk from them and returns
 each place it ended, with the path of properties read on the way.
 
+Two ways can lead to the same member, and each gives a place:
+
+```ts
+let body = await res.json();
+if (isWrapped) {
+  body = body.data;
+}
+return body.items; // `items` or `data.items` of the response
+```
+
+Both ways end at `res.json()`, one with an empty path and one with
+`data`, so the answer has that member twice. A reader that needs one
+place can tell that there isn't one. In a loop, `page = page.next` makes
+the path longer every time round, and the walk goes round once. A run of
+`out = out.data || out` doubles the paths at each line, so the walk
+follows at most eight paths to one member.
+
 A parameter ends the walk whatever steps lead on from it. A parameter
 of the unit is an input, and the adapter writes it as an `input`
 value. A parameter of a helper the walk entered through a call's
@@ -2407,6 +2508,14 @@ there's nothing to refuse otherwise. `writtenAnswersFor` gives no answer
 when something has a `given` row and no `read` row. The check is in the
 reader for the same reason as the check on a call's returns: the demand
 rewrite refuses the negation a rule would need.
+
+A parameter can also be written again in its own function, as in
+`if path is None: path = "/orders"`. A read after that has either what
+the caller passed or `/orders`. When suss doesn't know any caller, the
+only answer the rules can give is `/orders`, and the parameter can still
+be anything. The adapter states `passedOrWritten(p)` for such a
+parameter. `givenAt` then has a `given` row for the parameter itself,
+and a `read` row once a call passes it something the rules can read.
 
 A caller that passes on its own parameter makes no claim, as for types.
 The difference from types is that every parameter on the way is
@@ -3283,20 +3392,18 @@ stays unresolved on purpose.
 **An element of an array.** No fact records what an array contains, so
 `all[0]` has nothing to step to.
 
-**Which write a read sees, once control flow decides it.** A name
-written twice in a module's own statement list does resolve. Those
-statements run once each, top to bottom, so anything importing the name
-gets the last write, and the adapter records that with `endsHolding`. A
-write inside a branch, a loop or a function body is different. For those
-the adapter records `mayHold` once per write, and the rules step the
-name to every one of them. A caller that can use several values gets
-them all, and a caller that needs one value gets none. Which write a
-particular read sees is still unanswered.
-
-Answering that in general is reaching definitions, computed per use
-instead of per name. It needs facts about which statement follows which
-and which branch each statement is in, and no adapter emits any of those
-today.
+**Which write a read sees, for a whole name.** TypeScript and Python
+state what a name has at each read, as described under "What a name has
+at each read". Ruby has one answer for a whole name, and so does Python
+for a module's name when another file imports it. A name
+written twice in a module's own statement list does resolve that way.
+Those statements run once each, top to bottom, so anything importing the
+name gets the last write, and the adapter records that with
+`endsHolding`. A write
+inside a branch, a loop or a function body is different. For those the
+adapter records `mayHold` once per write, and the rules step the name to
+every one of them. A caller that can use several values gets them all,
+and a caller that needs one value gets none.
 
 The adapter picks the write, instead of a rule, because of cost.
 Ordering writes inside the rules means asking which writes have no later

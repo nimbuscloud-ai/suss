@@ -1,20 +1,6 @@
 {
   "bugs": [
     {
-      "row": { "kind": "route", "path": "/reassign/kept" },
-      "missing": true,
-      "bug": "Hono mounts the second sub-app assigned to dropped under /reassign and serves GET /reassign/kept. suss cannot resolve the mount prefix of a reassigned sub-app variable and leaves /kept unmounted."
-    },
-    {
-      "extra": {
-        "kind": "route",
-        "method": "GET",
-        "path": "/kept",
-        "statuses": [200]
-      },
-      "bug": "Hono serves /kept only under /reassign. suss cannot resolve the mount prefix of the reassigned sub-app variable and emits unmounted GET /kept."
-    },
-    {
       "extra": {
         "kind": "route",
         "method": "GET",
@@ -22,16 +8,6 @@
         "statuses": [200]
       },
       "bug": "Hono never serves /dropped because the first sub-app assigned to dropped is overwritten before app.route. suss still emits unmounted GET /dropped."
-    },
-    {
-      "row": { "kind": "route", "path": "/reassign-first/a" },
-      "missing": true,
-      "bug": "Hono mounts the first sub-app assigned to both under /reassign-first and serves GET /reassign-first/a. suss cannot resolve the mount prefix when the sub-app variable is reassigned."
-    },
-    {
-      "row": { "kind": "route", "path": "/reassign-second/b" },
-      "missing": true,
-      "bug": "Hono mounts the second sub-app assigned to both under /reassign-second and serves GET /reassign-second/b. suss cannot resolve the mount prefix when the sub-app variable is reassigned."
     },
     {
       "extra": {
@@ -43,70 +19,22 @@
       "bug": "Hono snapshots routes during app.route(\"/late-mount\", lateSub), so /after-mount added afterwards returns 404. suss ignores registration order and emits GET /late-mount/after-mount."
     },
     {
-      "row": { "kind": "route", "path": "/reset/b" },
-      "missing": true,
-      "bug": "Hono mounts the sub-app created by the called reset closure under /reset and serves GET /reset/b. suss cannot resolve the mount prefix when a closure reassigns the sub-app variable."
-    },
-    {
-      "row": { "kind": "route", "path": "/uncalled-reset/a" },
-      "missing": true,
-      "bug": "Hono mounts uncalled under /uncalled-reset and serves GET /uncalled-reset/a because neverCalled is never invoked. suss treats the uncalled reassignment as a write and loses the /uncalled-reset prefix."
-    },
-    {
-      "row": { "kind": "route", "path": "/uncalled-reset/b" },
-      "missing": true,
-      "bug": "Hono serves GET /uncalled-reset/b on uncalled because neverCalled is never invoked. suss treats the uncalled reassignment as a write and loses the /uncalled-reset prefix."
+      "extra": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/reset/a",
+        "statuses": [200]
+      },
+      "bug": "Hono never serves /reset/a because the reset closure replaces the sub-app before app.route. suss does not know which of the two sub-apps the variable has after the call and mounts both under /reset."
     },
     {
       "extra": {
         "kind": "route",
         "method": "GET",
-        "path": "/a",
+        "path": "/if-replaced/base",
         "statuses": [200]
       },
-      "bug": "Hono serves /a under /reassign-first and /uncalled-reset and never serves /reset/a. suss loses the mount prefixes on all three reassigned sub-apps and collapses them into unmounted GET /a."
-    },
-    {
-      "extra": {
-        "kind": "route",
-        "method": "GET",
-        "path": "/b",
-        "statuses": [200]
-      },
-      "bug": "Hono serves /b under /reassign-second, /reset, and /uncalled-reset. suss loses the mount prefixes on all three reassigned sub-apps and collapses them into unmounted GET /b."
-    },
-    {
-      "row": { "kind": "route", "path": "/if-kept/base" },
-      "missing": true,
-      "bug": "Hono keeps the original keptIf sub-app when the if branch is not taken and serves GET /if-kept/base. suss cannot resolve the mount prefix of a conditionally reassigned sub-app variable."
-    },
-    {
-      "row": { "kind": "route", "path": "/if-kept/after-if" },
-      "missing": true,
-      "bug": "Hono serves GET /if-kept/after-if on keptIf under /if-kept. suss cannot resolve the mount prefix of a conditionally reassigned sub-app variable."
-    },
-    {
-      "row": { "kind": "route", "path": "/if-replaced/after-if" },
-      "missing": true,
-      "bug": "Hono serves GET /if-replaced/after-if on the replacement sub-app mounted under /if-replaced. suss cannot resolve the mount prefix of a conditionally reassigned sub-app variable."
-    },
-    {
-      "extra": {
-        "kind": "route",
-        "method": "GET",
-        "path": "/base",
-        "statuses": [200]
-      },
-      "bug": "Hono serves /if-kept/base and does not serve /if-replaced/base. suss loses the literal mount prefixes on both conditionally reassigned sub-app variables and emits unmounted GET /base."
-    },
-    {
-      "extra": {
-        "kind": "route",
-        "method": "GET",
-        "path": "/after-if",
-        "statuses": [200]
-      },
-      "bug": "Hono serves /after-if under /if-kept and /if-replaced. suss loses the literal mount prefixes on both conditionally reassigned sub-app variables and emits unmounted GET /after-if."
+      "bug": "Hono never serves /if-replaced/base because the if branch runs and replaces the sub-app. suss does not read which branch an environment variable picks and mounts both sub-apps under /if-replaced."
     },
     {
       "row": { "kind": "route", "path": "/param-a/item" },
@@ -128,32 +56,22 @@
       "bug": "Hono serves /item under /param-a and /param-b. suss loses the prefix parameter when mountByPrefix is called twice with different prefixes and emits unmounted GET /item."
     },
     {
-      "row": { "kind": "route", "path": "/loop/alpha/ping" },
-      "missing": true,
-      "bug": "Hono mounts the first loop iteration's sub-app under /loop/alpha and serves GET /loop/alpha/ping. suss finds a const sub-app in the same loop with a template prefix, and loses the prefix when a let sub-app variable is reassigned."
-    },
-    {
-      "row": { "kind": "route", "path": "/loop/beta/ping" },
-      "missing": true,
-      "bug": "Hono mounts the second loop iteration's sub-app under /loop/beta and serves GET /loop/beta/ping. suss loses the mount prefix when the let sub-app variable is reassigned inside the loop."
+      "extra": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/loop/alpha/tail",
+        "statuses": [200]
+      },
+      "bug": "Hono snapshots routes during app.route(), so /tail added after the loop returns 404. suss ignores registration order and emits GET /loop/alpha/tail."
     },
     {
       "extra": {
         "kind": "route",
         "method": "GET",
-        "path": "/ping",
+        "path": "/loop/beta/tail",
         "statuses": [200]
       },
-      "bug": "Hono serves /ping under /loop/alpha and /loop/beta. suss loses the mount prefix on the reassigned loop sub-app variable and emits unmounted GET /ping."
-    },
-    {
-      "extra": {
-        "kind": "route",
-        "method": "GET",
-        "path": "/tail",
-        "statuses": [200]
-      },
-      "bug": "Hono snapshots routes during app.route(), so /tail added after the loop returns 404. suss still emits unmounted GET /tail."
+      "bug": "Hono snapshots routes during app.route(), so /tail added after the loop returns 404. suss ignores registration order and emits GET /loop/beta/tail."
     },
     {
       "row": { "kind": "route", "path": "/if-status" },

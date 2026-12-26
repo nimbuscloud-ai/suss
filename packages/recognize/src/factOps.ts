@@ -19,6 +19,7 @@ import {
   bySourceOrder,
   classMemberName,
   classMemberOf,
+  declarationKeysOf,
   fileOfKey,
   inSourceOrder,
   spanOfKey,
@@ -1488,11 +1489,20 @@ class FactValue implements ValueOps {
   }
 
   asCalls(): readonly CallOps[] {
-    if (this.asCall({ follow: "namesAndFields" }) !== null) {
+    const isCallHere = isCall(this.key, this.facts);
+    if (!isCallHere && this.asCall({ follow: "namesAndFields" }) !== null) {
       return [];
     }
-    return (this.facts.writtenAsEach?.(this.key) ?? []).flatMap(
-      (key) => factCallOps(key, this.facts) ?? [],
+    const each = this.facts.writtenAsEach?.(this.key) ?? [];
+    return isCallHere && each.length === 1
+      ? []
+      : each.flatMap((key) => factCallOps(key, this.facts) ?? []);
+  }
+
+  earlierCalls(): readonly CallOps[] {
+    return (this.facts.builtEarlier?.(this.key) ?? []).flatMap(
+      (key) =>
+        factCallOps(constructionMadeBy(key, this.facts), this.facts) ?? [],
     );
   }
 
@@ -1695,7 +1705,7 @@ function memberDeclaration(
 /**
  * Where the value at `key` is declared, for an adapter that states every
  * fact up front: through `imports` to what the module exports, or else the
- * `exportsAs` row of the value or what it `binds` to in its own file.
+ * `exportsAs` row of the value or of its declaration in its own file.
  */
 function declarationInFacts(
   key: string,
@@ -1710,10 +1720,7 @@ function declarationInFacts(
   if (imported.length > 0) {
     return importedDeclaration(imported, source, seen);
   }
-  for (const declared of [
-    key,
-    ...source.db.lookup("binds", 0, key).map((row) => String(row[1])),
-  ]) {
+  for (const declared of [key, ...declarationKeysOf(source.db, key)]) {
     const [row] = source.db.lookup("exportsAs", 2, declared);
     if (row !== undefined) {
       return { file: String(row[0]), name: String(row[1]) };

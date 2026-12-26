@@ -156,6 +156,22 @@ describe("truthsOf", () => {
       "unread",
     ],
     ["a try alone", "try { ok = check(1); } catch {}", "false or unread"],
+    [
+      "every case",
+      "switch (user.id) { case 1: ok = 1; break; default: ok = true; }",
+      "true",
+    ],
+    [
+      "a loop with one way out",
+      "while (true) { if (user) { ok = true; break; } }",
+      "true",
+    ],
+    ["what fills in an unset one", "ok ||= true;", "true"],
+    [
+      "one branch, where the other sets it again",
+      "ok = true; if (user) { ok = undefined; }",
+      EITHER,
+    ],
   ])("reads a variable set by %s", (_title, step, expected) => {
     expect(
       truthsIn(`

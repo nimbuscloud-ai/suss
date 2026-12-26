@@ -77,17 +77,40 @@ export interface ResponseReading<N> {
 /** Past this many steps from a value back to the request, the value is left unplaced. */
 const MAX_STEPS = 8;
 
+/** Past this many places a value could be, it's left unplaced. */
+const MOST_PLACES = 4;
+
+/** The members read off a response to get to a value, outermost first. */
+export type PlaceInResponse = readonly string[];
+
 /**
- * Where in the response each value is, as a function of the value. The
- * values given are asked about together; a step that reaches a value
- * nobody asked about asks the walk again.
+ * Where in the response each value is, as a function of the value, or
+ * null when it isn't always the same place.
  */
 export function placesInResponse<N>(
   values: readonly N[],
   reading: ResponseReading<N>,
-): (value: N) => readonly string[] | null {
+): (value: N) => PlaceInResponse | null {
+  const placesOf = everyPlaceInResponse(values, reading);
+  return (value) => {
+    const [place, another] = placesOf(value);
+    return another === undefined ? (place ?? null) : null;
+  };
+}
+
+/**
+ * Every place in the response a value can be, as a function of the value:
+ * two for `data ?? previousData`, and none for a value that can be
+ * something else than a part of this response. The values given are asked
+ * about together; a step that reaches a value nobody asked about asks the
+ * walk again.
+ */
+export function everyPlaceInResponse<N>(
+  values: readonly N[],
+  reading: ResponseReading<N>,
+): (value: N) => readonly PlaceInResponse[] {
   const stops = new Map<string | number, readonly ReadStop<N>[]>();
-  const placed = new Map<string | number, readonly string[] | null>();
+  const placed = new Map<string | number, readonly PlaceInResponse[]>();
   const hops = new Map<string | number, ReadHop<N> | null>();
   const inProgress = new Set<string | number>();
 
@@ -137,125 +160,118 @@ export function placesInResponse<N>(
   };
 
   // Undefined for a node that is neither the request nor a step.
-  const endPlace = (
+  const endPlaces = (
     node: N,
     depth: number,
-  ): readonly string[] | null | undefined => {
+  ): readonly PlaceInResponse[] | undefined => {
     if (reading.isRequest(node)) {
-      return [];
+      return [[]];
     }
     const hop = hopOf(node);
     if (hop === null) {
       return undefined;
     }
-    const base = placeOf(hop.from, depth + 1);
-    const primary = base === null ? null : [...base, ...hop.segments];
-    if (primary === null || hop.otherwise === undefined) {
+    const primary = placesAfter(hop, depth);
+    if (primary.length === 0 || hop.otherwise === undefined) {
       return primary;
     }
     const fallbackId = reading.idOf(hop.otherwise);
     if (inProgress.has(fallbackId)) {
-      return null;
+      return [];
     }
     inProgress.add(fallbackId);
-    const fallback = branchPlace(hop.otherwise, depth + 1);
+    const fallback = branchPlaces(hop.otherwise, depth + 1);
     inProgress.delete(fallbackId);
     if (fallback === "skip") {
       return primary;
     }
-    return fallback !== null && samePath(primary, fallback) ? primary : null;
+    return fallback.length === 0 ? [] : [...primary, ...fallback];
   };
 
+  const placesAfter = (hop: ReadHop<N>, depth: number): PlaceInResponse[] =>
+    placesOf(hop.from, depth + 1).map((place) => [...place, ...hop.segments]);
+
   /**
-   * Where a value or fallback branch sits in the response, or `"skip"`
+   * Where in the response a value or a fallback branch can be, or `"skip"`
    * when every walk ends at a written default that is not another response.
    */
-  const branchPlace = (
+  const branchPlaces = (
     value: N,
     depth: number,
-  ): readonly string[] | null | "skip" => {
-    const direct = endPlace(value, depth);
+  ): readonly PlaceInResponse[] | "skip" => {
+    const direct = endPlaces(value, depth);
     if (direct !== undefined) {
       return direct;
     }
     ask([value]);
-    let agreed: readonly string[] | null = null;
+    const found: PlaceInResponse[] = [];
     let endsInWrittenDefault = false;
     for (const stop of stops.get(reading.idOf(value)) ?? []) {
-      const end = stopPlace(stop, value, depth);
-      if (end === "skip") {
+      const ends = stopPlaces(stop, value, depth);
+      if (ends === "skip") {
         endsInWrittenDefault = true;
         continue;
       }
-      const here = end === null ? null : [...end, ...stop.path];
-      if (here === null || (agreed !== null && !samePath(agreed, here))) {
-        return null;
+      if (ends.length === 0) {
+        return [];
       }
-      agreed = here;
+      found.push(...ends.map((end) => [...end, ...stop.path]));
     }
-    if (agreed !== null) {
-      return agreed;
-    }
-    if (endsInWrittenDefault) {
-      return "skip";
-    }
-    return null;
-  };
-
-  const valuePlace = (value: N, depth: number): readonly string[] | null => {
-    const found = branchPlace(value, depth);
-    return found === "skip" ? null : found;
+    return found.length === 0 && endsInWrittenDefault ? "skip" : found;
   };
 
   // A write after the read is a value the read never sees, and a value
   // written out, such as a literal default, is not another response.
-  const stopPlace = (
+  const stopPlaces = (
     stop: ReadStop<N>,
     value: N,
     depth: number,
-  ): readonly string[] | null | "skip" => {
+  ): readonly PlaceInResponse[] | "skip" => {
     if (stop.node === null) {
-      return null;
+      return [];
     }
     if (reading.writtenAfter(stop.node, value)) {
       return "skip";
     }
-    const end = endPlace(stop.node, depth + 1);
-    if (end === undefined) {
-      return stop.written === true ? "skip" : null;
+    const ends = endPlaces(stop.node, depth + 1);
+    if (ends === undefined) {
+      return stop.written === true ? "skip" : [];
     }
-    return end;
+    return ends;
   };
 
-  const placeOf = (value: N, depth: number): readonly string[] | null => {
+  const placesOf = (value: N, depth: number): readonly PlaceInResponse[] => {
     const id = reading.idOf(value);
     const known = placed.get(id);
     if (known !== undefined) {
       return known;
     }
     if (depth > MAX_STEPS || inProgress.has(id)) {
-      return null;
+      return [];
     }
     inProgress.add(id);
-    const found = valuePlace(value, depth);
+    const found = branchPlaces(value, depth);
     inProgress.delete(id);
-    placed.set(id, found);
-    return found;
+    const places = found === "skip" ? [] : fewDistinct(found);
+    placed.set(id, places);
+    return places;
   };
 
   ask(values);
   return (value) => {
     const hop = hopOf(value);
-    if (hop?.otherwise !== undefined) {
-      const base = placeOf(hop.from, 1);
-      return base === null ? null : [...base, ...hop.segments];
-    }
-    return placeOf(value, 0);
+    return hop?.otherwise === undefined
+      ? placesOf(value, 0)
+      : placesAfter(hop, 0);
   };
 }
 
-function samePath(a: readonly string[], b: readonly string[]): boolean {
-  return a.length === b.length && a.every((segment, i) => segment === b[i]);
+/** Each place once, or none when there are more than `MOST_PLACES`. */
+function fewDistinct(places: readonly PlaceInResponse[]): PlaceInResponse[] {
+  const distinct = [
+    ...new Map(places.map((place) => [place.join("\0"), place])).values(),
+  ];
+  return distinct.length > MOST_PLACES ? [] : distinct;
 }
 
 /**
