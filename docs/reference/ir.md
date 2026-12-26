@@ -448,7 +448,7 @@ After branching on a status the client reads fields off the body, `result.body.n
 
 The client reads `body.name` and `body.email`. A provider `200` without `email` is a mismatch. The field is absent on provider transitions, and on client transitions where the field tracking couldn't resolve the accesses.
 
-A field the client can do without is a `union` with `undefined`. `body.message ?? "failed"` gives an optional `message`. `body.message ?? body.error` gives two optional fields, with the pair under [`requiredAnyOf`](#typeshape), since the client needs one of them.
+A field the client can do without is a `union` with `undefined`. `body.message ?? "failed"` gives an optional `message`. `body.message ?? body.error` gives two optional fields, with the pair under [`requiredAnyOf`](#typeshape), since the client needs one of them. A field is optional too when the client tests for it before every read, as in `if (body.error) { show(body.error.message); }`. The record under `error` is then `nullSafe` as well, because a null doesn't get past the test.
 
 `readsWithDefault` lists the fields the client has a default for, one entry per default. `body.data?.items ?? body.items ?? []` gives this on the body's record:
 
