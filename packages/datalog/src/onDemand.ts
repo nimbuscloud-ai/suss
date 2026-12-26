@@ -104,17 +104,8 @@ export interface OnDemandRules {
   demands: Demand[];
 }
 
-const LOOKUP_PREFIX = "lookedUp:";
-
-/** The relation for the values a rule looks for in these columns of `relation`. See `notingLookups`. */
-export const lookupOn = (
-  relation: string,
-  columns: readonly boolean[],
-): string => `${LOOKUP_PREFIX}${relation}:${adornmentKey(columns)}`;
-
-/** Whether `lookupOn` made this relation's name. */
-export const isLookup = (relation: string): boolean =>
-  relation.startsWith(LOOKUP_PREFIX);
+/** The values that rules looked for in the facts. See `notingLookups`. */
+export const LOOKED_UP = "lookedUp";
 
 /** A rewritten program with these rules added, whose rows go with a question's. */
 export function withRules(

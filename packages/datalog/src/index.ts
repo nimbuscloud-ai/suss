@@ -69,7 +69,7 @@ export { notingLookups } from "./lookups.js";
 export {
   type Demand,
   deriveOnDemand,
-  isLookup,
+  LOOKED_UP,
   type OnDemandRules,
 } from "./onDemand.js";
 export {

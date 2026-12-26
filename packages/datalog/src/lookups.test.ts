@@ -4,8 +4,8 @@ import {
   Database,
   deriveOnDemand,
   evaluate,
-  isLookup,
   LeadNotes,
+  LOOKED_UP,
   lit,
   notingLookups,
   notStated,
@@ -58,7 +58,7 @@ describe("notingLookups", () => {
   it("leads from a question to a value whose fact is missing", () => {
     expect(behind(MEMBER, [["reads", ["a", "client"]]])).toEqual({
       asked: [["a"]],
-      "lookedUp:imports:bf": [["client"]],
+      [LOOKED_UP]: [["client"]],
     });
   });
 
@@ -83,8 +83,7 @@ describe("notingLookups", () => {
       ),
     ).toEqual({
       asked: [["a"]],
-      "lookedUp:binds:bf": [["name"]],
-      "lookedUp:imports:bf": [["client"]],
+      [LOOKED_UP]: expect.arrayContaining([["name"], ["client"]]),
     });
   });
 
@@ -101,7 +100,7 @@ describe("notingLookups", () => {
     expect(behind([unless], [["reads", ["a", "client"]]])).toEqual({
       asked: [["a"]],
       answer: [["a"]],
-      "lookedUp:hidden:b": [["client"]],
+      [LOOKED_UP]: [["client"]],
     });
   });
 
@@ -116,14 +115,60 @@ describe("notingLookups", () => {
     expect(notingLookups(program, ASKING).rules).toEqual(program.rules);
   });
 
+  it("adds one rule for rules that start the same way, whatever they call their variables", () => {
+    const exported = rule(
+      "answer",
+      [v("y"), v("n")],
+      [
+        lit("asked", v("y")),
+        lit("reads", v("y"), v("p")),
+        lit("exports", v("p"), v("n")),
+      ],
+    );
+    const program = deriveOnDemand([...MEMBER, exported], ["answer"]);
+    const added = notingLookups(program, ASKING).rules.slice(
+      program.rules.length,
+    );
+
+    expect(added).toEqual([
+      rule(
+        LOOKED_UP,
+        [v("o")],
+        [lit("asked", v("x")), lit("reads", v("x"), v("o"))],
+      ),
+    ]);
+  });
+
+  it("adds nothing for a value the rewrite asks about anyway", () => {
+    const origin = rule(
+      "origin",
+      [v("o"), v("m")],
+      [lit("imports", v("o"), v("m"))],
+    );
+    const through = rule(
+      "answer",
+      [v("x"), v("m")],
+      [
+        lit("asked", v("x")),
+        lit("reads", v("x"), v("o")),
+        lit("origin", v("o"), v("m")),
+      ],
+    );
+    const program = deriveOnDemand(
+      [...MEMBER, origin, through],
+      ["answer", "origin"],
+    );
+
+    expect(program.demands.map(({ demand }) => demand)).not.toEqual([]);
+    expect(notingLookups(program, ASKING).rules).toEqual(program.rules);
+  });
+
   it("gives the same program for the same rules, whose rows are cleared with a question's", () => {
     const program = deriveOnDemand(MEMBER, ["answer"]);
     const noting = notingLookups(program, ASKING);
 
     expect(notingLookups(program, ASKING)).toBe(noting);
-    expect(noting.demandDriven.filter(isLookup)).toEqual([
-      "lookedUp:imports:bf",
-    ]);
-    expect(program.demandDriven.filter(isLookup)).toEqual([]);
+    expect(noting.demandDriven).toContain(LOOKED_UP);
+    expect(program.demandDriven).not.toContain(LOOKED_UP);
   });
 });

@@ -12,7 +12,7 @@
  * back. `FactLog` then says whose facts changed between two runs.
  */
 
-import { isLookup } from "@suss/datalog";
+import { LOOKED_UP } from "@suss/datalog";
 
 import { ANSWER_RELATIONS } from "./index.js";
 import { queryFacts, resolutionProgram } from "./program.js";
@@ -598,6 +598,7 @@ export class FactLog {
   private opened: Marks = new Map();
   private readonly filledByQuestions: ReadonlySet<string> = new Set([
     ...ANSWER_RELATIONS,
+    LOOKED_UP,
     ...queryFacts(resolutionProgram()),
   ]);
 
@@ -632,7 +633,7 @@ export class FactLog {
   /** Every row added in a stretch, skipping what a question asked there added, which are not facts. */
   private *rowsIn(from: Marks, to: Marks): Generator<[string, Tuple]> {
     for (const [relation, end] of to) {
-      if (this.filledByQuestions.has(relation) || isLookup(relation)) {
+      if (this.filledByQuestions.has(relation)) {
         continue;
       }
       const rows = this.db.facts(relation);

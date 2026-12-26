@@ -538,13 +538,15 @@ has to know about `o`, since a later run may add that import. For such a
 caller, `notingLookups(program, asking)` adds this rule:
 
 ```
-lookedUp:imports:bf(o) <- asked(x), reads(x, o)
+lookedUp(o) <- asked(x), reads(x, o)
 ```
 
 Its rows are noted like a demand's, so the walk from the question gets
-to `o`. It adds a rule for each fact a body looks up by a value that
-only other facts gave it. A value from the question, a demand or an
-answer is in a noted row already.
+to `o`. It adds a rule for each value a body looks up that only other
+facts gave it. A value from the question, a demand or an answer is in a
+noted row already. Many bodies start with the same literals, and they
+share one rule. A body whose value a demand rule already asks about
+needs none.
 
 An answer stays after a clear, and a note on it would keep all the rows
 it leads to in memory. So call `forget` when you clear, and start the
