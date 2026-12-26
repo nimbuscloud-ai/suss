@@ -215,6 +215,43 @@ describe("the Rust fact source", () => {
     expect(codecOf(await packProject(files, {}, words))).toBe("json");
   });
 
+  it("reads what a method is called on out of the tuple it returns, only when a pack says at which position", async () => {
+    const kept = async (words = {}, own = "") => {
+      const at = await packProject(
+        {
+          [MAIN]: lines(
+            own,
+            "fn main() {",
+            "    let (kept, rest) = relay::Cell::new(1).split();",
+            "    take(kept);",
+            "}",
+          ),
+        },
+        {},
+        words,
+      );
+      const [taken = ""] = argumentKeys(at, "take");
+      const written = at.source.writtenAs(taken);
+      return written === null ? null : at.source.textOf(written);
+    };
+    const words = rustPackWords([
+      {
+        name: "relay",
+        protocol: "in-process",
+        receiverInTuple: { split: 0 },
+      },
+    ]);
+
+    expect(await kept()).not.toBe("relay::Cell::new(1)");
+    expect(await kept(words)).toBe("relay::Cell::new(1)");
+    expect(
+      await kept(
+        words,
+        "struct Own; impl Own { fn split(self) -> (u8, u8) { (1, 2) } }",
+      ),
+    ).not.toBe("relay::Cell::new(1)");
+  });
+
   it("reads literals, a closure, an object, a list and a name by their forms", async () => {
     const at = await packProject({
       [MAIN]: lines(
