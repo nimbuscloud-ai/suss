@@ -2,6 +2,7 @@
   "src/shapes/typeShapes.ts": "reads shapes off the type checker rather than values off expressions",
   "src/promiseThen.ts": "receiverIsPromiseTyped asks whether a type is Promise, which is type identity",
   "src/adapter.ts": "bindingPatternNames, componentPropsParameters, bindingRole, extractParameters, extractDependencyCalls, fileImporting, internalImportsOf, synthesizeCallerSummaries",
+  "src/body/syntax.ts": "withoutTypes peels the compiler's own nodes, which a body is made from and the helpers in walk/unwrap.ts don't take",
   "src/bootstrap/passedOn.ts": "operandsOf reads a file's exports off the compiler's own nodes, before there is a store to ask, and asks which imports they mention and never what they are",
   "src/bootstrap/programImports.ts": "importsIn reads the path an import statement is written with, which can only be a string",
   "src/discovery/clientCall.ts": "discoverClientCalls, clientReceiverCheckFor",
