@@ -14,6 +14,7 @@ import {
   chargeQuestion,
   derivedUnasked,
   deriveOnDemand,
+  liveRules,
   rowBudget,
   settledBefore,
   tupleKey,
@@ -142,14 +143,95 @@ export function resolutionProgram(
   if (built !== undefined) {
     return built;
   }
+  const rules = [
+    ...RESOLUTION_RULES,
+    ...languageRules,
+    ...RESOLUTION_QUESTIONS,
+  ];
+  const program = rewritten(rules, statedLate);
+  writtenAs.set(program, { rules, statedLate });
+  ofLanguage.set(late, program);
+  return program;
+}
+
+function rewritten(
+  rules: Rule[],
+  statedLate: readonly string[],
+): OnDemandRules {
+  const heads = new Set(rules.map(({ head }) => head.relation));
   const program = deriveOnDemand(
-    [...RESOLUTION_RULES, ...languageRules, ...RESOLUTION_QUESTIONS],
-    ANSWER_RELATIONS,
+    rules,
+    ANSWER_RELATIONS.filter((one) => heads.has(one)),
     statedLate,
   );
   refuseClearedRowsFromSource(program);
-  ofLanguage.set(late, program);
   return program;
+}
+
+/** What each program was rewritten from. */
+const writtenAs = new WeakMap<
+  OnDemandRules,
+  { rules: Rule[]; statedLate: readonly string[] }
+>();
+
+/** A program without the rules that need a relation that has no rows. */
+export interface FittedProgram {
+  readonly program: OnDemandRules;
+  /** The relations it takes to be empty. */
+  readonly empty: readonly string[];
+}
+
+/** The last one built from each program. A run seldom needs a second. */
+const fitted = new WeakMap<OnDemandRules, FittedProgram>();
+
+/**
+ * The relations that can get their first row once questions are asked: the
+ * questions, and what this package states from an answer. The rules that
+ * read them always stay in, so one program lasts the whole run.
+ */
+const FILLED_LATER: ReadonlySet<string> = new Set([
+  ...ASKING_RELATIONS,
+  "followedImplementation",
+  "followsEveryImplementation",
+  "givenFunction",
+  "handedIn",
+  "hiddenMember",
+  "promotesFrom",
+  "soleImplementation",
+]);
+
+/**
+ * The program for the facts `db` has now. No language states every
+ * relation the shared rules read. Go has no keyword arguments, for
+ * example, and a rule that ends in one would still have every call of a
+ * function looked up first.
+ */
+export function fittedTo(db: Database, program: OnDemandRules): FittedProgram {
+  const source = writtenAs.get(program);
+  if (source === undefined) {
+    return { program, empty: [] };
+  }
+  const { live, empty } = liveRules(
+    source.rules,
+    (relation) => FILLED_LATER.has(relation) || !isEmpty(db, relation),
+  );
+  const last = fitted.get(program);
+  if (last !== undefined && tupleKey(last.empty) === tupleKey(empty)) {
+    return last;
+  }
+  const built = {
+    program: rewritten([...live], source.statedLate),
+    empty,
+  };
+  fitted.set(program, built);
+  return built;
+}
+
+/** Whether a relation has no rows, and isn't one whose rows are stated once somebody looks for them. */
+export function isEmpty(db: Database, relation: string): boolean {
+  return (
+    db.facts(relation).length === 0 && db.late?.relations.has(relation) !== true
+  );
 }
 
 /**

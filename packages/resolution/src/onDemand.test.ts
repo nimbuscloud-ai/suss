@@ -667,6 +667,7 @@ describe("deriving the resolution rules on demand", () => {
         }
         for (const [asking, row] of questions) {
           const alone = fill(facts);
+          keepNotes(alone);
           ask(alone, asking, row);
           expect(rowsBehind(shared, asking, row)).toEqual(rowsDerivedIn(alone));
         }
@@ -693,12 +694,46 @@ describe("deriving the resolution rules on demand", () => {
         askAll();
         for (const [asking, row] of questions) {
           const alone = fill(facts);
+          keepNotes(alone);
           ask(alone, asking, row);
           expect(rowsBehind(shared, asking, row)).toEqual(rowsDerivedIn(alone));
         }
       }),
       { numRuns: 150, seed: PROPERTY_SEED },
     );
+  });
+
+  it("gives the same answers without the rules that need an empty relation, also when its first row comes between two questions", () => {
+    let answered = 0;
+    fc.assert(
+      fc.property(
+        arbAnyFacts,
+        arbAnyFacts,
+        arbQuestions,
+        (early, late, questions) => {
+          const fitted = fill(early);
+          const whole = fill(early);
+          // A database whose notes are kept runs every rule.
+          keepNotes(whole);
+          for (const db of [fitted, whole]) {
+            const [last, ...before] = questions;
+            for (const [asking, row] of before) {
+              ask(db, asking, row);
+            }
+            for (const [relation, row] of late) {
+              db.add(relation, row);
+            }
+            if (last !== undefined) {
+              ask(db, ...last);
+            }
+          }
+          expect(answersFrom(fitted)).toEqual(answersFrom(whole));
+          answered += Object.values(answersFrom(whole)).flat().length;
+        },
+      ),
+      { numRuns: 150, seed: PROPERTY_SEED },
+    );
+    expect(answered).toBeGreaterThan(100);
   });
 
   it("tells a later run to ask again when a relation's first row changes the answer", () => {

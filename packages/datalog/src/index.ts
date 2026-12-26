@@ -70,6 +70,7 @@ export {
   type LeadPlan,
   planLeads,
 } from "./leads.js";
+export { type LiveRules, liveRules } from "./liveRules.js";
 export {
   columnsJoinedTo,
   type FactColumn,
