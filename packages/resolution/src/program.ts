@@ -61,8 +61,12 @@ export const ASKING_RELATIONS: readonly string[] = [
   "wantedMembers",
   "wantedCallsRun",
   "wantedCallsLeadingTo",
+  "wantedReach",
+  "wantedWrittenFunctions",
   "wantedClassBody",
   "wantedElementsRun",
+  "wantedMethodSet",
+  "wantedFieldInterfaces",
   "wantedPassed",
 ];
 

@@ -46,6 +46,18 @@ async function entriesOf(
   lines: readonly string[],
   others: Readonly<Record<string, readonly string[]>>,
 ): Promise<readonly ServedBesideEntry[]> {
+  return (await servedBy(pack, lines, others)).entries;
+}
+
+/** The path of each route the run has a summary for, and what the pack states beside the first one. */
+async function servedBy(
+  pack: PythonPack,
+  lines: readonly string[],
+  others: Readonly<Record<string, readonly string[]>>,
+): Promise<{
+  readonly routes: readonly string[];
+  readonly entries: readonly ServedBesideEntry[];
+}> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "python-beside-"));
   tempDirs.push(dir);
   for (const [file, text] of Object.entries({ "main.py": lines, ...others })) {
@@ -58,12 +70,19 @@ async function entriesOf(
     packs: [pack],
     workspaceRoot: dir,
   });
-  const route = summaries.find(
+  const routes = summaries.filter(
     (summary) => summary.identity.boundaryBinding?.recognition === pack.name,
   );
+  const [first] = routes;
   const statement =
-    route === undefined ? undefined : readServedBesideMetadata(route);
-  return statement?.entries ?? [];
+    first === undefined ? undefined : readServedBesideMetadata(first);
+  return {
+    routes: routes.flatMap(({ identity }) => {
+      const semantics = identity.boundaryBinding?.semantics;
+      return semantics?.name === "rest" ? (semantics.path ?? []) : [];
+    }),
+    entries: statement?.entries ?? [],
+  };
 }
 
 const FASTAPI_BESIDE: PyServedBeside = {
@@ -364,9 +383,14 @@ describe("where a Python app goes", () => {
       [["pages.SETUPS[name]", null]],
     ],
     [
-      "another module's function",
+      "another module's function, whose routes suss lists",
       "pages.mount_pages(app)",
-      [["pages.mount_pages", null]],
+      [],
+    ],
+    [
+      "a method of what another module's function returned",
+      "pages.create_pages().mount(app)",
+      [["pages.create_pages().mount", null]],
     ],
     [
       "a router read off an object",
@@ -394,6 +418,13 @@ describe("where a Python app goes", () => {
             "",
             "plugin = load()",
             "SETUPS = {}",
+            "",
+            "class Pages:",
+            "    def mount(self, app):",
+            "        mount_pages(app)",
+            "",
+            "def create_pages():",
+            "    return Pages()",
             "",
             "def mount_pages(app):",
             '    app.add_api_route("/notes", list)',
@@ -440,29 +471,29 @@ describe("where a Python app goes", () => {
   it.each([
     ["by position", "pages.mount_pages(app)"],
     ["by keyword", "pages.mount_pages(app=app)"],
-    ["on an object a function returned", "pages.create_pages().mount(app)"],
   ])(
-    "covers any path at a call into another module's function it can't list from the app, %s",
+    "lists the routes another module's function adds to the app it gets %s, and covers no other path",
     async (_name, call) => {
-      const beside = await besideOf(
+      const { routes, entries } = await servedBy(
         fastapiPack,
         [...FASTAPI_APP, "", "import pages", "", call],
         {
           "pages.py": [
-            "class Pages:",
-            "    def mount(self, app):",
-            "        mount_pages(app=app)",
-            "",
-            "def create_pages():",
-            "    return Pages()",
-            "",
             "def mount_pages(app):",
-            '    app.add_api_route("/notes", list)',
+            '    @app.get("/notes")',
+            "    def notes():",
+            "        return []",
+            "",
+            '    app.add_api_route("/drafts", list)',
           ],
         },
       );
 
-      expect(beside).toContain("unread * any");
+      expect(routes).toEqual(["/v1/orders/{order_id}", "/notes"]);
+      expect(entries.map(({ by, path }) => [by, path])).toEqual([
+        ["page", "/docs"],
+        ["unread", "/drafts"],
+      ]);
     },
   );
 

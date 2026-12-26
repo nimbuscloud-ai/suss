@@ -11,7 +11,12 @@ import {
   couldBeSettled,
   returnedOutcome,
 } from "./callee.js";
-import { RESOLUTION_QUESTIONS, RESOLUTION_RULES, VALUE_STEP } from "./index.js";
+import {
+  RESOLUTION_QUESTIONS,
+  RESOLUTION_RULES,
+  stateImplementations,
+  VALUE_STEP,
+} from "./index.js";
 import {
   ASKING_RELATIONS,
   askResolution,
@@ -258,6 +263,69 @@ describe("calleeOutcomeOf", () => {
     expect(
       calleeOutcomeOf(aliased(), "run", resolutionProgram(language)),
     ).toEqual({ kind: "function", key: "load" });
+  });
+});
+
+/**
+ * ```go
+ * type Repo interface { Find(id int) error }
+ * func handle(repo Repo) { repo.Find(1) }
+ * ```
+ */
+const THROUGH_REPO: Array<[string, ...string[]]> = [
+  ["objectValue", "Repo"],
+  ["interfaceType", "Repo"],
+  ["holdsProperty", "Repo", "Find", "Repo.Find"],
+  ["paramCount", "Repo.Find", "1"],
+  ["instanceOf", "repo", "Repo"],
+  ["readsProperty", "read", "repo", "Find"],
+];
+
+/** A type `key` with a method `Find` of its own. */
+function findsItself(key: string): Array<[string, ...string[]]> {
+  return [
+    ["objectValue", key],
+    ["func", `${key}.Find`],
+    ["holdsProperty", key, "Find", `${key}.Find`],
+    ["paramCount", `${key}.Find`, "1"],
+  ];
+}
+
+function outcomeThroughRepo(
+  ...groups: Array<Array<[string, ...string[]]>>
+): CalleeOutcome {
+  const db = new Database();
+  for (const [name, ...tuple] of [...THROUGH_REPO, ...groups.flat()]) {
+    db.add(name, tuple);
+  }
+  stateImplementations(db);
+  return calleeOutcomeOf(db, "read");
+}
+
+describe("calleeOutcomeOf a call through an interface", () => {
+  it("comes back with the one implementation's method", () => {
+    expect(outcomeThroughRepo(findsItself("pg"))).toEqual({
+      kind: "function",
+      key: "pg.Find",
+    });
+  });
+
+  it("says how many types implement it when more than one does", () => {
+    expect(outcomeThroughRepo(findsItself("pg"), findsItself("mem"))).toEqual({
+      kind: "throughInterface",
+      outcomes: [{ kind: "several", iface: "Repo", count: 2 }],
+    });
+  });
+
+  it("says the call runs library code when the one implementation gets the method from a library type", () => {
+    expect(
+      outcomeThroughRepo([
+        ["objectValue", "pg"],
+        ["extends", "pg", "sql.DB"],
+        ["libraryType", "sql.DB"],
+        ["libraryMethod", "sql.DB", "Find", "1"],
+      ]),
+    ).toEqual({ kind: "fromLibrary", implementation: "pg" });
   });
 });
 

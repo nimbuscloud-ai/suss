@@ -85,6 +85,19 @@ describe("callsRun", () => {
     expect(calls.get("f:30-49")).toEqual(["f:36-43"]);
   });
 
+  it("lists the calls a file runs as it loads under the file", () => {
+    const calls = callsRun(
+      load([
+        ...LOAD,
+        ["callAtLoad", "f", "f:120-130"],
+        ["callAtLoad", "f", "f:105-110"],
+      ]),
+      ["f", "f:0-100"],
+    );
+    expect(calls.get("f")).toEqual(["f:105-110", "f:120-130"]);
+    expect(calls.get("f:0-100")).not.toContain("f:105-110");
+  });
+
   it("gives an empty list for a function that makes no calls", () => {
     const calls = callsRun(load([["func", "h"]]), ["h"]);
     expect(calls.get("h")).toEqual([]);

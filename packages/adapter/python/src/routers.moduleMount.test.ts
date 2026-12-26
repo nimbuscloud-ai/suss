@@ -228,6 +228,43 @@ describe("a mount written through the module that defines the router", () => {
   });
 });
 
+describe("a function that registers routes on the app it is given", () => {
+  const routesModule = [
+    "def register(app, prefix):",
+    '    @app.get(f"{prefix}/orders")',
+    "    def list_orders():",
+    "        return []",
+    "",
+  ].join("\n");
+
+  function appCalling(statement: string, call: string): string {
+    return [
+      "from fastapi import FastAPI",
+      statement,
+      "",
+      "app = FastAPI()",
+      `${call}(app, "/v1")`,
+      "",
+    ].join("\n");
+  }
+
+  it.each([
+    ["by its name", "from routes import register", "register"],
+    ["through its module", "import routes", "routes.register"],
+    [
+      "through its module under another name",
+      "import routes as shop",
+      "shop.register",
+    ],
+  ])("reads the prefix the app passes it %s", async (_how, statement, call) => {
+    const summaries = await summariesOf({
+      "routes.py": routesModule,
+      "main.py": appCalling(statement, call),
+    });
+    expect(pathOf(summaries, "list_orders")).toBe("/v1/orders");
+  });
+});
+
 describe("a blueprint the app module imports from the module that built it", () => {
   it("puts the blueprint's prefix in front of the namespace's routes", async () => {
     const summaries = await summariesOf(

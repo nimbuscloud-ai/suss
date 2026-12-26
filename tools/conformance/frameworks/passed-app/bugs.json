@@ -110,8 +110,8 @@
       "framework": "fastapi",
       "verdict": "in doubt",
       "detail": "GET /notes is unread; GET /api/items is unread",
-      "bug": "The function comes out of a dict or a list, or gets the app as a keyword argument. suss doesn't list its routes, and says that it couldn't read the call that the app goes into.",
-      "forms": ["dict_of_functions", "keyword_argument", "loop_over_list"]
+      "bug": "The function comes out of a dict or a list. suss doesn't list its routes, and says that it couldn't read the call that the app goes into.",
+      "forms": ["dict_of_functions", "loop_over_list"]
     },
     {
       "framework": "fastapi",

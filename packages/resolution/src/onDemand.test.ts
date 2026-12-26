@@ -88,6 +88,8 @@ const ARITY: Record<string, number> = {
   bodyCalls: 2,
   makesCall: 2,
   containsFn: 2,
+  inlineFn: 1,
+  callAtLoad: 2,
   call: 2,
   callArg: 3,
   imports: 3,
@@ -104,6 +106,7 @@ const ARITY: Record<string, number> = {
   wantedOrigin: 1,
   wantedCallOrigin: 1,
   wantedType: 1,
+  wantedReach: 1,
 };
 
 // Few enough values that generated facts join with each other rather
