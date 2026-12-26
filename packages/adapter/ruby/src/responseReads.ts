@@ -15,11 +15,10 @@
 
 import {
   decidesResponse,
-  namesInDefaults,
+  keyedReads,
   placesInResponse,
   readShapeOf,
   readsOn,
-  whenMissingAt,
 } from "@suss/extractor";
 
 import {
@@ -33,23 +32,14 @@ import { isClaimed } from "./claims.js";
 import { decodedIn } from "./encoded.js";
 import { sourcesOf } from "./facts/resolve.js";
 import { implicitReturn } from "./facts/values.js";
+import { keyedReading, keyRead, methodOf } from "./keyedReading.js";
 import { effectSitesIn, methodBody } from "./paths/effects.js";
-import {
-  nodeOfResolutionKey,
-  resolutionKeyOf,
-  stringValueOf,
-} from "./values/evaluator.js";
+import { nodeOfResolutionKey, resolutionKeyOf } from "./values/evaluator.js";
 import { peelValue } from "./values/lowering.js";
 
 import type { StatusMembers } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
-import type {
-  DefaultNamesReading,
-  Fallback,
-  RawBranch,
-  ReadHop,
-  ResponseReading,
-} from "@suss/extractor";
+import type { RawBranch, ReadHop, ResponseReading } from "@suss/extractor";
 import type { RbNode } from "./parser.js";
 import type { ReadableBody } from "./paths/effects.js";
 
@@ -84,119 +74,31 @@ export function withResponseReads(
       ? [{ node, path }]
       : [];
   });
-  const fallbacks = fallbackReading(
-    new NodeSet(placed.map(({ node }) => node)),
-    reads.facts,
-    (node) => ownChildren(node, body),
+  const fieldReads = keyedReads(
+    body.body,
+    { placed, placeOf },
+    keyedReading(
+      new NodeSet(placed.map(({ node }) => node)),
+      reads.facts,
+      (node) => ownChildren(node, body),
+    ),
   );
-  const inDefaults = namesInDefaults(body.body, fallbacks).flatMap((node) => {
-    const path = placeOf(node);
-    return path === null ? [] : [{ node, path }];
-  });
-  const taken = [...placed, ...inDefaults];
   const siteOf = effectSitesIn(
     body,
-    taken.map(({ node }) => node),
+    fieldReads.map(({ node }) => node),
   );
-  const fieldReads = taken.map(({ node, path }) => ({
-    path,
-    nullSafeAt: stepsDug(node, path),
-    whenMissing: whenMissingAt(node, fallbacks),
-    site: siteOf(node),
+  const sited = fieldReads.map(({ node, read, readGuard }) => ({
+    ...read,
+    site: siteOf(node, readGuard),
   }));
   const decides = decidesResponse(reads.statusMembers);
   return branches.map((branch) => {
     const expectedInput = readShapeOf(
-      fieldReads.filter((one) => readsOn(one.site, branch, decides)),
+      sited.filter((one) => readsOn(one.site, branch, decides)),
+      branch,
     );
     return expectedInput === null ? branch : { ...branch, expectedInput };
   });
-}
-
-/** The steps of `value.dig(:a, :b, :c)` after the first key, since `dig` gives nil where one is missing. */
-function stepsDug(read: RbNode, path: readonly string[]): ReadonlySet<number> {
-  if (methodOf(read) !== "dig") {
-    return new Set();
-  }
-  const keys = readCallArgs(field(read, "arguments")).positional.length;
-  const first = path.length - keys;
-  return new Set(path.map((_, step) => step).filter((step) => step > first));
-}
-
-/**
- * How Ruby writes a fallback and a test, for the shared rule on what a
- * read does when the key is missing. `fieldReads` says which calls read a
- * field, since `client.fetch(url, body["id"])` gives no default.
- */
-function fallbackReading(
-  fieldReads: NodeSet,
-  facts: Database,
-  childrenOf: (node: RbNode) => readonly RbNode[],
-): DefaultNamesReading<RbNode> {
-  return {
-    childrenOf,
-    // In `body.fetch("id")` the parser calls `fetch` an identifier too.
-    isName: (node) =>
-      node.type === "identifier" &&
-      (node.parent === null || field(node.parent, "method")?.id !== node.id),
-    readOff: (node) =>
-      fieldReads.has(node) ? (keyRead(node, facts)?.from ?? null) : null,
-    idOf: (node) => node.id,
-    around: ({ parent }) =>
-      parent?.type === "argument_list" ? parent.parent : parent,
-    peeled: peelValue,
-    fallbackAt: (node) => {
-      if (fieldReads.has(node)) {
-        return defaultGivenTo(node);
-      }
-      const sides = operandsOf(node, OR);
-      return sides === null
-        ? null
-        : { first: sides.left, otherwise: sides.right };
-    },
-    testedBy: (node) =>
-      node.type === "conditional"
-        ? field(node, "condition")
-        : (operandsOf(node, AND)?.left ?? null),
-    throwsWhenMissing: (read) => methodOf(read) === "fetch",
-  };
-}
-
-const OR: ReadonlySet<string> = new Set(["||", "or"]);
-const AND: ReadonlySet<string> = new Set(["&&", "and"]);
-
-function operandsOf(
-  node: RbNode,
-  operators: ReadonlySet<string>,
-): { left: RbNode; right: RbNode } | null {
-  if (
-    node.type !== "binary" ||
-    !operators.has(field(node, "operator")?.text ?? "")
-  ) {
-    return null;
-  }
-  const left = field(node, "left");
-  const right = field(node, "right");
-  return left === null || right === null ? null : { left, right };
-}
-
-/** The `b` of `value.fetch(:a, b)` or `value.fetch(:a) { b }`. */
-function defaultGivenTo(read: RbNode): Fallback<RbNode> | null {
-  if (methodOf(read) !== "fetch") {
-    return null;
-  }
-  const block = field(read, "block");
-  if (block !== null) {
-    return { first: null, otherwise: block };
-  }
-  const given = readCallArgs(field(read, "arguments")).positional[1];
-  return given === undefined
-    ? null
-    : { first: null, otherwise: given, alwaysRuns: true };
-}
-
-function methodOf(node: RbNode): string | undefined {
-  return node.type === "call" ? field(node, "method")?.text : undefined;
 }
 
 /** The children of a node that run as part of the method, leaving out those that are a unit of their own. */
@@ -224,39 +126,6 @@ function readsIn(read: ReadableBody, facts: Database): RbNode[] {
   };
   visit(read.body);
   return found;
-}
-
-/** The methods that read a hash at keys, and how many leading arguments are keys. */
-const KEY_METHODS: Record<string, number> = {
-  fetch: 1,
-  dig: Number.POSITIVE_INFINITY,
-};
-
-/** `value[key]`, `value.fetch(key)` or `value.dig(*keys)`: what is read, and the keys. */
-function keyRead(
-  node: RbNode,
-  facts: Database,
-): { from: RbNode; keys: string[] } | null {
-  if (node.type === "element_reference") {
-    const [from, index, ...rest] = children(node);
-    const key =
-      index === undefined || rest.length > 0
-        ? null
-        : stringValueOf(index, facts);
-    return from === undefined || key === null ? null : { from, keys: [key] };
-  }
-  const method = methodOf(node);
-  const keyCount = method === undefined ? undefined : KEY_METHODS[method];
-  const from = field(node, "receiver");
-  if (keyCount === undefined || from === null) {
-    return null;
-  }
-  const { positional } = readCallArgs(field(node, "arguments"));
-  const written = positional.slice(0, keyCount);
-  const keys = written.flatMap((one) => stringValueOf(one, facts) ?? []);
-  return keys.length === 0 || keys.length !== written.length
-    ? null
-    : { from, keys };
 }
 
 function responseReading(reads: ResponseReads): ResponseReading<RbNode> {

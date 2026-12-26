@@ -323,7 +323,7 @@ if (next) {
 
 Both reads of `next` are at `page.next`, and neither has a `?.`. So `readElsewhere` says how many steps the name's expression took, and `readShapeOf` leaves the read out when it decides about those steps. `body.page?.next` is a read too, and it decides.
 
-Some code breaks when the name has no value. After `const page = body.meta?.page`, `page.id` throws when `meta` is null, so that read counts for `meta` as well. It doesn't count when the function tests `page` anywhere, or gives it a default. Like the rule for a missing field below, this one doesn't check that the test comes first. In TypeScript a name from `const { page: { next } } = body` counts for all its steps, because no expression in the pattern is a read.
+Some code breaks when the name has no value. After `const page = body.meta?.page`, `page.id` throws when `meta` is null, so that read counts for `meta` as well. It doesn't count when a test of `page` comes before it, or when the name has a default. "A field the client tests first" below says how suss finds the test. In TypeScript a name from `const { page: { next } } = body` counts for all its steps, because no expression in the pattern is a read.
 
 A read goes on a branch by the line of the statement around it, and a loop starts above its body. The condition of a `do ... while` and the third part of a `for` run after the body, so the TypeScript adapter gives them the line the body ends on. A path that throws in the body then doesn't read what the condition reads.
 
@@ -347,13 +347,57 @@ That client needs one of the two fields. With each read stored as a field it nee
 
 `whenMissingAt` works it out for every adapter by climbing the expression around the read. The adapter's `FallbackReading` says how its language writes a fallback and a test. In Python and Ruby, that includes the default in `body.get("message", "failed")` and `body.fetch("message", "failed")`, and says that `body["message"]` in Python and a `fetch` without a default in Ruby raise, so no `or` after them ever takes over.
 
-When a field is read twice, one read that needs it is enough to make it needed, unless another read tests it. The rule doesn't check that the test comes first.
+When a field is read twice, one read that needs it is enough to make it needed. A read that only tests the field doesn't change that for the others.
 
 A default may also replace an object, as in `(body.error ?? {}).message`. The code can do without the object only when it can also do without the fields it reads off it, so this one still needs `error`, and `(body.error ?? {}).message ?? "failed"` doesn't.
 
 A default that isn't a field also goes in `readsWithDefault`, with the fields before it. An optional `items` alone doesn't say whether the code has a default for it or tests it first, and the checker warns only about a default that no response ever replaces. The list is on the deepest record that has all of the fields, so `body.data?.items ?? body.items ?? []` is on the body. A choice that may take the body or the response itself, such as `body.items ?? body` or `body.items ?? normalize(body)`, is left out, because the code still gets a value from the provider. In Python and Ruby `body` is a name and not a read, so their adapters collect the names in a default with `namesInDefaults`.
 
-Two forms are still stored as needed. In Python and Ruby a read is a key read and never a name, so `message = body.get("message")` followed by `message or "failed"` counts as needing the message. An `if` arm of `body["a"] if "a" in body else None` does too, because `"a" in body` isn't a read.
+In Python and Ruby a read is a key read and never a name. So `keyedReads` also takes the uses of a name that a key read was given to, and `message = body.get("message")` followed by `message or "failed"` doesn't need the message.
+
+### A field the client tests first
+
+This client works with either error body, because it only reads a field once a test has shown that the server sent it:
+
+```ts
+let message = "Failed.";
+if (typeof body.error === "string") {
+  message = body.error;
+} else if (typeof body.message === "string") {
+  message = body.message;
+}
+return message;
+```
+
+The arms come together again before the `return`, so the function has one branch, and that branch states neither test. `readsAfterTests` in `testedReads.ts` therefore puts what the tests have shown on the read. It asks the adapter for the tests that have come out one way before the read runs, and for what each one rules out. `shownAt` lists the members that the server sent wherever the read runs, and `nullSafeAt` gets the ones that aren't null. A field is optional when every read of it copes with a missing value or comes after such a test.
+
+The adapter's presence reader treats all of these as the same question:
+
+| | TypeScript | Python | Ruby |
+|---|---|---|---|
+| the value itself | `if (body.error)` | `if body.get("error"):` | `if body["error"]` |
+| against nothing | `!== undefined`, `!= null` | `is not None` | `nil?`, `!= nil` |
+| the key | `"error" in body`, `Object.hasOwn` | `"error" in body` | `key?` |
+| the type | `typeof`, `Array.isArray`, `instanceof` | `isinstance`, a `case` | `is_a?`, a `when` |
+
+It doesn't matter whether an `if`, a ternary, an `&&`, a loop or a `switch` makes the test, or an `if` before the read that returns. A test through a name counts as well, as in `const { error } = body; if (error)`. In Python and Ruby, a read that raises for a missing key counts as tested when a handler around it catches exactly that error.
+
+A test doesn't help a client that throws when the field is missing. After a server renames `user`, this one throws on every response:
+
+```ts
+if (!body.user) {
+  throw new Error("No user.");
+}
+return body.user.name;
+```
+
+`throwsWithout` asks the adapter whether a missing value ends in a throw, in an arm of the test or in the code after it, and `thrownWithoutAt` lists those members on the read. `readShapeOf` gets the branch along with its reads. A branch that returns needs the members it throws without. A branch that ends in a throw doesn't: most code for a 400 throws with the server's message when there is one, and with its own when there isn't.
+
+The two things a test can rule out are kept apart. `body.error !== null` is true for `{}`, and `"error" in body` is true for `{ error: null }`.
+
+A comparison with a value, such as `body.code === "LIMIT"`, isn't a test of whether the field is there. A server that renames `code` breaks that client without an error, so a field with no other test is still needed. In a ternary or an `&&` it's optional, because there any read inside the test counts as asking for the field. suss can't always read a test: when `isReady(body.error)` in an `if` calls a function it has no source for, the read after it is still needed.
+
+An environment read uses the same reader to decide whether the program works without the variable.
 
 ## Extraction cache
 

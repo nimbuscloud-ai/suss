@@ -24,17 +24,6 @@
       "bug": "The branch that leaves the loop doesn't say that the status was not 503, so suss puts no read of the page on it. The TypeScript copy gives both fields."
     },
     {
-      "language": "python",
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "misreadProviderResponse",
-        "boundary": "GET /messages",
-        "severity": "error"
-      },
-      "bug": "fetch_messages reads page[\"next\"] only when page isn't None. A test on a name isn't a read in Python, so suss takes the read for one that fails when the server sends null."
-    },
-    {
       "language": "typescript",
       "row": {
         "kind": "client",

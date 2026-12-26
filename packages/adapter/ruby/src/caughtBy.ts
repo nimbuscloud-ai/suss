@@ -23,7 +23,7 @@ import {
   readCallArgs,
   statementsOf,
 } from "./ast.js";
-import { decidesPresence, presenceMethodsIn } from "./defaulted.js";
+import { decidesPresence } from "./defaulted.js";
 import {
   classesOf,
   RUBY_EXCEPTIONS,
@@ -38,6 +38,7 @@ import {
   lowerRubyBody,
   runsBlockOnce,
 } from "./paths/lowering.js";
+import { presenceMethodsIn } from "./presence.js";
 import { constructedClass, raisedClassRef } from "./raises.js";
 import { nestingAt } from "./scope.js";
 import { suppressingNamesIn, suppressionAt } from "./suppressingCalls.js";

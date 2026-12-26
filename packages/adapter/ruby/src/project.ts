@@ -87,7 +87,6 @@ import {
   lambdaKey,
 } from "./classBodies.js";
 import { declaredDiscoveryUnits, rubyModuleOps } from "./declaredDiscovery.js";
-import { emitPresenceMethodFacts } from "./defaulted.js";
 import { readDynamicNames } from "./defineMethod.js";
 import {
   buildRubyExtractionReport,
@@ -128,6 +127,7 @@ import {
   moduleScopeInvocationEffects,
 } from "./paths/effects.js";
 import { bindResponseClasses } from "./paths/statusClasses.js";
+import { emitPresenceMethodFacts } from "./presence.js";
 import { bindRequestAccessors } from "./provenance.js";
 import {
   dropPropertyReads,

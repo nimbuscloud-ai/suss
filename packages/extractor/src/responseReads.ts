@@ -28,7 +28,7 @@ import {
 } from "./readsWithDefault.js";
 
 import type { StatusMembers, TypeShape } from "@suss/behavioral-ir";
-import type { RawCondition } from "./index.js";
+import type { RawBranch, RawCondition } from "./index.js";
 
 /** One place a value's walk ended, and the properties read off it on the way. */
 export interface ReadStop<N> {
@@ -279,6 +279,14 @@ export function decidesResponse(
 export interface ResponseRead {
   path: readonly string[];
   nullSafeAt?: ReadonlySet<number>;
+  /** The steps whose member the server sent wherever the read runs, since a test in front of it says so. */
+  shownAt?: ReadonlySet<number>;
+  /**
+   * The steps whose member the program throws without, as `user` in
+   * `if (!body.user) { throw new Error("no user"); }`. Only a branch that
+   * ends in a throw either way does without that member.
+   */
+  thrownWithoutAt?: ReadonlySet<number>;
   /**
    * How many members, from the first on, another expression read, when this
    * read copes with a missing value: the two of `next?.id` after
@@ -315,9 +323,26 @@ export type WhenMissing =
  * together under `requiredAnyOf`, and fields it has a default for under
  * `readsWithDefault`. A record is `nullSafe` when every read of a field
  * off it is. A read through a name only counts for the steps after it.
+ * What the program throws without is needed, unless `branch` throws too.
  */
-export function readShapeOf(reads: readonly ResponseRead[]): TypeShape | null {
-  return shapeOf(reads, choicesWithDefault(reads));
+export function readShapeOf(
+  reads: readonly ResponseRead[],
+  branch?: Pick<RawBranch, "terminal">,
+): TypeShape | null {
+  const onBranch =
+    branch?.terminal.kind === "throw" ? reads.map(throwingEitherWay) : reads;
+  return shapeOf(onBranch, choicesWithDefault(onBranch));
+}
+
+/** The read on a branch that throws with the value too, so it does without what the program throws without. */
+function throwingEitherWay(read: ResponseRead): ResponseRead {
+  return {
+    ...read,
+    shownAt: new Set([
+      ...(read.shownAt ?? []),
+      ...(read.thrownWithoutAt ?? []),
+    ]),
+  };
 }
 
 function shapeOf(
@@ -328,23 +353,15 @@ function shapeOf(
   const leaves = new Map<string, ResponseRead[]>();
   const counted = reads.filter((read) => read.path.length > 0);
   for (const read of counted) {
-    const [head, ...tail] = read.path;
+    const [head] = read.path;
     if (head === undefined) {
       continue;
     }
-    if (tail.length === 0) {
+    if (read.path.length === 1) {
       leaves.set(head, [...(leaves.get(head) ?? []), read]);
       continue;
     }
-    nested.set(head, [
-      ...(nested.get(head) ?? []),
-      {
-        ...read,
-        path: tail,
-        nullSafeAt: stepsAfterFirst(read.nullSafeAt),
-        readElsewhere: Math.max(0, (read.readElsewhere ?? 0) - 1),
-      },
-    ]);
+    nested.set(head, [...(nested.get(head) ?? []), read]);
   }
   const optional = new Set(
     [...leaves].flatMap(([leaf, own]) => (copesWithout(own) ? [leaf] : [])),
@@ -360,12 +377,12 @@ function shapeOf(
       );
     }
   }
-  for (const [name, tails] of nested) {
+  for (const [name, through] of nested) {
     const inside = choicesInside(withDefault, name);
     setOwnValue(
       properties,
       name,
-      objectShape(leaves.get(name) ?? [], tails, inside),
+      objectShape(leaves.get(name) ?? [], through, inside),
     );
   }
   if (Object.keys(properties).length === 0) {
@@ -374,7 +391,7 @@ function shapeOf(
   const requiredAnyOf = oneOfEach(leaves).filter(({ keys }) =>
     keys.every((key) => optional.has(key) && !nested.has(key)),
   );
-  const readHere = counted.filter((read) => (read.readElsewhere ?? 0) === 0);
+  const readHere = counted.filter((read) => !isReadElsewhere(read, 0));
   const nullSafe =
     readHere.length > 0 &&
     readHere.every((read) => read.nullSafeAt?.has(0) === true);
@@ -389,44 +406,75 @@ function shapeOf(
 
 /**
  * What the code reads off an object, given its reads of the object
- * itself. Both `body.error ? body.error.message : ""` and
+ * itself and the ones that go through it. Both
+ * `body.error ? body.error.message : ""` and
  * `(body.error ?? {}).message ?? ""` do without the error, and
  * `(body.error ?? {}).message` alone doesn't, since it needs the message.
  */
 function objectShape(
   own: readonly ResponseRead[],
-  tails: readonly ResponseRead[],
+  through: readonly ResponseRead[],
   withDefault: readonly ChoiceWithDefault[],
 ): TypeShape {
-  const asked = own.some(isTested);
-  const shape = shapeOf(asked ? tails.map(readIfThere) : tails, withDefault);
+  const shape = shapeOf(through.map(pastFirst), withDefault);
   if (shape?.type !== "record") {
     return { type: "unknown" };
   }
-  return asked || (copesWithout(own) && needsNothingOf(shape))
+  const asked = own.some(isTested) || [...own, ...through].some(isShown);
+  return (asked && copesWithout([...own, ...through])) ||
+    (copesWithout(own) && needsNothingOf(shape))
     ? optionalShape(shape)
     : shape;
 }
 
-/** A read off an object that was tested first, which no more throws on a null than `?.` does. */
-function readIfThere(read: ResponseRead): ResponseRead {
+/** The read as one off the first member on its path. */
+function pastFirst(read: ResponseRead): ResponseRead {
   return {
     ...read,
-    nullSafeAt: new Set([0, ...(read.nullSafeAt ?? [])]),
-    readElsewhere: 0,
+    path: read.path.slice(1),
+    nullSafeAt: stepsAfterFirst(read.nullSafeAt),
+    shownAt: stepsAfterFirst(read.shownAt),
+    readElsewhere: Math.max(0, (read.readElsewhere ?? 0) - 1),
   };
 }
+
+/** Whether another expression read the member at this step, and says whether it was null-safe. */
+const isReadElsewhere = (
+  { readElsewhere = 0 }: ResponseRead,
+  step: number,
+): boolean => step < readElsewhere;
 
 const isTested = ({ whenMissing }: ResponseRead): boolean =>
   whenMissing?.is === "tested";
 
-/** Whether the code can do without a field, given every read of it. */
-function copesWithout(reads: readonly ResponseRead[]): boolean {
-  if (reads.some(isTested)) {
-    return true;
+const isShown = ({ shownAt }: ResponseRead): boolean =>
+  shownAt?.has(0) === true;
+
+/** What a read needs of the first member on its path. */
+function needOfFirst(read: ResponseRead): "needed" | "named" | "nothing" {
+  if (isShown(read)) {
+    return "nothing";
   }
-  const uses = reads.map((read) => read.whenMissing?.is ?? "needed");
-  return uses.includes("another") && !uses.includes("needed");
+  // `body.error.message ?? ""` throws where there's no error.
+  if (
+    read.path.length > 1 &&
+    !isReadElsewhere(read, 1) &&
+    read.nullSafeAt?.has(1) !== true
+  ) {
+    return "needed";
+  }
+  const { is } = read.whenMissing ?? { is: "needed" };
+  return is === "needed" || is === "named" ? is : "nothing";
+}
+
+/**
+ * Whether the code can do without a field, given every read of it or
+ * through it. One that needs it is enough to make it needed, also after
+ * a test: `if (body.error) { log(); } return body.error.message;`.
+ */
+function copesWithout(reads: readonly ResponseRead[]): boolean {
+  const needs = reads.map(needOfFirst);
+  return needs.includes("nothing") && !needs.includes("needed");
 }
 
 /**
@@ -452,7 +500,7 @@ function oneOfEach(
   );
 }
 
-/** The null-safe steps of a read's tail, counted from the tail's own start. */
+/** The steps of a read's tail, counted from the tail's own start. */
 function stepsAfterFirst(
   steps: ReadonlySet<number> | undefined,
 ): ReadonlySet<number> {

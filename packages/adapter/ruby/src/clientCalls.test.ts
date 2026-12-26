@@ -5,6 +5,7 @@ import {
   fieldsWithDefault,
   neededKeys,
   replacePredicateRefs,
+  shapeWhereSent,
 } from "@suss/behavioral-ir";
 import { Database, profileEvaluationAsync } from "@suss/datalog";
 import { argumentsLeftAloneBy, assessConfidence } from "@suss/extractor";
@@ -31,6 +32,7 @@ import {
 import { emitValueFacts } from "./facts/values.js";
 import { parseRuby } from "./parser.js";
 import { bindResponseClasses } from "./paths/statusClasses.js";
+import { emitPresenceMethodFacts } from "./presence.js";
 import { bindEvaluator, methodDefinitionsIn } from "./values/evaluator.js";
 
 import type { ValueRef } from "@suss/behavioral-ir";
@@ -65,6 +67,10 @@ async function factsFor(
     argumentsLeftAloneBy(packs),
   );
   bindResponseClasses(facts, packs);
+  emitPresenceMethodFacts(
+    facts,
+    packs.map(({ presenceMethods = {} }) => presenceMethods),
+  );
   return { root: tree.rootNode, facts };
 }
 
@@ -885,6 +891,183 @@ describe("a method that calls a request method", () => {
       requestCalls({ response: { statusCode: ["status"], body: ["body"] } }),
     );
     expect(keysNeededIn(unit, "body")).toEqual(keys);
+  });
+
+  const loading = (lines: string, presenceMethods = {}) =>
+    unitsOf(
+      [
+        "class OrderClient",
+        "  def load(options)",
+        '    body = JSON.parse(HttpClient.get("/orders").body)',
+        '    m = "F"',
+        lines,
+        "    m",
+        "  end",
+        "end",
+      ].join("\n"),
+      {
+        ...httpClientTestPack(
+          requestCalls({
+            response: { statusCode: ["status"], body: ["body"] },
+          }),
+        ),
+        presenceMethods,
+      },
+    );
+
+  /** What a client with these lines after the request needs of the body, on any of its paths. */
+  const neededAfter = async (
+    lines: string,
+    presenceMethods?: Record<string, boolean>,
+  ): Promise<string[]> => {
+    const [unit] = await loading(lines, presenceMethods);
+    const needed = (unit?.branches ?? []).flatMap(({ expectedInput }) => {
+      const body =
+        expectedInput?.type === "record"
+          ? expectedInput.properties.body
+          : undefined;
+      return body?.type === "record" ? neededKeys(body) : [];
+    });
+    return [...new Set(needed.map((keys) => keys.join("|")))];
+  };
+
+  it.each([
+    'if body["error"]\n m = body["error"]["message"]\nelsif body["message"]\n m = body["message"]\nend',
+    'm = body["error"]["message"] if body["error"]',
+    'unless body["error"].nil?\n m = body["error"]["message"]\nend',
+    'if body.key?("error")\n m = body["error"]["message"]\nend',
+    'unless body.key?("error")\n m = "G"\nelse\n m = body["error"]["message"]\nend',
+    'return nil unless body.include?("error")\nm = body["error"]["message"]',
+    'if body["error"].is_a?(Hash)\n m = body["error"]["message"]\nend',
+    'if body.dig("error", "message")\n m = body["error"]["message"]\nend',
+    'if body["error"] && options\n m = body["error"]["message"]\nend',
+    'if body["error"]\n options.each { |one| m = body["error"]["message"] }\nend',
+    'error = body["error"]\nif error\n m = error["message"]\nend',
+    'error = body["error"]\nif error.is_a?(Hash)\n m = error["message"]\nelsif error.is_a?(String)\n m = error\nend',
+    'if (error = body["error"])\n m = error["message"]\nend',
+    'm = body.key?("error") ? body["error"]["message"] : "G"',
+    'm = body["error"] && body["error"]["message"]',
+    'case body["error"]\nwhen Hash\n m = body["error"]["message"]\nwhen String\n m = body["error"]\nend',
+    'begin\n m = body.fetch("error").fetch("message")\nrescue KeyError\n m = "G"\nend',
+    'm = body.fetch("error", nil) || "G"',
+  ])("copes without a field after the test in %j", async (lines) => {
+    expect(await neededAfter(lines)).toEqual([]);
+  });
+
+  it("counts a presence method as a test where a pack declares it", async () => {
+    const lines =
+      'if body["error"].present?\n m = body["error"]["message"]\nend';
+    expect(await neededAfter(lines, { "present?": true })).toEqual([]);
+    expect(await neededAfter(lines)).toEqual(["error"]);
+  });
+
+  it.each([
+    ['m = body["error"]', ["error"]],
+    ['error = body["error"]\nm = error', ["error"]],
+    ['m = body.fetch("error", nil)', ["error"]],
+    ['unless body["error"]\n m = body["error"]["message"]\nend', ["error"]],
+    [
+      'if body.key?("error")\n m = "G"\nelse\n m = body["error"]["message"]\nend',
+      ["error"],
+    ],
+    ['if body["error"]\n m = "G"\nend\nm = body["error"]', ["error"]],
+    ['m = body["error"]\nm = "G" if body["error"]', ["error"]],
+    ['if body["error"]["message"]\n m = "G"\nend', ["error"]],
+    [
+      'if body["error"]\n m = body["error"]\nend\nm = m + body["detail"]',
+      ["detail"],
+    ],
+    ['m = "G" if options["error"]\nm = body["error"]', ["error"]],
+    ['m = "limit" if body["code"] == "LIMIT"', ["code"]],
+    // `rescue StandardError` catches every bug as well, so it isn't about the key.
+    [
+      'begin\n m = body.fetch("error")\nrescue StandardError\n m = "G"\nend',
+      ["error"],
+    ],
+    [
+      'begin\n m = body.fetch("error")\nrescue ArgumentError\n m = "G"\nend',
+      ["error"],
+    ],
+  ])("needs a field with no test in front of it in %j", async (lines, keys) => {
+    expect(await neededAfter(lines)).toEqual(keys);
+  });
+
+  it.each([
+    ['raise ArgumentError unless body["ok"]', ["ok"]],
+    ['case body["ok"]\nwhen nil\n raise ArgumentError\nend', ["ok"]],
+    [
+      'raise ArgumentError unless body["error"]\nm = body["error"]["message"]',
+      ["error"],
+    ],
+    [
+      'error = body["error"]\nraise ArgumentError if error.nil?\nm = error["message"]',
+      ["error"],
+    ],
+    [
+      'return body["error"]["message"] if body.key?("error")\nraise ArgumentError',
+      ["error"],
+    ],
+    [
+      'if body["error"]\n m = body["error"]\nelsif options\n m = "G"\nelse\n raise ArgumentError\nend',
+      ["error"],
+    ],
+    [
+      'case body["error"]\nwhen Hash\n m = body["error"]["message"]\nelse\n raise ArgumentError\nend',
+      ["error"],
+    ],
+    [
+      'case body["error"]\nwhen Hash\n return body["error"]["message"]\nend\nraise ArgumentError',
+      ["error"],
+    ],
+  ])("needs a field it raises without in %j", async (lines, keys) => {
+    expect(await neededAfter(lines)).toEqual(keys);
+  });
+
+  it.each([
+    'raise ArgumentError unless body["error"]\nraise ArgumentError, body["error"]["message"]',
+    'm = body["error"]["message"] if body["error"]\nraise ArgumentError, m',
+    'm = body["error"] ? body["error"]["message"] : "G"\nraise ArgumentError, m',
+    'raise ArgumentError, body["error"]["message"] if body["error"]',
+    'case body["error"]\nwhen nil\n m = "G"\nwhen Hash\n m = body["error"]["message"]\nelse\n raise ArgumentError\nend',
+  ])(
+    "copes without a field it raises with or goes on without in %j",
+    async (lines) => {
+      expect(await neededAfter(lines)).toEqual([]);
+    },
+  );
+
+  // A read behind a test of anything but its own field is left out of every path.
+  it.fails(
+    "needs a field that is read after a test of another one",
+    async () => {
+      expect(
+        await neededAfter('if body["message"]\n m = body["detail"]\nend'),
+      ).toEqual(["detail"]);
+    },
+  );
+
+  // `fetch` raises for a missing message, so its `||` isn't read as a default for the error.
+  it.fails("copes without an error that a `&.fetch` goes past", async () => {
+    expect(
+      await neededAfter('m = body["error"]&.fetch("message") || "G"'),
+    ).toEqual([]);
+  });
+
+  it.each([
+    ['page = body["page"]\nm = page ? page["next"] : nil', true],
+    ['page = body["page"]\nm = page["next"] unless page.nil?', true],
+    ['m = body["page"] && body["page"]["next"]', true],
+    ['m = body["page"]&.fetch("next")', true],
+    ['m = body["page"]["next"]', false],
+    ['m = body["page"]["next"] if body.key?("page")', false],
+    ['page = body["page"]\nm = page ? "G" : page["next"]', false],
+  ])("copes with null for the page in %j: %j", async (lines, copes) => {
+    const [unit] = await loading(lines);
+    const reads = unit?.branches.at(-1)?.expectedInput;
+    const body = reads?.type === "record" ? reads.properties.body : undefined;
+    const page = body?.type === "record" ? body.properties.page : undefined;
+    const sent = page === undefined ? undefined : shapeWhereSent(page);
+    expect(sent?.type === "record" && sent.nullSafe === true).toBe(copes);
   });
 
   it.each([

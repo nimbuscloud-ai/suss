@@ -500,6 +500,11 @@ describe("a read the program uses only behind a presence test", () => {
         "    return None",
         "else:",
         '    raise RuntimeError("D")',
+        'match os.getenv("E"):',
+        "    case None:",
+        '        raise RuntimeError("E")',
+        "    case _:",
+        '        use(os.getenv("E"))',
       ]),
     ).toEqual([
       { name: "A", defaulted: false },
@@ -508,6 +513,8 @@ describe("a read the program uses only behind a presence test", () => {
       { name: "C", defaulted: false },
       { name: "D", defaulted: false },
       { name: "D", defaulted: false },
+      { name: "E", defaulted: false },
+      { name: "E", defaulted: false },
     ]);
   });
 
@@ -559,6 +566,32 @@ describe("a read the program uses only behind a presence test", () => {
       { name: "C", defaulted: true },
       { name: "D", defaulted: true },
       { name: "D", defaulted: true },
+    ]);
+  });
+
+  it("knows the value is there after a test of its type, a case, or an else that leaves", async () => {
+    expect(
+      await handlerReads([
+        'if isinstance(os.getenv("A"), str):',
+        '    use(os.getenv("A"))',
+        'match os.getenv("B"):',
+        "    case None:",
+        "        pass",
+        "    case _:",
+        '        use(os.getenv("B"))',
+        'if os.getenv("C"):',
+        "    enable()",
+        "else:",
+        "    return None",
+        'use(os.getenv("C"))',
+      ]),
+    ).toEqual([
+      { name: "A", defaulted: true },
+      { name: "A", defaulted: true },
+      { name: "B", defaulted: true },
+      { name: "B", defaulted: true },
+      { name: "C", defaulted: true },
+      { name: "C", defaulted: true },
     ]);
   });
 

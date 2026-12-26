@@ -24,11 +24,11 @@ import {
 } from "./ast.js";
 import { argumentsPassedBy, boundParameters } from "./callArguments.js";
 import { classMethodInAncestry, classRunning } from "./classMethods.js";
-import { outcomeThatRuns } from "./defaulted.js";
 import { patternOf } from "./defineMethod.js";
 import { METHOD_DEFINERS, SENDING_METHODS } from "./facts/languageWords.js";
 import { runsSometimes } from "./facts/locals.js";
 import { optionsCallAround, withOptionsUnder } from "./optionBlocks.js";
+import { outcomeThatRuns } from "./presence.js";
 import { evaluatedValue } from "./values/evaluator.js";
 import { rubyTruthiness } from "./values/truthiness.js";
 

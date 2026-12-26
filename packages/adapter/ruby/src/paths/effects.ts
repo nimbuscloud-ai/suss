@@ -37,7 +37,6 @@ import type { Database } from "@suss/datalog";
 import type {
   ConditionInfo,
   EffectArg,
-  EffectSite,
   PlacedEffect,
   RawEffect,
   StatementSites,
@@ -548,7 +547,7 @@ export function pathsToCall(
 export function effectSitesIn(
   read: ReadableBody | null,
   nodes: readonly RbNode[],
-): (node: RbNode) => EffectSite {
+): StatementSites<RbNode, RbNode>["plainSiteOf"] {
   if (read === null || nodes.length === 0) {
     return (node) => ({ line: rangeOf(node).start });
   }

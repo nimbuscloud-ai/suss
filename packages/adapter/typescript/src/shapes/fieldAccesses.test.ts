@@ -1,12 +1,14 @@
 import { Node, type Project } from "ts-morph";
 import { describe, expect, it } from "vitest";
 
+import { optionalShape, shapeWhereSent } from "@suss/behavioral-ir";
 import { createTestProject } from "@suss/test-project";
 
 import { fetchRequests } from "../__fixtures__/fetchRequests.js";
 import { createTypeScriptAdapter } from "../adapter.js";
 import { findResponseVariable } from "./fieldAccesses.js";
 
+import type { TypeShape } from "@suss/behavioral-ir";
 import type { PatternPack } from "@suss/extractor";
 
 // ---------------------------------------------------------------------------
@@ -812,8 +814,9 @@ describe("expectedInput on client transitions", () => {
     `);
 
       const metas = reads.map((read) => {
-        const body = read as { properties: Record<string, object> } | null;
-        return body?.properties.meta;
+        const body = read as { properties: Record<string, TypeShape> } | null;
+        const field = body?.properties.meta;
+        return field === undefined ? undefined : shapeWhereSent(field);
       });
       expect(metas.length).toBeGreaterThan(0);
       for (const meta of metas) {
@@ -827,14 +830,16 @@ describe("expectedInput on client transitions", () => {
     [
       "the condition of a `do ... while`",
       (body: string) => `let data; do { ${body} } while (data.next);`,
+      optionalShape({ type: "unknown" }),
     ],
     [
       "the third part of a `for`",
       (body: string) => `let data; for (;; use(data.next)) { ${body} }`,
+      unknown,
     ],
   ])(
     "puts a read in %s on no branch that ends in the body",
-    async (_, loop) => {
+    async (_, loop, next) => {
       const reads = await bodyReadPerBranch(`
       declare function use(...values: unknown[]): void;
       export async function list() {
@@ -852,7 +857,7 @@ describe("expectedInput on client transitions", () => {
 
       expect(reads).toEqual([
         record({ error: unknown }),
-        record({ items: unknown, next: unknown }),
+        record({ items: unknown, next }),
       ]);
     },
   );
