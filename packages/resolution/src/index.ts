@@ -282,7 +282,7 @@ export type {
 // `storesProperty` about that method, and one written through a name is
 // `storesProperty` about the name.
 
-import { constant, lit, rule, variable as v } from "@suss/datalog";
+import { constant, lit, notStated, rule, variable as v } from "@suss/datalog";
 
 import { CALLER_RULES } from "./callerDecides.js";
 import { CLASS_BODY_QUESTIONS, CLASS_BODY_RULES } from "./classBody.js";
@@ -846,6 +846,18 @@ const STATED_RULES = [
       lit("call", v("r"), v("c")),
       lit("readsProperty", v("c"), v("o"), v("m")),
       lit("returnsReceiver", v("m")),
+    ],
+    "returns its receiver",
+  ),
+  // The same for one call, when the project has a method of that name too
+  // and the adapter found that this call doesn't run it.
+  rule(
+    "hop",
+    [v("r"), v("o"), VALUE_STEP],
+    [
+      lit("returnsReceiverAt", v("r")),
+      lit("call", v("r"), v("c")),
+      lit("readsProperty", v("c"), v("o"), v("m")),
     ],
     "returns its receiver",
   ),
@@ -1747,6 +1759,7 @@ const STATED_RULES = [
     [
       lit("exportsAs", v("m"), v("n"), v("d")),
       lit("imports", v("d"), v("m2"), v("n2")),
+      notStated("exportsOver", v("m"), v("n"), v("m")),
     ],
   ),
   rule(
@@ -1756,6 +1769,7 @@ const STATED_RULES = [
       lit("exportsAs", v("m"), v("n"), v("d")),
       lit("binds", v("d"), v("r")),
       lit("imports", v("r"), v("m2"), v("n2")),
+      notStated("exportsOver", v("m"), v("n"), v("m")),
     ],
   ),
   rule(
@@ -1766,6 +1780,7 @@ const STATED_RULES = [
       lit("binds", v("d"), v("r")),
       lit("binds", v("r"), v("s")),
       lit("imports", v("s"), v("m2"), v("n2")),
+      notStated("exportsOver", v("m"), v("n"), v("m")),
     ],
   ),
 
@@ -1785,11 +1800,16 @@ const STATED_RULES = [
     ],
   ),
 
-  // What a module exports: directly, or through re-export chains.
+  // What a module exports: directly, or through re-export chains. A
+  // Python star written after a module's own name replaces it, so the
+  // module's own export can be left out too.
   rule(
     "moduleExport",
     [v("m"), v("n"), v("value")],
-    [lit("exportsAs", v("m"), v("n"), v("value"))],
+    [
+      lit("exportsAs", v("m"), v("n"), v("value")),
+      notStated("exportsOver", v("m"), v("n"), v("m")),
+    ],
     "export",
   ),
   rule(
@@ -1807,6 +1827,7 @@ const STATED_RULES = [
     [
       lit("reExportsAll", v("m"), v("m2")),
       lit("moduleExport", v("m2"), v("n"), v("value")),
+      notStated("exportsOver", v("m"), v("n"), v("m2")),
     ],
     "re-export all",
   ),

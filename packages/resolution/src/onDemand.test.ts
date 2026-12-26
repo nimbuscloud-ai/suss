@@ -98,6 +98,7 @@ const ARITY: Record<string, number> = {
   imports: 3,
   exportsAs: 3,
   reExports: 4,
+  exportsOver: 3,
   reExportsAll: 2,
   unwrapsByName: 3,
   unwrapsWhenCalled: 3,
@@ -137,6 +138,7 @@ const COLUMNS: Record<string, string[][]> = {
   imports: [VALUES, MODULES, IMPORTED_NAMES],
   exportsAs: [MODULES, NAMES, VALUES],
   reExports: [MODULES, NAMES, MODULES, NAMES],
+  exportsOver: [MODULES, NAMES, MODULES],
   reExportsAll: [MODULES, MODULES],
   unwrapsByName: [MODULES, NAMES, POSITIONS],
   unwrapsWhenCalled: [MODULES, NAMES, POSITIONS],
@@ -157,7 +159,16 @@ const arbFact = fc
       .map((tuple) => [relation, tuple] as [string, Tuple]),
   );
 
-const arbFacts = fc.array(arbFact, { minLength: 5, maxLength: 60 });
+/**
+ * `exportsOver` comes first, as a fact source promises: a row that arrived
+ * after its `reExportsAll` couldn't take back what was already concluded.
+ */
+const arbFacts = fc
+  .array(arbFact, { minLength: 5, maxLength: 60 })
+  .map((facts) => [
+    ...facts.filter(([relation]) => relation === "exportsOver"),
+    ...facts.filter(([relation]) => relation !== "exportsOver"),
+  ]);
 
 const answersFrom = (db: Database): Record<string, string[]> =>
   Object.fromEntries(

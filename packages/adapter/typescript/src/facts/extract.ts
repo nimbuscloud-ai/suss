@@ -3241,9 +3241,31 @@ function descendantIsReturned(fn: Node): boolean {
   return consumer !== undefined && Node.isReturnStatement(consumer);
 }
 
+/** The names `export *` leaves out of a file: `default`, and each name the file exports itself, which wins. */
+function ownExportNames(sourceFile: SourceFile): Set<string> {
+  const own = new Set(["default"]);
+  for (const [name] of directExportsOf(sourceFile)) {
+    own.add(name);
+  }
+  for (const exportDecl of statementsOfKind(
+    sourceFile,
+    SyntaxKind.ExportDeclaration,
+  )) {
+    for (const named of exportDecl.getNamedExports()) {
+      own.add(named.getAliasNode()?.getText() ?? named.getName());
+    }
+    const namespace = exportDecl.getNamespaceExport()?.getName();
+    if (namespace !== undefined) {
+      own.add(namespace);
+    }
+  }
+  return own;
+}
+
 /** What a file re-exports from another module, under which names. */
 function extractReExportFacts(db: Database, sourceFile: SourceFile): void {
   const filePath = sourceFile.getFilePath();
+  let own: Set<string> | undefined;
 
   for (const exportDecl of statementsOfKind(
     sourceFile,
@@ -3257,6 +3279,10 @@ function extractReExportFacts(db: Database, sourceFile: SourceFile): void {
     }
 
     if (exportDecl.isNamespaceExport()) {
+      own ??= ownExportNames(sourceFile);
+      for (const name of own) {
+        fact(db, "exportsOver", filePath, name, moduleKey);
+      }
       fact(db, "reExportsAll", filePath, moduleKey);
       continue;
     }

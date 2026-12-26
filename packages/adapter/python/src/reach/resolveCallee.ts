@@ -750,9 +750,10 @@ function openImportMember(
     if (opened === null || opened.kind !== "module") {
       continue;
     }
-    const member = opened.file.module.moduleScope.bindings.has(name)
-      ? { kind: "key" as const, key: `${opened.file.file}#${name}` }
-      : openImportMember(opened.file, name, ctx, visited);
+    if (ctx.facts.has("exportsOver", [file.file, name, opened.file.file])) {
+      continue;
+    }
+    const member = moduleMember(opened.file, name, ctx, visited);
     if (member?.kind === "key") {
       found.add(member.key);
     }
@@ -841,10 +842,22 @@ function memberKey(
   if (base.kind === "package") {
     return null;
   }
-  if (base.file.module.moduleScope.bindings.has(name)) {
-    return { kind: "key", key: `${base.file.file}#${name}` };
-  }
-  return openImportMember(base.file, name, ctx, new Set());
+  return moduleMember(base.file, name, ctx, new Set());
+}
+
+/** The name a module binds itself, or the one a star brings in when it binds none or a later star replaces it. */
+function moduleMember(
+  file: BoundPythonFile,
+  name: string,
+  ctx: ResolveContext,
+  visited: Set<string>,
+): CalleeSpelling | null {
+  const bindsOwn =
+    file.module.moduleScope.bindings.has(name) &&
+    !ctx.facts.has("exportsOver", [file.file, name, file.file]);
+  return bindsOwn
+    ? { kind: "key", key: `${file.file}#${name}` }
+    : openImportMember(file, name, ctx, visited);
 }
 
 function moduleNamed(

@@ -390,6 +390,22 @@ the rewrite. The rewrite also rejects negation. A relation derived only
 where somebody asked is smaller than the one a negated literal was
 written against, so `not p(x)` would match where it should not.
 
+One kind of negation gets through both limits. `notStated("p", x)` checks
+a relation no rule derives, so demand never restricts it. The caller
+promises to state `p(x)` no later than the other facts the rule joins,
+so a conclusion drawn without it is never taken back and the engine still
+resumes. The engine throws when a rule derives `p`. It can't check the
+promise about order:
+
+```ts
+// barrel exports its own `run` over the one `export *` gives it
+rule("export", [M, N, X], [
+  lit("forwards", M, M2),
+  notStated("keeps", M, N, M2), // stated with barrel's own exports
+  lit("export", M2, N, X),
+]);
+```
+
 ### Taking a question back
 
 Demand facts stay in the database until somebody removes them. A caller

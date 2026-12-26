@@ -45,6 +45,7 @@ import type { Database } from "@suss/datalog";
 import type { ChainReads, NameReads, NameWrite } from "@suss/resolution";
 import type { CfgPredicate } from "../attributes.js";
 import type {
+  ItemKind,
   ItemName,
   OneUseTarget,
   ProjectModules,
@@ -192,7 +193,8 @@ function readerKey(reader: Reader): string {
   return `${reader.testOnly}|${JSON.stringify(reader.predicates)}`;
 }
 
-function isWithin(module: RustModule, outer: RustModule): boolean {
+/** Whether a module is the other or is written somewhere inside it. */
+export function isWithin(module: RustModule, outer: RustModule): boolean {
   for (let at: RustModule | null = module; at !== null; at = at.parent) {
     if (at === outer) {
       return true;
@@ -201,7 +203,8 @@ function isWithin(module: RustModule, outer: RustModule): boolean {
   return false;
 }
 
-function isPublic(declaration: RustNode): boolean {
+/** Whether a declaration has a `pub` of any kind. */
+export function isPublic(declaration: RustNode): boolean {
   return declaration.namedChildren.some(
     (child) => child.type === "visibility_modifier",
   );
@@ -230,6 +233,28 @@ export function variantsOf(item: ItemName): Map<string, RustNode> {
     }
   }
   return variants;
+}
+
+/** Rust looks types and values up separately, so one of each can have the same name. */
+type Namespace = "type" | "value";
+
+const BOTH_NAMESPACES: readonly Namespace[] = ["type", "value"];
+
+const VALUE_KINDS: ReadonlySet<ItemKind> = new Set([
+  "function",
+  "const",
+  "static",
+]);
+
+/** A tuple or unit struct is a value too: its constructor. */
+function namespacesOfItem(item: ItemName): readonly Namespace[] {
+  if (VALUE_KINDS.has(item.kind)) {
+    return ["value"];
+  }
+  const body = item.node.childForFieldName("body");
+  const constructed =
+    item.kind === "struct" && body?.type !== "field_declaration_list";
+  return constructed ? BOTH_NAMESPACES : ["type"];
 }
 
 /** The names a glob brings in, and the outside crates whose globs might bring in the name. */
@@ -463,6 +488,57 @@ export class PathResolver {
     return declared.length > 0
       ? { found: declared, outside: [] }
       : this.throughGlobs(reader, target.module, name, visible);
+  }
+
+  /**
+   * Whether what a module declares under a name replaces all that a glob
+   * of `target` brings in under it. A type and a function can share a
+   * name, so a module's own type leaves a glob's function in place.
+   */
+  replacesGlobbed(
+    reader: Reader,
+    declared: readonly Found[],
+    target: OneUseTarget,
+    name: string,
+  ): boolean {
+    const brought = this.inGlob(reader, target, name).found;
+    if (brought.length === 0) {
+      return false;
+    }
+    const own = this.namespacesOf(reader, declared);
+    return [...this.namespacesOf(reader, brought)].every((one) => own.has(one));
+  }
+
+  /** The namespaces some declarations are in, with both for one that leads outside the project. */
+  private namespacesOf(
+    reader: Reader,
+    found: readonly Found[],
+  ): ReadonlySet<Namespace> {
+    return new Set(
+      found.flatMap((one) => {
+        if (one.kind === "item") {
+          return namespacesOfItem(one.item);
+        }
+        return one.kind === "use"
+          ? this.namespacesOfUse(reader, one)
+          : BOTH_NAMESPACES;
+      }),
+    );
+  }
+
+  private namespacesOfUse(
+    reader: Reader,
+    found: Extract<Found, { kind: "use" }>,
+  ): readonly Namespace[] {
+    const targets = this.resolve(useFrom(reader, found.use), found.module);
+    const led = targets.flatMap((target): readonly Namespace[] =>
+      target.kind === "module" && target.rest.length === 0
+        ? ["type"]
+        : this.itemsAt(reader, target).flatMap(({ item }) =>
+            namespacesOfItem(item),
+          ),
+    );
+    return led.length > 0 ? led : BOTH_NAMESPACES;
   }
 
   /** The items a path's target names, through any `use` that leads to them. */

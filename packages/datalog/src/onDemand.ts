@@ -121,18 +121,25 @@ const readyFor = new WeakMap<Rule[], ReadonlySet<string>>();
  * Demand enters as ordinary facts, as `asked` does in `answer(x, z) <-
  * asked(x), comesTo(x, z)`. Relations no complete relation reaches are
  * dropped. Negation is rejected, since `not p(x)` can be true of a
- * smaller relation where it was false of the whole one.
+ * smaller relation where it was false of the whole one. `notStated` is
+ * allowed, since no rule derives its relation.
  *
  * `statedLate` lists the base relations whose rows the caller states once
  * a rule looks for them, through `Database.stateLate`. A rule that would
- * read every row of one is refused.
+ * read every row of one is refused, and so is `notStated` on one, whose
+ * rows may not be there yet.
  */
 export function deriveOnDemand(
   rules: Rule[],
   complete: readonly string[],
   statedLate: readonly string[] = [],
 ): OnDemandRules {
-  const negated = rules.find((r) => r.body.some((l) => l.negated));
+  const negated = rules.find((r) =>
+    r.body.some(
+      (l) =>
+        l.negated && (l.stated !== true || statedLate.includes(l.relation)),
+    ),
+  );
   if (negated !== undefined) {
     throw new Error(
       `cannot derive "${negated.head.relation}" on demand: its rule uses negation, ` +
@@ -445,9 +452,25 @@ function boundFirst(
         bound.has(term.name),
     ).length;
 
-  const remaining = [...r.body];
+  const isReady = (literal: Literal): boolean =>
+    literal.terms.every(
+      (term) => term.type === "constant" || bound.has(term.name),
+    );
+
+  const remaining = r.body.filter((literal) => !literal.negated);
+  const checks = r.body.filter((literal) => literal.negated);
   const body: Literal[] = [];
+  // A check goes in as soon as its variables are bound, so a row it turns
+  // away asks for nothing further along the body.
+  const takeReadyChecks = (): void => {
+    for (let at = checks.length - 1; at >= 0; at--) {
+      if (isReady(checks[at])) {
+        body.push(...checks.splice(at, 1));
+      }
+    }
+  };
   while (remaining.length > 0) {
+    takeReadyChecks();
     let pick = 0;
     for (let at = 1; at < remaining.length; at++) {
       if (boundColumns(remaining[at]) > boundColumns(remaining[pick])) {
@@ -462,7 +485,7 @@ function boundFirst(
       }
     }
   }
-  return { head: r.head, body };
+  return { head: r.head, body: [...body, ...checks] };
 }
 
 /**

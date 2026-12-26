@@ -381,6 +381,25 @@ module's own key, so normal code never resolves to a test declaration.
 A declaration is test code when it is under `#[cfg(test)]`, is a
 `#[test]` function, or is in a test file.
 
+A `use x::*` re-exports the names of `x` less two kinds, each stated as
+`exportsOver`:
+
+- A name the module declares or lists in a `use`, since that one wins:
+
+  ```rust
+  pub use crate::shared::*;      // shared has a `run` too
+  pub fn run() {}                // this module's `run`
+  ```
+
+  A type and a function can share a name, so the module's own type
+  leaves the glob's function in place. An item behind a `cfg` the glob
+  isn't behind leaves the glob's name in place too, since a build
+  without it uses that one.
+- A private name of `x`, unless the module is inside `x`.
+
+A glob of an enum exports each of its variants. When two globs bring in
+the same name both are found, because Rust refuses a use of it.
+
 ### What a name refers to
 
 A name on its own is looked up from where it is read, outward:
@@ -566,9 +585,9 @@ declares its own library's, as tokio's `Mutex` in `transparentWrappers`
 and anyhow's `context` in `returnsReceiver`. `rustPackWords(packs)`
 collects them for `bindRustProject`.
 
-A project can write its own `lock` or `ok`. When it does, every call of
-that name is followed as an ordinary call, so a `Mutex` in the same
-project isn't read through its `lock()`.
+A project can write its own `lock` or `ok`. When it does,
+`bindRustProject` asks what each call of that name runs, and a call that
+runs the project's method is read as what the method returns.
 
 ### The pack runner
 
@@ -660,9 +679,6 @@ The body of a branch is the JSON of what `Json(..)` is given, or of the
   depends on an `if` isn't read once for each arm. A router that depends
   on one, or on a `cfg`, isn't found where it is mounted. The facts give
   each router it can be, and the shared route table takes only one.
-- A module that writes `pub use other::*;` beside its own `routes` gives
-  two functions for `routes`, though Rust takes the module's own. A
-  router mounted through one reads without the mount's path.
 - A router a trait's method returns isn't found, since the call doesn't
   say which type's method runs.
 - A call has no type, so a client a project function returns out of a

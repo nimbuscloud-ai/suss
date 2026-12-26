@@ -905,6 +905,29 @@ A file added or removed since the stored run is handled the way the resolution D
 
 Every summary has `metadata.moduleImports`: the project files that its own file's imports resolved to, relative to the workspace root and sorted. `from shop import orders` counts `shop/orders.py` when that file exists, beside the package's `__init__.py`, because Python loads the submodule when the package does not bind `orders` itself. The adapter does not check whether the package binds it. A file whose imports all resolve outside the project gets an empty list instead of a missing field. That way a Lambda handler that imports only the standard library still shows the checker that its closure is the handler module alone. A checker rebuilds the import graph from that field to work out which modules a template's handler entry loads. The entry `app.handler` under `CodeUri: src/` matches `src/app.py`, and a dotted module such as `shop.app.handler` matches `src/shop/app.py`.
 
+## What a star import brings in
+
+The last binding of a name wins, whether it is a star, an import, a definition or an assignment.
+
+```python
+from fast import *          # brings in parse and load
+from slow import *          # brings in load, so this load wins
+
+def parse(): ...            # this parse wins
+```
+
+`starImports.ts` states which names each star loses, as `exportsOver`. It reads the module from its last statement to its first:
+
+| What comes later | Which one another file gets |
+|---|---|
+| a definition, an import, an assignment or a `del` that always runs | the later one |
+| a star that always brings the name in | the star's, over the module's own too |
+| either of those inside an `if`, a `try`, a loop, a `match` or a `with` | both, since it may not run |
+
+A star brings in the names its module's `__all__` lists, or without one, each name with no leading underscore. The adapter reads `__all__` from lists and tuples of strings, `+=`, `.append` and `.extend`. When it's built another way, the star leaves nothing out and never wins over an earlier name.
+
+A name read inside the same file goes to the file's own definition, even when a later star replaces it. A named import inside a `try` or an `if` states no facts, so another file can't get a name through it.
+
 ## Where an absolute import is looked for
 
 The adapter looks for `import orders.routes` under each root: the project directory first, then the source directories the project declares. `sourceRoots.ts` reads those from `pyproject.toml` (setuptools `package-dir` and `packages.find`, hatch `packages`, poetry `packages`). Installing the project is what puts them on `sys.path`, and suss does not install anything. When nothing is declared, `src/` is a root if it contains a package and is not a package itself. `extractPythonProject` and `PythonWhySession` both work out the roots from the project directory, so a library caller gets the same roots as the CLI. `roots` overrides them, and `additionalRoots` adds roots the directory does not show, such as a checked-out submodule.

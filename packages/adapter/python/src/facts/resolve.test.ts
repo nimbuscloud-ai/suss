@@ -5,12 +5,13 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Database, profileEvaluation } from "@suss/datalog";
-import { askResolution } from "@suss/resolution";
+import { askResolution, spanOfKey } from "@suss/resolution";
 
 import { emitModuleImportFacts } from "../facts.js";
 import { findPythonFiles } from "../index.js";
 import { parsePython } from "../parser.js";
 import { bindModule } from "../scope.js";
+import { emitStarImportFacts, type StarImporter } from "../starImports.js";
 import {
   constructionSites,
   containedValues,
@@ -51,13 +52,15 @@ function project(files: Record<string, string>): string {
 async function factsFor(files: Record<string, string>) {
   const dir = project(files);
   const db = new Database();
+  const modules: StarImporter[] = [];
   for (const file of findPythonFiles(dir)) {
     const tree = await parsePython(fs.readFileSync(file, "utf8"));
-    emitModuleImportFacts(db, file, bindModule(tree.rootNode), {
-      roots: [dir],
-    });
+    const module = bindModule(tree.rootNode);
+    modules.push({ file, module });
+    emitModuleImportFacts(db, file, module, { roots: [dir] });
     emitValueFacts(db, file, tree.rootNode);
   }
+  emitStarImportFacts(db, modules, { roots: [dir] });
   return { facts: db, dir };
 }
 
@@ -95,6 +98,186 @@ describe("a module-level name bound to an import", () => {
       expect.arrayContaining(connectFromLib(dir)),
     );
   });
+});
+
+describe("a module that takes another's names with from x import *", () => {
+  const MODULES = {
+    "inner.py": "def run():\n    return 'inner'\n",
+    "other.py": "def run():\n    return 'other'\n",
+  };
+
+  it.each([
+    [
+      "the module's own function written after the import",
+      "from inner import *\n\ndef run():\n    return 'own'\n",
+      ["own"],
+    ],
+    [
+      "a name imported after the star",
+      "from inner import *\nfrom other import run\n",
+      ["other"],
+    ],
+    ["the function the star brings in", "from inner import *\n", ["inner"]],
+    [
+      "the star's when it comes after the module's own",
+      "def run():\n    return 'own'\n\nfrom inner import *\n",
+      ["inner"],
+    ],
+    [
+      "the star's when it comes after a name the module imports",
+      "from other import run\nfrom inner import *\n",
+      ["inner"],
+    ],
+    [
+      "the later of two stars",
+      "from inner import *\nfrom other import *\n",
+      ["other"],
+    ],
+    [
+      "the later of two stars, when one is written twice",
+      "from inner import *\nfrom other import *\nfrom inner import *\n",
+      ["inner"],
+    ],
+    [
+      "a name assigned after the star",
+      "import other\nfrom inner import *\nrun = other.run\n",
+      ["other"],
+    ],
+    [
+      "the star's when the module only declares the name's type afterwards",
+      "from inner import *\nrun: object\n",
+      ["inner"],
+    ],
+    ["nothing once the name is deleted", "from inner import *\ndel run\n", []],
+    [
+      "the function that wins, through a star of the module",
+      "from shadowing import *\n",
+      ["own"],
+    ],
+    [
+      "the module's own over a star whose module lists names without it",
+      "def run():\n    return 'own'\n\nfrom unlisted import *\n",
+      ["own"],
+    ],
+    [
+      "the star's when its module adds the name to its list",
+      "def run():\n    return 'own'\n\nfrom added import *\n",
+      ["added"],
+    ],
+    [
+      "both when the star's module builds its list",
+      "def run():\n    return 'own'\n\nfrom computed import *\n",
+      ["computed", "own"],
+    ],
+    [
+      "both when the star's module may not have the name",
+      "def run():\n    return 'own'\n\nfrom sometimes import *\n",
+      ["own", "sometimes"],
+    ],
+    [
+      "both when an if may define the name after the star",
+      "from inner import *\nif FAST:\n    def run():\n        return 'own'\n",
+      ["inner", "own"],
+    ],
+    [
+      "both when an else may",
+      "from inner import *\nif FAST:\n    pass\nelse:\n    def run():\n        return 'own'\n",
+      ["inner", "own"],
+    ],
+    [
+      "both when a TYPE_CHECKING block may",
+      "from inner import *\nif TYPE_CHECKING:\n    def run():\n        return 'own'\n",
+      ["inner", "own"],
+    ],
+    [
+      "both when a try may",
+      "from inner import *\ntry:\n    def run():\n        return 'own'\nexcept ImportError:\n    pass\n",
+      ["inner", "own"],
+    ],
+    [
+      "both when an except ImportError may",
+      "try:\n    from inner import *\nexcept ImportError:\n    def run():\n        return 'own'\n",
+      ["inner", "own"],
+    ],
+    [
+      "both when a loop may",
+      "from inner import *\nfor _ in FLAGS:\n    def run():\n        return 'own'\n",
+      ["inner", "own"],
+    ],
+    [
+      "both when a with may skip the rest of its body",
+      "from inner import *\nwith suppress(ImportError):\n    def run():\n        return 'own'\n",
+      ["inner", "own"],
+    ],
+    [
+      "both stars when one is in a try and the other in its except",
+      "try:\n    from inner import *\nexcept ImportError:\n    from other import *\n",
+      ["inner", "other"],
+    ],
+    [
+      "both when the star that comes after may not run",
+      "def run():\n    return 'own'\n\nif FAST:\n    from inner import *\n",
+      ["inner", "own"],
+    ],
+  ])("reads %s", async (_which, barrel, expected) => {
+    expect(await runsThrough(barrel)).toEqual(expected);
+  });
+
+  // An import inside a try states no facts, so nothing has the second one.
+  it.fails(
+    "reads both when a name may be imported after the star",
+    async () => {
+      expect(
+        await runsThrough(
+          "from inner import *\ntry:\n    from other import run\nexcept ImportError:\n    pass\n",
+        ),
+      ).toEqual(["inner", "other"]);
+    },
+  );
+
+  /** What each function `run` can be returns, when it is imported from a module with this source. */
+  async function runsThrough(barrel: string): Promise<string[]> {
+    const { facts, dir } = await factsFor({
+      ...MODULES,
+      "unlisted.py":
+        "__all__ = ['stop']\n\ndef run():\n    return 'unlisted'\n\ndef stop():\n    pass\n",
+      "added.py":
+        "__all__ = []\n__all__ += ['run']\n\ndef run():\n    return 'added'\n",
+      "computed.py":
+        "__all__ = [name for name in dir()]\n\ndef run():\n    return 'computed'\n",
+      "sometimes.py": "if FAST:\n    def run():\n        return 'sometimes'\n",
+      "shadowing.py": "from inner import *\n\ndef run():\n    return 'own'\n",
+      "barrel.py": barrel,
+      "app.py": "from barrel import run\nrun()\n",
+    });
+    const run = `${path.join(dir, "app.py")}#run`;
+
+    askResolution(facts, [run], "wanted");
+    const returned = resolvedFunctions(facts, run).map((key) => {
+      const span = spanOfKey(key);
+      const source = fs.readFileSync(span?.file ?? "", "utf8");
+      return source.slice(span?.start, span?.end).replace(/^[^']*'|'$/g, "");
+    });
+    return returned.sort();
+  }
+
+  it.each([
+    ["leaves out", "", 0],
+    ["brings in, when __all__ lists it,", "__all__ = ['_run']\n", 1],
+  ])(
+    "%s a name that starts with an underscore",
+    async (_which, listed, found) => {
+      const { facts, dir } = await factsFor({
+        "inner.py": `${listed}def _run():\n    pass\n`,
+        "barrel.py": "from inner import *\n",
+        "app.py": "from barrel import _run\n_run()\n",
+      });
+      const run = `${path.join(dir, "app.py")}#_run`;
+
+      askResolution(facts, [run], "wanted");
+      expect(resolvedFunctions(facts, run)).toHaveLength(found);
+    },
+  );
 });
 
 describe("where a name came from", () => {

@@ -9,6 +9,7 @@ import { Database } from "@suss/datalog";
 import { emitModuleImportFacts } from "./facts.js";
 import { parsePython } from "./parser.js";
 import { bindModule } from "./scope.js";
+import { emitStarImportFacts } from "./starImports.js";
 
 describe("emitModuleImportFacts", () => {
   let tmpDir: string;
@@ -64,9 +65,10 @@ describe("emitModuleImportFacts", () => {
     const tree = await parsePython(fs.readFileSync(initFile, "utf8"));
 
     const db = new Database();
-    emitModuleImportFacts(db, initFile, bindModule(tree.rootNode), {
-      roots: [path.join(tmpDir, "root")],
-    });
+    const module = bindModule(tree.rootNode);
+    const options = { roots: [path.join(tmpDir, "root")] };
+    emitModuleImportFacts(db, initFile, module, options);
+    emitStarImportFacts(db, [{ file: initFile, module }], options);
 
     const group = path.join(tmpDir, "root/myapp/models/group.py");
     expect(db.facts("reExportsAll")).toEqual([[initFile, group]]);

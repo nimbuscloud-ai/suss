@@ -14,6 +14,7 @@
  */
 
 import {
+  boundName,
   identifierName,
   itemReach,
   pathSegments,
@@ -24,6 +25,8 @@ import {
   bindingsIn,
   importOutside,
   instanceTypeKey,
+  isPublic,
+  isWithin,
   localNamed,
   moduleKeyOf,
   NAMED_TYPES,
@@ -47,7 +50,7 @@ import type {
   UsePath,
 } from "../modules.js";
 import type { RustNode } from "../parser.js";
-import type { DeclaredItem, RustFactContext } from "./names.js";
+import type { DeclaredItem, Found, RustFactContext } from "./names.js";
 
 /** The key test code or other code reads a declaration through, in the module that declares it. */
 function declarationView(
@@ -108,7 +111,7 @@ export function emitUse(
     );
     for (const target of ctx.paths.resolve(useFrom(reader, use), module)) {
       if (use.glob) {
-        emitGlob(ctx, { reader, view, moduleLevel }, target);
+        emitGlob(ctx, { reader, view, use, moduleLevel }, target);
         continue;
       }
 
@@ -197,10 +200,115 @@ function emitUseExport(
   db.add("exportsAs", [view, name, key]);
 }
 
+/** A `use x::*` as one module reads it. */
+interface GlobUse {
+  readonly reader: Reader;
+  readonly view: string;
+  readonly use: UsePath;
+  readonly moduleLevel: boolean;
+}
+
+/**
+ * The names a module lists itself, which win over a glob's: its items and
+ * what its `use` declarations bind. One behind a `cfg` the glob isn't
+ * behind is left out, since a build without it takes the glob's name.
+ */
+function namesOverGlob(
+  ctx: RustFactContext,
+  { reader, use }: GlobUse,
+  target: OneUseTarget,
+): string[] {
+  const { module } = reader;
+  const around = new Set(
+    useReach(module, use).predicates.map((one) => JSON.stringify(one)),
+  );
+  const wins = (reach: Reach): boolean =>
+    (reader.testOnly || !reach.testOnly) &&
+    reach.predicates.every((one) => around.has(JSON.stringify(one)));
+
+  const own = new Map<string, Found[]>();
+  const note = (name: string, found: Found): void => {
+    own.set(name, [...(own.get(name) ?? []), found]);
+  };
+  for (const [name, items] of module.items) {
+    for (const item of items) {
+      if (wins(itemReach(module, item))) {
+        const key = nodeKey(module.file, item.node);
+        note(name, { kind: "item", key, module, item });
+      }
+    }
+  }
+  for (const one of module.uses) {
+    const name = boundName(one);
+    if (name !== null && wins(useReach(module, one))) {
+      const key = nodeKey(module.file, one.node);
+      note(name, { kind: "use", key, module, use: one });
+    }
+  }
+  return [...own].flatMap(([name, declared]) =>
+    ctx.paths.replacesGlobbed(reader, declared, target, name) ? [name] : [],
+  );
+}
+
+/** The names a module declares with no `pub` on any of them, which only code inside it can read. */
+function namesKeptPrivate(module: RustModule): string[] {
+  const shown = new Map<string, boolean>();
+  const note = (name: string, open: boolean): void => {
+    shown.set(name, open || shown.get(name) === true);
+  };
+  for (const [name, items] of module.items) {
+    note(
+      name,
+      items.some((item) => isPublic(item.node)),
+    );
+  }
+  for (const use of module.uses) {
+    const name = boundName(use);
+    if (name !== null) {
+      note(name, use.visibility !== null);
+    }
+  }
+  return [...shown].flatMap(([name, open]) => (open ? [] : [name]));
+}
+
+/** The glob's view forwards the names of the module it reads, less the ones a glob doesn't bring in. */
+function emitForwarded(
+  ctx: RustFactContext,
+  glob: GlobUse,
+  target: Extract<OneUseTarget, { kind: "module" }>,
+): void {
+  const { reader, view } = glob;
+  const from = viewSeenBy(target.module, reader.testOnly);
+  const kept = isWithin(reader.module, target.module)
+    ? []
+    : namesKeptPrivate(target.module);
+  const left = new Set([...namesOverGlob(ctx, glob, target), ...kept]);
+  for (const name of left) {
+    ctx.db.add("exportsOver", [view, name, from]);
+  }
+  ctx.db.add("reExportsAll", [view, from]);
+}
+
+/** A glob of an enum exports each variant, less a name the module lists itself. */
+function emitVariantsForwarded(
+  ctx: RustFactContext,
+  glob: GlobUse,
+  target: OneUseTarget,
+): void {
+  const own = new Set(namesOverGlob(ctx, glob, target));
+  for (const { file, item } of ctx.paths.itemsAt(glob.reader, target)) {
+    for (const [name, variant] of variantsOf(item)) {
+      if (!own.has(name)) {
+        ctx.db.add("exportsAs", [glob.view, name, nodeKey(file, variant)]);
+      }
+    }
+  }
+}
+
 /** A module-level glob re-exports all of the module it reads, to its test view as test code sees it too. */
 function emitGlob(
   ctx: RustFactContext,
-  glob: { reader: Reader; view: string; moduleLevel: boolean },
+  glob: GlobUse,
   target: OneUseTarget,
 ): void {
   const { reader, view, moduleLevel } = glob;
@@ -218,16 +326,19 @@ function emitGlob(
     return;
   }
 
-  if (target.kind !== "module" || target.rest.length > 0) {
+  if (target.kind !== "module") {
     return;
   }
-  ctx.db.add("reExportsAll", [
-    view,
-    viewSeenBy(target.module, reader.testOnly),
-  ]);
+
+  if (target.rest.length > 0) {
+    emitVariantsForwarded(ctx, glob, target);
+    return;
+  }
+  emitForwarded(ctx, glob, target);
   const testView = testViewOf(moduleKeyOf(reader.module));
   if (view !== testView) {
-    ctx.db.add("reExportsAll", [testView, viewSeenBy(target.module, true)]);
+    const inTests = { ...reader, testOnly: true };
+    emitForwarded(ctx, { ...glob, reader: inTests, view: testView }, target);
   }
 }
 

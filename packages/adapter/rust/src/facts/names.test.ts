@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 
+import { spanOfKey } from "@suss/resolution";
+
 import { CARGO_TOML, lines, rustFixture } from "../__fixtures__/rustProject.js";
 import { parseRust } from "../parser.js";
 
@@ -264,6 +266,81 @@ describe("globs", () => {
       [app.key("src/main.rs", "Run,", "enum_variant")],
     );
   });
+});
+
+describe("a module that re-exports another's names with a glob", () => {
+  const PATHS = `${lines(
+    'mod base { pub fn run() -> &\'static str { "base" } fn hidden() {} }',
+    'mod other { pub fn run() -> &\'static str { "other" } pub fn hidden() {} }',
+    'mod own { pub use crate::base::*; pub fn run() -> &\'static str { "own" } }',
+    "mod named { pub use crate::base::*; pub use crate::other::run; }",
+    "mod whole { pub use crate::base::*; }",
+    "mod deep { pub use crate::own::*; }",
+    "mod chosen { pub use crate::base::*; pub use crate::other::*; }",
+    "mod twice { pub use crate::whole::*; pub use crate::base::*; }",
+    "mod inside { pub use crate::base::*; mod child { use super::*; } }",
+    "mod shapes { pub enum Shape { Circle, Square } pub use Shape::*; }",
+    "mod drawn { pub use crate::shapes::*; }",
+    'mod jobs { pub mod sync { pub fn sync() -> &\'static str { "sync" } } }',
+    "mod module { pub use crate::jobs::sync; pub use crate::jobs::sync::*; }",
+    "mod typed { pub use crate::jobs::sync::*; pub trait sync {} }",
+    'mod gated { pub use crate::base::*; #[cfg(unix)] pub fn run() -> &\'static str { "unix" } }',
+    'mod tested { pub use crate::base::*; #[cfg(test)] pub fn run() -> &\'static str { "test" } }',
+  )}`;
+
+  const textIn = (source: string) => (key: string) => {
+    const span = spanOfKey(key);
+    return source.slice(span?.start, span?.end);
+  };
+
+  /** The text of each function `path` runs when it is called from the crate's root. */
+  async function runsAt(path: string): Promise<string[]> {
+    const source = `${PATHS}fn main() { ${path}(); }\n`;
+    const app = await project({ "src/main.rs": source });
+    const called = app.key("src/main.rs", `${path}();`, "scoped_identifier");
+    return app
+      .resolvesTo(called)
+      .map(textIn(source))
+      .map((text) => text.replace(/^.*"(.*)".*$/, "$1"));
+  }
+
+  it.each([
+    ["the module the glob reads", "whole::run", ["base"]],
+    ["the module's own item over the glob's", "own::run", ["own"]],
+    ["a name a use lists over the glob's", "named::run", ["other"]],
+    ["the item that wins, through a glob of the glob", "deep::run", ["own"]],
+    ["both when two globs clash", "chosen::run", ["base", "other"]],
+    ["one item two globs lead to", "twice::run", ["base"]],
+    ["the module with a child that globs it back", "inside::run", ["base"]],
+    ["a function beside a module of its name", "module::sync", ["sync"]],
+    [
+      "both when the module's own is behind a cfg",
+      "gated::run",
+      ["base", "unix"],
+    ],
+    ["the glob's when the module's own is a test's", "tested::run", ["base"]],
+  ])("reads %s", async (_which, path, expected) => {
+    expect(await runsAt(path)).toEqual(expected);
+  });
+
+  it("reads a function a glob brings in beside the module's own trait of that name", async () => {
+    expect(await runsAt("typed::sync")).toContain("sync");
+  });
+
+  it("leaves out a private item, so the public one another glob brings in is the only one", async () => {
+    expect(await runsAt("chosen::hidden")).toEqual(["pub fn hidden() {}"]);
+  });
+
+  it.each(["shapes::Circle", "drawn::Circle"])(
+    "reads an enum's variant through a glob of the enum, at %s",
+    async (path) => {
+      const source = `${PATHS}fn main() { let _c = ${path}; }\n`;
+      const app = await project({ "src/main.rs": source });
+      const read = app.key("src/main.rs", `${path};`, "scoped_identifier");
+
+      expect(app.comesTo(read).map(textIn(source))).toEqual(["Circle"]);
+    },
+  );
 });
 
 describe("paths written in full", () => {

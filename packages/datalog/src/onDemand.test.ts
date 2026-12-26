@@ -17,6 +17,7 @@ import {
   evaluate,
   lit,
   notLit,
+  notStated,
   type OnDemandRules,
   type Rule,
   rule,
@@ -829,6 +830,82 @@ describe("the rewrite itself", () => {
       ),
     ];
     expect(() => deriveOnDemand(rules, ["answer"])).toThrow(/negation/);
+  });
+
+  describe("a check on a fact the caller states", () => {
+    const FORWARDS = [
+      rule(
+        "export",
+        [v("m"), v("n"), v("x")],
+        [lit("own", v("m"), v("n"), v("x"))],
+      ),
+      rule(
+        "export",
+        [v("m"), v("n"), v("x")],
+        [
+          notStated("keeps", v("m"), v("n"), v("m2")),
+          lit("forwards", v("m"), v("m2")),
+          lit("export", v("m2"), v("n"), v("x")),
+        ],
+      ),
+      rule(
+        "answer",
+        [v("m"), v("n"), v("x")],
+        [lit("asked", v("m"), v("n")), lit("export", v("m"), v("n"), v("x"))],
+      ),
+    ];
+    const stated = (): Database => {
+      const db = new Database();
+      db.add("own", ["inner", "run", "inner run"]);
+      db.add("own", ["inner", "stop", "inner stop"]);
+      db.add("own", ["barrel", "run", "own run"]);
+      db.add("keeps", ["barrel", "run", "inner"]);
+      db.add("forwards", ["barrel", "inner"]);
+      return db;
+    };
+
+    it("turns the row away, asks for nothing past it, and gives the plain rules' answer", () => {
+      const { rules, demands } = deriveOnDemand(FORWARDS, ["answer"]);
+      const db = stated();
+      db.add("asked", ["barrel", "run"]);
+      evaluate(db, rules);
+      const demand = demands.find(({ relation }) => relation === "export");
+      expect(db.facts("answer")).toEqual([["barrel", "run", "own run"]]);
+      expect(db.facts(demand?.demand ?? "")).toEqual([["barrel", "run"]]);
+
+      const plain = stated();
+      plain.add("asked", ["barrel", "run"]);
+      evaluate(plain, FORWARDS);
+      expect(plain.facts("answer")).toEqual(db.facts("answer"));
+    });
+
+    it("keeps what it concluded, and resumes, when another module arrives", () => {
+      const { rules } = deriveOnDemand(FORWARDS, ["answer"]);
+      const db = stated();
+      db.add("asked", ["barrel", "stop"]);
+      evaluate(db, rules);
+      db.add("own", ["later", "stop", "later stop"]);
+      db.add("forwards", ["barrel", "later"]);
+      evaluate(db, rules);
+      expect(db.facts("answer")).toEqual([
+        ["barrel", "stop", "inner stop"],
+        ["barrel", "stop", "later stop"],
+      ]);
+    });
+
+    it("refuses a relation a rule derives", () => {
+      const rules = [
+        ...FORWARDS,
+        rule("keeps", [v("m"), v("n"), v("m")], [lit("asked", v("m"), v("n"))]),
+      ];
+      expect(() => evaluate(stated(), rules)).toThrow(/no rule derives/);
+    });
+
+    it("refuses a relation the caller states late", () => {
+      expect(() => deriveOnDemand(FORWARDS, ["answer"], ["keeps"])).toThrow(
+        /cannot derive "export" on demand/,
+      );
+    });
   });
 
   it("refuses to answer a relation no rule derives", () => {

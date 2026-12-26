@@ -113,6 +113,8 @@ export interface Literal {
    * earlier in the body.
    */
   negated: boolean;
+  /** Set by `notStated`, and true only on a negated literal. */
+  stated?: true;
 }
 
 export const lit = (relation: string, ...terms: Term[]): Literal => ({
@@ -125,6 +127,19 @@ export const notLit = (relation: string, ...terms: Term[]): Literal => ({
   relation,
   terms,
   negated: true,
+});
+
+/**
+ * Negation of a fact the caller states and no rule derives. The caller
+ * promises to state it no later than the other facts the rule joins, so
+ * nothing concluded without it is ever taken back. A rule set with only
+ * this kind of negation still resumes, and can be derived on demand.
+ */
+export const notStated = (relation: string, ...terms: Term[]): Literal => ({
+  relation,
+  terms,
+  negated: true,
+  stated: true,
 });
 
 export interface Rule {
@@ -1417,8 +1432,24 @@ function forgetRelation(db: Database, relation: string): void {
   }
 }
 
+/** Whether some rule negates a relation whose rows can arrive later than the conclusions drawn without them. */
 const usesNegation = (rules: Rule[]): boolean =>
-  rules.some((r) => r.body.some((l) => l.negated));
+  rules.some((r) => r.body.some((l) => l.negated && l.stated !== true));
+
+/** `notStated` is safe only over a relation no rule derives. */
+function refuseDerivedStated(rules: Rule[]): void {
+  const derived = new Set(rules.map((r) => r.head.relation));
+  for (const { body } of rules) {
+    const wrong = body.find(
+      (l) => l.stated === true && derived.has(l.relation),
+    );
+    if (wrong !== undefined) {
+      throw new Error(
+        `notStated("${wrong.relation}") needs a relation no rule derives, and a rule derives it`,
+      );
+    }
+  }
+}
 
 /**
  * Whether the last fixpoint can be built on. Positive rules are
@@ -1618,6 +1649,7 @@ function shapeOf(rules: Rule[]): RuleSetShape {
   if (known !== undefined) {
     return known;
   }
+  refuseDerivedStated(rules);
   // Listing the relations a rule set derives is enough to tell two of them
   // apart in a report, and it stays readable where the rule JSON does not.
   const derivedRelations = [...new Set(rules.map((r) => r.head.relation))];

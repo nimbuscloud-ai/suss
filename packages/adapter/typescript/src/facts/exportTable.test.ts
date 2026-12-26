@@ -53,6 +53,54 @@ describe("what exportsOf lists per module shape", () => {
     ).toEqual(["alpha", "beta"]);
   });
 
+  it.each([
+    [
+      "the module's own export over export *",
+      'export * from "./inner.js";\nexport const alpha = "own";\n',
+      ['alpha = "own"'],
+    ],
+    [
+      "a name in an export list over export *",
+      'const alpha = "listed";\nexport { alpha };\nexport * from "./inner.js";\n',
+      ['alpha = "listed"'],
+    ],
+    [
+      "a named re-export over export *",
+      'export * from "./inner.js";\nexport { alpha } from "./other.js";\n',
+      ['alpha = "other"'],
+    ],
+    [
+      "both when two export * clash",
+      'export * from "./inner.js";\nexport * from "./other.js";\n',
+      ['alpha = "inner"', 'alpha = "other"'],
+    ],
+    [
+      "the export that wins, through export * of the module",
+      'export * from "./shadowing.js";\n',
+      ['alpha = "own"'],
+    ],
+  ])("lists %s", (_which, barrel, expected) => {
+    const project = createTestProject();
+    const files: Record<string, string> = {
+      "/inner.ts":
+        'export const alpha = "inner";\nexport default function main() {}\n',
+      "/other.ts": 'export const alpha = "other";\n',
+      "/shadowing.ts":
+        'export * from "./inner.js";\nexport const alpha = "own";\n',
+      "/barrel.ts": barrel,
+    };
+    for (const [path, content] of Object.entries(files)) {
+      project.createSourceFile(path, content);
+    }
+    const table = new ResolutionStore().exportsOf(
+      project.getSourceFileOrThrow("/barrel.ts"),
+    );
+
+    expect(table.get("alpha")?.map((node) => node.getText())).toEqual(expected);
+    // `export *` takes every name but the default.
+    expect(table.has("default")).toBe(false);
+  });
+
   it("an export list over an import", () => {
     expect(
       exportNamesOf(

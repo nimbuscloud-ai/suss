@@ -217,6 +217,26 @@ describe("following a name to a function", () => {
   });
 });
 
+describe("a barrel that forwards everything and exports a name of its own", () => {
+  const barrel: Array<[string, ...string[]]> = [
+    ["func", "own"],
+    ["func", "forwarded"],
+    ["func", "other"],
+    ["exportsAs", "top", "run", "own"],
+    ["exportsAs", "deep", "run", "forwarded"],
+    ["exportsAs", "deep", "stop", "other"],
+    ["exportsOver", "top", "run", "deep"],
+    ["reExportsAll", "top", "deep"],
+    ["imports", "run", "top", "run"],
+    ["imports", "stop", "top", "stop"],
+  ];
+
+  it("takes its own over the forwarded one, and forwards the rest", () => {
+    expect(resolutionsOf(barrel, "run")).toEqual(["own"]);
+    expect(resolutionsOf(barrel, "stop")).toEqual(["other"]);
+  });
+});
+
 describe("a factory that hands back what it was given", () => {
   // handler = make(body): make returns a function whose body calls its
   // parameter, so calling make gives back body.

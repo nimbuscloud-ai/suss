@@ -455,6 +455,65 @@ describe("extractPythonProject's on-disk cache", () => {
       expect(diagnostics[1]?.kind).toBe("partial");
     });
 
+    describe("a route that calls a function through a file with a star import", () => {
+      const own = "\n\ndef summarize():\n    return own_summary()\n";
+      const helper = "def summarize():\n    return helper_summary()\n";
+      const later = "def summarize():\n    return later_summary()\n";
+      const STAR = "from app.helpers import *\n";
+      const TWO_STARS = `${STAR}from app.later import *\n`;
+
+      // Each edit is undone afterwards, so both directions replay.
+      it.each([
+        ["the file defines the name", "app/barrel.py", STAR, `${STAR}${own}`],
+        [
+          "the file defines the name under a condition",
+          "app/barrel.py",
+          STAR,
+          `${STAR}\nif FAST:${own.replaceAll("\n", "\n    ")}\n`,
+        ],
+        [
+          "the module it stars lists names without this one",
+          "app/helpers.py",
+          helper,
+          `__all__ = []\n\n${helper}`,
+        ],
+        ["a later star's module defines the name", "app/later.py", "", later],
+      ])(
+        "gives what a run without the cache gives after %s, and after that is undone",
+        async (_which, edited, before, after) => {
+          shopProject();
+          write(
+            "app/routes/orders.py",
+            ORDERS.replace(
+              "from app.helpers import *",
+              "from app.barrel import summarize",
+            ),
+          );
+          write("app/helpers.py", helper);
+          write("app/later.py", "");
+          write("app/barrel.py", TWO_STARS);
+          write(edited, before);
+          const files = findPythonFiles(tmpDir);
+          const diagnostics: CacheDiagnostic[] = [];
+          const first = await bothRuns(files, diagnostics);
+
+          write(edited, after);
+          const changed = await bothRuns(files, diagnostics);
+          expect(changed.cold).not.toBe(first.cold);
+          expect(changed.cached).toBe(changed.cold);
+
+          write(edited, before);
+          const undone = await bothRuns(files, diagnostics);
+          expect(undone.cold).toBe(first.cold);
+          expect(undone.cached).toBe(undone.cold);
+          expect(diagnostics.slice(1).map((one) => one.kind)).toEqual([
+            "partial",
+            "partial",
+          ]);
+        },
+      );
+    });
+
     it("gives what a run without the cache gives after a file is added that an import named before it existed", async () => {
       const callsAudit = ITEMS.replace(
         "from app.deps import current_user",

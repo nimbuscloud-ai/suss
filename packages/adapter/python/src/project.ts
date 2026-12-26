@@ -108,6 +108,7 @@ import { buildRouteTables } from "./routeTables.js";
 import { bindModule } from "./scope.js";
 import { stampPythonServedBeside } from "./servedBeside.js";
 import { pythonSourceRoots } from "./sourceRoots.js";
+import { emitStarImportFacts } from "./starImports.js";
 import { stdlibReads } from "./stdlib/dispatch.js";
 import { claimsLambdas, subUnitClaims } from "./subUnits.js";
 import { pythonTestIndex } from "./testCases.js";
@@ -370,10 +371,10 @@ export interface FileFactsOptions {
  */
 export function factsForFile(options: FileFactsOptions): Database {
   const db = new Database();
-  emitModuleImportFacts(db, options.file, options.module, {
-    roots: [...(options.roots ?? [])],
-  });
+  const roots = [...(options.roots ?? [])];
+  emitModuleImportFacts(db, options.file, options.module, { roots });
   emitValueFacts(db, options.file, options.root);
+  emitStarImportFacts(db, [options], { roots });
   const definitions = new Map<string, PyNode>();
   indexDefinitions(definitions, options.file, options.root);
   bindEvaluator(
@@ -677,6 +678,7 @@ async function runPython(
     }
     skipped.startAgainIfAnyThrew();
     log?.startJoined();
+    emitStarImportFacts(db, bound, { roots });
     bindEvaluator(
       db,
       { files: bound, definitions },
