@@ -114,9 +114,9 @@ import {
   NO_RUNTIME_SPELLINGS,
   type NodeTable,
   nodeId,
+  nodeIdAt,
   packagesDeclaring,
   type RuntimeSpellings,
-  rawNodeId,
   spelledStreamPath,
   stateRewrittenReadsIn,
   streamObjectsIn,
@@ -2816,7 +2816,7 @@ export class ResolutionStore {
     if (reads === undefined) {
       reads = unsetReadsOf(declaration, {
         exitCalls: this.table.exitCalls,
-        keyOf: rawNodeId,
+        keyAt: nodeIdAt,
       });
       this.unsetReads.set(declaration, reads);
     }

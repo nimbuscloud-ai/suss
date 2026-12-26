@@ -282,6 +282,23 @@ describe("a statement a Python body writes as SQL", () => {
     );
   });
 
+  it("gives a table no name when the function got it from a call", async () => {
+    const effects = await effectsFor(
+      [
+        "from sqlalchemy import text",
+        "",
+        "def stored(session, request):",
+        '    table = request.args.get("table")',
+        '    session.execute(text(f"SELECT id FROM {table}"))',
+        '    session.execute(text(f"SELECT id FROM archive_{table}"))',
+      ].join("\n"),
+    );
+
+    expect(
+      effects.map((effect) => storageOf(effect).semantics.container),
+    ).toEqual([null, "archive_{}"]);
+  });
+
   it("keeps an access to a table a joined or formatted statement leaves open", async () => {
     const effects = await effectsFor(
       [

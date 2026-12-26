@@ -1,37 +1,15 @@
-import { fileURLToPath } from "node:url";
-
 import { describe, expect, it } from "vitest";
-import { Language as Grammar, Parser } from "web-tree-sitter";
 
 import { enumerateStructuredPaths, UnmodeledFlow } from "@suss/extractor";
-import { pointsOf, statementsOf } from "@suss/resolution";
+import { pointsOf, statementsOfBody } from "@suss/resolution";
 
-import { children, field } from "../ast.js";
+import { field } from "../ast.js";
 import { parseRuby } from "../parser.js";
 import { lowerRubyBody } from "../paths/lowering.js";
-import { flowOf, hasFlow, type NamePlace } from "./nameFlow.js";
+import { bodiesIn } from "./index.js";
+import { KNOWN_CALLS } from "./knownCalls.js";
 
-import type { Language } from "@suss/resolution";
 import type { RbNode } from "../parser.js";
-
-describe("the table of constructs", () => {
-  it("says how every kind of node runs", async () => {
-    await Parser.init();
-    const grammar = await Grammar.load(
-      fileURLToPath(
-        new URL("../../grammar/tree-sitter-ruby.wasm", import.meta.url),
-      ),
-    );
-    const kinds = grammar.types.filter(
-      (kind, id) =>
-        kind !== undefined &&
-        grammar.nodeTypeIsNamed(id) &&
-        grammar.nodeTypeIsVisible(id),
-    );
-    expect(kinds).toContain("while_modifier");
-    expect([...new Set(kinds)].filter((kind) => !hasFlow(kind))).toEqual([]);
-  });
-});
 
 type Construct = (one: string, other: string) => string;
 
@@ -79,19 +57,23 @@ function* blocks(): Generator<[string, string]> {
   }
 }
 
-describe("the walk of names and the paths of a summary", () => {
+describe("the steps of a body and the paths of a summary", () => {
   it("agree on which arms end", async () => {
     let compared = 0;
     const apart = new Set<string>();
     for (const [name, written] of blocks()) {
-      const body = await loopBody(`${written}\nafter`);
+      const { rootNode } = await parseRuby(
+        `after = 1\nwhile go\n${written}\nf(after)\nend\n`,
+      );
+      const loop = rootNode.namedChildren[1] as RbNode;
+      const body = field(loop, "body") as RbNode;
       const ends = endsInPaths(body);
       if (ends === null) {
         continue;
       }
       if (ends || body.descendantsOfType(MAY_GO_ON_IN_PATHS).length === 0) {
         compared++;
-        if (endsInWalk(body) !== ends) {
+        if (endsInSteps(rootNode) !== ends) {
           apart.add(`${name}\n${written}`);
         }
       }
@@ -100,12 +82,6 @@ describe("the walk of names and the paths of a summary", () => {
     expect(compared).toBeGreaterThan(1000);
   });
 });
-
-/** The statements as the body of a loop, where every way out can be written. */
-async function loopBody(statements: string): Promise<RbNode> {
-  const { rootNode } = await parseRuby(`while go\n${statements}\nend\n`);
-  return field(rootNode.namedChildren[0] as RbNode, "body") as RbNode;
-}
 
 /** The paths take a loop as one that may not run, and go on after an `ensure` whose body ended. */
 const MAY_GO_ON_IN_PATHS = [
@@ -134,18 +110,15 @@ function endsInPaths(body: RbNode): boolean | null {
   }
 }
 
-/** The same by the walk: whether the name written at the end of the block has a path to it. */
-function endsInWalk(body: RbNode): boolean {
-  const language: Language<NamePlace> = {
-    flowOf: (place) => flowOf(place as RbNode),
-    childrenOf: (place) => children(place as RbNode),
-    nameAt: (place) =>
-      "text" in place && place.text === "after" ? "after" : null,
-    keyOf: () => "after",
-    startsNew: () => false,
-    functionNamed: () => null,
-  };
-  return !pointsOf(statementsOf(children(body), language), "join").reads.has(
-    "after",
+/** The same by the steps: whether no path gets to the name after the block. */
+function endsInSteps(root: RbNode): boolean {
+  const statements = statementsOfBody(
+    bodiesIn("mod.rb", root).file.body,
+    {
+      nameOf: ({ name }) => (name === "after" ? name : null),
+      keyOf: (_place, use) => use,
+    },
+    KNOWN_CALLS,
   );
+  return !pointsOf(statements, "join").reads.has("read");
 }

@@ -2,14 +2,14 @@
  * The facts that say what a name has where it is read, for a name
  * written more than once.
  *
- * Each read is a key of its own. A read one write reaches binds to that
+ * The caller says which key a read has. A read one write reaches binds to that
  * write's value. A read several writes may reach binds to the join they
  * meet at, and the join has a `mayHold` for each thing it brings
  * together, a write's value or another join. The rules follow both the
  * way they follow any name.
  */
 
-import { bySourceOrder } from "../nodeKey.js";
+import { bySourceOrder, partsOfKey } from "../nodeKey.js";
 
 import type { Database } from "@suss/datalog";
 import type { NameWrite } from "../writes.js";
@@ -29,11 +29,13 @@ export function keyOfWrite(write: Point): string {
   return `${write}=`;
 }
 
-const WITHOUT_SOURCE = /:(\d+-\d+=|join\d+)$/;
+/** A file with several bodies counts the joins of each one apart, as in `join2.7`. */
+const WITHOUT_SOURCE = /(=|join[\d.]+)$/;
 
 /** Whether a key is a join or a `keyOfWrite`, which have no expression in the source. */
 export function hasNoSource(key: string): boolean {
-  return WITHOUT_SOURCE.test(key);
+  const { place, name } = partsOfKey(key);
+  return name === null && place !== null && WITHOUT_SOURCE.test(place);
 }
 
 /** What an adapter says about the writes of one body, by the key each write has in the walk. */

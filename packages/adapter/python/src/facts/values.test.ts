@@ -7,6 +7,7 @@ import { parsePython } from "../parser.js";
 import {
   callSplats,
   emitValueFacts,
+  keepEveryName,
   parameterList,
   parameterShapes,
   readKey,
@@ -359,9 +360,10 @@ describe("python value facts", () => {
       ].join("\n"),
     );
     const [funcKey] = rows(db, "func")[0] ?? [];
+    const [job] = rows(db, "call")[0] ?? [];
     expect(rows(db, "storesProperty")).toEqual([
-      [`${funcKey}#job`, "item", `${funcKey}#first`, "unplaced"],
-      [`${funcKey}#job`, "item", `${funcKey}#second`, "name"],
+      [job, "item", `${funcKey}#first`, "unplaced"],
+      [job, "item", `${funcKey}#second`, "name"],
     ]);
   });
 
@@ -688,7 +690,8 @@ describe("python value facts", () => {
     ["def load(x: limit):\n    limit = 3\n", "#limit"],
     ["run = lambda x=limit, limit=3: x\n", "#limit"],
     ["def load(limit):\n    pass\n", ":0-25#limit"],
-    ["def load(x):\n    limit = 3\n    return limit\n", ":0-43#limit"],
+    ["def load(x):\n    limit: int = 3\n    return limit\n", ":0-48#limit"],
+    ["def load(x):\n    limit = 3\n    return limit\n", ":25-26"],
   ])("finds the scope of `limit` in %j", async (source, expected) => {
     const { rootNode } = await parsePython(source);
     const [first, ...others] = rootNode
@@ -1008,7 +1011,7 @@ describe("python value facts", () => {
       [
         "class Holder:",
         "    def build(self):",
-        "        app = make()",
+        "        app: App = make()",
         "",
       ].join("\n"),
     );
@@ -1122,7 +1125,7 @@ describe("python value facts", () => {
       ]);
     });
 
-    it("is keyed on a local of the function that writes it", async () => {
+    it("is keyed on what a local of the function that writes it was given", async () => {
       const source = [
         "def run():",
         "    job = ReportJob()",
@@ -1130,9 +1133,9 @@ describe("python value facts", () => {
         "",
       ].join("\n");
       const db = await factsFor(source);
-      const [funcKey] = rows(db, "func")[0] ?? [];
+      const [job] = rows(db, "call")[0] ?? [];
       expect(rows(db, "storesProperty")).toEqual([
-        [`${funcKey}#job`, "retries", "#limit", "name"],
+        [job, "retries", "#limit", "name"],
       ]);
     });
 
@@ -1347,10 +1350,10 @@ describe("python value facts", () => {
     const db = await factsFor(
       [
         "def first():",
-        "    query = build()",
+        "    query: Query = build()",
         "",
         "def second():",
-        "    query = build()",
+        "    query: Query = build()",
         "",
       ].join("\n"),
     );
@@ -1360,13 +1363,123 @@ describe("python value facts", () => {
     expect(new Set(keys).size, "the two queries collided").toBe(2);
   });
 
-  it("binds a name a function writes once to what it writes", async () => {
-    const db = await factsFor(
-      ["def handler():", "    query = build()", ""].join("\n"),
+  describe("a local that one write gives its value", () => {
+    const kept = [
+      "def handler():",
+      "    query = build()",
+      "    kept = query",
+      "",
+      "    def later():",
+      "        return query",
+      "",
+      "    return query",
+      "",
+    ].join("\n");
+
+    it("has the key of that value wherever it's read, and no fact of its own", async () => {
+      const db = await factsFor(kept);
+      const [call] = rows(db, "call")[0] ?? [];
+      expect(returnedKeys(db)).toEqual([call, call]);
+      expect(rows(db, "binds").map(([name]) => name)).not.toContainEqual(
+        expect.stringMatching(/#query$/),
+      );
+    });
+
+    it("keeps its own key in a tree that a reader asked every name of", async () => {
+      const tree = await parsePython(kept);
+      keepEveryName(tree);
+      const db = new Database();
+      emitValueFacts(db, "f.py", tree.rootNode);
+      const [outer] = rows(db, "func")[0] ?? [];
+      const [call] = rows(db, "call")[0] ?? [];
+      expect(rows(db, "binds")).toContainEqual([`${outer}#query`, call]);
+      expect(rows(db, "binds")).toContainEqual([
+        `${outer}#kept`,
+        `${outer}#query`,
+      ]);
+    });
+
+    it("keeps its own key when it's another name for a name", async () => {
+      const db = await factsFor(`${kept}    return kept\n`);
+      const [funcKey] = rows(db, "func")[0] ?? [];
+      const [call] = rows(db, "call")[0] ?? [];
+      expect(returnedKeys(db)).toContain(`${funcKey}#kept`);
+      expect(rows(db, "binds")).toContainEqual([`${funcKey}#kept`, call]);
+    });
+
+    it("keeps its own key when an import in the function gives it a value too", async () => {
+      const db = await factsFor(
+        [
+          "def handler():",
+          "    try:",
+          "        import ujson as query",
+          "    except ImportError:",
+          "        query = build()",
+          "    return query",
+          "",
+        ].join("\n"),
+      );
+      const [funcKey] = rows(db, "func")[0] ?? [];
+      expect(returnedKeys(db)).toEqual([`${funcKey}#query`]);
+    });
+
+    it.each([
+      ["the other branch", "if ready():\n    query = two()"],
+      ["another target of the same statement", "other = query = two()"],
+      ["a statement with a type", "query: Query = two()"],
+      ["an operator", "query += two()"],
+      ["an entry of a list", "query, other = two()"],
+      ["an entry in brackets", "[other, query] = two()"],
+      ["the rest of a list", "other, *query = two()"],
+      ["a list in a list", "other, (query, more) = two()"],
+      ["an import", "import query"],
+      ["an import of a module in a package", "import query.parser"],
+      ["an import with another name", "import two as query"],
+      ["a name out of a module", "from two import query"],
+      ["a name out of a module, renamed", "from two import one as query"],
+      ["a loop", "for query in two():\n    pass"],
+      ["a loop over pairs", "for other, query in two():\n    pass"],
+      ["a `with`", "with two() as query:\n    pass"],
+      ["a `with` over pairs", "with two() as (other, query):\n    pass"],
+      ["an `except`", "try:\n    two()\nexcept OSError as query:\n    pass"],
+      ["the value of a condition", "if (query := two()):\n    pass"],
+      ["a comprehension", "[query := one for one in two()]"],
+      ["a function", "def query():\n    pass"],
+      ["a decorated function", "@two\ndef query():\n    pass"],
+      ["a class", "class query:\n    pass"],
+      [
+        "a function in it",
+        "def change():\n    nonlocal query\n    query = two()\nchange()",
+      ],
+      ["a case", "match two():\n    case query:\n        pass"],
+      [
+        "a case with a key",
+        'match two():\n    case {"a": query}:\n        pass',
+      ],
+      ["the rest of a case", "match two():\n    case {**query}:\n        pass"],
+      [
+        "a case for a list",
+        "match two():\n    case [_, *query]:\n        pass",
+      ],
+      [
+        "a case with `as`",
+        "match two():\n    case str() as query:\n        pass",
+      ],
+      [
+        "a case for a class",
+        "match two():\n    case A(b=query):\n        pass",
+      ],
+    ])(
+      "keeps its own key when %s gives it a value too",
+      async (_how, second) => {
+        const body = ["query = build()", second, "return query"].join("\n");
+        const source = `def handler():\n${body.replace(/^/gm, "    ")}\n`;
+        const db = await factsFor(source);
+        const returned = rows(db, "returnsValue").map(([, key]) => key);
+        expect(returned).toHaveLength(1);
+        expect(textAt(source, returned[0] ?? "")).not.toBe("build()");
+      },
     );
-    const [funcKey] = rows(db, "func")[0] ?? [];
-    const [call] = rows(db, "call")[0] ?? [];
-    expect(rows(db, "binds")).toContainEqual([`${funcKey}#query`, call]);
   });
 
   it("leaves a function's own name out of what the module exports", async () => {
@@ -1575,9 +1688,8 @@ describe("python value facts", () => {
         "",
       ].join("\n"),
     );
-    const [outerKey] = rows(db, "func")[0] ?? [];
-    const returned = rows(db, "returnsValue").map((row) => row[1]);
-    expect(returned).toContain(`${outerKey}#query`);
+    const [built] = rows(db, "call")[0] ?? [];
+    expect(returnedKeys(db)).toContain(built);
   });
 
   it("writes a name a function declares global under the module", async () => {
@@ -1661,7 +1773,6 @@ describe("python value facts", () => {
     );
     const [funcKey] = rows(db, "func")[0] ?? [];
     const [read] = returnedKeys(db);
-    expect(rowsOf(db, "readsName", read)).toEqual([[read, `${funcKey}#count`]]);
     const [[, write] = []] = rowsOf(db, "binds", read);
     expect(rowsOf(db, "writesUnstated", write)).toHaveLength(1);
     expect(rows(db, "binds").map((row) => row[0])).not.toContain(
@@ -1689,9 +1800,8 @@ describe("python value facts", () => {
     const keys = rows(db, "binds").map((row) => row[0]);
     expect(keys.filter((key) => key === `${outerKey}#total`)).toHaveLength(2);
     const [read] = returnedKeys(db);
-    expect(rowsOf(db, "readsName", read)).toEqual([
-      [read, `${outerKey}#total`],
-    ]);
+    const [[, join] = []] = rowsOf(db, "binds", read);
+    expect(rowsOf(db, "mayHold", join)).toHaveLength(2);
   });
 
   it("makes a with-target the function's own name with no value settled", async () => {

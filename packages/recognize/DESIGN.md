@@ -300,6 +300,19 @@ TypeScript, Python and Ruby adapters hand every declared pack these ops.
 The SQLAlchemy and BigQuery Python packs list `python` among their
 languages, and the pg and BigQuery Ruby packs list `ruby`.
 
+An adapter may give a local the key of its value, as Python does for `q`
+in `q = db.query(User)`. The rows then say the same about `q.first()` as
+about `db.query(User).first()`. An op that asks how the source writes
+something, such as `chainedOn()`, `form()` or `calleeText()`, asks the
+adapter's `localOf` first, so `q` is still a name to it.
+
+The two ways to ask for a name disagree about such a local. After
+`user = find(id)`, `nameAt(0, "reference")` on `get(user)` gives `{user}`,
+because that's what the call passes. The part of `f"/users/{user}"` has no
+name, because `name("reference")` follows a name to what it was given, and
+no caller can fill in what `find` returns. A parameter has its name in
+both.
+
 | op | read from |
 |---|---|
 | `method()`, `calleeText()` | `call(r, c)`, then `readsProperty(c, o, n)` for the method, with the adapter's `memberName` turning a class's own spelling back into the plain name, or the source text of `c` |
