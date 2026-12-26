@@ -996,6 +996,18 @@ function boundaryLabel(binding: BoundaryBinding): string {
     : `${route.method} ${route.path}`;
 }
 
+/** The operations that `check` reports as unimplemented, without the ones it isn't sure about. */
+export function surelyUnimplemented(findings: readonly Finding[]): string[] {
+  return findings
+    .filter(
+      (one) =>
+        one.kind === "contractOperationUnimplemented" &&
+        one.confidence?.level !== "low",
+    )
+    .map((one) => boundaryLabel(one.boundary))
+    .sort();
+}
+
 interface SideTransition {
   summary: BehavioralSummary;
   transition: Transition;

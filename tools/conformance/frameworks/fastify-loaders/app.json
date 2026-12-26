@@ -1,0 +1,21 @@
+{
+  "lang": "typescript",
+  "packs": ["fastify", "fetch"],
+  "install": "npm",
+  "start": ["node", "--import", "tsx", "src/app.ts"],
+  "env": { "FASTIFY_AUTOLOAD_TYPESCRIPT": "1" },
+  "packages": ["fastify"],
+  "versions": ["5"],
+  "contract": true,
+  "expectedFindings": [
+    {
+      "kind": "finding",
+      "from": "client",
+      "finding": "restMethodOnUnknownPath",
+      "boundary": "GET /tours",
+      "severity": "error",
+      "confidence": "high",
+      "unit": "tours"
+    }
+  ]
+}

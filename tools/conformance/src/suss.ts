@@ -165,6 +165,31 @@ export function checkSummaries(dir: string): CheckJson {
   return JSON.parse(run.stdout) as CheckJson;
 }
 
+/** `check` over the summaries extract wrote and an OpenAPI document, in a folder below `out`. */
+export function checkWithContract(out: string, document: unknown): CheckJson {
+  const dir = path.join(out, "contract");
+  const source = path.join(out, "openapi.json");
+  fs.mkdirSync(dir);
+  fs.writeFileSync(source, JSON.stringify(document));
+  fs.copyFileSync(
+    path.join(out, "summaries.json"),
+    path.join(dir, "summaries.json"),
+  );
+  const args = [
+    "contract",
+    "--from",
+    "openapi",
+    source,
+    "-o",
+    path.join(dir, "openapi.json"),
+  ];
+  const run = runSuss(args, out);
+  if (run.status !== 0) {
+    throw failed(`reading ${source}`, args, run);
+  }
+  return checkSummaries(dir);
+}
+
 export interface AskJson {
   question: string;
   found: boolean;

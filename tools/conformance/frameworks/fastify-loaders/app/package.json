@@ -1,0 +1,21 @@
+{
+  "name": "museum-fastify",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/app.ts"
+  },
+  "dependencies": {
+    "@fastify/autoload": "6.6.0",
+    "@fastify/http-proxy": "11.7.2",
+    "@fastify/sensible": "6.0.8",
+    "@fastify/static": "11.0.0",
+    "fastify": "5.12.10",
+    "ticket-desk": "file:./vendor/ticket-desk"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "tsx": "4.23.16",
+    "typescript": "5.9.3"
+  }
+}

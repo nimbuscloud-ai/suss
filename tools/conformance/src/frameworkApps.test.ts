@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
   calledRows,
+  contractOf,
   copySource,
   expectedRun,
   frameworkProblems,
@@ -14,6 +15,7 @@ import {
   readFrameworkApp,
   recordsMayAlso,
   routesOutOfStep,
+  unimplementedOperations,
 } from "./frameworkApps.js";
 import { rootFieldsOfDocument } from "./project.js";
 import { outcomeAtPath, probeOutcomeAtPath } from "./responses.js";
@@ -223,6 +225,29 @@ describe("an app with two versions", () => {
     expect(fs.readFileSync(path.join(to, "vendor/pkg.js"), "utf8")).toContain(
       "/pkg",
     );
+  });
+});
+
+describe("contractOf", () => {
+  it("has the routes nobody serves too, which are the ones to report", () => {
+    const withUnserved: FrameworkApp = {
+      ...app(),
+      responses: {
+        ...app().responses,
+        unserved: [{ method: "POST", path: "/widgets/{}", statuses: [404] }],
+      },
+    };
+    const { paths } = contractOf(withUnserved);
+
+    expect(paths).toEqual({
+      "/widgets/{part1}": {
+        get: {
+          responses: { 200: { description: "" }, 404: { description: "" } },
+        },
+        post: { responses: { 404: { description: "" } } },
+      },
+    });
+    expect(unimplementedOperations(withUnserved)).toEqual(["POST /widgets/{}"]);
   });
 });
 

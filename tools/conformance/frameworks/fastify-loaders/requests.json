@@ -1,0 +1,11 @@
+{
+  "requests": [
+    { "route": "GET /health", "url": "/health" },
+    { "route": "GET /rooms/east", "url": "/rooms/east" },
+    { "route": "POST /jobs/restore", "url": "/jobs/restore" },
+    { "route": "GET /plans/east.txt", "url": "/plans/east.txt" },
+    { "route": "GET /v1/east", "url": "/v1/east" },
+    { "route": "GET /tickets/price", "url": "/tickets/price" },
+    { "route": "GET /tours", "url": "/tours", "unserved": true }
+  ]
+}
