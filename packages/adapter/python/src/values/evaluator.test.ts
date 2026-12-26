@@ -233,6 +233,9 @@ describe("formatting", () => {
       "hole",
     );
     expect((await subjectOf('subject = template % "a"')).kind).toBe("hole");
+    expect((await subjectOf('subject = "/{:{}}".format("a", 5)')).kind).toBe(
+      "hole",
+    );
   });
 
   it("sees an extend and a splat before the join", async () => {
@@ -281,6 +284,42 @@ describe("formatting", () => {
     expect(await literal('subject = "/".join(["a", 1])')).toBeNull();
     expect(await literal('subject = "/%d" % 1.5')).toBe("/1");
     expect(await literal('subject = "/%d" % None')).toBeNull();
+  });
+
+  it.each([
+    ['"/%02d" % page', "/05"],
+    ['"/%s%%" % kind', "/a%"],
+    ['"/%(id)s/%(page)02d" % {"id": kind, "page": page}', "/a/05"],
+    ['"/%r" % kind', "/'a'"],
+    ['"/{:02d}/{:03}".format(page, page)', "/05/005"],
+    ['"/{1}/{0}/{0}".format(page, kind)', "/a/5/5"],
+    ['"/{page:02d}/{id!s}".format(id=kind, page=page)', "/05/a"],
+    ['"/{!r}/{{{}}}".format(kind, page)', "/'a'/{5}"],
+    ['f"/{page:02d}/{page:d}/{{{page:03}}}"', "/05/5/{005}"],
+    ['f"/{kind!r}/{kind!s}/{kind:s}"', "/'a'/a/a"],
+    ['f"/orders?{page=}&{kind = !s}"', "/orders?page=5&kind = a"],
+  ])("writes %s as Python does", async (format, written) => {
+    expect(await literal(`page = 5\nkind = "a"\nsubject = ${format}`)).toBe(
+      written,
+    );
+  });
+
+  it.each([
+    ['"/%.1f/%s" % (ratio, kind)', "/{value}/a"],
+    ['"/%5d" % page', "/{value}"],
+    ['"/%(id)s" % known', "/{id}"],
+    ['"/{:.1f}".format(ratio)', "/{value}"],
+    ['"/{ratio:.1f}".format(ratio=ratio)', "/{ratio}"],
+    ['"/{user.id}".format(user=page)', "/{user.id}"],
+    ['"/{id}".format(**known)', "/{id}"],
+    ['f"/{ratio:.1f}/{kind}"', "/{ratio}/a"],
+    ['f"/{kind:>5}/{kind!r:>5}"', "/{kind}/{kind}"],
+    ['f"/{page:{width}}"', "/{page}"],
+    ['f"/{order_id:05d}"', "/{order_id}"],
+  ])("leaves a hole in %s for what it can't write", async (format, written) => {
+    expect(
+      await route(`page = 5\nkind = "a"\nratio = 1.25\nsubject = ${format}`),
+    ).toBe(written);
   });
 });
 

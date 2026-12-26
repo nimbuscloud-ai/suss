@@ -22,6 +22,7 @@ import {
   type Site,
   type Statement,
   statementsOf,
+  type TemplatePart,
   type Try,
 } from "./language.js";
 import {
@@ -162,12 +163,17 @@ export const fieldsInOrder = (
           : { kind: "spread", node: entry.spread },
     ),
   });
-export const template = (...parts: (string | TestNode)[]): TestNode =>
+export const template = (
+  ...parts: (string | TestNode | TemplatePart<TestNode>)[]
+): TestNode =>
   node({
     kind: "template",
-    parts: parts.map((part) =>
-      typeof part === "string" ? { text: part } : { expression: part },
-    ),
+    parts: parts.map((part) => {
+      if (typeof part === "string") {
+        return { text: part };
+      }
+      return "shape" in part ? { expression: part } : part;
+    }),
   });
 export const op = (operator: string, ...operands: TestNode[]): TestNode =>
   node({ kind: "operator", operator, operands });

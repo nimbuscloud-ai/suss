@@ -35,6 +35,7 @@ import {
   type Statement,
   statementsOf,
   type Takes,
+  type TemplatePart,
   type Try,
 } from "./language.js";
 import { join, joinAll, sameValue, widen } from "./lattice.js";
@@ -1714,11 +1715,7 @@ export class Evaluator<N extends object> {
     }
     if (shape.kind === "template") {
       return concat(
-        shape.parts.map((part) =>
-          "text" in part
-            ? text(part.text)
-            : this.expression(part.expression, state, depth),
-        ),
+        shape.parts.map((part) => this.templatePart(part, state, depth)),
         this.lowering.constantText,
       );
     }
@@ -1903,6 +1900,21 @@ export class Evaluator<N extends object> {
       known.set(name, { value, presence: "one" });
     }
     return sofar();
+  }
+
+  private templatePart(
+    part: TemplatePart<N>,
+    state: State,
+    depth: number,
+  ): Value {
+    if ("text" in part) {
+      return text(part.text);
+    }
+    const { expression, written } = part;
+    const value = this.expression(expression, state, depth);
+    return written === undefined
+      ? value
+      : (written(value) ?? hole(this.lowering.holeNameOf(expression)));
   }
 
   private member(
@@ -2454,6 +2466,8 @@ export class Evaluator<N extends object> {
     const output = row.apply({
       receiver: content,
       args,
+      named,
+      complete: placed,
       contentOf: (value) => this.contentOf(value, state),
     });
     if (output.result === "receiver") {

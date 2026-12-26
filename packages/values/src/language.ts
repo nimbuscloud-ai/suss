@@ -56,6 +56,18 @@ export interface CallExpression<N> {
   readonly leavesOut?: true;
 }
 
+/** A piece of a template: text, or an expression whose value goes in its place. */
+export type TemplatePart<N> =
+  | { readonly text: string }
+  | {
+      readonly expression: N;
+      /**
+       * For `f"{page:02d}"` and the like, which write a value in another
+       * way than `constantText` does. Null for a value suss can't write so.
+       */
+      readonly written?: (value: Value) => Value | null;
+    };
+
 export type Expression<N> =
   | {
       readonly kind: "literal";
@@ -65,10 +77,7 @@ export type Expression<N> =
     }
   | {
       readonly kind: "template";
-      readonly parts: readonly (
-        | { readonly text: string }
-        | { readonly expression: N }
-      )[];
+      readonly parts: readonly TemplatePart<N>[];
     }
   | { readonly kind: "name"; readonly text: string }
   | { readonly kind: "member"; readonly object: N; readonly name: string }
@@ -370,7 +379,7 @@ export interface CallInput {
   readonly receiver: Value | null;
   /** Arguments as written; an array or record argument is a `ref`. */
   readonly args: readonly Value[];
-  /** Keyword arguments by name, for a method row in a language that has them. */
+  /** Keyword arguments by name, in a language that has them. */
   readonly named?: ReadonlyMap<string, Value>;
   /**
    * False when the call may pass more than `args` and `named` show: a

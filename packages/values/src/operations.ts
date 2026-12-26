@@ -11,7 +11,6 @@ import {
   type ConstantText,
   STRINGS_ONLY,
   textsOfConstant,
-  WHOLE_NUMBERS,
 } from "./constantText.js";
 import { join, joinAll } from "./lattice.js";
 import {
@@ -363,40 +362,6 @@ export function joinedPath(args: readonly Value[]): Value {
     forced.flatMap((arg, i) => (i === 0 ? [arg] : [text("/"), arg])),
     STRINGS_ONLY,
   );
-}
-
-const PERCENT_PLACEHOLDER = /%[sdr]/g;
-
-/** `"/api/%s" % v`, `"/%s/%s" % (a, b)` and `format("/%s", v)`: each placeholder takes the next argument. */
-export function percentFormatted(
-  template: Value,
-  args: readonly Value[],
-  written: ConstantText,
-): Value {
-  const literal = literalOf(template);
-  if (literal === null) {
-    return hole("value");
-  }
-  const parts: Value[] = [];
-  let last = 0;
-  let position = 0;
-  for (const match of literal.matchAll(PERCENT_PLACEHOLDER)) {
-    parts.push(text(literal.slice(last, match.index)));
-    const argument = args[position] ?? hole("value");
-    parts.push(concat([argument], match[0] === "%d" ? WHOLE_NUMBERS : written));
-    position += 1;
-    last = match.index + match[0].length;
-  }
-  parts.push(text(literal.slice(last)));
-  return concat(parts, written);
-}
-
-/** The single operand of a `%` format, or the items of a tuple or array operand. */
-export function formatArguments(operand: Value): readonly Value[] {
-  const forced = force(operand);
-  return forced.kind === "sequence"
-    ? forced.items.map((item) => item.value)
-    : [forced];
 }
 
 /** A literal with its whitespace trimmed; anything else is a hole. */

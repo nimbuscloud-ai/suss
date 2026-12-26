@@ -6,17 +6,17 @@ describe("formatPieces", () => {
   it("reads text and each kind of hole", () => {
     expect(formatPieces("/parcels/{}/legs/{1}?by={courier}")).toEqual([
       { text: "/parcels/" },
-      { hole: { kind: "next" } },
+      { hole: { kind: "next" }, spec: "" },
       { text: "/legs/" },
-      { hole: { kind: "index", index: 1 } },
+      { hole: { kind: "index", index: 1 }, spec: "" },
       { text: "?by=" },
-      { hole: { kind: "name", name: "courier", at: 25 } },
+      { hole: { kind: "name", name: "courier", at: 25 }, spec: "" },
     ]);
   });
 
   it("keeps the text after the last hole, and reads a string without holes as text", () => {
     expect(formatPieces("{}/legs")).toEqual([
-      { hole: { kind: "next" } },
+      { hole: { kind: "next" }, spec: "" },
       { text: "/legs" },
     ]);
     expect(formatPieces("depot")).toEqual([{ text: "depot" }]);
@@ -25,15 +25,15 @@ describe("formatPieces", () => {
   it("writes a doubled brace as one brace", () => {
     expect(formatPieces("{{id}}={}")).toEqual([
       { text: "{id}=" },
-      { hole: { kind: "next" } },
+      { hole: { kind: "next" }, spec: "" },
     ]);
   });
 
-  it("drops the format spec after the colon", () => {
+  it("keeps the format spec after the colon", () => {
     expect(formatPieces("{:>8}|{weight:.2}")).toEqual([
-      { hole: { kind: "next" } },
+      { hole: { kind: "next" }, spec: ">8" },
       { text: "|" },
-      { hole: { kind: "name", name: "weight", at: 7 } },
+      { hole: { kind: "name", name: "weight", at: 7 }, spec: ".2" },
     ]);
   });
 

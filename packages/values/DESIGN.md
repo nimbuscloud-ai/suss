@@ -49,6 +49,14 @@ JavaScript's `join` leaves `null` out. A null entry says the language
 refuses the value there, and the string gets a hole. `STRINGS_ONLY` has
 null everywhere, for `+` in Python and Ruby.
 
+A format spec writes a value in another way, as `f"{page:02d}"` does in
+Python and `{:?}` in Rust. Such a part of a template has a `written`
+function. It takes the value and returns the string, or null when suss
+can't write it, which leaves a hole with the expression's name. Each
+language has a table of what a letter in a spec writes, and `writtenIn`
+adds the zeros of `02d`. `percentPieces` reads the `%` placeholders of
+Python, Ruby and Go, and `filled` puts the arguments in.
+
 `siteOf` returns the root and the path of statements from the root's
 body down to the one that contains the node. When the node's parent is
 the root, the path includes the node itself, so a function placed in a

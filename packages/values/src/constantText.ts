@@ -38,6 +38,20 @@ export const WHOLE_NUMBERS: ConstantText = {
   number: (value) => integerText(Math.trunc(value)),
 };
 
+/** For `%05d`: an integer with zeros in front of it, up to `width` characters with its sign. */
+export function withZeros(width: number): ConstantText {
+  return {
+    ...STRINGS_ONLY,
+    number: (value, floats) => {
+      const digits = floats === undefined ? integerText(Math.abs(value)) : null;
+      const sign = value < 0 ? "-" : "";
+      return digits === null
+        ? null
+        : `${sign}${digits.padStart(width - sign.length, "0")}`;
+    },
+  };
+}
+
 /** Outside these two, Python or Ruby writes a float with an exponent, `1e-05`. */
 const SMALLEST_FLOAT = 1e-4;
 const LARGEST_FLOAT = 1e15;

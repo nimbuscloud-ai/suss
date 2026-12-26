@@ -867,6 +867,31 @@ describe("formatting", () => {
     expect(await literal('subject = sprintf("/%s/%s", "a", "b")')).toBe("/a/b");
   });
 
+  it.each([
+    ['format("/%02d", page)', "/05"],
+    ['format("/%s%%", kind)', "/a%"],
+    ['format("/%<id>s/%<page>02d", id: kind, page: page)', "/a/05"],
+    ['format("/%<id>s", { id: kind })', "/a"],
+    ['"/%{id}/%{page}" % { id: kind, page: page }', "/a/5"],
+  ])("writes %s as Ruby does", async (format, written) => {
+    expect(await literal(`page = 5\nkind = "a"\nsubject = ${format}`)).toBe(
+      written,
+    );
+  });
+
+  it.each([
+    ['"/%.1f/%s" % [1.25, kind]', "/{value}/a"],
+    ['format("/%5d", page)', "/{value}"],
+    ['"/%p" % [kind]', "/{value}"],
+    ['format("/%<id>s", **known)', "/{id}"],
+    ['format("/%<ratio>.1f", ratio: 1.25)', "/{ratio}"],
+    ['format("/%<id>05d", id: order_id)', "/{id}"],
+  ])("leaves a hole in %s for what it can't write", async (format, written) => {
+    expect(await route(`page = 5\nkind = "a"\nsubject = ${format}`)).toBe(
+      written,
+    );
+  });
+
   it("joins an array of strings", async () => {
     expect(await literal('subject = ["", "api", "v1"].join("/")')).toBe(
       "/api/v1",

@@ -5,6 +5,7 @@ import {
   STRINGS_ONLY,
   textsOfConstant,
   WHOLE_NUMBERS,
+  withZeros,
 } from "./constantText.js";
 import { testConstantText } from "./testLowering.js";
 
@@ -64,5 +65,23 @@ describe("textsOfConstant", () => {
       "-1",
     ]);
     expect(textsOfConstant(oneOf(true), WHOLE_NUMBERS)).toBeNull();
+  });
+});
+
+describe("withZeros", () => {
+  it("counts the sign in the width, and leaves a longer number as it is", () => {
+    expect(textsOfConstant(oneOf(5, -5, 12345), withZeros(4))).toEqual([
+      "0005",
+      "-005",
+      "12345",
+    ]);
+  });
+
+  it("gives none for a number that isn't an integer", () => {
+    expect(textsOfConstant(oneOf(1.5), withZeros(4))).toBeNull();
+    expect(
+      textsOfConstant({ ...oneOf(1), floats: "all" }, withZeros(4)),
+    ).toBeNull();
+    expect(textsOfConstant(oneOf(true), withZeros(4))).toBeNull();
   });
 });

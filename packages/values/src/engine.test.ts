@@ -125,6 +125,20 @@ describe("Evaluator", () => {
       expect(literalOf(evaluate(target))).toBe("/none/2.0");
     });
 
+    it("writes a part of a template in its own way, or leaves a hole with the expression's name", () => {
+      const padded = {
+        expression: name("page"),
+        written: () => text("05"),
+      };
+      const rounded = { expression: name("ratio"), written: () => null };
+      const target = template("/", padded, "/", rounded);
+      module([declare({ page: lit(5), ratio: floatLit(1.25) }), expr(target)]);
+      expect(piecesOf(evaluate(target))).toEqual([
+        { kind: "text", options: ["/05/"] },
+        { kind: "hole", name: "ratio", range: "one" },
+      ]);
+    });
+
     it("keeps a hole for a parameter, named after it", () => {
       const target = template("/users/", name("id"));
       module([fn(["id"], [ret(target)])]);

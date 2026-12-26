@@ -21,7 +21,6 @@ import {
   hole,
   joined,
   joinedPath,
-  literalOf,
   negated,
   negationRow,
   operand,
@@ -29,19 +28,19 @@ import {
   plus,
   type Row,
   readableFallback,
+  record,
   removingKeyRows,
   STRINGS_ONLY,
   settingWhenMissingRows,
   spreadInPlaceRows,
   stripped,
   takesLeftWhenFalse,
-  text,
   truthOf,
-  type Value,
 } from "@suss/values";
 
 import { ENVIRONMENT } from "../stdlib/environment.js";
 import { pythonConstantText } from "./constantText.js";
+import { braceFormatted, pythonLetters } from "./formatText.js";
 import { pythonTruthiness } from "./truthiness.js";
 
 const operatorRows: Row[] = [
@@ -59,7 +58,7 @@ const operatorRows: Row[] = [
       percentFormatted(
         operand(a),
         formatArguments(contentOf(operand(b))),
-        pythonConstantText,
+        pythonLetters,
       ),
   },
   {
@@ -127,8 +126,11 @@ const stringRows: Row[] = [
     kind: "method",
     method: "format",
     on: "string",
-    apply: ({ receiver, args }) => ({
-      result: braceFormatted(operand(receiver), args),
+    apply: ({ receiver, args, named }) => ({
+      result: braceFormatted(operand(receiver), {
+        positional: args,
+        named: record(named ?? []),
+      }),
     }),
   },
   {
@@ -219,37 +221,6 @@ const calleeRows: Row[] = [
   },
   ...environmentRows(readSpellingsOf(ENVIRONMENT.declared)),
 ];
-
-const BRACE_PLACEHOLDER = /\{([^{}]*)\}/g;
-
-/** `"/{}/x".format(a)` and `"/{name}".format(name=a)`: each placeholder takes the next positional argument. */
-function braceFormatted(receiver: Value, args: readonly Value[]): Value {
-  const template = literalOf(receiver);
-  if (template === null) {
-    return hole("value");
-  }
-  const parts: Value[] = [];
-  let last = 0;
-  let position = 0;
-  for (const match of template.matchAll(BRACE_PLACEHOLDER)) {
-    parts.push(text(template.slice(last, match.index)));
-    const argument = args[position];
-    const placeholder = match[1] ?? "";
-    parts.push(
-      argument === undefined
-        ? hole(
-            placeholder === ""
-              ? "value"
-              : (placeholder.split(/[!:]/)[0] ?? "value"),
-          )
-        : concat([argument], pythonConstantText),
-    );
-    position += 1;
-    last = match.index + match[0].length;
-  }
-  parts.push(text(template.slice(last)));
-  return concat(parts, pythonConstantText);
-}
 
 export const pythonRows: readonly Row[] = [
   ...operatorRows,

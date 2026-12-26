@@ -114,6 +114,20 @@ describe("values built from parts", () => {
     ).toBe("/true/404/1");
   });
 
+  it.each([
+    ['"/{:02}/{page:03}", 5', "/05/005"],
+    ['"/{:?}/{:?}", "a", page', '/"a"/5'],
+    ['"/{:.1}/{}", 1.25, page', "/{value}/5"],
+    ['"/{page:>5}"', "/{page}"],
+  ])(
+    "writes format!(%s) as Rust does, or leaves a hole",
+    async (format, written) => {
+      expect(
+        await sent(`fn main() { let page = 5; send(format!(${format})); }`),
+      ).toBe(written);
+    },
+  );
+
   it("joins a path, with a part starting with / in place of the path", async () => {
     expect(
       await sent(

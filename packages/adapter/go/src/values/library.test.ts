@@ -129,6 +129,13 @@ describe("fmt.Sprintf", () => {
     expect(render(sprintf(text("/%v"), [text("a")]))).toBe("/a");
   });
 
+  it("writes a width with zeros, for an integer alone", () => {
+    const args = [constant(5), constant(-5), text("a")];
+    expect(render(sprintf(text("/%02d/%05d/%05s"), args))).toBe(
+      "/05/-0005/{value}",
+    );
+  });
+
   it("leaves a format it doesn't know unread", () => {
     expect(sprintf(hole("format"), [text("a")]).kind).toBe("hole");
   });
