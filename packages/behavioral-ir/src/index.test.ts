@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   type BehavioralSummary,
   BOUNDARY_ROLE,
+  CATCH_ENTRY_TEXT,
   type CodeUnitKind,
   diffSummaries,
   type Finding,
@@ -10,6 +11,7 @@ import {
   graphqlOperationBinding,
   graphqlResolverBinding,
   ioBinding,
+  isCatchEntry,
   messageBusBinding,
   type Output,
   type Predicate,
@@ -870,6 +872,19 @@ describe("BOUNDARY_ROLE", () => {
     expect(BOUNDARY_ROLE.client).toBe("consumer");
     expect(BOUNDARY_ROLE.consumer).toBe("consumer");
     expect(BOUNDARY_ROLE.caller).toBe("consumer");
+  });
+});
+
+describe("isCatchEntry", () => {
+  it("tells the condition of a catch from another one suss couldn't parse", () => {
+    const opaque = (sourceText: string): Predicate => ({
+      type: "opaque",
+      sourceText,
+      reason: "unsupportedSyntax",
+    });
+
+    expect(isCatchEntry(opaque(CATCH_ENTRY_TEXT))).toBe(true);
+    expect(isCatchEntry(opaque("caught"))).toBe(false);
   });
 });
 

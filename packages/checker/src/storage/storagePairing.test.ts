@@ -2378,6 +2378,22 @@ describe("an access whose store the deployment sets a variable to", () => {
       ).toEqual([expect.stringContaining("orders-dev")]);
     });
 
+    it("doesn't pair with the only table that fits the name as written, since the function's stage gives another table", () => {
+      const compared: ComparedPair[] = [];
+      const findings = checkStorage(
+        [
+          table("orders-prod"),
+          deployed("order-router", { STAGE: "dev" }),
+          reading("orders-{STAGE}"),
+        ],
+        undefined,
+        compared,
+      );
+
+      expect(findings).toEqual([]);
+      expect(compared).toEqual([]);
+    });
+
     it("reaches a table per deployment, with every part from the same one", () => {
       expect(
         reached(
