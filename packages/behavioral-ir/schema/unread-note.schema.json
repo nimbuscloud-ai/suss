@@ -1429,6 +1429,140 @@
             "properties": {
               "kind": {
                 "type": "string",
+                "const": "testFilesNotRead"
+              },
+              "workspace": {
+                "type": "string"
+              },
+              "directory": {
+                "type": "string"
+              },
+              "files": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "language": {
+                "type": "string"
+              },
+              "sides": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "semantics": {
+                      "type": "string"
+                    },
+                    "role": {
+                      "type": "string",
+                      "enum": ["provider", "consumer"]
+                    },
+                    "request": {
+                      "type": "object",
+                      "properties": {
+                        "methods": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "path": {
+                          "type": "string"
+                        },
+                        "pattern": {
+                          "type": "string"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "system": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["semantics", "role"],
+                  "additionalProperties": false
+                }
+              },
+              "count": {
+                "type": "number"
+              }
+            },
+            "required": ["kind", "directory", "sides", "count"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "sourceNotRead"
+              },
+              "workspace": {
+                "type": "string"
+              },
+              "directory": {
+                "type": "string"
+              },
+              "files": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "language": {
+                "type": "string"
+              },
+              "sides": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "semantics": {
+                      "type": "string"
+                    },
+                    "role": {
+                      "type": "string",
+                      "enum": ["provider", "consumer"]
+                    },
+                    "request": {
+                      "type": "object",
+                      "properties": {
+                        "methods": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "path": {
+                          "type": "string"
+                        },
+                        "pattern": {
+                          "type": "string"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "system": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["semantics", "role"],
+                  "additionalProperties": false
+                }
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": ["kind", "directory", "sides", "reason"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
                 "const": "libraryWithoutPack"
               },
               "workspace": {

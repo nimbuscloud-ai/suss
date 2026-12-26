@@ -153,6 +153,37 @@ describe("effectsFiringOn", () => {
 
     expect(effectsFiringOn(placed, endingAt(5))).toEqual(["read", "log"]);
   });
+
+  describe("with calls put off until the unit leaves", () => {
+    const placed = [
+      { effect: "open", site: { line: 1 } },
+      { effect: "close", site: { line: 2, deferredOrder: 0 } },
+      { effect: "flush", site: { line: 3, deferredOrder: 1 } },
+      { effect: "sync", site: { line: 4, deferredOrder: 1 } },
+      { effect: "work", site: { line: 5 } },
+      { effect: "never", site: { line: 9, deferredOrder: 2 } },
+    ];
+
+    it("runs those last, the last one put off first", () => {
+      expect(effectsFiringOn(placed, endingAt(6))).toEqual([
+        "open",
+        "work",
+        "flush",
+        "sync",
+        "close",
+      ]);
+    });
+
+    it("runs none of them on a branch that ends the process", () => {
+      const ending = endingAt(6);
+      expect(
+        effectsFiringOn(placed, {
+          ...ending,
+          terminal: { ...ending.terminal, kind: "exit" },
+        }),
+      ).toEqual(["open", "work"]);
+    });
+  });
 });
 
 describe("guardsHoldOn", () => {

@@ -91,6 +91,21 @@ const mutation = unit("resolve", "library", 1, [
 ]);
 
 describe("touchesReached", () => {
+  it("says which call on the way runs in the background", () => {
+    const write = unit("saveAudit", "library", 40, [exportRead]);
+    const route = unit("showOrder", "library", 60, [
+      { ...calls("saveAudit", write), startsTask: true } as Effect,
+    ]);
+    const facts = readCallFacts([write, route]);
+    const [touch] = touchesReached(
+      touchesOfUnits([route]),
+      reachedFunctions([route], facts),
+      facts,
+    );
+
+    expect(touch?.through?.[0]).toBe("saveAudit (runs in the background)");
+  });
+
   it("follows an enqueue into the job and says the job runs later", () => {
     const facts = readCallFacts([mutation, job]);
     const touches = touchesReached(

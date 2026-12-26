@@ -513,6 +513,39 @@ const WORDED: { [K in UnreadKind]: Array<Worded<K>> } = {
         "suss didn't read 2 .astro files in web/client, because suss doesn't read that format",
     },
   ],
+  testFilesNotRead: [
+    {
+      part: {
+        kind: "testFilesNotRead",
+        directory: ".",
+        language: "go",
+        sides: [],
+        count: 132,
+      },
+      line: "the project root: 132 test files, because suss doesn't read Go tests yet.",
+      clause:
+        "suss didn't read 132 test files in the project root, because suss doesn't read Go tests yet",
+    },
+    {
+      part: { kind: "testFilesNotRead", ...api, count: 1 },
+      line: "services/api: 1 test file, because suss doesn't read them yet.",
+      clause:
+        "suss didn't read 1 test file in services/api, because suss doesn't read them yet",
+    },
+  ],
+  sourceNotRead: [
+    {
+      part: {
+        kind: "sourceNotRead",
+        ...api,
+        files: ["store/orders.go"],
+        reason: "EACCES: permission denied, open 'store/orders.go'",
+      },
+      line: "store/orders.go: all of it, because EACCES: permission denied, open 'store/orders.go'.",
+      clause:
+        "suss didn't read store/orders.go, because EACCES: permission denied, open 'store/orders.go'",
+    },
+  ],
   libraryWithoutPack: [
     {
       part: { kind: "libraryWithoutPack", ...api, library: "grape" },

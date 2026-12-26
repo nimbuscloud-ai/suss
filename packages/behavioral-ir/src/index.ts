@@ -638,9 +638,20 @@ function behaviourOf(t: Transition): string {
   return JSON.stringify({ ...behaviour, effects: unplaced(t.effects) });
 }
 
-/** The effects as what they do, with the lines each was written on left out. */
+/**
+ * The effects as what they do. The lines each was written on are left out.
+ * So is how many types a value may be, which can move while the call still
+ * runs one of the same functions.
+ */
 function unplaced(effects: readonly Effect[]): Effect[] {
-  return effects.map(({ location: _location, ...effect }) => effect as Effect);
+  return effects.map((effect) => {
+    const {
+      location: _location,
+      receiverTypes: _receiverTypes,
+      ...rest
+    } = effect as Effect & { receiverTypes?: number };
+    return rest as Effect;
+  });
 }
 
 /**

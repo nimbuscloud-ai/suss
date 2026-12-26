@@ -32,6 +32,10 @@ import type { Gap } from "./index.js";
  * `unfollowedHook`: a hook one route sets for itself, whose function the run could not resolve.
  * `callInHook`: a call in a hook that is given the request or the reply, and lands in a package.
  * `unlistedInPack`: a library's own guard or middleware that may send something its pack doesn't list.
+ * `tooManyTypes`: a method of a value that may be any of more types than a walk follows.
+ * `unreadType`: a method of a value that may be a type this run could not read in full.
+ * `tooManyPassed`: a parameter that callers pass more functions to than a walk follows.
+ * `unsettledArgument`: a call that passes on a function the run could not settle.
  */
 export type UnfollowedReason =
   | "noBody"
@@ -57,7 +61,11 @@ export type UnfollowedReason =
   | "unreadAroundRoute"
   /** The same, for something that runs only after an error. */
   | "unreadOnError"
-  | "unlistedInPack";
+  | "unlistedInPack"
+  | "tooManyTypes"
+  | "unreadType"
+  | "tooManyPassed"
+  | "unsettledArgument";
 
 /** One call the walk met and could not follow. */
 export interface UnfollowedCall {
@@ -68,6 +76,8 @@ export interface UnfollowedCall {
   readonly at?: string;
   /** How many candidates the walk reached where it needed exactly one. */
   readonly candidates?: number;
+  /** How many candidates a walk follows, when this call has more. */
+  readonly limit?: number;
   /** True when every place the unit makes this call uses its result as a value. */
   readonly usedAsValue?: boolean;
   /** What the framework calls something it runs around a route, such as "guard". */
@@ -106,6 +116,10 @@ const RECORDED: Record<UnfollowedReason, boolean> = {
   unreadAroundRoute: true,
   unreadOnError: true,
   unlistedInPack: true,
+  tooManyTypes: true,
+  unreadType: true,
+  tooManyPassed: true,
+  unsettledArgument: true,
 };
 
 export function worthRecording(reason: UnfollowedReason): boolean {
@@ -187,6 +201,14 @@ const STOP_SENTENCE: Record<
     `The ${wrapperKind ?? "error handler"} ${callee} runs when this route throws, and may change what the route sends. suss didn't read it, so what it sends is missing from this summary`,
   unlistedInPack: ({ callee, because }) =>
     `The library's ${callee} runs before this route's handler, and ${because ?? "it may respond in ways its pack doesn't list"}. Any other response it sends is missing from this summary`,
+  tooManyTypes: ({ callee, candidates, limit }) =>
+    `The call to ${callee} may run a method of any of ${candidates ?? "many"} types, and suss follows up to ${limit ?? "a few"}. What runs there is missing from this summary`,
+  unreadType: ({ callee }) =>
+    `The call to ${callee} may run a method of a type suss didn't read. Some of what runs there may be missing from this summary`,
+  tooManyPassed: ({ callee, candidates, limit }) =>
+    `The call to ${callee} may run any of the ${candidates ?? "many"} functions callers pass in, and suss follows up to ${limit ?? "a few"}. What runs there is missing from this summary`,
+  unsettledArgument: ({ callee }) =>
+    `The call to ${callee} passes on a function suss couldn't work out. What that function does may be missing from this summary`,
 };
 
 /** The stops at a hook that can respond before the unit's own body does. */

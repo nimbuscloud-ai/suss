@@ -248,6 +248,43 @@ describe("a scenario covered by a test", () => {
     );
   });
 
+  it("reports a test as unchecked when it reaches the subject only through a call that runs in the background", () => {
+    const route = fn("closeOrder", "src/close.ts", 1, [
+      { ...calls("cancelOrder", cancelOrder), startsTask: true } as Effect,
+    ]);
+    const code = [
+      cancelOrder,
+      route,
+      testUnit("closes", [calls("closeOrder", route)]),
+    ];
+    const result = check([covered("close", "closes")], code);
+
+    expect(result.findings).toEqual([]);
+    expect(result.unchecked).toEqual([
+      expect.objectContaining({ reason: "backgroundCall" }),
+    ]);
+    expect(result.unchecked[0]?.detail).toContain(
+      "it reaches cancelOrder only through cancelOrder, which runs in the background, so the test may end before cancelOrder runs (closeOrder -> cancelOrder)",
+    );
+    expect(result.checked).toContainEqual(
+      expect.objectContaining({ covered: 0 }),
+    );
+  });
+
+  it("counts a test that also reaches the subject without the background call", () => {
+    const route = fn("closeOrder", "src/close.ts", 1, [
+      { ...calls("cancelOrder", cancelOrder), startsTask: true } as Effect,
+      calls("cancelOrder", cancelOrder),
+    ]);
+    const code = [
+      cancelOrder,
+      route,
+      testUnit("closes", [calls("closeOrder", route)]),
+    ];
+
+    expect(check([covered("close", "closes")], code).unchecked).toEqual([]);
+  });
+
   it("reports a test as unchecked when it calls something with the subject's name that suss could not follow", () => {
     const code = [cancelOrder, testUnit("cancels", [calls("cancelOrder")])];
     const result = check([covered("cancel", "cancels")], code);

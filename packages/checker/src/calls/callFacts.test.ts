@@ -567,6 +567,74 @@ describe("readCallFacts, reached from each start", () => {
   });
 });
 
+describe("readCallFacts, a call that starts a task", () => {
+  const refresh = unit("refresh");
+  const start = (
+    callee: string,
+    target?: BehavioralSummary,
+    extra: Parameters<typeof calls>[2] = {},
+  ) => calls(callee, target, { ...extra, startsTask: true });
+  const passing = { argsSummary: { "0": refresh.identity.id as string } };
+
+  it("marks the hop into the task, and leaves it out when asked for no tasks", () => {
+    const route = unit("showOrder", [start("refresh", refresh)]);
+    const from = functionOf(route);
+    const facts = readCallFacts([refresh, route]);
+
+    expect(facts.reachedFrom([from]).get(functionOf(refresh))).toEqual([
+      {
+        callee: "refresh",
+        to: functionOf(refresh),
+        recorded: "written",
+        inBackground: true,
+      },
+    ]);
+    const without = facts.reachedFromEach([from], { withoutTasks: true });
+    expect(without.get(from)?.functions.size).toBe(0);
+    const certain = facts.reachedFromEach([from], { certainOnly: true });
+    expect(certain.get(from)?.functions.size).toBe(1);
+  });
+
+  it("keeps the edge that waits when the same function is also called plainly", () => {
+    const both = unit("both", [
+      start("refresh", refresh),
+      calls("refresh", refresh),
+    ]);
+    expect(readCallFacts([refresh, both]).edges()).toEqual([
+      {
+        from: functionOf(both),
+        to: functionOf(refresh),
+        callee: "refresh",
+        recorded: "written",
+      },
+    ]);
+  });
+
+  it.each([
+    ["the function it is passed to is started", start, calls],
+    ["the function it is passed to starts it", calls, start],
+    ["both are started", start, start],
+  ])("marks a function passed on as a task when %s", (_when, outer, inner) => {
+    const launch = unit("launch", [
+      inner("fn", undefined, { calleeParameter: 0 }),
+    ]);
+    const route = unit("showOrder", [outer("launch", launch, passing)]);
+    const from = functionOf(route);
+    const facts = readCallFacts([refresh, launch, route]);
+
+    expect(facts.reachedFrom([from]).get(functionOf(refresh))).toEqual([
+      {
+        callee: "launch, which calls it as fn",
+        to: functionOf(refresh),
+        recorded: "passed",
+        inBackground: true,
+      },
+    ]);
+    const without = facts.reachedFromEach([from], { withoutTasks: true });
+    expect(without.get(from)?.functions.has(functionOf(refresh))).toBe(false);
+  });
+});
+
 describe("readCallFacts, a job put on a queue", () => {
   function enqueue(channel: string | null, callee: string): Effect {
     return {

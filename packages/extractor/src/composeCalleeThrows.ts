@@ -41,6 +41,7 @@ import {
   withDistinctIds,
 } from "./composeWrappers.js";
 import {
+  canEndCaller,
   type HelperRaise,
   type Invocation,
   raisedByHelper,
@@ -152,7 +153,7 @@ function withCalleeThrows(
   const dropping = new Set<string>();
   for (const transition of unit.transitions) {
     transition.effects.forEach((effect, index) => {
-      if (effect.type !== "invocation") {
+      if (!canEndCaller(effect)) {
         return;
       }
       const site = `${effect.callee}@${effect.location?.start ?? ""}`;
