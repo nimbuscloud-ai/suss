@@ -53,7 +53,7 @@ export const RUBY_PATTERNS: readonly Pattern[] = [
     description:
       "Two helpers returning their argument wrapped around one value, called from N methods as `options = with_defaults(with_headers(options))`.",
     packs: ["faraday"],
-    baseN: 50,
+    baseN: 75,
     expects: (n) => ({ clients: n, clientsWithPath: n }),
     generate: (n) => {
       const lines = [

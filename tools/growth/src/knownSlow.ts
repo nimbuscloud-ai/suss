@@ -9,17 +9,17 @@ import type { KnownSlow } from "./types.js";
  */
 export const KNOWN_SLOW: Readonly<Record<string, KnownSlow>> = {
   "two-helpers-reassign/typescript": {
-    factor: 17,
+    factor: 13.7,
     cause:
       "Quadratic growth when two helpers wrap one reassigned local (`options = withDefaults(withHeaders(options))`) across N callers; present since 0.42.3.",
   },
   "two-helpers-reassign/python": {
-    factor: 20.4,
+    factor: "timeout",
     cause:
-      "Quadratic growth when two helpers wrap one reassigned local (`options = with_defaults(with_headers(options))`) across N callers; present since 0.42.3.",
+      "Quadratic growth when two helpers wrap one reassigned local (`options = with_defaults(with_headers(options))`) across N callers; present since 0.42.3. At 4N one question needs more rows than a group of questions may keep, so the next one derives them again.",
   },
   "two-helpers-reassign/ruby": {
-    factor: 20.3,
+    factor: 12.9,
     cause:
       "Quadratic growth when two helpers wrap one reassigned local (`options = with_defaults(with_headers(options))`) across N callers; present since 0.42.3.",
   },
