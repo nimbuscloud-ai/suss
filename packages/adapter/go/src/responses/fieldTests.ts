@@ -133,6 +133,122 @@ export function isErrorOf(expression: GoNode, call: GoNode): boolean {
   );
 }
 
+/**
+ * Whether `expression` reads `call`'s returned error without any later write
+ * to the same error variable between `call` and `expression`.
+ */
+function isCurrentErrorOf(expression: GoNode, call: GoNode): boolean {
+  if (expression.id === call.id) {
+    return true;
+  }
+  const declared =
+    expression.type === "identifier" ? localDeclarationFor(expression) : null;
+  if (declared === null) {
+    return false;
+  }
+  const writes = writesToName(declared.name);
+  const fromCall = writes.some(
+    ({ value, target, taken, statement }) =>
+      value?.id === call.id &&
+      statement.endIndex <= expression.startIndex &&
+      (taken === null || isLastOfItsList(target)),
+  );
+  const overwrittenBefore = writes.some(
+    ({ value, statement }) =>
+      value?.id !== call.id &&
+      statement.startIndex >= call.endIndex &&
+      statement.endIndex <= expression.startIndex,
+  );
+  return fromCall && !overwrittenBefore;
+}
+
+function errorInputsOf(
+  expression: GoNode,
+  call: GoNode,
+): Map<number, ValueRef> {
+  const directCalls = expression
+    .descendantsOfType(["call_expression"])
+    .filter((one) => one.id === call.id);
+  const matched = [
+    ...operandsOf(expression).filter((operand) =>
+      isCurrentErrorOf(operand, call),
+    ),
+    ...(expression.id === call.id ? [expression] : directCalls),
+  ];
+  return new Map(
+    matched.map((node): [number, ValueRef] => [node.id, THE_ERROR]),
+  );
+}
+
+/** Whether a condition guarantees that `call`'s current returned error is non-nil. */
+export function needsCurrentFailure(
+  call: GoNode,
+  { expression, polarity }: ConditionInfo<GoNode>,
+): boolean {
+  if (expression === null) {
+    return false;
+  }
+  const inputs = errorInputsOf(expression, call);
+  return (
+    inputs.size > 0 &&
+    predicateGuaranteesError(
+      predicateOf(expression, undefined, inputs),
+      polarity === "positive",
+      true,
+    )
+  );
+}
+
+/** Whether a condition guarantees that `call`'s current returned error is nil. */
+export function needsCurrentSuccess(
+  call: GoNode,
+  { expression, polarity }: ConditionInfo<GoNode>,
+): boolean {
+  if (expression === null) {
+    return false;
+  }
+  const inputs = errorInputsOf(expression, call);
+  return (
+    inputs.size > 0 &&
+    predicateGuaranteesError(
+      predicateOf(expression, undefined, inputs),
+      polarity === "positive",
+      false,
+    )
+  );
+}
+
+function predicateGuaranteesError(
+  predicate: Predicate,
+  wantTrue: boolean,
+  wantNonNil: boolean,
+): boolean {
+  if (predicate.type === "nullCheck") {
+    return (
+      predicate.subject === THE_ERROR &&
+      (wantNonNil
+        ? predicate.negated === wantTrue
+        : predicate.negated !== wantTrue)
+    );
+  }
+  if (predicate.type === "negation") {
+    return predicateGuaranteesError(predicate.operand, !wantTrue, wantNonNil);
+  }
+  if (predicate.type === "compound") {
+    const anyArm =
+      (predicate.op === "and" && wantTrue) ||
+      (predicate.op === "or" && !wantTrue);
+    return anyArm
+      ? predicate.operands.some((one) =>
+          predicateGuaranteesError(one, wantTrue, wantNonNil),
+        )
+      : predicate.operands.every((one) =>
+          predicateGuaranteesError(one, wantTrue, wantNonNil),
+        );
+  }
+  return false;
+}
+
 function isLastOfItsList({ id, parent, fieldName }: GoNode): boolean {
   const beside = (parent?.namedChildren ?? []).filter(
     (one) => one.fieldName === fieldName,

@@ -13,11 +13,25 @@
 
 import { referenceName } from "@suss/behavioral-ir";
 import {
+  anchorCallKeysOf,
+  argumentKeyAt,
+  calleeKeyOf,
+  codecCalled,
+  codedBy,
+  isTypedAs,
+  isTypedFrom,
+  literalParts,
+  nameOriginsOf,
+  onlyMemberRead,
+  receiverKeyOf,
+  settledArg,
+  valuesComingTo,
+  withBindings,
+} from "@suss/recognize/ops";
+import {
   allocationSitesOf,
-  answersFor,
   answersFromTestsLeftOut,
   askResolution,
-  declaredTypesOf,
   fileOfKey,
   givenBackFunction,
   nodeOfKey,
@@ -27,12 +41,8 @@ import {
 import {
   fieldReadingOf,
   literalOf as literalOfValue,
-  normalizePieces,
-  piecesOf,
   requestUrlOf,
   scalarOf,
-  string as stringValue,
-  textPiece,
   UNREAD_FIELD,
 } from "@suss/values";
 
@@ -61,6 +71,7 @@ import { argumentsOf } from "./values/expressions.js";
 import {
   calledFunctionKey,
   everyWrittenAs,
+  parametersBehind,
   writtenAs,
   writtenAsUnder,
 } from "./values/resolve.js";
@@ -75,6 +86,7 @@ import type {
   Typed,
   ValueForm,
 } from "@suss/extractor";
+import type { Codec, CodecRead } from "@suss/recognize/ops";
 import type { Value } from "@suss/values";
 import type { GoCoping } from "./defaulted.js";
 import type { GoFileNames } from "./facts/names.js";
@@ -92,10 +104,7 @@ export type GoFactSource = FactSource & {
    * library method in `methods`, such as gin's `c.ShouldBindJSON(&req)`.
    * Null for any other call.
    */
-  decodedInto(
-    call: string,
-    methods?: readonly FillingMethod[],
-  ): DecodedInto | null;
+  decodedInto(call: string, binders?: readonly GoBinder[]): DecodedInto | null;
   /**
    * The type the key is declared as, through a pointer. A type declared
    * in the same package comes back as its declaration, and one from
@@ -135,6 +144,23 @@ export interface FillingMethod {
   /** The argument the method writes the decoded value into. */
   readonly into: number;
 }
+
+/**
+ * A library function that decodes one argument into another, as
+ * `go-chi/render`'s `render.DecodeJSON(r.Body, &req)` fills `req` from
+ * `r.Body`.
+ */
+export interface FillingFunction {
+  readonly codec: string;
+  readonly importedFrom: readonly string[];
+  readonly functionName: string;
+  /** The argument the function reads the encoded bytes or stream from. */
+  readonly from: number;
+  /** The argument the function writes the decoded value into. */
+  readonly into: number;
+}
+
+export type GoBinder = FillingMethod | FillingFunction;
 
 /** What the fact source needs of the project a database was built from. */
 interface BoundProject {
@@ -294,14 +320,6 @@ export function goFactSource(
       ? typeNodeOf(String(only[1]))
       : null;
   };
-  const typeAccepted = (key: string, origin: Typed): boolean =>
-    typesOf(db, key).some((type) =>
-      originsOf(db, type).some(
-        (found) =>
-          origin.importedFrom.includes(found.module) &&
-          (origin.named === undefined || origin.named.includes(found.name)),
-      ),
-    );
   const copingFor = (key: string): GoCoping | null => {
     const node = nodeAt(key);
     const names = node === null ? null : namesOf(node);
@@ -321,12 +339,13 @@ export function goFactSource(
       const call = each.length === 0 ? firstResultOf(db, key) : null;
       return call === null ? each : [call];
     },
+    parametersBehind: (key) => parametersBehind(db, key),
     writtenUnder: (key, site) => writtenAsUnder(db, key, site),
-    anchorCalls: (key) => anchorCallsOf(db, key),
+    anchorCalls: (key) => anchorCallKeysOf(db, key),
     importedFrom: (key, module) =>
-      originsOf(db, key).some((origin) => origin.module === module),
+      nameOriginsOf(db, key).some((origin) => origin.module === module),
     importedAs: (key, module) =>
-      originsOf(db, key)
+      nameOriginsOf(db, key)
         .filter((origin) => origin.module === module)
         .map((origin) => origin.name),
     importSpecifierOf: (key) => importSpecifierOf(db, key),
@@ -388,22 +407,18 @@ export function goFactSource(
         codecCalled(db, call, DECODERS) ??
           streamCodecCalled(db, call, STREAM_DECODERS, writtenFor),
       ),
-    decodedInto: (call, methods = []) =>
+    decodedInto: (call, binders = []) =>
       fillingDecoderCalled(db, call, writtenFor) ??
-      fillingMethodCalled(db, call, methods, typeAccepted),
+      fillingFunctionCalled(db, call, binders) ??
+      fillingMethodCalled(db, call, binders),
     typedAs: (call, origin) => {
-      const receiver = receiverOf(db, call);
-      return receiver !== null && typeAccepted(receiver, origin);
+      const receiver = receiverKeyOf(db, call);
+      return receiver !== null && isTypedAs(db, receiver, origin);
     },
-    valueTypedAs: (key, origin) => typeAccepted(key, origin),
+    valueTypedAs: (key, origin) => isTypedAs(db, key, origin),
     declares: (call, module) => {
-      const receiver = receiverOf(db, call);
-      return (
-        receiver !== null &&
-        typesOf(db, receiver).some((type) =>
-          originsOf(db, type).some((found) => found.module === module),
-        )
-      );
+      const receiver = receiverKeyOf(db, call);
+      return receiver !== null && isTypedFrom(db, receiver, module);
     },
     typeShapeOf: (key): TypeShape | null => {
       const node = nodeAt(key);
@@ -421,7 +436,7 @@ export function goFactSource(
     },
     spellsGlobal: (key, path) => globalPathOf(db, key) === path,
     callsGlobal: (call, path) => {
-      const callee = calleeOf(db, call);
+      const callee = calleeKeyOf(db, call);
       const node = callee === null ? null : nodeAt(callee);
       const names = node === null ? null : namesOf(node);
       if (node?.type === "identifier" && names !== null) {
@@ -514,18 +529,6 @@ function nameIn(key: string): string {
   return key.slice(key.lastIndexOf("#") + 1);
 }
 
-/** The callee of the call at the key, or null when it is not one call. */
-function calleeOf(db: Database, call: string): string | null {
-  const [row, ...more] = db.lookup("call", 0, call);
-  return row === undefined || more.length > 0 ? null : String(row[1]);
-}
-
-/** What a method call is made on, `s.client` in `s.client.Do(req)`, or null for a call with no receiver. */
-function receiverOf(db: Database, call: string): string | null {
-  const callee = calleeOf(db, call);
-  return callee === null ? null : (onlyRead(db, callee)?.object ?? null);
-}
-
 /**
  * The call a value is the first result of: the call itself, or the call
  * `body, err := json.Marshal(v)` reads `body` off, since a Go function
@@ -542,51 +545,16 @@ function firstResultOf(db: Database, key: string): string | null {
     key,
     ...db.lookup("binds", 0, key).map((row) => String(row[1])),
   ]) {
-    const read = onlyRead(db, bound);
+    const read = onlyMemberRead(db, bound);
     if (
       read !== null &&
       read.member === "0" &&
-      calleeOf(db, read.object) !== null
+      calleeKeyOf(db, read.object) !== null
     ) {
       return read.object;
     }
   }
   return null;
-}
-
-/** The values a value comes to, less the types it is an instance of, which the rules reach to find its methods. */
-function valuesComingTo(db: Database, key: string): string[] {
-  askResolution(db, [key], "wanted");
-  return answersFor(db, "wantedComesTo", key).filter(
-    (to) => db.lookup("instanceOf", 1, to).length === 0,
-  );
-}
-
-/** Where a name came from, as the import path and the name the package exports, `*` for the package. */
-function originsOf(
-  db: Database,
-  key: string,
-): { module: string; name: string }[] {
-  askResolution(db, [key], "wantedNameOrigin");
-  return db
-    .lookup("wantedComesFrom", 0, key)
-    .map((row) => ({ module: String(row[1]), name: String(row[2]) }));
-}
-
-/** Every call the anchor rules reach behind a value. */
-function anchorCallsOf(db: Database, key: string): string[] {
-  askResolution(db, [key], "wantedAnchor");
-  return db.lookup("wantedAnchorCall", 0, key).map((row) => String(row[1]));
-}
-
-/** The types a value is declared as: its own `instanceOf` rows, and the types the rules follow to it. */
-function typesOf(db: Database, key: string): string[] {
-  return [
-    ...new Set([
-      ...db.lookup("instanceOf", 0, key).map((row) => String(row[1])),
-      ...declaredTypesOf(db, key),
-    ]),
-  ];
 }
 
 /** The rows of an import of the name, left out where the row is under a package directory, which no file states it imports. */
@@ -603,20 +571,9 @@ function importPathOf(db: Database, key: string): string | null {
   return paths.size === 1 && one !== undefined ? one : null;
 }
 
-/** What one member read gives: the object it reads off and the member's name. */
-function onlyRead(
-  db: Database,
-  key: string,
-): { object: string; member: string } | null {
-  const [read, ...more] = db.lookup("readsProperty", 0, key);
-  return read === undefined || more.length > 0
-    ? null
-    : { object: String(read[1]), member: String(read[2]) };
-}
-
 /** The import path a value comes from: the one its name is bound to, or the package `things.Thing` reads `Thing` off. */
 function importSpecifierOf(db: Database, key: string): string | null {
-  const read = onlyRead(db, key);
+  const read = onlyMemberRead(db, key);
   return (
     importPathOf(db, key) ??
     (read === null ? null : importPathOf(db, read.object))
@@ -629,7 +586,7 @@ function importSpecifierOf(db: Database, key: string): string | null {
  * `things.Thing` reads off its import.
  */
 function declarationOf(db: Database, key: string): Declaration | null {
-  const read = onlyRead(db, key);
+  const read = onlyMemberRead(db, key);
   const exported = [
     ...db.lookup("exportsAs", 2, key),
     ...db
@@ -663,7 +620,7 @@ function globalPathOf(db: Database, key: string): string | null {
     const [one] = spelled;
     return spelled.size === 1 && one !== undefined ? one : null;
   }
-  const read = onlyRead(db, key);
+  const read = onlyMemberRead(db, key);
   const object = read === null ? null : globalPathOf(db, read.object);
   return object === null ? null : `${object}.${read?.member}`;
 }
@@ -752,18 +709,11 @@ function effectArgOf(
   if (node.type === "nil") {
     return { kind: "null" };
   }
-  const value = evaluate(node);
-  const text = literalOfValue(value);
-  if (text !== null) {
-    return { kind: "string", value: text };
+  const settled = settledArg(evaluate(node));
+  if (settled !== null) {
+    return settled;
   }
-  const scalar = scalarOf(value);
-  if (typeof scalar === "number") {
-    return { kind: "number", value: scalar };
-  }
-  if (typeof scalar === "boolean") {
-    return { kind: "boolean", value: scalar };
-  }
+
   if (node.type === "call_expression") {
     return {
       kind: "call",
@@ -774,65 +724,6 @@ function effectArgOf(
     };
   }
   return { kind: "identifier", name: node.text };
-}
-
-/**
- * The value with each hole named in `bindings` read as the string it is
- * bound to, as a loop variable is when a route table walks the loop.
- */
-function withBindings(
-  value: Value,
-  bindings: ReadonlyMap<string, string>,
-): Value {
-  if (
-    bindings.size === 0 ||
-    (value.kind !== "hole" && value.kind !== "string")
-  ) {
-    return value;
-  }
-  return stringValue(
-    normalizePieces(
-      piecesOf(value).map((piece) => {
-        const bound =
-          piece.kind === "hole" ? bindings.get(piece.name) : undefined;
-        return bound === undefined ? piece : textPiece([bound]);
-      }),
-    ),
-  );
-}
-
-/**
- * The literal text on either side of each piece of a string the
- * evaluator did not settle, which is the form the SQL reader takes. Null
- * for a value that is not a string.
- */
-function literalParts(value: Value): string[] | null {
-  if (value.kind !== "string") {
-    return null;
-  }
-  const parts: string[] = [""];
-  for (const piece of value.pieces) {
-    const only = piece.kind === "text" ? piece.options : [];
-    if (only.length === 1) {
-      parts[parts.length - 1] += only[0] ?? "";
-      continue;
-    }
-    parts.push("");
-  }
-  return parts;
-}
-
-/**
- * A function of the standard library that encodes or decodes the
- * argument at `argument`. A decoder that writes what it decoded into an
- * argument says which one in `fills`.
- */
-interface Codec {
-  readonly module: string;
-  readonly name: string;
-  readonly argument: number;
-  readonly codec: string;
-  readonly fills?: number;
 }
 
 /** `json.Marshal(v)` and `json.MarshalIndent(v, "", "  ")` encode `v`. */
@@ -897,62 +788,6 @@ const STREAM_DECODERS: readonly StreamCodec[] = [
   },
 ];
 
-function argumentAt(db: Database, call: string, at: number): string | null {
-  const row = db
-    .lookup("callArg", 0, call)
-    .find((one) => Number(one[1]) === at);
-  return row === undefined ? null : String(row[2]);
-}
-
-/** The codec a call of one of the functions is, and the argument it codes. */
-function codecCalled(
-  db: Database,
-  call: string,
-  table: readonly Codec[],
-): CodecRead | null {
-  const callee = calleeOf(db, call);
-  if (callee === null) {
-    return null;
-  }
-  for (const origin of originsOf(db, callee)) {
-    const found = table.find(
-      (one) => one.module === origin.module && one.name === origin.name,
-    );
-    const value =
-      found === undefined ? null : argumentAt(db, call, found.argument);
-    if (found !== undefined && value !== null) {
-      return {
-        codec: found.codec,
-        value,
-        fills: filledAt(db, call, found.fills),
-      };
-    }
-  }
-  return null;
-}
-
-/** What one call of a codec in a table reads: the encoding, the argument it codes, and the argument a decoder fills, or null. */
-interface CodecRead {
-  readonly codec: string;
-  readonly value: string;
-  readonly fills: string | null;
-}
-
-/** The codec and the argument it codes, which is what `encodedOf` and `decodedOf` say. */
-function codedBy(
-  read: CodecRead | null,
-): { codec: string; value: string } | null {
-  return read === null ? null : { codec: read.codec, value: read.value };
-}
-
-function filledAt(
-  db: Database,
-  call: string,
-  at: number | undefined,
-): string | null {
-  return at === undefined ? null : argumentAt(db, call, at);
-}
-
 /** What a decoder of the standard library fills, called in place or through a decoder built on a stream. */
 function fillingDecoderCalled(
   db: Database,
@@ -968,26 +803,55 @@ function fillingDecoderCalled(
   return { codec: read.codec, value: read.value, into: read.fills };
 }
 
+/** What a library function a pack lists fills, from the argument it decodes. */
+function fillingFunctionCalled(
+  db: Database,
+  call: string,
+  binders: readonly GoBinder[],
+): DecodedInto | null {
+  const functions = binders.filter(
+    (one): one is FillingFunction => "functionName" in one,
+  );
+  if (functions.length === 0) {
+    return null;
+  }
+  const table: Codec[] = functions.flatMap((fn) =>
+    fn.importedFrom.map((module) => ({
+      module,
+      name: fn.functionName,
+      argument: fn.from,
+      codec: fn.codec,
+      fills: fn.into,
+    })),
+  );
+  const read = codecCalled(db, call, table);
+  return read === null || read.fills === null
+    ? null
+    : { codec: read.codec, value: read.value, into: read.fills };
+}
+
 /** What a library method a pack lists fills, when the call's receiver is of the type it is declared on. */
 function fillingMethodCalled(
   db: Database,
   call: string,
-  methods: readonly FillingMethod[],
-  typeAccepted: (key: string, origin: Typed) => boolean,
+  binders: readonly GoBinder[],
 ): DecodedInto | null {
-  const callee = calleeOf(db, call);
-  const read = callee === null ? null : onlyRead(db, callee);
+  const methods = binders.filter(
+    (one): one is FillingMethod => "method" in one,
+  );
+  const callee = calleeKeyOf(db, call);
+  const read = callee === null ? null : onlyMemberRead(db, callee);
   if (read === null) {
     return null;
   }
   for (const method of methods) {
     if (
       method.method !== read.member ||
-      !typeAccepted(read.object, method.on)
+      !isTypedAs(db, read.object, method.on)
     ) {
       continue;
     }
-    const into = argumentAt(db, call, method.into);
+    const into = argumentKeyAt(db, call, method.into);
     return into === null
       ? null
       : { codec: method.codec, value: read.object, into };
@@ -1002,18 +866,19 @@ function streamCodecCalled(
   table: readonly StreamCodec[],
   writtenFor: (key: string) => string | null,
 ): CodecRead | null {
-  const callee = calleeOf(db, call);
-  const read = callee === null ? null : onlyRead(db, callee);
+  const callee = calleeKeyOf(db, call);
+  const read = callee === null ? null : onlyMemberRead(db, callee);
   if (read === null) {
     return null;
   }
   const { object, member } = read;
-  const builder = calleeOf(db, object) === null ? writtenFor(object) : object;
-  const builtBy = builder === null ? null : calleeOf(db, builder);
+  const builder =
+    calleeKeyOf(db, object) === null ? writtenFor(object) : object;
+  const builtBy = builder === null ? null : calleeKeyOf(db, builder);
   if (builder === null || builtBy === null) {
     return null;
   }
-  for (const origin of originsOf(db, builtBy)) {
+  for (const origin of nameOriginsOf(db, builtBy)) {
     const found = table.find(
       (one) =>
         one.module === origin.module &&
@@ -1024,10 +889,10 @@ function streamCodecCalled(
       continue;
     }
     const coded = found.argument.of === "method" ? call : builder;
-    const value = argumentAt(db, coded, found.argument.at);
-    return value === null
-      ? null
-      : { codec: found.codec, value, fills: filledAt(db, call, found.fills) };
+    const value = argumentKeyAt(db, coded, found.argument.at);
+    const fills =
+      found.fills === undefined ? null : argumentKeyAt(db, call, found.fills);
+    return value === null ? null : { codec: found.codec, value, fills };
   }
   return null;
 }

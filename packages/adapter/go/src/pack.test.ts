@@ -1,8 +1,10 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { emptyTally } from "@suss/extractor";
+import { DependencyLedger, observeDemand } from "@suss/resolution";
 
 import { packProject, removePackProjects } from "./__fixtures__/packProject.js";
+import { unitsOver } from "./__fixtures__/routePacks.js";
 import {
   goDeclaredEffectsAt,
   goDeclaredUnits,
@@ -11,10 +13,16 @@ import {
   goRequestsAt,
   goRouteSets,
 } from "./pack.js";
+import { usesOf } from "./structPassed.js";
 
 import type { RouteTableDeclaration } from "@suss/recognize";
 import type { GoPack } from "./pack.js";
 import type { GoNode } from "./parser.js";
+
+vi.mock("./structPassed.js", async (original) => {
+  const actual = await original<typeof import("./structPassed.js")>();
+  return { ...actual, usesOf: vi.fn(actual.usesOf) };
+});
 
 afterAll(removePackProjects);
 
@@ -217,11 +225,13 @@ func TestRoutes(t *testing.T) {
     const routesOf = async (files: Record<string, string>) => {
       const at = await packProject(files);
       const [set] = goRouteSets(at.files(), [pack], at.db);
-      return set?.set.outcomes.map((outcome) =>
-        outcome.kind === "route"
-          ? `${outcome.method} ${outcome.path}`
-          : outcome.reason,
-      );
+      return set?.set.outcomes
+        .map((outcome) =>
+          outcome.kind === "route"
+            ? `${outcome.method} ${outcome.path}`
+            : outcome.reason,
+        )
+        .sort();
     };
 
     expect(await routesOf(production)).toEqual([
@@ -230,9 +240,91 @@ func TestRoutes(t *testing.T) {
     ]);
     expect(await routesOf({ ...production, ...tests })).toEqual([
       "GET /orders",
-      "GET /v1/items/all",
       "GET /test/outer/fails",
+      "GET /v1/items/all",
     ]);
+  });
+
+  it("asks what every file's callees come to in one question", async () => {
+    const at = await packProject({
+      "main.go": `package main
+
+func one(r *Router) { r.get("/one", ping) }
+
+func main() {
+	one(router())
+	one(router())
+}
+`,
+      "other/other.go": `package other
+
+func three(n int) {}
+
+func four(n int) {}
+
+func run() {
+	three(1)
+	four(2)
+}
+`,
+    });
+    const table: RouteTableDeclaration = {
+      roots: { kinds: { router: 0 }, children: { in: "receiver" }, in: "file" },
+      joins: "asWritten",
+      loops: [],
+      roles: {
+        get: {
+          role: "serves",
+          methods: ["GET"],
+          path: [{ at: 0 }],
+          handler: { value: [{ at: 1 }] },
+        },
+      },
+    };
+    const ledger = new DependencyLedger(
+      at.files().map((file) => file.parsed.path),
+    );
+    observeDemand(at.db, ledger);
+    const asked = vi.spyOn(ledger, "asked");
+    goRouteSets(
+      at.files(),
+      [{ name: "made-up", protocol: "http", routes: [{ table }] }],
+      at.db,
+    );
+
+    const asking = (name: string) =>
+      asked.mock.calls.filter(([, , questions]) =>
+        questions.some(({ key }) => key.endsWith(name)),
+      );
+    expect(asking("#one")).toHaveLength(1);
+    expect(asking("#three")).toEqual(asking("#one"));
+    expect(asking("#four")).toEqual(asking("#one"));
+  });
+
+  it("goes through a function once to see how its parameter is used, however many routes it registers", async () => {
+    const asked = vi.mocked(usesOf);
+    asked.mockClear();
+    const routes = Array.from(
+      { length: 400 },
+      (_, at) => `\ts.router.Get("/items${at}", list)`,
+    );
+    const { routes: found } = await unitsOver(
+      "chi",
+      `type Server struct{ router chi.Router }
+
+func add(s *Server) {
+${routes.join("\n")}
+}
+
+func main() {
+	root := chi.NewRouter()
+	add(&Server{router: root})
+	http.ListenAndServe(":80", root)
+}`,
+    );
+
+    expect(found).toHaveLength(400);
+    expect(asked).toHaveBeenCalledTimes(1);
   });
 
   it("puts a discovery pattern that throws on its pack's tally and finds nothing for it", async () => {

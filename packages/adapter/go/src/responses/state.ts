@@ -18,6 +18,7 @@ import type {
   StatusCode,
 } from "../terminals.js";
 import type { BuilderStep } from "./builderSteps.js";
+import type { Results, ResultsByCall, TestedValue } from "./callResults.js";
 import type { EitherWay } from "./shortCircuit.js";
 import type { SentValue } from "./values.js";
 
@@ -37,6 +38,8 @@ export interface BodyRead {
   readonly returned: readonly Returned[];
   /** The paths that return the error of a response that may not have been sent. Only a caller that tests the error goes on from them. */
   readonly failed: readonly Returned[];
+  /** What the ways out give back that aren't listed as paths, such as the one after a panic that is stopped. */
+  readonly unlisted: readonly Results[];
   /** Which of the function's results are the response object or a builder. */
   readonly results: readonly (Held | null)[];
   /** The builders the function makes, itself or through a call. */
@@ -50,6 +53,7 @@ export interface BodyRead {
 export interface Returned {
   readonly branch: RawBranch;
   readonly ending: Ending;
+  readonly gives: Results;
 }
 
 /**
@@ -58,7 +62,14 @@ export interface Returned {
  * mark has the first one it set and the last, and a terminal takes the
  * one its library keeps.
  */
-export type Mark = StatusMark | UnreadMark;
+export type Mark = StatusMark | UnreadMark | StopMark;
+
+/** A call that keeps the handlers after this one from running. */
+export interface StopMark {
+  readonly kind: "stopped";
+  /** Whether every way to this point made the call. */
+  readonly isSure: boolean;
+}
 
 /** Code that may have sent a status, in a way suss didn't read. */
 export interface UnreadMark {
@@ -74,6 +85,10 @@ export interface StatusMark {
   readonly last: StatusCode;
   /** Whether setting it sent it, as net/http's `WriteHeader` does. */
   readonly sends: boolean;
+  /** Set when the status is only sent on paths where `at`'s returned error isn't nil. */
+  readonly onError?: true;
+  /** Set for a flush call, which does nothing once the path has already sent its header. */
+  readonly isFlush?: true;
   readonly at: GoNode;
 }
 
@@ -87,6 +102,17 @@ export function isSent(mark: Mark): mark is StatusMark {
 
 export function hasSent(marks: readonly Mark[]): boolean {
   return marks.some(isSent);
+}
+
+/** Whether a path stopped the handlers after it from running. */
+export function hasStopped(
+  marks: readonly Mark[],
+): "always" | "sometimes" | "never" {
+  const stops = marks.filter((mark) => mark.kind === "stopped");
+  if (stops.length === 0) {
+    return "never";
+  }
+  return stops.some(({ isSure }) => isSure) ? "always" : "sometimes";
 }
 
 export function firstUnread(marks: readonly Mark[]): GoNode | null {
@@ -115,6 +141,10 @@ export interface PathState {
   readonly cameBackWhen: readonly RawCondition[];
   /** What the calls it deferred may do, which they do as the function leaves. */
   readonly deferred: readonly Step[];
+  /** What the functions it called gave back, where every path it can have come back on gives the same. */
+  readonly gaveBack: ResultsByCall;
+  /** Set when the path ran a flush after its header had already been sent. */
+  readonly flushedAfterSend?: true;
 }
 
 export const AT_START: PathState = {
@@ -122,6 +152,7 @@ export const AT_START: PathState = {
   fields: new Map(),
   cameBackWhen: [],
   deferred: [],
+  gaveBack: new Map(),
 };
 
 /** What a path passes. `responded` is a response sent where the path goes on, as in the header of an `if`. */
@@ -147,6 +178,8 @@ export interface CalledStep {
   readonly mayHaveRun?: EitherWay;
   /** Set on a path that found out from the function's error that its response failed. */
   readonly hasFailed?: boolean;
+  /** What the path's tests say about the values its calls gave back. */
+  readonly tested?: readonly TestedValue[];
 }
 
 /** A call that hands the response object or a builder to a function, and what that function does. */
@@ -346,6 +379,7 @@ const CHANGES_OF: ChangesOf = {
   status: () => [],
   responded: () => [],
   unread: () => [],
+  stopped: () => [],
   deferred: () => [],
   made: ({ id }) => [{ id, field: null }],
   copied: ({ to }) => [{ id: to, field: null }],

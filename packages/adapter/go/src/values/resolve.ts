@@ -10,6 +10,7 @@ import {
   evaluatedValueOf,
   settledFunction,
   writtenValueOf,
+  writtenValuesByKey,
   writtenValuesOf,
   writtenValueUnder,
 } from "@suss/resolution";
@@ -47,6 +48,14 @@ export function everyWrittenAs(db: Database, key: string): string[] {
   const ask = writtenAsker(db);
   ask([key]);
   return writtenValuesOf(db, key, ask);
+}
+
+/** The parameters a value passes on its way to what it was written as, by their keys. */
+export function parametersBehind(db: Database, key: string): string[] {
+  askResolution(db, [key], "wantedParameters");
+  return db
+    .lookup("wantedParameterBehind", 0, key)
+    .map((row) => String(row[1]));
 }
 
 /** The one expression a value was written as when its receiver was built at `site`. A question over its budget is null. */
@@ -98,4 +107,43 @@ export function mayGiveNil(db: Database, call: string, depth = 0): boolean {
 export function calledFunctionKey(db: Database, key: string): string | null {
   askResolution(db, [key]);
   return settledFunction(db, key);
+}
+
+/**
+ * Asks what each of these callees runs and what each of these values was
+ * written as, so reading any of them later costs no round of the rules.
+ * A value that comes from a call is followed through what the call
+ * returns, as deep as `mayGiveNil` goes.
+ */
+export function askTogether(
+  db: Database,
+  {
+    callees,
+    values,
+  }: { readonly callees: Iterable<string>; readonly values: Iterable<string> },
+): void {
+  askResolution(db, callees);
+  const ask = writtenAsker(db);
+  const all = [...values];
+  ask(all);
+  writtenValuesByKey(db, all, ask);
+  let calls = new Set(all);
+  for (let depth = 1; depth < NIL_DEPTH && calls.size > 0; depth += 1) {
+    calls = callsBehind(db, calls);
+    ask([...calls]);
+  }
+}
+
+/** The calls these values were written as, other than themselves. */
+function callsBehind(db: Database, keys: ReadonlySet<string>): Set<string> {
+  return new Set(
+    [...keys]
+      .flatMap((key) =>
+        db.lookup(WRITTEN_AS, 0, key).map((row) => String(row[1])),
+      )
+      .filter(
+        (answer) =>
+          !keys.has(answer) && db.lookup("call", 0, answer).length > 0,
+      ),
+  );
 }

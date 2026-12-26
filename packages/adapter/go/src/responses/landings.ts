@@ -8,6 +8,7 @@ import { handOffAt } from "@suss/extractor";
 
 import { pathKeyOf } from "../paths/lowering.js";
 import { linesOf } from "../terminals.js";
+import { fitsTests, sharedResults } from "./callResults.js";
 import { conditionsForOne, onePerOutcome } from "./conditions.js";
 import { conditionsAtCall, openTests, testText } from "./fieldTests.js";
 import {
@@ -17,6 +18,7 @@ import {
   fieldsOf,
   firstUnread,
   hasSent,
+  hasStopped,
   idByCaller,
   isSent,
   isStatus,
@@ -43,6 +45,7 @@ import type { HandOffCall, RawBranch, RawCondition } from "@suss/extractor";
 import type { GoNode } from "../parser.js";
 import type { GoRun } from "../paths/bodyPaths.js";
 import type { GoResponseScope, StatusCode } from "../terminals.js";
+import type { Results } from "./callResults.js";
 import type {
   BuilderFields,
   CalledStep,
@@ -66,11 +69,15 @@ type StepsPast = {
 
 const STEPS_PAST: StepsPast = {
   status: (step, state, scope) => {
+    if (step.isFlush === true && hasSent(state.marks)) {
+      return { ...state, flushedAfterSend: true };
+    }
     const mark = settledMark(step, fillOn(state, scope));
     return mark === null ? state : withMark(state, mark);
   },
   responded: (_step, state) => state,
   unread: (step, state) => withMark(state, step),
+  stopped: (step, state) => withMark(state, step),
   made: ({ id, fields, rest }, state, scope) => {
     const written = [...fields].map(
       ([field, value]) => [field, readAt(value, state.fields, scope)] as const,
@@ -190,6 +197,7 @@ interface PastCall {
   readonly conditions: readonly RawCondition[];
   readonly marks: readonly Mark[];
   readonly fields: Fields;
+  readonly gives: Results;
 }
 
 interface CameBack extends PastCall {
@@ -222,7 +230,8 @@ export function landingOn(
     return atCall === null ? null : [...ran, ...atCall];
   };
   const returning = [...read.returned, ...(hasFailed ? read.failed : [])];
-  const back = returning.flatMap(({ branch, ending }, index): CameBack[] => {
+  const back = returning.flatMap((one, index): CameBack[] => {
+    const { branch, ending, gives } = one;
     const conditions = conditionsOf(branch);
     const { marks, fields } = ending.state;
     return conditions === null
@@ -230,6 +239,7 @@ export function landingOn(
       : [
           {
             index,
+            gives,
             conditions,
             marks: marks.flatMap((mark) => markAtCall(mark, call, fill)),
             fields: fieldsPast(followed, before.fields, fields, scope),
@@ -242,13 +252,15 @@ export function landingOn(
       after,
     ) && !hasSent(before.marks);
   const ends = splits ? back.filter(({ marks }) => hasSent(marks)) : [];
+  const fits = whatFits(step);
   const goesOn: PastCall[] = [
     ...leftOut.map((conditions) => ({
       conditions,
       marks: [],
       fields: before.fields,
+      gives: [],
     })),
-    ...back.filter((one) => !ends.includes(one)),
+    ...back.filter((one) => !ends.includes(one) && fits(one.gives)),
   ];
   const ended = [
     ...read.ended
@@ -263,9 +275,30 @@ export function landingOn(
     followed,
     before,
     ends: new Set(ends.map((one) => one.index)),
-    past: stateAfterCall({ goesOn, ended }, followed, before, scope.run),
+    past: stateAfterCall(
+      { goesOn, ended, unlisted: unlistedIn(step) },
+      followed,
+      before,
+      scope.run,
+    ),
     goesOnWhen: goesOn.map((one) => one.conditions),
   };
+}
+
+/**
+ * Which paths of the called function the caller's tests allow. All of
+ * them, when a way out that isn't listed fits the tests too: the caller
+ * may go on from that one, and its own paths would be missing.
+ */
+function whatFits(step: CalledStep): (gives: Results) => boolean {
+  const { followed, tested = [] } = step;
+  const fits = (gives: Results) => fitsTests(gives, followed.call, tested);
+  return unlistedIn(step).some(fits) ? () => true : fits;
+}
+
+function unlistedIn({ followed, hasFailed = false }: CalledStep): Results[] {
+  const { unlisted, failed } = followed.read;
+  return [...unlisted, ...(hasFailed ? [] : failed.map(({ gives }) => gives))];
 }
 
 /**
@@ -284,6 +317,7 @@ function isChangedMeanwhile(followed: FollowedRead, fields: Fields): boolean {
 interface CallPaths {
   readonly goesOn: readonly PastCall[];
   readonly ended: readonly (readonly RawCondition[])[];
+  readonly unlisted: readonly Results[];
 }
 
 function stateAfterCall(
@@ -292,17 +326,28 @@ function stateAfterCall(
   before: PathState,
   run: GoRun,
 ): PathState | null {
-  const { goesOn } = paths;
+  const { goesOn, unlisted } = paths;
   if (goesOn.length === 0) {
     return null;
   }
   const passed = goesOn.map((one) => one.marks);
   const fields = goesOn.map((one) => one.fields);
   return {
-    marks: [...before.marks, ...marksPast(passed, followed.call)],
+    marks: [
+      ...before.marks,
+      ...marksPast(passed, followed.call),
+      ...stopsPast(passed),
+    ],
     fields: joinedFields(fields, followed, run),
     cameBackWhen: [...before.cameBackWhen, ...cameBackWhen(paths, before)],
     deferred: before.deferred,
+    gaveBack: new Map([
+      ...before.gaveBack,
+      [
+        followed.call.id,
+        sharedResults([...goesOn.map(({ gives }) => gives), ...unlisted]),
+      ],
+    ]),
   };
 }
 
@@ -335,6 +380,10 @@ function sentText(marks: readonly Mark[]): string {
 }
 
 function markAtCall(mark: Mark, call: GoNode, fill: Fill): Mark[] {
+  if (mark.kind === "stopped") {
+    return [mark];
+  }
+
   if (mark.kind === "unread") {
     return [{ ...mark, call }];
   }
@@ -398,6 +447,14 @@ function marksPast(each: readonly (readonly Mark[])[], call: GoNode): Mark[] {
     },
     ...(each.some(unreadAfterStatus) ? [unread] : []),
   ];
+}
+
+/** Whether the paths that come back stopped the handlers after this one, which only all of them make sure of. */
+function stopsPast(each: readonly (readonly Mark[])[]): Mark[] {
+  const stopped = each.map(hasStopped);
+  return stopped.every((one) => one === "never")
+    ? []
+    : [{ kind: "stopped", isSure: stopped.every((one) => one === "always") }];
 }
 
 function unreadBeforeStatus(marks: readonly Mark[]): boolean {
@@ -525,6 +582,8 @@ interface LandingTerminal extends OpenTerminal {
   readonly onReturn?: number;
   /** Set when sending it can fail and the function returns the error, so its caller can find out. */
   readonly mayFail?: true;
+  /** Set on a path that hands the request on, which is listed as a response so the split ends the caller there. */
+  readonly handsOn?: true;
 }
 
 export function canFail({ terminal }: RawBranch): boolean {
@@ -536,6 +595,28 @@ export function withMayFail(branch: RawBranch, mayFail: boolean): RawBranch {
   const { mayFail: _before, ...terminal } = branch.terminal as LandingTerminal;
   const marked: LandingTerminal = { ...terminal, mayFail: true };
   return { ...branch, terminal: mayFail ? marked : terminal };
+}
+
+/** The branch as the split takes it. The split ends a caller at a response, and would go on past a hand-on. */
+function endingItsCaller(branch: RawBranch): RawBranch {
+  if (branch.terminal.kind !== "delegate") {
+    return branch;
+  }
+  const terminal: LandingTerminal = {
+    ...branch.terminal,
+    kind: "response",
+    handsOn: true,
+  };
+  return { ...branch, terminal };
+}
+
+/** The terminal without what was noted on it for the split. */
+function asWritten({
+  onReturn: _onReturn,
+  handsOn,
+  ...terminal
+}: LandingTerminal): OpenTerminal {
+  return handsOn === true ? { ...terminal, kind: "delegate" } : terminal;
 }
 
 /**
@@ -562,7 +643,7 @@ export function handOffOf({
         return terminal === null ? [] : [{ ...branch, terminal }];
       })
     : [];
-  const ends = [...read.ended, ...sentOnReturn];
+  const ends = [...read.ended.map(endingItsCaller), ...sentOnReturn];
   if (ends.length === 0) {
     return null;
   }
@@ -590,7 +671,8 @@ export function landedBranches(
 ): RawBranch[] {
   const { followed, before, ends, goesOnWhen } = landing;
   const landed = branches.flatMap((branch): RawBranch[] => {
-    const { onReturn, ...terminal } = branch.terminal as LandingTerminal;
+    const sent: LandingTerminal = branch.terminal;
+    const { onReturn } = sent;
     const conditions = conditionsAtCall(
       branch.conditions,
       followed,
@@ -604,7 +686,7 @@ export function landedBranches(
           {
             ...branch,
             conditions,
-            terminal: terminalAtCall(terminal, landing, scope),
+            terminal: terminalAtCall(asWritten(sent), landing, scope),
           },
         ];
   });
@@ -626,13 +708,17 @@ export function landedBranches(
 /**
  * What the function sends at the call, filled in. When the caller already
  * sent a status, only the caller's own doubt counts. Otherwise code suss
- * didn't read on either side can have sent one.
+ * didn't read on either side can have sent one. A status the caller sent
+ * is also what a path that hands the request on responds with.
  */
 function terminalAtCall(
   { isError, ...terminal }: OpenTerminal,
   { followed, before }: Landing,
   scope: GoResponseScope,
 ): OpenTerminal {
+  if (terminal.kind === "delegate") {
+    return sentTerminal(before.marks) ?? terminal;
+  }
   const state = isError === true ? stateOnceReturned(before, scope) : before;
   const isStillError = isError === true && !hasSent(state.marks);
   const filled: OpenTerminal = {

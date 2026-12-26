@@ -166,6 +166,47 @@ describe("parseModFile", () => {
     ]);
     expect(file.ignores).toEqual(["./web"]);
   });
+
+  it("reads a path in quotes or backquotes, with a space or an escaped quote in it", () => {
+    const file = parseModFile(
+      [
+        'module "example.com/shop"',
+        "use (",
+        '\t"./order api"',
+        "\t`./work er` // the queue",
+        '\t"./a\\"b"',
+        ")",
+        "ignore `./web",
+        'ignore "./docs',
+      ].join("\n"),
+      ROOT,
+    );
+    expect(file.module).toBe("example.com/shop");
+    expect(file.uses).toEqual([
+      path.join(ROOT, "order api"),
+      path.join(ROOT, "work er"),
+      path.join(ROOT, 'a"b'),
+    ]);
+    expect(file.ignores).toEqual(["./web", "./docs"]);
+  });
+
+  it("leaves out a line that is missing a part", () => {
+    const file = parseModFile(
+      [
+        "module example.com/shop",
+        "require example.com/clock",
+        "replace example.com/kit",
+        "replace example.com/kit =>",
+        "ignore",
+        "use",
+      ].join("\n"),
+      ROOT,
+    );
+    expect([...file.requires]).toEqual([]);
+    expect(file.replaces).toEqual([]);
+    expect(file.ignores).toEqual([]);
+    expect(file.uses).toEqual([]);
+  });
 });
 
 describe("unquoteGoString", () => {
@@ -407,5 +448,20 @@ describe("compareModuleVersions", () => {
       "v2.0.0+incompatible",
     ]);
     expect(compareModuleVersions("v1.2.0", "v1.2.0")).toBe(0);
+  });
+
+  it("puts a number before a word in a prerelease, and the shorter of two that start the same first", () => {
+    const sorted = [
+      "v1.0.0-alpha.beta",
+      "v1.0.0-alpha",
+      "v1.0.0-alpha.1",
+      "v1.0.0-1",
+    ].sort(compareModuleVersions);
+    expect(sorted).toEqual([
+      "v1.0.0-1",
+      "v1.0.0-alpha",
+      "v1.0.0-alpha.1",
+      "v1.0.0-alpha.beta",
+    ]);
   });
 });

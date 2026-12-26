@@ -208,6 +208,24 @@ func page(s *store.Store) int { return s.Get() }
     ).toEqual([get]);
   });
 
+  it("passes an argument into the parameter of another package's function", async () => {
+    const at = await project({
+      "jobs/jobs.go": "package jobs\n\nfunc Run(work func()) { work() }\n",
+      "cmd/main.go": `package main
+
+import background "example.com/app/jobs"
+
+func main() { background.Run(sync) }
+
+func sync() {}
+`,
+    });
+    const run = at.key("jobs/jobs.go", "func Run", "function_declaration");
+    const sync = at.key("cmd/main.go", "func sync", "function_declaration");
+
+    expect(at.resolvesTo(nameKey(run, "work"))).toEqual([sync]);
+  });
+
   it("states a blank import as imported and binds nothing", async () => {
     const at = await project({
       "app/app.go": 'package app\n\nimport _ "github.com/lib/pq"\n',

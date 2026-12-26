@@ -93,12 +93,13 @@ The run leaves some providers and consumers unpaired, plus a large group with no
 
 The remaining 131 are ordinary. They are exports whose only callers are inside their own package or in tests, and the run does not scan those. Twenty of them are methods that `factorySurface` now finds on a builder function in the same file, such as `storageCalls` and `sqlStatements` in `@suss/recognize`, plus a few discovery-context factories in the TypeScript adapter. Each of those methods exists and would pair if something called it, but today nothing outside its package does.
 
-**The 12 unmatched consumers call a method that only exists on a value's declared return type.**
+**The 19 unmatched consumers call a method that only exists on a value's declared return type.**
 
 - `SuppressionFileSchema.safeParse(...)` and `IntentDocSchema.safeParse(...)` both call a method zod puts on every schema object. The method comes from the imported `ZodType` type. Nothing in the schema's own file builds it.
 - `evaluate(...).facts(relation)`, in `@suss/resolution`'s tests, calls a method that `@suss/datalog`'s `Database` class declares. `evaluate` returns the `Database` instance its caller passed in and does not build one. So when suss traces the value back, it arrives at a function parameter. To find the method it would need to arrive at an object literal that a factory built.
 - `callerLiteralReads` and `forwardedParameter` in `@suss/runtime-node` each call `findEnclosingFunction(node).getParameters()`. `findEnclosingFunction` returns whichever function-like ancestor it reached, and `getParameters` is a method ts-morph declares on that node's type. The adapter's own code does not build it.
 - `forwardedParameter` also calls `symbolBehind(reference)?.getValueDeclaration()`, and so does `directEnvRead`, since it stopped matching a parameter by its spelling and started comparing declarations. This is the same pattern one call further in. `symbolBehind` returns a ts-morph symbol, and `getValueDeclaration` is a method on that symbol.
+- `functionCalled`, `maybeOnRouter` and `entriesInFull` in `@suss/adapter-go` each call a method on what `factValueOps(...)` returns, `function` in the first two and `items` in the third. `ValueOps` declares both. `factValueOps` returns either its own object or the one the adapter put around it, so its body doesn't say which class the methods are on.
 - The remaining six are the same thing in three more packs. `propertyOf(...).getText()` and `propertyValueOf(...).getText()` are in `@suss/contract-storybook`. `writtenNodeOf(...).getExpression()`, `writtenNodeOf(...).getArguments()` and `arrayLiteralOf(...).getElements()` are in `@suss/framework-drizzle`. `climbSyntax(...).getParent()` is in `@suss/framework-aws-sqs`, and it appeared when that pack stopped climbing past casts and parentheses by itself.
 - The TypeScript adapter calls `openGroup(...).derive()`, `openGroup(...).leadsOf(...)` and `openGroup(...).walk(...)`, which are methods of the `QuestionGroup` class in `@suss/resolution`. `openGroup` returns either the group it kept in a map or a new one, so its body doesn't always build what it returns.
 
@@ -116,7 +117,7 @@ CI checks two things, and they fail for different reasons.
 
 1. Every function a package declares as a callable export has a provider summary. The declared set comes from each manifest's `exports` map, read through the TypeScript compiler, so it is a second opinion that nothing in suss produced. The export count reads the same set from the same place, so the count and the invariant always agree on what a package exposes.
 2. Every summary a pack recognised has the package and export path we build a pairing key from. The transitive closure is the exception, since a helper it reached is not on a boundary.
-3. No more consumers go unpaired while their provider is in the same run than `KNOWN_UNPAIRED_CONSUMERS` allows, which is 16.
+3. No more consumers go unpaired while their provider is in the same run than `KNOWN_UNPAIRED_CONSUMERS` allows, which is 19.
 
 These stay true however the source changes. Move an export between packages and both sides still balance. Delete one and there is nothing left to require. Strip a package back to types and it requires nothing at all.
 

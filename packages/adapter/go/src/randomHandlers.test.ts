@@ -35,6 +35,7 @@ import {
   branchesOf,
   MAKES_ERROR,
   NET_HTTP,
+  NET_HTTP_TO_THE_END,
   sent,
   WRITER,
 } from "./__fixtures__/responseUnits.js";
@@ -53,6 +54,7 @@ const PROGRAMS: Readonly<Record<Adds, number>> = {
   "services in the receiver": 15,
   "any service in the receiver": 15,
   "errors it returns": 25,
+  "results of helpers": 60,
 };
 
 /** How many programs of each kind a longer run makes, or 0 for a normal run. */
@@ -60,9 +62,14 @@ const OF_EACH = Number(process.env.SUSS_FUZZ_RUNS) || 0;
 
 const FIRST_SEED = Number(process.env.SUSS_FUZZ_SEED) || 1;
 
-const PATTERNS: GoResponsePatterns = {
+/** A framework that sends the error a handler returns has no response of its own for a `return`. */
+const patternsFor = (kind: Adds): GoResponsePatterns => ({
   ...NET_HTTP,
-  terminals: [...NET_HTTP.terminals, MAKES_ERROR],
+  terminals: [
+    ...(kind === "errors it returns" ? NET_HTTP : NET_HTTP_TO_THE_END)
+      .terminals,
+    MAKES_ERROR,
+  ],
   neverSends: [
     { functionName: "SetCookie", requiresImport: ["net/http"] },
     { functionName: "MaxBytesReader", requiresImport: ["net/http"] },
@@ -72,7 +79,7 @@ const PATTERNS: GoResponsePatterns = {
       returnsResponse: true,
     },
   ],
-};
+});
 
 interface Made {
   readonly kind: Adds;
@@ -103,14 +110,14 @@ beforeAll(async () => {
       ]),
     ),
   );
-  for (const { folder, program } of programs) {
+  for (const { kind, folder, program } of programs) {
     branchesByFolder.set(
       folder,
       await branchesOf(
         project,
         `${folder}/${folder}.go`,
         handlerStart(program),
-        PATTERNS,
+        patternsFor(kind),
         WRITER,
       ),
     );

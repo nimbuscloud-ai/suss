@@ -609,6 +609,12 @@ imports(x, m, n)            x is the name n imported from module m. n
                             Ruby states only that: a constant whose
                             root no file in the run defines, under its
                             path, Aws::SQS::Client
+namesPackage(x, m)          x is the name a file gives the package m,
+                            and nothing else in the file is assigned to
+                            it, so a call to x.f is a call to m's f.
+                            A function's callers are found through it.
+                            Python and TypeScript state only `imports`
+                            for a whole module (Go)
 exportsAs(m, n, v)          the file m exports v under the name n
 marks(s, w)                 the scope s opens with the directive w,
                             "use server": s is a file or a function. A

@@ -28,7 +28,7 @@ import { argumentsOf } from "./values/expressions.js";
 
 import type { TypeShape } from "@suss/behavioral-ir";
 import type { RawParameter } from "@suss/extractor";
-import type { FillingMethod, GoFactSource } from "./factSource.js";
+import type { GoBinder, GoFactSource } from "./factSource.js";
 import type { GoFileNames } from "./facts/names.js";
 import type { GoNode } from "./parser.js";
 import type { GoRun } from "./paths/bodyPaths.js";
@@ -51,8 +51,8 @@ export interface GoRequestBodyReading {
   readonly parameters: readonly RawParameter[];
   /** The roles of the parameters a body is read from, such as `request` for `r` or `context` for a router's `c`. */
   readonly from: readonly string[];
-  /** Library methods that decode the request into an argument, such as a router's `c.BindJSON(&req)`. */
-  readonly binders?: readonly FillingMethod[];
+  /** Library methods or functions that decode the request into an argument, such as `c.BindJSON(&req)` or `render.DecodeJSON(r.Body, &req)`. */
+  readonly binders?: readonly GoBinder[];
 }
 
 /** What a decode fills its target with. */
@@ -83,7 +83,7 @@ interface Scope {
   readonly requests: ReadonlySet<string>;
   /** For a helper, the argument its caller passed for each parameter, by the parameter's key. */
   readonly passed: ReadonlyMap<string, { node: GoNode; scope: Scope }>;
-  readonly binders: readonly FillingMethod[];
+  readonly binders: readonly GoBinder[];
 }
 
 /** A decode found in a scope, with the key it fills, read back to the scope that declares that key. */

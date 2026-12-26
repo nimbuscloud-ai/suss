@@ -11,6 +11,7 @@
  * type of a field or a local name. A library suss didn't read has none.
  */
 
+import { nameOriginsOf, typeKeysOf } from "@suss/recognize/ops";
 import {
   declaredTypesOf,
   memberOf,
@@ -18,14 +19,14 @@ import {
   spanOfKey,
 } from "@suss/resolution";
 
-import { joined } from "../builders.js";
+import { joined, typeMadeBy } from "../builders.js";
 import { goNodeAt } from "../factSource.js";
-import { typeKeyOf, valueKeyOf } from "../facts/names.js";
+import { baseOfType, readName, typeKeyOf, valueKeyOf } from "../facts/names.js";
 import { parameterKey, parameterSlots } from "../terminals.js";
 import { localDeclarationFor } from "../values/bindings.js";
 import { peelParens } from "../values/nodes.js";
 import { writtenAs } from "../values/resolve.js";
-import { writesToName } from "./writes.js";
+import { readsVariable, writesToName } from "./writes.js";
 
 import type { Closure, Held } from "../builders.js";
 import type { GoNode } from "../parser.js";
@@ -62,17 +63,243 @@ export function handedAsContexts(
   const taken = declaredIn(signature, "parameters");
   const calledOn =
     call.childForFieldName("function")?.childForFieldName("operand") ?? null;
-  const contexts = handed.filter(({ position }) => {
+  const externalContext =
+    signature === null && scope.functionsOf(call).length === 0
+      ? externalContextRoleOf(call, scope)
+      : null;
+  const contexts = handed.filter(({ position, held }) => {
     if (position === "receiver") {
       return calledOn !== null && isContext(typeOf(calledOn, scope), scope);
     }
-    return typeof position === "number" && isContext(taken[position], scope);
+    if (typeof position !== "number") {
+      return false;
+    }
+    if (isContext(taken[position], scope)) {
+      return true;
+    }
+    return (
+      externalContext !== null &&
+      held.kind === "response" &&
+      held.through === undefined &&
+      held.addresses.includes(externalContext)
+    );
   });
   const given = joined(contexts.map(({ held }) => held));
   const givenBack = declaredIn(signature, "result").map((type) =>
     isContext(type, scope) ? given : null,
   );
   return { contexts, givenBack };
+}
+
+/**
+ * The address key (`role:context`) of a library's own context parameter when
+ * `call` goes to an external package that isn't part of that library or its
+ * add-ons, or null otherwise.
+ */
+function externalContextRoleOf(
+  call: GoNode,
+  scope: GoResponseScope,
+): string | null {
+  const { contextRole } = scope.patterns;
+  if (contextRole === undefined) {
+    return null;
+  }
+  const external = externalPackageOfCall(call, scope.file, scope, MAX_NAMES);
+  if (external === null || isKnownToLibrary(external, contextRole.knownTo)) {
+    return null;
+  }
+  return `role:${contextRole.role}`;
+}
+
+function isKnownToLibrary(
+  importPath: string,
+  knownTo: readonly string[],
+): boolean {
+  const tokens = importPath.toLowerCase().split(/[/._-]+/);
+  return knownTo.some((word) => tokens.includes(word.toLowerCase()));
+}
+
+function externalPackageOfCall(
+  call: GoNode,
+  file: string,
+  scope: GoResponseScope,
+  hops: number,
+): string | null {
+  if (hops <= 0 || scope.functionsOf(call).length > 0) {
+    return null;
+  }
+  const names = scope.run.facts.files.get(file);
+  const raw = call.childForFieldName("function");
+  const callee = raw === null ? null : peelParens(raw);
+  if (names === undefined || callee === null) {
+    return null;
+  }
+  if (callee.type === "identifier") {
+    const read = readName(names, callee);
+    return read.kind === "dotImport" && read.binding.scope === null
+      ? read.binding.path
+      : null;
+  }
+  if (callee.type !== "selector_expression") {
+    return null;
+  }
+  const operand = callee.childForFieldName("operand");
+  if (operand === null) {
+    return null;
+  }
+  const bare = peelParens(operand);
+  if (bare.type === "identifier") {
+    const read = readName(names, bare);
+    if (read.kind === "import") {
+      return read.binding.scope === null ? read.binding.path : null;
+    }
+  }
+  return externalPackageOfValue(bare, file, scope, hops - 1);
+}
+
+function externalPackageOfValue(
+  node: GoNode,
+  file: string,
+  scope: GoResponseScope,
+  hops: number,
+): string | null {
+  if (hops <= 0) {
+    return null;
+  }
+  const bare = peelParens(node);
+  const typed = externalPackageOfTypedValue(bare, file, scope);
+  if (typed !== null) {
+    return typed;
+  }
+  if (bare.type === "unary_expression") {
+    const operand = bare.childForFieldName("operand");
+    return operand === null
+      ? null
+      : externalPackageOfValue(operand, file, scope, hops - 1);
+  }
+  const made = typeMadeBy(bare);
+  if (made !== null) {
+    return externalPackageOfTypeNode(made, file, scope);
+  }
+  if (bare.type === "call_expression") {
+    const [result = null] = resultTypesOf(bare, scope);
+    return result === null
+      ? externalPackageOfCall(bare, file, scope, hops - 1)
+      : externalPackageOfTypeNode(result.node, result.file, scope);
+  }
+  if (bare.type !== "identifier") {
+    return null;
+  }
+  const declared = localDeclarationFor(bare)?.name;
+  if (declared !== undefined) {
+    return externalPackageOfLocal(declared, file, scope, hops - 1);
+  }
+  const names = scope.run.facts.files.get(file);
+  if (names === undefined) {
+    return null;
+  }
+  const written = scope.source.writtenAsEach?.(valueKeyOf(names, bare)) ?? [];
+  const [only] = written;
+  if (written.length !== 1 || only === undefined) {
+    return null;
+  }
+  const target = nodeAt(only, scope.run);
+  return target === null
+    ? null
+    : externalPackageOfValue(target.node, target.file, scope, hops - 1);
+}
+
+function externalPackageOfLocal(
+  declaration: GoNode,
+  file: string,
+  scope: GoResponseScope,
+  hops: number,
+): string | null {
+  const writes = writesToName(declaration).filter(
+    ({ value }) => value !== null && value.type !== "nil",
+  );
+  const seeds = writes.filter(
+    ({ value }) => value !== null && !readsVariable(value, declaration),
+  );
+  const updates = writes.filter(
+    ({ value }) => value !== null && readsVariable(value, declaration),
+  );
+  if (
+    seeds.length === 0 ||
+    !updates.every(({ value }) => isMethodChainOn(value, declaration))
+  ) {
+    return null;
+  }
+  const packages = seeds.map(({ value }) =>
+    value === null
+      ? null
+      : externalPackageOfValue(value, file, scope, hops - 1),
+  );
+  const [first = null] = packages;
+  return first !== null && packages.every((one) => one === first)
+    ? first
+    : null;
+}
+
+function isMethodChainOn(node: GoNode | null, declaration: GoNode): boolean {
+  const bare = node === null ? null : peelParens(node);
+  if (bare?.type !== "call_expression") {
+    return false;
+  }
+  const operand = bare
+    .childForFieldName("function")
+    ?.childForFieldName("operand");
+  if (operand === null || operand === undefined) {
+    return false;
+  }
+  const inner = peelParens(operand);
+  return inner.type === "identifier"
+    ? localDeclarationFor(inner)?.name.id === declaration.id
+    : isMethodChainOn(inner, declaration);
+}
+
+function externalPackageOfTypedValue(
+  node: GoNode,
+  file: string,
+  scope: GoResponseScope,
+): string | null {
+  const { db, facts } = scope.run;
+  const names = facts.files.get(file);
+  if (names === undefined) {
+    return null;
+  }
+  const modules = new Set(
+    typeKeysOf(db, valueKeyOf(names, node))
+      .flatMap((type) => nameOriginsOf(db, type))
+      .map(({ module }) => module),
+  );
+  const [only, ...others] = modules;
+  const isOfRun =
+    only !== undefined && db.lookup("exportsAs", 0, only).length > 0;
+  return only === undefined || others.length > 0 || isOfRun ? null : only;
+}
+
+function externalPackageOfTypeNode(
+  type: GoNode | null,
+  file: string,
+  scope: GoResponseScope,
+): string | null {
+  const names = type === null ? undefined : scope.run.facts.files.get(file);
+  if (type === null || names === undefined) {
+    return null;
+  }
+  const base = baseOfType(type);
+  if (base.type !== "qualified_type") {
+    return null;
+  }
+  const pkg = base.childForFieldName("package");
+  if (pkg === null) {
+    return null;
+  }
+  const read = readName(names, pkg);
+  return read.kind === "import" && read.binding.scope === null
+    ? read.binding.path
+    : null;
 }
 
 /** The context for each parameter of a function literal declared as one, since whatever runs the literal may pass on the context it was given. */

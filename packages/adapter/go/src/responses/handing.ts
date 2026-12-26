@@ -134,6 +134,12 @@ export interface GivenTo {
 
 const VARIADIC = "variadic_parameter_declaration";
 
+/** The name a method gives its receiver, or null for one written without a name. */
+export function receiverNameOf(method: GoNode): GoNode | null {
+  const receiver = method.childForFieldName("receiver")?.namedChildren[0];
+  return receiver?.childForFieldName("name") ?? null;
+}
+
 /** The name a function gives something handed to it, null for a parameter without one, or undefined when it goes into a list. */
 function nameGiven(
   { fn }: Target,
@@ -144,8 +150,7 @@ function nameGiven(
   }
 
   if (position === "receiver") {
-    const receiver = fn.childForFieldName("receiver")?.namedChildren[0];
-    return receiver?.childForFieldName("name") ?? null;
+    return receiverNameOf(fn);
   }
   const slots = parameterSlots(fn);
   const isListed = isVariadic(fn) && position >= slots.length - 1;

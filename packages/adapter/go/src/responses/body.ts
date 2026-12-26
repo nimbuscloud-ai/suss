@@ -26,6 +26,12 @@ import {
   isRecovering,
 } from "./bodySteps.js";
 import { buildersIn } from "./builderSteps.js";
+import {
+  mayRecover,
+  resultsAt,
+  testedValues,
+  withErrorLast,
+} from "./callResults.js";
 import { noteWhereWritten, withoutCopies } from "./conditions.js";
 import {
   errorReturnedAt,
@@ -35,7 +41,7 @@ import {
   whenSent,
   withFailures,
 } from "./failures.js";
-import { noteFieldTest } from "./fieldTests.js";
+import { isErrorOf, noteFieldTest } from "./fieldTests.js";
 import {
   canFail,
   handOffOf,
@@ -80,6 +86,7 @@ import type {
   GoTerminalCall,
 } from "../terminals.js";
 import type { PlacedStep } from "./builderSteps.js";
+import type { TestedValue } from "./callResults.js";
 import type { Failure } from "./failures.js";
 import type {
   BodyRead,
@@ -98,6 +105,7 @@ interface PathAt {
   readonly state: PathState;
   /** The responses on the way that failed, by the path's own tests. */
   readonly failures: readonly Failure[];
+  readonly tested: readonly TestedValue[];
 }
 
 /** A branch that ends in the function, and the call that sent it when that call can fail before the status is sent. */
@@ -252,13 +260,17 @@ export function readBody(scope: FollowingScope): BodyRead {
         scope,
         returning,
       );
+      const tested = testedValues(path);
+      const steps = taken.map((step) =>
+        step.kind === "called" ? { ...step, tested } : step,
+      );
       // A path that sent a response earlier sends nothing more.
-      const state = taken.some(({ kind }) => kind === "responded")
+      const state = steps.some(({ kind }) => kind === "responded")
         ? null
-        : stateAfter(taken, scope);
+        : stateAfter(steps, scope);
       return state === null
         ? []
-        : [{ conditions: conditionsAt(path, state), state, failures }];
+        : [{ conditions: conditionsAt(path, state), state, failures, tested }];
     });
   };
 
@@ -267,11 +279,13 @@ export function readBody(scope: FollowingScope): BodyRead {
   const seen = noFailuresSeen();
   const own: SentAt[] = [];
   const returnedOn = (
-    { conditions, state }: PathAt,
+    { conditions, state, tested }: PathAt,
     statement: GoNode | null,
   ): Returned => {
     const at = statement ?? fn;
+    const known = { tested, byCall: state.gaveBack };
     return {
+      gives: statement === null ? [] : resultsAt(statement, scope, known),
       branch: {
         ...branchOf(conditions, bareTerminal("return", at), at),
         ...placedIn(statement),
@@ -305,7 +319,13 @@ export function readBody(scope: FollowingScope): BodyRead {
       const one = returnedOn(path, statement);
       if (onlyFailed(one.ending.state, path.failures)) {
         path.failures.forEach(({ call }) => seen.returned.add(call));
-        failed.push(one);
+        const error = errorReturnedAt(statement);
+        const isTheError = path.failures.some(
+          ({ call }) => error !== null && isErrorOf(error, call),
+        );
+        failed.push(
+          isTheError ? { ...one, gives: withErrorLast(one.gives) } : one,
+        );
       }
     }
   };
@@ -409,12 +429,14 @@ export function readBody(scope: FollowingScope): BodyRead {
       });
     });
   });
-  const isFollowedBySend = ({ call }: Failure) => seen.sentAfter.has(call);
-  returned.push(
-    ...afterFailure
-      .filter(({ failures }) => failures.some(isFollowedBySend))
-      .map(({ one }) => one),
-  );
+  const isListed = ({ failures }: { failures: readonly Failure[] }) =>
+    failures.some(({ call }) => seen.sentAfter.has(call));
+  returned.push(...afterFailure.filter(isListed).map(({ one }) => one));
+  const unlisted = afterFailure
+    .filter((one) => !isListed(one))
+    .map(({ one }) => one.gives);
+  // An empty list says nothing of any result, so it fits whatever a caller tests.
+  const isWhole = isFollowed && !mayRecover(scope);
   const ended = [...endedAtCalls, ...own].map(({ branch, by }): RawBranch => {
     const tests = by === null ? [] : whenSent(seen, by);
     const conditions = conditionsAt(tests, AT_START);
@@ -447,8 +469,8 @@ export function readBody(scope: FollowingScope): BodyRead {
       fields: new Map([...state.fields].filter(([id]) => !isGoneAfter(id))),
     },
   });
-  const leaving = ({ branch, ending }: Returned): Returned => ({
-    branch,
+  const leaving = ({ ending, ...rest }: Returned): Returned => ({
+    ...rest,
     ending: endingFor(ending),
   });
   return {
@@ -456,6 +478,7 @@ export function readBody(scope: FollowingScope): BodyRead {
     ended: withoutCopies(ended),
     returned: returned.map(leaving),
     failed: failed.map(leaving),
+    unlisted: isWhole ? unlisted : [...unlisted, []],
     results,
     made: new Set([...made].filter((id) => givenBack.has(id))),
     readBack: readBackIn(steps.written, scope),
@@ -532,7 +555,7 @@ function madeIn(steps: readonly PlacedStep<Step>[]): Set<string> {
   );
 }
 
-/** Which results the function gives back the response object or a builder in, from every return it writes. A `nil` says nothing. */
+/** Which results the function gives back the response object, the next handler or a builder in, from every return it writes. A `nil` says nothing. */
 function resultsIn(
   statements: readonly GoNode[],
   scope: FollowingScope,

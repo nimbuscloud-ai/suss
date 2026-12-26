@@ -8,6 +8,7 @@ import { IdSet } from "@suss/extractor";
 
 import { callsRecover } from "../paths/deferred.js";
 import {
+  chainStopsIn,
   isQuiet,
   ownCalls,
   statusWritesIn,
@@ -48,23 +49,31 @@ export function bodyStepsOf(
   const { fn } = scope;
   const terminals = terminalCallsIn(scope);
   const statuses = statusWritesIn(scope);
-  const reserved = new IdSet(
-    [...terminals, ...statuses].map(({ call }) => call),
-  );
+  const stops = chainStopsIn(scope);
+  const reserved = new IdSet([
+    ...[...terminals, ...statuses].map(({ call }) => call),
+    ...stops,
+  ]);
   const followed = ownCalls(fn)
     .filter((call) => !reserved.has(call))
     .flatMap((call) => scope.follow(call) ?? []);
   const isListed = (call: GoNode) => reserved.has(call) || isQuiet(call, scope);
   const written: PlacedStep<Step>[] = [
-    ...statuses.map(({ call: node, status, sends }) => ({
+    ...statuses.map(
+      ({ call: node, status, ...how }): PlacedStep<Step> => ({
+        node,
+        step: {
+          kind: "status",
+          first: status,
+          last: status,
+          ...how,
+          at: node,
+        },
+      }),
+    ),
+    ...stops.map((node) => ({
       node,
-      step: {
-        kind: "status",
-        first: status,
-        last: status,
-        sends,
-        at: node,
-      } as const,
+      step: { kind: "stopped", isSure: true } as const,
     })),
     ...terminals.flatMap((one) =>
       stepsOfTerminal(one).map((step) => ({ node: one.call, step })),

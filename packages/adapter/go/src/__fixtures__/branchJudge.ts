@@ -137,6 +137,23 @@ export function isSettled(
   );
 }
 
+/**
+ * The statuses runs send that no branch gives, unless a branch has one
+ * suss couldn't read. `mistakeIn` lets a response in doubt stand for any
+ * other, so a response that went missing beside one shows only here.
+ */
+export function neverListed(
+  branches: readonly RawBranch[],
+  outcomes: readonly Outcome[],
+): number[] {
+  const listed = new Set(branches.map(literalIn));
+  return listed.has(null)
+    ? []
+    : outcomes.flatMap(({ sent }) =>
+        sent === null || listed.has(sent) ? [] : [sent],
+      );
+}
+
 /** The runs that send a status no library has a say in: with the same `n` it is sent whatever the libraries do. */
 export function knowableIn(outcomes: readonly Outcome[]): Outcome[] {
   return outcomes.filter(({ n, sent }) => {

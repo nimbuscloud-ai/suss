@@ -522,17 +522,11 @@ func found(w http.ResponseWriter, r *http.Request) {
     expect(sent(await handlers("positional"))).toEqual(["201 when always"]);
     expect(sent(await handlers("newed"))).toEqual(["202 when always"]);
     expect(sent(await handlers("literal"))).toEqual(["203 when always"]);
-    expect(sent(await handlers("opened"))).toEqual([
-      "500 when err != nil",
-      "206 when not err != nil",
-    ]);
+    expect(sent(await handlers("opened"))).toEqual(["206 when not err != nil"]);
     expect(sent(await handlers("declared"))).toEqual([
       "unread p.status when always",
     ]);
-    expect(sent(await handlers("found"))).toEqual([
-      "404 when p == nil",
-      "207 when not p == nil",
-    ]);
+    expect(sent(await handlers("found"))).toEqual(["207 when not p == nil"]);
   });
 
   it("sends once for a header and a body written by two methods", async () => {

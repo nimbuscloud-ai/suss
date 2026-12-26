@@ -1,14 +1,16 @@
 /**
- * The Go language adapter. So far it parses Go source, finds a project's
- * modules, packages and files, resolves each import to a folder in the
- * project or a module that go.mod requires, states the facts about which
- * declaration each name refers to, lowers a function's body to paths,
- * evaluates values, and runs a pack declared with `@suss/recognize` over
- * the facts through the fact source. The CLI does not call it yet.
+ * The Go language adapter. `extractGoProject` reads a whole project into
+ * summaries. The rest are its parts: parsing Go source, finding a
+ * project's modules, packages and files, resolving imports, stating the
+ * facts about which declaration each name refers to, lowering a
+ * function's body to paths, evaluating values, and running a pack
+ * declared with `@suss/recognize` over the facts.
  */
 
 export { goClientUnits } from "./clientCalls.js";
 export { copingAt } from "./defaulted.js";
+export { goRouteUnits, goUnitSummary, routePathOf } from "./discovery.js";
+export { extractGoProject } from "./extractProject.js";
 export {
   bindGoProject,
   factSourceOf,
@@ -60,7 +62,12 @@ export {
 } from "./paths/bodyPaths.js";
 export { errorResultOf, goExitsOf, returnOutcomeOn } from "./paths/exits.js";
 export { operandsOf, predicateOf } from "./paths/predicates.js";
-export { discoverGoProject, testCodeIn } from "./project.js";
+export {
+  discoverGoProject,
+  testCodeIn,
+  withFiles,
+  withoutTestFiles,
+} from "./project.js";
 export { goRequestBodies } from "./requestBodies.js";
 export {
   readAt,
@@ -92,7 +99,9 @@ export {
   stringValueOf,
 } from "./values/evaluator.js";
 export {
+  HTTP_METHOD,
   HTTP_STATUS,
+  httpMethodString,
   httpStatusNumber,
   NET_HTTP,
 } from "./values/httpStatus.js";
@@ -107,8 +116,24 @@ export {
 export type { GoClientOptions } from "./clientCalls.js";
 export type { Coping, CopingReading, GoCoping } from "./defaulted.js";
 export type {
+  GoPathSyntax,
+  GoRouteDiscoveryPattern,
+  GoRoutePack,
+  GoRouteUnit,
+  GoRouteUnits,
+  GoUnit,
+  GoWrapperUnit,
+} from "./discovery.js";
+export type {
+  ExtractGoOptions,
+  ExtractGoResult,
+  GoProjectPack,
+} from "./extractProject.js";
+export type {
   DecodedInto,
+  FillingFunction,
   FillingMethod,
+  GoBinder,
   GoFactSource,
 } from "./factSource.js";
 export type {
@@ -125,6 +150,12 @@ export type {
   GoPackageNames,
   NameRead,
 } from "./facts/names.js";
+export type {
+  GoHandlerWords,
+  GoPrefixStrip,
+  GoWrapperForm,
+} from "./handlerReads.js";
+export type { GoHandlerType } from "./handlerTypes.js";
 export type {
   GoImport,
   GoModule,
@@ -168,12 +199,14 @@ export type {
   TestCodeReason,
   UnreadManifest,
 } from "./project.js";
+export type { PathUnread } from "./registeredRoutes.js";
 export type {
   GoRequestBody,
   GoRequestBodyReading,
 } from "./requestBodies.js";
 export type { GoRead, ResponseReads } from "./responseReads.js";
 export type { GoResponseReading, GoResponses } from "./responses.js";
+export type { GoServedBesideWords } from "./servedBeside.js";
 export type { GoEnvironmentRead } from "./stdlib/dispatch.js";
 export type {
   JsonField,
@@ -182,5 +215,11 @@ export type {
   ResolveType,
   StructTagPair,
 } from "./tags.js";
-export type { GoResponsePatterns } from "./terminals.js";
+export type {
+  ContextRolePattern,
+  ErrorStatusPattern,
+  FlushPattern,
+  GoResponsePatterns,
+  GoStatusWritePattern,
+} from "./terminals.js";
 export type { GoEvaluatedProject } from "./values/evaluator.js";

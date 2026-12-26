@@ -9,6 +9,7 @@ import type {
   StatusFrom,
   TerminalPattern,
 } from "@suss/extractor";
+import type { GoNode } from "../parser.js";
 import type { GoResponsePatterns } from "../terminals.js";
 import type { PackProject } from "./packProject.js";
 
@@ -74,6 +75,22 @@ export const NET_HTTP: GoResponsePatterns = {
   ],
 };
 
+/** The same with the 200 that net/http sends for a handler that returns without sending anything, as its pack has it. */
+export const NET_HTTP_TO_THE_END: GoResponsePatterns = {
+  ...NET_HTTP,
+  terminals: [
+    ...NET_HTTP.terminals,
+    ...(["returnStatement", "functionFallthrough"] as const).map(
+      (type): TerminalPattern => ({
+        kind: "response",
+        match: { type },
+        extraction: {},
+        statusFrom: FIRST_WRITE_HEADER,
+      }),
+    ),
+  ],
+};
+
 /** A framework's error, which it responds with when the handler returns it. */
 export const MAKES_ERROR: TerminalPattern = {
   kind: "response",
@@ -117,11 +134,41 @@ export async function branchesOf(
       ? "method_declaration"
       : "function_declaration",
   );
+  return branchesIn(project, file, fn, { patterns, parameters });
+}
+
+/** The same for the handler that a function returns when it is handed the next one as its first parameter. */
+export async function middlewareBranchesOf(
+  project: PackProject,
+  file: string,
+  declaration: string,
+  patterns: GoResponsePatterns,
+): Promise<RawBranch[]> {
+  const around = project.node(file, declaration, "function_declaration");
+  const [handler] = around.descendantsOfType("func_literal");
+  if (handler === undefined) {
+    throw new Error(`${declaration} returns no function`);
+  }
+  return branchesIn(project, file, handler, {
+    patterns,
+    parameters: WRITER,
+    next: { fn: around, file: project.path(file), position: 0 },
+  });
+}
+
+function branchesIn(
+  project: PackProject,
+  file: string,
+  fn: GoNode,
+  reading: Pick<
+    Parameters<typeof goResponseBranches>[1],
+    "patterns" | "parameters" | "next"
+  >,
+): RawBranch[] {
   const read = goResponseBranches(fn, {
+    ...reading,
     run: project,
     file: project.path(file),
-    patterns,
-    parameters,
   });
   if (read === null) {
     throw new Error(`${file} was not read`);

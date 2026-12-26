@@ -123,10 +123,34 @@ function placedAt(node: GoNode, steps: readonly BuilderStep[]): PlacedStep[] {
  */
 export function handedOver(at: GoNode, each: readonly Held[]): BuilderStep[] {
   const ids = new Set(each.flatMap((held) => buildersIn(held)));
-  return [
-    { kind: "unread", call: at },
-    ...[...ids].map((id): BuilderStep => ({ kind: "lost", id })),
-  ];
+  const lost = [...ids].map((id): BuilderStep => ({ kind: "lost", id }));
+  return each.some((held) => canRespondWith(held))
+    ? [{ kind: "unread", call: at }, ...lost]
+    : lost;
+}
+
+/** Whether code handed this can respond with it. The next handler can't respond until it is handed the response as well. */
+function canRespondWith(
+  held: Held,
+  within: ReadonlySet<number> = new Set(),
+): boolean {
+  if (held.kind === "builder") {
+    return [...held.keeps.values()].some((one) => canRespondWith(one, within));
+  }
+
+  if (held.kind === "response") {
+    return held.canSend !== false;
+  }
+
+  if (held.kind !== "closure") {
+    return held.kind !== "next";
+  }
+  const { literal, scope } = held;
+  const inside = new Set([...within, literal.id]);
+  return (
+    !within.has(literal.id) &&
+    keptByNamesIn(literal, scope).some((one) => canRespondWith(one, inside))
+  );
 }
 
 /** The ids of the builders something is, has in a field, or uses from outside a function literal. A lost value can have any of them. */
@@ -399,9 +423,11 @@ const SELECTED_FROM: Partial<Record<Held["kind"], IsFollowed>> = {
     ownerOf(held as Builder, fieldOf(selector)) !== null,
   response: (selector, held, scope, isListed) => {
     const call = calledBy(selector);
+    const field = fieldOf(selector);
     const isParameter = held.kind === "response" && held.through === undefined;
+    const isProperty = isParameter && held.properties?.[field] !== undefined;
     return call === null
-      ? isParameter && !listedMethods(scope.patterns).has(fieldOf(selector))
+      ? isProperty || (isParameter && !listedMethods(scope.patterns).has(field))
       : isParameter || isListed(call);
   },
 };

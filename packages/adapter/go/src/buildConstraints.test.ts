@@ -1,7 +1,9 @@
 import { afterAll, describe, expect, it } from "vitest";
 
 import { packProject, removePackProjects } from "./__fixtures__/packProject.js";
+import { ROUTE_PACKS, routesSaid } from "./__fixtures__/routePacks.js";
 import { isBuiltByDefault } from "./buildConstraints.js";
+import { goRouteUnits } from "./discovery.js";
 import { nameKey } from "./facts/names.js";
 import { parseGo } from "./parser.js";
 
@@ -54,7 +56,20 @@ const MAIN = "package main\n\nfunc main() { open() }\n";
 describe("a function that two files of a package declare", () => {
   it("is the one built with no tags, as wire's generated file has it", async () => {
     const at = await packProject({
-      "main.go": "package main\n\nfunc main() { newAPI() }\n",
+      "main.go": `package main
+
+import (
+	"net/http"
+
+	"example.com/chi"
+)
+
+func main() {
+	root := chi.NewRouter()
+	root.Mount("/api", newAPI())
+	http.ListenAndServe(":80", root)
+}
+`,
       "wire.go": `//go:build wireinject
 
 package main
@@ -92,8 +107,9 @@ func newRouter() chi.Router {
 func list(w http.ResponseWriter, r *http.Request) {}
 `,
     });
+    const units = goRouteUnits(at.files(), ROUTE_PACKS.chi, at.db);
 
-    expect(declaredFor(at, "newAPI")).toEqual(["wire_gen.go"]);
+    expect(routesSaid(units)).toEqual(["GET /api/items list []"]);
   });
 
   it("is both when each is for a platform", async () => {

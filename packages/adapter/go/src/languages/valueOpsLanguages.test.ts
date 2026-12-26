@@ -90,9 +90,9 @@ const READ_IN_GO = {
   importedFrom: "example.com/app/things",
 };
 
-/** Why a struct literal's fields do not read yet. */
-const STRUCT_FIELDS_UNSTATED =
-  "waits for writtenEntryAt rows on a struct literal's fields in src/facts/values.ts, which ValueOps.property reads";
+/** Why the fields of a struct literal don't read through a name yet. */
+const STRUCT_BEHIND_A_NAME =
+  "waits for ValueOps.object to take the literal a name was written as, since the rules follow the name to the struct's type";
 
 describe("the value ops over Go's facts", () => {
   it("read an object written in place the way the other languages do", async () => {
@@ -229,7 +229,7 @@ func main() {
   });
 
   it.todo(
-    `say where a member read off a struct the file writes out is declared (${STRUCT_FIELDS_UNSTATED})`,
+    `say where a member read off a struct the file writes out is declared (${STRUCT_BEHIND_A_NAME})`,
     async () => {
       const at = await packProject({
         "card.go": `package main
