@@ -4,5 +4,16 @@
   "install": "npm",
   "start": ["node", "--import", "tsx", "src/server.ts"],
   "packages": ["express"],
-  "versions": ["4", "5"]
+  "versions": ["4", "5"],
+  "expectedFindings": [
+    {
+      "kind": "finding",
+      "from": "client",
+      "finding": "restMethodOnUnknownPath",
+      "boundary": "GET /process-ends-in-a-try/after",
+      "severity": "error",
+      "confidence": "high",
+      "unit": "runExitInTry"
+    }
+  ]
 }

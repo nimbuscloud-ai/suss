@@ -8,5 +8,16 @@
     "SECRET_KEY_BASE_DUMMY": "1"
   },
   "packages": ["rails"],
-  "versions": ["8"]
+  "versions": ["8"],
+  "expectedFindings": [
+    {
+      "kind": "finding",
+      "from": "client",
+      "finding": "restMethodOnUnknownPath",
+      "boundary": "GET /process-ends-in-a-try/after",
+      "severity": "error",
+      "confidence": "high",
+      "unit": "runExitInTry"
+    }
+  ]
 }

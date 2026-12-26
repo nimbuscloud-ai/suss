@@ -7,4 +7,10 @@ class ExitScript
   ensure
     Net::HTTP.get_response(URI("/process-ends-in-a-try/after"))
   end
+
+  def run_only_exit_in_try
+    exit!(0)
+  ensure
+    Net::HTTP.get_response(URI("/process-ends-in-a-try/after"))
+  end
 end

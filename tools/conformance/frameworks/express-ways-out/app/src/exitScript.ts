@@ -6,3 +6,11 @@ export async function runExitInTry() {
     await fetch("/process-ends-in-a-try/after");
   }
 }
+
+export async function runOnlyExitInTry() {
+  try {
+    process.exit(0);
+  } finally {
+    await fetch("/process-ends-in-a-try/after");
+  }
+}

@@ -41,9 +41,9 @@
         "boundary": "GET /process-ends-in-a-try/after",
         "severity": "error",
         "confidence": "high",
-        "unit": "runExitInTry"
+        "unit": "runOnlyExitInTry"
       },
-      "bug": "exit!(0) terminates the process before ensure runs, so /process-ends-in-a-try/after is never called. suss treats ensure as reachable and reports restMethodOnUnknownPath at high confidence."
+      "bug": "Nothing before exit!(0) can raise, so exit!(0) terminates the process before ensure runs and /process-ends-in-a-try/after is never called. suss treats ensure as reachable and reports restMethodOnUnknownPath at high confidence."
     }
   ]
 }
