@@ -971,6 +971,18 @@ describe("statementsOfPaths, functions passed to a call", () => {
     });
   });
 
+  // `return function walk() { if (a) return; };`
+  it("does the same for one that is given back by its own name", () => {
+    const walk = fn((self) => [when("a", [back(self)]), end(self)]);
+    const body = bodyOf((method) => [
+      keep(walk),
+      back(method, { ...word("walk"), start: walk.start, end: walk.end }),
+    ]);
+    const { statements } = statementsOfPaths(body, [], QUESTIONS);
+    expect(statements.map(({ kind }) => kind)).toEqual(["exit"]);
+    expect(resultsOf(body)).toEqual({ walk: ["always"] });
+  });
+
   describe("in a step that nobody wrote", () => {
     const testing = (name: string) =>
       fn((own) => [

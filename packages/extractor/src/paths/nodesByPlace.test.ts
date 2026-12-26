@@ -4,7 +4,12 @@ import { NOT_COUNTED } from "@suss/resolution/body";
 
 import { fakeTree } from "./__fixtures__/fakeTree.js";
 import { MirroredTree } from "./mirroredTree.js";
-import { type DecidedBy, isWithin, NodesByPlace } from "./nodesByPlace.js";
+import {
+  type DecidedBy,
+  isWithin,
+  NodesByPlace,
+  placeKey,
+} from "./nodesByPlace.js";
 
 import type { If, Leave, Read } from "@suss/resolution/body";
 
@@ -115,6 +120,15 @@ describe("NodesByPlace", () => {
     });
     const { condition } = nodes.testOf(step, DECIDED_BY);
     expect(condition.sourceText).toBe("paid");
+  });
+});
+
+describe("placeKey", () => {
+  it("is another one for each place", () => {
+    const places = [0, 1, 2 ** 25].flatMap((start) =>
+      [0, 1, 2 ** 25].map((length) => ({ start, end: start + length })),
+    );
+    expect(new Set(places.map(placeKey)).size).toBe(places.length);
   });
 });
 

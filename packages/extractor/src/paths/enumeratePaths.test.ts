@@ -13,6 +13,7 @@ import {
   enumerateStructuredPaths,
   leavesOnEveryPath,
   PathBudgetExceeded,
+  pathsThatRespond,
   placeTerminals,
   UnmodeledFlow,
 } from "./enumeratePaths.js";
@@ -1965,6 +1966,28 @@ describe("enumerateStructuredPaths, blocks that a path jumps out of", () => {
       skipped: [[], []],
     });
     expect(leavesOnEveryPath([either])).toBe(false);
+  });
+
+  it("gives a response at the end, and in a loop that nothing leaves", () => {
+    const responding = (rounds: S) =>
+      pathsThatRespond(
+        enumerateStructuredPaths<string, string>({
+          statements: [mkIf(cond("a"), [rounds], null)],
+          terminalsByStmt: new Map(),
+        }),
+      );
+    const worker = responding(endless(opq()));
+    expect(pathSigs(worker.fallthrough)).toEqual([
+      "negative:explicit:a",
+      "positive:explicit:a",
+    ]);
+    const throwing = mkIf(cond("b"), [thr()], null);
+    expect(responding(endless(throwing, opq()))).toEqual({
+      fallthrough: [[expect.objectContaining({ sourceText: "a" })]],
+      fallthroughEnds: ["endOfBody"],
+      fallthroughMarks: [[]],
+      fallthroughCaughtThrows: [[]],
+    });
   });
 
   it("runs no cleanup and no handler for a path that stays in the loop", () => {

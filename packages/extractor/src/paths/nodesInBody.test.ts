@@ -12,11 +12,13 @@ import {
   unread,
   when,
 } from "./__fixtures__/smallBodies.js";
+import { enumerateStructuredPaths } from "./enumeratePaths.js";
 import {
   type BodyWithNodes,
   type PathsToNodes,
   pathsToNodes,
   sitesOfNodes,
+  statementsWithEnds,
 } from "./nodesInBody.js";
 import { statementsOfPaths } from "./statementsOfPaths.js";
 
@@ -116,6 +118,48 @@ describe("pathsToNodes", () => {
     expect(found.degraded).toContain("syntax without steps");
     expect(found.callEnds).toEqual([early]);
     expect(found.byTerminal.get(last)).toHaveLength(1);
+  });
+
+  it("gives up on an end that isn't in the body", () => {
+    const body = bodyOf((self) => [back(self)]);
+    const elsewhere = call("elsewhere");
+    const found = pathsToNodes(readerOf(body), { ends: [elsewhere] });
+    expect(found.degraded).toContain("outside the statement flow");
+    expect(found.byTerminal.get(elsewhere)).toHaveLength(1);
+  });
+});
+
+describe("statementsWithEnds", () => {
+  it("lists each end under the statement it's in", () => {
+    const [early, done] = [call("early"), call("done")];
+    const body = bodyOf((self) => [
+      when("a", [back(self, early)]),
+      back(self, done),
+    ]);
+    const { read, spanOf } = readerOf(body);
+    const ends = [early, done];
+    const found = statementsWithEnds(read(ends), ends, spanOf);
+    const paths = enumerateStructuredPaths(found).byTerminal;
+    expect(ends.map((one) => paths.get(one)?.map(signature))).toEqual([
+      ["a"],
+      ["not a"],
+    ]);
+  });
+});
+
+describe("an adapter that fails", () => {
+  const broken: BodyWithNodes<Span, string> = {
+    ...readerOf(bodyOf((self) => [end(self)])),
+    read: () => {
+      throw new Error("no such variable");
+    },
+  };
+
+  it.each([
+    ["pathsToNodes", () => pathsToNodes(broken, { ends: [] })],
+    ["sitesOfNodes", () => sitesOfNodes(broken, [])],
+  ])("isn't taken for a body without paths by %s", (_, read) => {
+    expect(read).toThrow("no such variable");
   });
 });
 
