@@ -149,6 +149,6 @@ describe("a cached run in a project with JavaScript outside its tsconfig", () =>
 
     expect(files).toEqual(["src/health.ts"]);
     expect(outside?.read).toBeNull();
-    expect(outside?.leftOut).toMatchObject(leftOut);
+    expect(outside?.leftOut?.summary).toMatchObject(leftOut);
   });
 });
