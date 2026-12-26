@@ -421,6 +421,16 @@
                 "type": "string",
                 "enum": ["app", "bin"]
               },
+              "excluded": {
+                "type": "number"
+              },
+              "built": {
+                "type": "number"
+              },
+              "allowJs": {
+                "type": "boolean",
+                "const": false
+              },
               "serves": {
                 "type": "object",
                 "properties": {
