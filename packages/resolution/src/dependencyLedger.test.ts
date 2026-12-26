@@ -279,6 +279,18 @@ describe("DependencyLedger", () => {
     });
   });
 
+  it("charges nothing for a question about a value that no file has", () => {
+    const db = boundProject();
+    const ledger = new DependencyLedger([ORDERS, BILLING]);
+    observeDemand(db, ledger);
+    const charge = noDependencies();
+
+    ledger.charging(charge, () => askResolution(db, ["load"]));
+    closeGroup(db);
+
+    expect([...charge.values]).toEqual([]);
+  });
+
   it("stores dependencies by hash, hashing each value once", () => {
     const ledger = new DependencyLedger([ORDERS]);
     const charge = noDependencies();
