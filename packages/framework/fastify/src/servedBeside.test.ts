@@ -205,3 +205,39 @@ describe("what a plugin of the project may serve", () => {
     expect(entries).toEqual(expected);
   });
 });
+
+describe("what the plugins of a list in a loop serve", () => {
+  const LIST = `
+    import helmet from "@fastify/helmet";
+    import telemetry from "shop-telemetry";
+    import { orders } from "./orders.js";
+  `;
+  const ORDERS = {
+    "orders.ts": `export async function orders(one) { one.get("/", async () => []); }`,
+  };
+
+  it.each([
+    [
+      "nothing when suss knows every one",
+      `const list = [{ plugin: orders, prefix: "/orders" }, { plugin: helmet, prefix: "/v1" }];
+       for (const one of list) { app.register(one.plugin, { prefix: one.prefix }); }`,
+      [],
+    ],
+    [
+      "any path under its own prefix for one suss doesn't know",
+      `const list = [{ plugin: orders, prefix: "/orders" }, { plugin: telemetry, prefix: "/v1" }];
+       for (const one of list) { app.register(one.plugin, { prefix: one.prefix }); }`,
+      ["package * /v1/{path*} ?"],
+    ],
+    [
+      "any path when something may add one to the list",
+      `import { extra } from "./not-here.js";
+       const list = [{ plugin: orders, prefix: "/orders" }];
+       list.push(extra);
+       for (const one of list) { app.register(one.plugin, { prefix: one.prefix }); }`,
+      ["mount * *"],
+    ],
+  ])("is %s", async (_title, code, expected) => {
+    expect(await servedBeside(`${LIST}\n${code}`, ORDERS)).toEqual(expected);
+  });
+});
