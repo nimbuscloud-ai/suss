@@ -15,6 +15,11 @@ import {
 } from "@suss/adapter-go";
 import { extractPythonProject, findPythonFiles } from "@suss/adapter-python";
 import { extractRubyProject, findRubyFiles } from "@suss/adapter-ruby";
+import {
+  discoverRustProject,
+  extractRustProject,
+  withoutTestFiles as withoutRustTestFiles,
+} from "@suss/adapter-rust";
 import { createTypeScriptAdapter } from "@suss/adapter-typescript";
 import { BOUNDARY_ROLE } from "@suss/behavioral-ir";
 import { ADAPTER_SIDES, EVERY_PACK_SIDE, packSides } from "@suss/ir-core";
@@ -34,6 +39,7 @@ import {
   resolveGoPack,
   resolvePythonPack,
   resolveRubyPack,
+  resolveRustPack,
 } from "./extract.js";
 import { parseLanguage } from "./language.js";
 
@@ -129,6 +135,15 @@ const READ: Record<
         project: withoutTestFiles(discoverGoProject(root)),
         packs: await Promise.all(
           specs.map((spec) => resolveGoPack(spec, undefined, root)),
+        ),
+      })
+    ).summaries,
+  rust: async (specs, root) =>
+    (
+      await extractRustProject({
+        project: withoutRustTestFiles(discoverRustProject(root)),
+        packs: await Promise.all(
+          specs.map((spec) => resolveRustPack(spec, undefined, root)),
         ),
       })
     ).summaries,

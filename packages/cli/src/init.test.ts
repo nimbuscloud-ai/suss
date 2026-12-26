@@ -628,7 +628,7 @@ describe("inspectProject", () => {
     expect((await inspectProject(dir)).languages).toEqual(["python"]);
   });
 
-  function writeGo(files: Record<string, string>): void {
+  function writeProject(files: Record<string, string>): void {
     for (const [name, text] of Object.entries(files)) {
       const file = path.join(dir, name);
       fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -648,7 +648,7 @@ describe("inspectProject", () => {
   ].join("\n");
 
   it("suggests the pack for database/sql in a project that imports it, with the database its driver is for", async () => {
-    writeGo({
+    writeProject({
       "go.mod": GO_MOD,
       "main.go":
         'package main\n\nimport "net/http"\n\nvar mux = http.NewServeMux()\n',
@@ -672,7 +672,7 @@ describe("inspectProject", () => {
   });
 
   it("asks for no database in a Go project that never imports database/sql", async () => {
-    writeGo({
+    writeProject({
       "go.mod": GO_MOD,
       "main.go":
         'package main\n\nimport "net/http"\n\nvar mux = http.NewServeMux()\n',
@@ -692,7 +692,7 @@ describe("inspectProject", () => {
     ["chi", "github.com/go-chi/chi"],
     ["gorilla-mux", "github.com/gorilla/mux"],
   ])("suggests %s for a Go project that requires %s", async (pack, module) => {
-    writeGo({
+    writeProject({
       "go.mod": `module example.com/shop\n\nrequire ${module} v1.0.0\n`,
       "main.go": "package main\n",
     });
@@ -703,8 +703,35 @@ describe("inspectProject", () => {
   });
 
   it("knows a Go library by its path without the major version, and leaves out one only another library needs", async () => {
-    writeGo({ "go.mod": GO_MOD, "main.go": "package main\n" });
+    writeProject({ "go.mod": GO_MOD, "main.go": "package main\n" });
     expect((await inspectProject(dir)).recognizedWithoutPack).toEqual(["Echo"]);
+  });
+
+  it("suggests axum for a Rust workspace, and lists the libraries without a pack", async () => {
+    writeProject({
+      "Cargo.toml": '[workspace]\nmembers = ["api"]\n',
+      "api/Cargo.toml": [
+        "[package]",
+        'name = "api"',
+        "",
+        "[dependencies]",
+        'axum = "0.8"',
+        'sqlx = "0.8"',
+        "",
+        "[dev-dependencies]",
+        'diesel = "2"',
+        "",
+      ].join("\n"),
+      "api/src/main.rs": "fn main() {}\n",
+    });
+    const report = await inspectProject(dir);
+
+    expect(report.languages).toEqual(["rust"]);
+    expect(report.suggestions.map(({ name }) => name)).toEqual(["axum"]);
+    expect(report.recognizedWithoutPack).toEqual(["sqlx"]);
+    expect(formatInitReport(report)).toContain(
+      "suss extract --lang rust -f axum",
+    );
   });
 
   it("suggests the Lambda pack for Python and Ruby handlers a template points at", async () => {

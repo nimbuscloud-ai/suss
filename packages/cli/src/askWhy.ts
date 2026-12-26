@@ -98,6 +98,7 @@ const LOAD_SESSION: ForEachExplained<() => Promise<OpenSession>> = {
       new RubyWhySession({ dir, packs: whyPacks.packs.ruby ?? [] });
   },
   go: null,
+  rust: null,
 };
 
 const loadedSessions = new Map<Language, OpenSession>();

@@ -5,7 +5,7 @@ description: The languages, project layouts and frameworks suss reads today, and
 
 # Compatibility
 
-`suss extract` reads a TypeScript or JavaScript project through its tsconfig. It sees the same files and the same module resolution your compiler does, and the app's JavaScript when the tsconfig leaves that out. Python, Ruby and Go have separate adapters that follow different rules. [Read Python or Ruby](/guides/python-and-ruby) covers the first two, and Go has [a section below](#go).
+`suss extract` reads a TypeScript or JavaScript project through its tsconfig. It sees the same files and the same module resolution your compiler does, and the app's JavaScript when the tsconfig leaves that out. Python, Ruby, Go and Rust have separate adapters that follow different rules. [Read Python or Ruby](/guides/python-and-ruby) covers the first two, and [Go](#go) and [Rust](#rust) have a section below.
 
 ## Languages
 
@@ -16,9 +16,10 @@ description: The languages, project layouts and frameworks suss reads today, and
 | Python | Yes: `suss extract --lang python` |
 | Ruby | Yes: `suss extract --lang ruby` |
 | Go | Yes, with [limits](#go): `suss extract --lang go` |
+| Rust | The routes of axum servers, with [limits](#rust): `suss extract --lang rust` |
 | Anything else | No |
 
-The Python, Ruby and Go adapters parse with tree-sitter compiled to WASM. You don't need an interpreter or the Go toolchain installed. A directory with a `pyproject.toml`, a `Gemfile.lock` or a `go.mod` in it is recognized without the flag.
+The Python, Ruby, Go and Rust adapters parse with tree-sitter compiled to WASM. You don't need an interpreter, or the Go or Rust toolchain installed. A directory with a `pyproject.toml`, a `Gemfile.lock`, a `go.mod` or a `Cargo.toml` in it is recognized without the flag.
 
 ## Frameworks and libraries
 
@@ -28,19 +29,19 @@ Everything suss recognizes in a library comes from a pack, and the packs ship in
 
 What each language has a pack for:
 
-| | TypeScript and JavaScript | Python | Ruby | Go |
-|---|---|---|---|---|
-| Routes | Express, Fastify, Hono, NestJS, Next.js, ts-rest, AWS Lambda behind API Gateway | FastAPI, flask-restx | Rails | net/http, Gin, chi, gorilla/mux |
-| Handlers a deployment lists | AWS Lambda, Cloudflare Workers | AWS Lambda | AWS Lambda | |
-| GraphQL | Apollo Server, NestJS GraphQL, Apollo Client | | graphql-ruby | |
-| Outbound HTTP | fetch, axios, openapi-fetch, clients hey-api generates, ts-rest | requests, httpx, aiohttp | Faraday, Net::HTTP | net/http |
-| Databases and stores | Prisma, Drizzle, TypeORM, Mongoose, pg, Redis, DynamoDB, S3, GCS, BigQuery, SSM, Secrets Manager | SQLAlchemy, SQLModel, BigQuery | ActiveRecord, pg, BigQuery | database/sql |
-| Queues and jobs | SQS, SNS, EventBridge, BullMQ, NestJS microservices | Celery | ActiveJob, ActionMailer, Sidekiq | |
-| Tests | vitest | pytest | RSpec, Minitest, factory_bot, Fabrication | |
-| Frontend | React, React Router, TanStack Query, Zustand | | | |
-| A package's exports | package-exports | | | |
-| The environment | Node | built into the adapter | built into the adapter | built into the adapter |
-| Output and the exit code | Node | built into the adapter | built into the adapter | |
+| | TypeScript and JavaScript | Python | Ruby | Go | Rust |
+|---|---|---|---|---|---|
+| Routes | Express, Fastify, Hono, NestJS, Next.js, ts-rest, AWS Lambda behind API Gateway | FastAPI, flask-restx | Rails | net/http, Gin, chi, gorilla/mux | axum |
+| Handlers a deployment lists | AWS Lambda, Cloudflare Workers | AWS Lambda | AWS Lambda | | |
+| GraphQL | Apollo Server, NestJS GraphQL, Apollo Client | | graphql-ruby | | |
+| Outbound HTTP | fetch, axios, openapi-fetch, clients hey-api generates, ts-rest | requests, httpx, aiohttp | Faraday, Net::HTTP | net/http | |
+| Databases and stores | Prisma, Drizzle, TypeORM, Mongoose, pg, Redis, DynamoDB, S3, GCS, BigQuery, SSM, Secrets Manager | SQLAlchemy, SQLModel, BigQuery | ActiveRecord, pg, BigQuery | database/sql | |
+| Queues and jobs | SQS, SNS, EventBridge, BullMQ, NestJS microservices | Celery | ActiveJob, ActionMailer, Sidekiq | | |
+| Tests | vitest | pytest | RSpec, Minitest, factory_bot, Fabrication | | |
+| Frontend | React, React Router, TanStack Query, Zustand | | | | |
+| A package's exports | package-exports | | | | |
+| The environment | Node | built into the adapter | built into the adapter | built into the adapter | |
+| Output and the exit code | Node | built into the adapter | built into the adapter | | |
 
 A Python or Ruby handler that AWS Lambda runs doesn't get a route binding, since neither adapter reads a Lambda response envelope yet.
 
@@ -68,6 +69,28 @@ One run reads every module under the folder. The summaries cover each route, eac
 | `modules` in `suss.json` | suss doesn't use the list for Go, and the run prints a line about it. |
 | Several modules under a folder without a `go.mod` or a `go.work` | `suss init` reads each module separately, and calls between them aren't followed. To follow them, run `suss extract --lang go` with `--dir` set to the folder above them. |
 | Echo, Fiber, GORM and sqlx | suss doesn't have a pack for these yet. `suss init` lists the ones your `go.mod` requires. |
+
+## Rust
+
+suss reads the routes of an [axum](/packs/catalog) server. Run `suss init` in the folder with the workspace's `Cargo.toml`, and it prints this command:
+
+```
+suss extract --lang rust -f axum -o summaries/code.json
+```
+
+One run reads every crate under the folder. Each route has the statuses its handler can send, the fields of its responses, and what it takes from the request.
+
+| | What happens |
+|---|---|
+| What a handler calls | A summary covers the route and its handler. suss doesn't list the functions a handler calls, or its database queries and outgoing requests. |
+| Test code | suss leaves out the `tests`, `benches` and `examples` crates. The run counts their files, and `check` lists the count under `Not read`. |
+| Build scripts and generated code | suss doesn't run Cargo, so it never sees what a `build.rs` writes. A route a macro writes is only found when suss knows the macro. |
+| A route suss can't place | A route on a router that suss loses track of is listed without a path, and so is one registered with `routes!` from utoipa-axum. The [axum pack](../../packages/framework/axum/README.md#what-it-cant-read) lists the routes it doesn't find at all. |
+| A second run | suss reads the whole project again. The extraction cache doesn't cover Rust yet. |
+| `suss ask "why does ..."` | "Why does a name resolve to a target" isn't supported. |
+| `suss infer stub` | It can't draft a stub for a Rust project yet. |
+| `modules` in `suss.json` | suss doesn't use the list for Rust, and the run prints a line about it. |
+| Actix Web, Rocket, warp, sqlx, Diesel and SeaORM | suss doesn't have a pack for these yet. `suss init` lists the ones your `Cargo.toml` requires. |
 
 ## Modules and resolution
 
@@ -181,4 +204,4 @@ A client inside one of those services is compared with its own service's route. 
 
 **Routes registered at runtime.** suss doesn't get any routes out of `registerRoutes(configBuiltAtRuntime)`, because it reads what the code says without running it.
 
-**Other languages.** suss doesn't read Java, C# or any other language. The adapter interface isn't tied to a particular language. Somebody could write an adapter for one of them, the way the Python, Ruby and Go adapters were written.
+**Other languages.** suss doesn't read Java, C# or any other language. The adapter interface isn't tied to a particular language. Somebody could write an adapter for one of them, the way the Python, Ruby, Go and Rust adapters were written.

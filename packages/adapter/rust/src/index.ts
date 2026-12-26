@@ -68,6 +68,7 @@ export {
   crateNameOf,
   discoverRustProject,
   isTestTarget,
+  withoutTestFiles,
 } from "./project.js";
 export { rustResponseBranches } from "./responses/branches.js";
 export { ResponsesSent } from "./responses/sent.js";

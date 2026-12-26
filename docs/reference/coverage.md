@@ -30,7 +30,7 @@ Look up a language, framework, library, cloud service or tool to see whether sus
 | [PHP](/reference/compatibility#languages) | PHP | Not yet | There is no adapter for PHP. Laravel isn't read either. |  |
 | [Python](/guides/python-and-ruby) | Python | Reads it | Python source through tree-sitter, without needing an interpreter or virtualenv. |  |
 | [Ruby](/guides/python-and-ruby) | Ruby | Reads it | Ruby source through tree-sitter, without needing an interpreter or bundle. |  |
-| [Rust](/reference/compatibility#languages) | Rust | Not yet | There is no adapter for Rust. |  |
+| [Rust](/reference/compatibility#languages) | Rust | Reads it | Rust source through tree-sitter, without needing the Rust toolchain. Test, bench and example crates are left out. |  |
 | [TypeScript](/reference/compatibility#languages) | TypeScript | Reads it | Every file your `tsconfig.json` covers, with the module resolution and `paths` your compiler uses, or the whole directory when there is no tsconfig. |  |
 | [Workspace packages](https://github.com/nimbuscloud-ai/suss/tree/main/packages/framework/package-exports) | TypeScript, JavaScript | Reads it | The boundary between packages in one workspace: public exports on the provider side, and imports of them on the consumer side. The pack reads the workspace manifest, so you don't have to list the packages for each project. | `package-exports` |
 
@@ -39,6 +39,7 @@ Look up a language, framework, library, cloud service or tool to see whether sus
 | Technology | Languages | Status | What suss reads | Read with |
 |---|---|---|---|---|
 | [Apollo Server](https://github.com/nimbuscloud-ai/suss/tree/main/packages/framework/apollo) | TypeScript, JavaScript | Reads part of it | Apollo Server resolvers (code-first). A schema-first server's resolvers are not found this way; read its schema with `suss contract --from graphql`. | `apollo` |
+| [axum](https://github.com/nimbuscloud-ai/suss/tree/main/packages/framework/axum) | Rust | Reads it | Routes registered on an axum `Router` (Rust), through `nest` and `merge`. The status comes from what the handler returns, through the project's own `IntoResponse` and `From` impls, and from what `Path`, `Query`, `Json` and `Form` send when the request doesn't match. | `axum` |
 | [Bottle](/packs/catalog#asking-for-a-pack) | Python | Not yet | There is no pack for Bottle routes. |  |
 | [chi](https://github.com/nimbuscloud-ai/suss/tree/main/packages/framework/chi) | Go | Reads it | chi routes on `chi.NewRouter()` (Go, v1 and v5), `Route` / `Group` / `With` / `Use` scopes, `Mount` sub-routers, and responses sent through `http.ResponseWriter` or `github.com/go-chi/render`. | `chi` |
 | [Connect-ES](https://github.com/nimbuscloud-ai/suss/tree/main/packages/framework/connect) | TypeScript | Not yet | Connect services and clients written with Connect-ES. The pack has no patterns yet, so it doesn't read anything. |  |

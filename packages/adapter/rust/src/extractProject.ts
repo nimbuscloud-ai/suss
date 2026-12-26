@@ -48,7 +48,7 @@ import type { RustRun } from "./paths/bodyPaths.js";
 import type { RustProject } from "./project.js";
 
 export interface ExtractRustOptions {
-  /** The files to read, as `discoverRustProject` lists them. */
+  /** What `discoverRustProject` found. A summary comes only from a file it lists, and every module of its crates is read. */
   readonly project: RustProject;
   readonly packs: readonly RustPack[];
   readonly gapHandling?: ExtractorOptions["gapHandling"];
@@ -81,11 +81,17 @@ export async function extractRustProject(
   const routes = timer.time("discover", () =>
     rustRouteUnits(files, packs, run, tallies),
   );
-  for (const { structure } of routes.units) {
-    tallyUnit(tallies, structure.boundaryBinding?.recognition);
+  const listed = new Set(
+    project.files.map((file) => path.relative(project.root, file.path)),
+  );
+  const structures = routes.units
+    .map(({ structure }) => structure)
+    .filter(({ identity }) => listed.has(identity.file));
+  for (const { boundaryBinding } of structures) {
+    tallyUnit(tallies, boundaryBinding?.recognition);
   }
   const summaries = timer.time("summarize", () => {
-    const all = routes.units.map(({ structure }) =>
+    const all = structures.map((structure) =>
       assembleSummary(structure, { gapHandling }),
     );
     for (const { name, otherMethods } of packs) {
@@ -105,7 +111,7 @@ export async function extractRustProject(
         discovers: (pack.routes ?? []).length > 0,
       })),
       tallies,
-      filesWalked: files.length,
+      filesWalked: files.filter((file) => listed.has(file.displayPath)).length,
       summaries,
     }),
   );

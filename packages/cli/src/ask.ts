@@ -1237,6 +1237,7 @@ const PUBLIC_FILE_OF_MODULE: Record<Language, string | null> = {
   python: "__init__.py",
   ruby: "the Ruby file named for it",
   go: null,
+  rust: null,
 };
 
 function providesAnswer(

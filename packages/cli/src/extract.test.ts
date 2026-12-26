@@ -27,6 +27,7 @@ import {
   resolveGoPack,
   resolvePythonPack,
   resolveRubyPack,
+  resolveRustPack,
   resolveSource,
 } from "./extract.js";
 import { parseLanguage } from "./language.js";
@@ -113,6 +114,7 @@ async function loadAnyPack(name: string): Promise<{ name: string }> {
       python: resolvePythonPack,
       ruby: resolveRubyPack,
       go: resolveGoPack,
+      rust: resolveRustPack,
     };
   return await resolve[language](spec);
 }

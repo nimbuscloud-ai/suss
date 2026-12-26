@@ -4,9 +4,14 @@ import path from "node:path";
 
 import {
   discoverGoProject,
-  withFiles,
-  withoutTestFiles,
+  withFiles as withGoFiles,
+  withoutTestFiles as withoutGoTests,
 } from "@suss/adapter-go/project-files";
+import {
+  discoverRustProject,
+  withoutTestFiles as withoutRustTests,
+  withFiles as withRustFiles,
+} from "@suss/adapter-rust/project-files";
 import {
   findNearestTsconfig,
   pathFromRun,
@@ -48,7 +53,12 @@ import {
   tsconfigCheck,
   withFoldersSkipped,
 } from "@suss/extractor";
-import { ADAPTER_SIDES, EVERY_PACK_SIDE, packSides } from "@suss/ir-core";
+import {
+  ADAPTER_SIDES,
+  EVERY_PACK_SIDE,
+  languageLabel,
+  packSides,
+} from "@suss/ir-core";
 
 import { testFilesListedIn } from "./coveringTests.js";
 import { renderDiagnosis } from "./diagnosis.js";
@@ -121,6 +131,7 @@ import { UsageError } from "./usageError.js";
 import type { GoProjectPack } from "@suss/adapter-go";
 import type { PythonPack, UnreadManifest } from "@suss/adapter-python";
 import type { RubyPack } from "@suss/adapter-ruby";
+import type { RustPack } from "@suss/adapter-rust";
 import type {
   TypeScriptAdapter,
   TypeScriptAdapterConfig,
@@ -420,7 +431,7 @@ function runLanguageOf(name: string): Language {
     return language;
   }
 
-  const label = LANGUAGE_LABEL[belongs];
+  const label = languageLabel(belongs);
   const read = listOf(LANGUAGES.map((one) => LANGUAGE_LABEL[one]));
   throw new UsageError(
     [
@@ -968,6 +979,7 @@ export const resolveFramework = packResolver<PatternPack>("typescript");
 export const resolvePythonPack = packResolver<PythonPack>("python");
 export const resolveRubyPack = packResolver<RubyPack>("ruby");
 export const resolveGoPack = packResolver<GoProjectPack>("go");
+export const resolveRustPack = packResolver<RustPack>("rust");
 
 /**
  * The test files the PRDs list, handed to a pack that takes `files` and
@@ -1799,20 +1811,37 @@ const RUN_BY_LANGUAGE: Record<
   }),
   go: runWith("go", {
     resolvePack: resolveGoPack,
-    findsUnits: (pack) =>
-      (pack.routes ?? []).length > 0 ||
-      (pack.requestRecognizers ?? []).length > 0,
+    findsUnits: findsRoutesOrRequests,
     read: readProject("go", {
       discover: discoverGoProject,
-      withFiles,
-      withoutTestFiles,
+      withFiles: withGoFiles,
+      withoutTestFiles: withoutGoTests,
       extract: async (input) =>
         (await LANGUAGE_ADAPTERS.go()).extractGoProject(input),
       reads:
         "It reads the .go files under that folder, and leaves out the folders the go command leaves out, such as vendor.",
     }),
   }),
+  rust: runWith("rust", {
+    resolvePack: resolveRustPack,
+    findsUnits: findsRoutesOrRequests,
+    read: readProject("rust", {
+      discover: discoverRustProject,
+      withFiles: withRustFiles,
+      withoutTestFiles: withoutRustTests,
+      extract: async (input) =>
+        (await LANGUAGE_ADAPTERS.rust()).extractRustProject(input),
+      reads:
+        "It reads the .rs files under that folder, and leaves out build scripts, the target folder and copies of other projects' crates.",
+    }),
+  }),
 };
+
+function findsRoutesOrRequests(pack: GoProjectPack | RustPack): boolean {
+  return (
+    (pack.routes ?? []).length > 0 || (pack.requestRecognizers ?? []).length > 0
+  );
+}
 
 export function languageOfRun(options: ExtractOptions): Language {
   if (options.lang !== undefined) {
@@ -2310,6 +2339,7 @@ const EXAMPLE_DISCOVERY_PACK: Record<Language, string> = {
   python: "fastapi",
   ruby: "graphql-ruby",
   go: "go-net-http",
+  rust: "axum",
 };
 
 export function formatEmptyLanguageRun(

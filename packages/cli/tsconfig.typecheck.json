@@ -18,6 +18,9 @@
       "path": "../adapter/ruby/tsconfig.typecheck.json"
     },
     {
+      "path": "../adapter/rust/tsconfig.typecheck.json"
+    },
+    {
       "path": "../adapter/typescript/tsconfig.typecheck.json"
     },
     {

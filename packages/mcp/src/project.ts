@@ -574,6 +574,7 @@ const WATCHED_EXTENSIONS = new Set([
   ".go",
   ".mod",
   ".work",
+  ".rs",
   ".json",
   ".yaml",
   ".yml",

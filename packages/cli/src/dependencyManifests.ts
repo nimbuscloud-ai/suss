@@ -1,9 +1,9 @@
 /**
- * Reads the libraries a Python, Ruby or Go project declares, and reports
- * the manifests it could not read.
+ * Reads the libraries a Python, Ruby, Go or Rust project declares, and
+ * reports the manifests it could not read.
  *
- * For package.json this is one call to JSON.parse, and the Go adapter
- * reads go.mod. Python and Ruby are harder. Requirements files have a
+ * For package.json this is one call to JSON.parse, and the adapters read
+ * go.mod and Cargo.toml. Python and Ruby are harder. Requirements files have a
  * whole grammar, pyproject writes the same list three ways depending on
  * which tool wrote it, and setup.py and a Gemfile are programs that
  * compute their dependencies. The package's DESIGN.md has a table of
@@ -22,6 +22,7 @@ import { parsePipRequirementsLine } from "pip-requirements-js";
 import { discoverGoProject } from "@suss/adapter-go/project-files";
 import { readTomlFile, tableAt } from "@suss/adapter-python/project-files";
 import { readGemfileLock } from "@suss/adapter-ruby/project-files";
+import { discoverRustProject } from "@suss/adapter-rust/project-files";
 import {
   absentReading,
   unreadableReading,
@@ -619,6 +620,30 @@ export function readGoDependencies(root: string): DeclaredDependencies {
     manifestOf: (module) => path.join(module.root, "go.mod"),
     librariesOf: (module) =>
       [...module.requires.keys()].filter((name) => !module.indirect.has(name)),
+  });
+}
+
+/**
+ * Reads the Cargo.toml of every package under a folder with one. A
+ * dependency that only the tests or the build script use is left out, and
+ * so is one of the repository's own crates.
+ */
+export function readRustDependencies(root: string): DeclaredDependencies {
+  if (!hasManifest(root, "rust")) {
+    return empty();
+  }
+
+  const project = discoverRustProject(root);
+  return declaredByModules(project, [...project.packages.values()], {
+    moduleOf: (file) => file.package,
+    manifestOf: ({ manifest }) => manifest,
+    librariesOf: ({ dependencies }) => [
+      ...new Set(
+        dependencies
+          .filter((one) => one.kind === "normal" && one.path === null)
+          .map((one) => one.package),
+      ),
+    ],
   });
 }
 

@@ -103,6 +103,19 @@ describe("the projects under a directory", () => {
     },
   );
 
+  it("gives init each Rust workspace below a folder, and none of its crates", () => {
+    const root = projectTree({
+      "api/Cargo.toml": '[workspace]\nmembers = ["core"]\n',
+      "api/core/Cargo.toml": '[package]\nname = "core"\n',
+      "jobs/Cargo.toml": '[package]\nname = "jobs"\n',
+    });
+    expect(manifestsBelow(root, "rust")).toEqual([
+      "api/Cargo.toml",
+      "jobs/Cargo.toml",
+    ]);
+    expect(projectsBelow(root, "rust")).toEqual([]);
+  });
+
   it("stops at a project rather than listing the ones nested in it", () => {
     const root = projectTree({
       "service/tsconfig.json": "{}",

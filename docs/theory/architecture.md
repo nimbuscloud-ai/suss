@@ -5,7 +5,7 @@ description: The pipeline from a source file to a behavioral summary, which pack
 
 # Architecture
 
-suss extracts **behavioral summaries** from source code: structured descriptions of what each unit of code produces, under what conditions, with what side effects. The summary is the product. Everything downstream, the checkers and the query layers, reads summaries without knowing whether the source was TypeScript, Python, Ruby or Go.
+suss extracts **behavioral summaries** from source code: structured descriptions of what each unit of code produces, under what conditions, with what side effects. The summary is the product. Everything downstream, the checkers and the query layers, reads summaries without knowing whether the source was TypeScript, Python, Ruby, Go or Rust.
 
 Take this ts-rest handler:
 
@@ -85,7 +85,7 @@ Extraction is a straight line with one intermediate data structure, `RawCodeStru
 The extractor never sees an AST node. It works on `RawCodeStructure`, which is plain data, and three things follow from that:
 
 1. **The extractor is testable on hand-written input.** `assembleSummary(raw)` is a pure function. Its tests don't need a compiler, and they run in under 50ms.
-2. **Adding a language means writing an adapter.** The new adapter produces `RawCodeStructure` and the extractor doesn't change. Python, Ruby and Go were added that way. An adapter also states facts about its source, and every pack declared with `@suss/recognize` runs on any adapter that states them.
+2. **Adding a language means writing an adapter.** The new adapter produces `RawCodeStructure` and the extractor doesn't change. Python, Ruby, Go and Rust were added that way. An adapter also states facts about its source, and every pack declared with `@suss/recognize` runs on any adapter that states them.
 3. **Pack authors touch neither.** A pack describes patterns and declarations as data.
 
 ## Packages

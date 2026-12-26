@@ -64,7 +64,7 @@ suss init [<directory>] [--plain | --json | --write [--overwrite]]
 
 ## Input
 
-It reads `package.json`, the Python manifests, the Gemfile and `go.mod` for dependencies, and the directory for schemas and deploy templates.
+It reads `package.json`, the Python manifests, the Gemfile, `go.mod` and `Cargo.toml` for dependencies, and the directory for schemas and deploy templates.
 
 An OpenAPI document is found by its name, `openapi.yaml` or `swagger.json`, or by the version line at its top.
 
@@ -104,7 +104,7 @@ Each document still gets its `contract` command. Whether the code serves a docum
 
 Every folder below the root with its own `package.json`, `pyproject.toml` or `Gemfile` is a separate project, whether or not a workspace file lists it. A server folder and a client folder side by side each get their own commands.
 
-Go is different, because one run reads every module under a folder. Below a folder with a `go.mod` or a `go.work`, another `go.mod` doesn't start a separate project.
+Go and Rust are different, because one run reads every module or crate under a folder. Below a folder with a `go.mod` or a `go.work`, another `go.mod` doesn't start a separate project, and neither does a `Cargo.toml` below another one.
 
 A folder below the root is shown when a pack matched there, or when its own manifest couldn't be read and it has its own source. A Gemfile that only drives a mobile build, for example, doesn't get a section.
 

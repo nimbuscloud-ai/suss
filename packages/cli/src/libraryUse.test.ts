@@ -191,6 +191,19 @@ const SERVING: Record<
     serves: ['import "github.com/gorilla/mux"'],
     not: ['import "github.com/gorilla/sessions"'],
   },
+  axum: {
+    language: "rust",
+    serves: [
+      "use axum::{routing::get, Router};",
+      "pub use axum;",
+      'fn app() -> axum::Router {\n    axum::Router::new().route("/a", axum::routing::get(a))\n}',
+    ],
+    not: [
+      "use axum_extra::extract::Form;",
+      "// It used to be axum::Router.",
+      "use crate::axum::Reply;",
+    ],
+  },
 };
 
 describe("whether a file serves requests", () => {

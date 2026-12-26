@@ -37,6 +37,7 @@ export const LANGUAGES = [
   "python",
   "ruby",
   "go",
+  "rust",
 ] as const satisfies readonly PackLanguage[];
 
 export type Language = (typeof LANGUAGES)[number];
@@ -52,6 +53,7 @@ const ECOSYSTEM_OF: Record<Language, Ecosystem> = {
   python: "pypi",
   ruby: "rubygems",
   go: "go",
+  rust: "crates",
 };
 
 /** The language that uses a registry's libraries, or null when the CLI doesn't run an adapter for it yet. */
@@ -103,6 +105,10 @@ const MARKERS: Record<Language, LanguageMarkers> = {
   go: {
     projectFiles: ["go.mod", "go.work"],
     sourceSuffixes: [".go"],
+  },
+  rust: {
+    projectFiles: ["Cargo.toml"],
+    sourceSuffixes: [".rs"],
   },
 };
 
