@@ -59,7 +59,7 @@ import {
   createDelta,
   type Delta,
   planStratum,
-  rulesReadingDelta,
+  rulesReading,
   type Stratum,
   setDeltaRows,
 } from "./stratum.js";
@@ -1973,12 +1973,12 @@ function runRules<Tag>(
       );
     };
 
-    // A rule `rulesReadingDelta` leaves out has no positive literal with new
+    // A rule `rulesReading` leaves out has no positive literal with new
     // facts, so the loop below would never run it.
     const applyDelta = (seed: Delta, derivedOnly: boolean): void => {
       const plans = stratum.plans;
       const derivedPositives = stratum.derivedPositives;
-      const matching = rulesReadingDelta(stratum, seed, derivedOnly);
+      const matching = rulesReading(stratum, seed, derivedOnly);
       const seedRows = seed.rows;
       for (let m = 0; m < matching.length; m++) {
         const at = matching[m] as number;

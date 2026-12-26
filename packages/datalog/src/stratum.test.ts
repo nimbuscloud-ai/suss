@@ -1,21 +1,14 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
-import {
-  lit,
-  notLit,
-  type Rule,
-  rule,
-  type Tuple,
-  variable as v,
-} from "./index.js";
+import { lit, notLit, type Rule, rule, variable as v } from "./index.js";
 import { relationNameId } from "./relation.js";
 import {
   addToDelta,
   createDelta,
+  type Delta,
   planStratum,
   rulesReading,
-  rulesReadingDelta,
   setDeltaRows,
 } from "./stratum.js";
 
@@ -35,14 +28,19 @@ const STRATUM = planStratum([
   ),
 ]);
 
-const seedOf = (...relations: string[]): Map<string, readonly Tuple[]> =>
-  new Map(relations.map((relation) => [relation, [["a"]]]));
+function seedOf(...relations: string[]): Delta {
+  const delta = createDelta();
+  for (const relation of relations) {
+    addToDelta(delta, relationNameId(relation), ["a"]);
+  }
+  return delta;
+}
 
 describe("planStratum", () => {
   it("lists each rule once under every relation it reads positively", () => {
-    expect(STRATUM.readers.get("edge")).toEqual([1, 3]);
-    expect(STRATUM.readers.get("reach")).toEqual([1]);
-    expect(STRATUM.readers.get("node")).toEqual([2]);
+    expect(STRATUM.readers[relationNameId("edge")]).toEqual([1, 3]);
+    expect(STRATUM.readers[relationNameId("reach")]).toEqual([1]);
+    expect(STRATUM.readers[relationNameId("node")]).toEqual([2]);
   });
 
   it("derives the relations its rules have as heads", () => {
@@ -62,10 +60,9 @@ describe("rulesReading", () => {
   });
 
   it("skips a relation whose new facts ran out", () => {
-    const seed = new Map<string, readonly Tuple[]>([
-      ["edge", []],
-      ["node", [["a"]]],
-    ]);
+    const seed = createDelta();
+    setDeltaRows(seed, relationNameId("edge"), []);
+    addToDelta(seed, relationNameId("node"), ["a"]);
     expect(rulesReading(STRATUM, seed, false)).toEqual([2]);
   });
 
@@ -102,15 +99,12 @@ describe("rulesReading", () => {
         fc.boolean(),
         (rules, filled, emptied, derivedOnly) => {
           const stratum = planStratum(rules);
-          const seed = new Map<string, readonly Tuple[]>();
-          for (const relation of filled) {
-            seed.set(relation, [["a"]]);
-          }
+          const active = new Set(filled);
           for (const relation of emptied) {
-            seed.set(relation, []);
+            active.delete(relation);
           }
           const hasNewFacts = (relation: string): boolean =>
-            (seed.get(relation) ?? []).length > 0 &&
+            active.has(relation) &&
             (!derivedOnly || stratum.derived.has(relation));
           const everyRuleChecked = rules.flatMap((r, at) =>
             r.body.some((l) => !l.negated && hasNewFacts(l.relation))
@@ -118,9 +112,6 @@ describe("rulesReading", () => {
               : [],
           );
 
-          expect(rulesReading(stratum, seed, derivedOnly)).toEqual(
-            everyRuleChecked,
-          );
           const delta = createDelta();
           for (const relation of filled) {
             const id = relationNameId(relation);
@@ -131,7 +122,7 @@ describe("rulesReading", () => {
             setDeltaRows(delta, relationNameId(relation), []);
           }
           setDeltaRows(delta, relationNameId("unwatched"), [["z"]]);
-          expect(rulesReadingDelta(stratum, delta, derivedOnly)).toEqual(
+          expect(rulesReading(stratum, delta, derivedOnly)).toEqual(
             everyRuleChecked,
           );
         },
