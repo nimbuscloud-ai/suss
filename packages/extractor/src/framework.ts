@@ -2094,6 +2094,14 @@ export interface TerminalPattern {
    */
   whenFrameworkResponds?: boolean;
   /**
+   * On a call to a method of a parameter: the call makes the response, and
+   * the framework sends the one the handler returns, as with Hono's
+   * `return c.json(body)`. A `finally` that returns something else then
+   * replaces it. Left out, the call sends the response as it runs, as
+   * Express's `res.json(body)` does.
+   */
+  sentOnceReturned?: true;
+  /**
    * The terminal sends the status written earlier on its path, or a
    * default. It takes the place of `defaultStatusCode` and
    * `sendsWrittenStatus`, so leave those out beside it.

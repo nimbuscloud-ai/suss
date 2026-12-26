@@ -1886,6 +1886,38 @@ describe("enumerateStructuredPaths, a cleanup on the way out", () => {
     expect([...byTerminal.keys()]).toEqual(["early", "last"]);
   });
 
+  it("gives a path that sent a response no other outcome from the cleanup", () => {
+    const sent = ret(); // return res.json(order)
+    const other = ret(); // return order
+    const returnsLast = ret(); // finally { log(); return null }
+    const returnsLate = mkIf(cond("late"), [returnsLast], null);
+
+    for (const cleanup of [returnsLast, returnsLate]) {
+      const { byTerminal } = enumerateStructuredPaths({
+        statements: [
+          mkTry([mkIf(cond("a"), [sent], null), other], [], [cleanup]),
+        ],
+        terminalsByStmt: new Map([
+          [sent, ["sent", "returned"]],
+          [other, ["other"]],
+          [returnsLast, ["log", "last"]],
+        ]),
+        isResult: (terminal) => terminal !== "sent" && terminal !== "log",
+        sendsResponse: (terminal) => terminal === "sent",
+      });
+      const isLate = cleanup === returnsLate ? " ∧ positive:explicit:late" : "";
+
+      expect(pathSigs(byTerminal.get("sent"))).toEqual(["positive:explicit:a"]);
+      expect(pathSigs(byTerminal.get("last"))).toEqual([
+        `negative:earlyReturn:a${isLate}`,
+      ]);
+      expect(pathSigs(byTerminal.get("log"))).toEqual([
+        `negative:earlyReturn:a${isLate}`,
+        `positive:explicit:a${isLate}`,
+      ]);
+    }
+  });
+
   it("goes through an inner cleanup on the way to an outer handler", () => {
     const thrown: S = {
       kind: "exit",

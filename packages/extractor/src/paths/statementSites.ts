@@ -133,6 +133,12 @@ export interface CallsInBody<
    * path to a terminal passed.
    */
   marks?: readonly N[];
+  /**
+   * Those of `own` that respond where they are written, as Rails'
+   * `render` does. A cleanup that leaves afterwards doesn't undo one, and
+   * replaces every other terminal at a return or a throw.
+   */
+  sent?: readonly N[];
   /** The body lowered with these nodes as its terminals. */
   lower: (terminals: readonly N[]) => L & Lowered<N, Cond>;
   keepsArms?: KeepsArms<Cond> | undefined;
@@ -168,9 +174,14 @@ export function enumerateWithCalls<
   ]);
   const keyed = keyedOnLowering(lowered, read.own, enclosing);
   const markKeys = keysOnLowering(lowered, aroundMarks);
+  const own = new IdSet<N>(read.own);
+  const sent = new IdSet<N>(read.sent ?? []);
   const enumerated = enumerateOrDegrade(
     {
       ...keyed.lowered,
+      // Any terminal beside the caller's own is a call, which has run.
+      isResult: (node) => own.has(node) && !sent.has(node),
+      sendsResponse: (node) => sent.has(node),
       ...(read.keepsArms === undefined ? {} : { keepsArms: read.keepsArms }),
       ...(markKeys.length === 0
         ? {}

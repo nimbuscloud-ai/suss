@@ -855,6 +855,7 @@ class Lowerer {
     const elseClause = written.find((child) => child.type === "else") ?? null;
     const ensureClause =
       written.find((child) => child.type === "ensure") ?? null;
+    const replaced = ensureClause !== null && this.leaves(ensureClause);
 
     return {
       kind: "try",
@@ -865,9 +866,9 @@ class Lowerer {
       ),
       handlers: rescues.map((clause) => [
         ...this.lowerBlock(field(clause, "body")),
-        ...this.endOf(clause),
+        ...this.endOf(clause, replaced),
       ]),
-      elseBody: [...this.lowerBlock(elseClause), ...this.endOf(node)],
+      elseBody: [...this.lowerBlock(elseClause), ...this.endOf(node, replaced)],
       clauseLines: [
         ...rescues,
         ...(elseClause === null ? [] : [elseClause]),
@@ -877,11 +878,23 @@ class Lowerer {
     };
   }
 
-  /** Where a clause, or the body it belongs to, runs to its end, for a caller that asked for paths to that. */
-  private endOf(node: RbNode): StatementBlock<RbNode> {
-    return this.terminals.has(node.id)
-      ? [this.attach({ kind: "opaque", exitKind: null }, [node])]
-      : [];
+  /**
+   * Where a clause, or the body it belongs to, runs to its end, for a caller
+   * that asked for paths to that. The method gives back the clause's value
+   * there, so an `ensure` that may return replaces it as it does a `return`.
+   */
+  private endOf(node: RbNode, replaced: boolean): StatementBlock<RbNode> {
+    if (!this.terminals.has(node.id)) {
+      return [];
+    }
+    return [
+      this.attach(
+        replaced
+          ? { kind: "exit", exit: "return", exitKind: "return" }
+          : { kind: "opaque", exitKind: null },
+        [node],
+      ),
+    ];
   }
 
   /** `find_order rescue render_missing`, whose handler is one expression. */

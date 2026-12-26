@@ -45,8 +45,8 @@ import { jumpedOverIn } from "./skippedLines.js";
 
 import type { ConditionNode } from "../conditions.js";
 
-/** The calls a path goes no further than, and whether each one leaves as a return does or as a throw. */
-export type Endings = ReadonlyMap<Node, "return" | "throw">;
+/** The calls a path goes no further than, and whether each one leaves as a return does, as a throw, or by ending the process. */
+export type Endings = ReadonlyMap<Node, "return" | "throw" | "exit">;
 
 /** A body with no call that ends a path. */
 export const NO_ENDINGS: Endings = new Map();
@@ -86,7 +86,11 @@ function exitKindOf(stmt: Node, endings: Endings): ExitKind {
       return undefined;
     }
     const exit = ending.get(raw);
-    if (raw.kind === SyntaxKind.ReturnStatement || exit === "return") {
+    if (
+      raw.kind === SyntaxKind.ReturnStatement ||
+      exit === "return" ||
+      exit === "exit"
+    ) {
       sawReturn = true;
     }
     if (raw.kind === SyntaxKind.ThrowStatement || exit === "throw") {
@@ -365,6 +369,9 @@ function buildStructured(
       caughtIn: catchesAround(stmt, ctx.func),
     };
   }
+  if (ending === "exit") {
+    return { kind: "exit", exit: "quit", exitKind };
+  }
   if (Node.isReturnStatement(stmt) || ending === "return") {
     return { kind: "exit", exit: "return", exitKind };
   }
@@ -415,7 +422,7 @@ function catchesAround(stmt: Node, func: Node): CaughtIn[] {
 function endingCallOf(
   stmt: Statement,
   endings: Endings,
-): "return" | "throw" | undefined {
+): "return" | "throw" | "exit" | undefined {
   if (
     endings.size === 0 ||
     !(Node.isExpressionStatement(stmt) || Node.isReturnStatement(stmt))

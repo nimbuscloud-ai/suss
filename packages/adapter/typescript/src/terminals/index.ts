@@ -67,6 +67,20 @@ const NESTED_ESCAPING_MATCH_TYPES: ReadonlySet<
   "parameterPropertyWrite",
 ]);
 
+/**
+ * Whether a match has happened once its call has run, so nothing later in
+ * the unit undoes it: a response sent through a parameter, or the end of
+ * the process. What a unit returns or throws is only final once it leaves.
+ */
+export function isDoneWhereWritten(pattern: TerminalPattern): boolean {
+  return (
+    pattern.kind === "exit" ||
+    pattern.match.type === "parameterCall" ||
+    (NESTED_ESCAPING_MATCH_TYPES.has(pattern.match.type) &&
+      pattern.sentOnceReturned !== true)
+  );
+}
+
 type TerminalMatch = TerminalPattern["match"];
 
 /** The terminals a pattern of each match type finds at a node, none when it doesn't match there. */
@@ -265,7 +279,11 @@ export function findTerminals(
       }
       const matched = (matchers[pattern.match.type] as MatchAny)(node, pattern);
       if (matched.length > 0) {
-        results.push(...matched);
+        results.push(
+          ...(isDoneWhereWritten(pattern)
+            ? matched.map((found) => ({ ...found, done: true as const }))
+            : matched),
+        );
         break;
       }
     }

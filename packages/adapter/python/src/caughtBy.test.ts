@@ -216,7 +216,8 @@ describe("what a handler in Python stops", () => {
     ["maybe", "try:\n  raise e\nexcept HTTPError:\n  pass"],
     ["maybe", "with suppress(HTTPError):\n  raise"],
     ["no", "def again():\n  raise e"],
-    ["maybe", "try:\n  raise\nfinally:\n  return 1"],
+    ["no", "try:\n  raise\nfinally:\n  return 1"],
+    ["maybe", "try:\n  raise\nfinally:\n  if x:\n    return 1"],
   ])("lets %s out of an except that runs %j", async (answer, handler) => {
     const body = handler
       .split("\n")

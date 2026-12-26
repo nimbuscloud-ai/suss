@@ -294,10 +294,6 @@ describe("computePathConditions: shapes the legacy collectors got wrong", () => 
 describe("computePathConditions: sound degradation on declined shapes", () => {
   const declinedSources = [
     ["labeled", "outer: for (const k of a) { }\nreturn { status: 200 };"],
-    [
-      "finally with a return after a try that can return",
-      "try { if (a) { return { status: 404 }; } f(); } finally { return { status: 200 }; }",
-    ],
   ] as const;
 
   for (const [name, body] of declinedSources) {
@@ -329,6 +325,18 @@ describe("computePathConditions: sound degradation on declined shapes", () => {
       "<unconditional>",
       "positive:catchBlock:catch",
     ]);
+  });
+
+  it("gives a return in a finally the paths of every return before it", () => {
+    const fn = getFunction(`
+      export function handler(a: any, f: () => void) {
+        try { if (a) { return { status: 404 }; } f(); } finally { return { status: 200 }; }
+      }
+    `);
+    const [replaced, sent] = returnTerminals(fn);
+    const result = computePathConditions(fn, [replaced, sent]);
+    expect(pathSigs(result?.byTerminal.get(replaced))).toEqual([]);
+    expect(pathSigs(result?.byTerminal.get(sent))).toEqual(["<unconditional>"]);
   });
 
   it("does NOT bail on unmodeled flow inside nested callbacks", () => {
