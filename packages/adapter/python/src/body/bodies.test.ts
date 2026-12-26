@@ -482,6 +482,25 @@ def last(row, rows: dict[str, int | None].Item):
 `,
     },
 
+  "a print from Python 2, and a try that somebody is still writing": {
+    source: `
+print >>log, orders
+try:
+    save(orders)
+except KeyError as error
+    log(error)
+`,
+    listing: `
+  unknown
+    run log
+    run orders
+  unknown
+    run save(orders)
+    run KeyError
+    write unknown()[tuple []] = caught
+`,
+  },
+
   "a match whose last case fits anything": {
     source: `
 match order:
