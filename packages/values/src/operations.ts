@@ -18,6 +18,7 @@ import {
   concat,
   constant,
   constantOf,
+  entryOf,
   environmentHole,
   float,
   force,
@@ -26,6 +27,9 @@ import {
   holePiece,
   type Item,
   isUndefined,
+  type KeyKindOfValue,
+  keyKindOfValue,
+  keyTextOf,
   literalOf,
   mayHaveUnread,
   namesOpenTo,
@@ -45,7 +49,7 @@ import {
   type Value,
 } from "./value.js";
 
-import type { CallInput, Row } from "./language.js";
+import type { CallInput, CallOutput, Row } from "./language.js";
 import type { Truthiness } from "./truthiness.js";
 
 /** The sequence with `values` added at the end. */
@@ -580,17 +584,205 @@ export function storingKeyRows(methods: readonly string[]): Row[] {
   });
 }
 
-/** Rows for a language's own methods that take one key out of a dict or a hash, such as Python's `pop` and Ruby's `delete`. */
+/**
+ * Rows for a language's own methods that take one key out of a dict or a
+ * hash and give what was under it, such as Python's `pop` and Ruby's `delete`.
+ */
 export function removingKeyRows(methods: readonly string[]): Row[] {
-  return recordRows(methods, ({ receiver, args }) => {
-    const key = literalOf(operand(args[0]));
-    if (key === null) {
-      return unsettled(receiver);
-    }
-    const fields = new Map(receiver.fields);
-    fields.delete(key);
-    return recordLike(receiver, fields);
-  });
+  return recordRows(
+    methods,
+    ({ receiver, args }) => {
+      const asked = operand(args[0]);
+      const key = keyTextOf(asked);
+      if (key === null) {
+        return unsettled(receiver);
+      }
+      const item = entryOf(receiver.fields, key, keyKindOfValue(asked));
+      if (item === undefined || item.keyKind === "several") {
+        return receiver;
+      }
+      const fields = new Map(receiver.fields);
+      fields.delete(key);
+      return recordLike(receiver, fields);
+    },
+    entryUnderKey,
+  );
+}
+
+/**
+ * Rows for a language's own methods that read one key of a dict or a
+ * hash, such as Python's `get` and Ruby's `fetch`. An argument after the
+ * key is what they give when the key is missing.
+ */
+export function readingKeyRows(methods: readonly string[]): Row[] {
+  return methods.map((method) => ({
+    kind: "method",
+    method,
+    on: "record",
+    apply: (call) => ({
+      result:
+        call.receiver?.kind === "record"
+          ? entryUnderKey({ ...call, receiver: call.receiver })
+          : hole("value"),
+    }),
+  }));
+}
+
+function entryUnderKey({ receiver, args, complete }: RecordCall): Value {
+  const asked = operand(args[0]);
+  const key = keyTextOf(asked);
+  const found =
+    key === null ? "unread" : fieldIn(receiver, key, keyKindOfValue(asked));
+  if (key === null || found === "unread") {
+    return hole(key ?? "value");
+  }
+  if (found !== "missing" && receiver.fields.get(key)?.presence === "one") {
+    return found;
+  }
+  if (complete === false) {
+    return hole(key);
+  }
+  const given = args[1] ?? constant(null);
+  return found === "missing" ? given : join(found, given);
+}
+
+/** What a value has under a key: "missing" for no entry, and "unread" when suss can't tell. */
+export type Member = Value | "missing" | "unread";
+
+/** What a record, a sequence or an unbounded list has under a key, or null when it is none of those. */
+export function memberIn(
+  content: Value,
+  name: string,
+  keyKind?: KeyKindOfValue,
+): Member | null {
+  if (content.kind === "record") {
+    return fieldIn(content, name, keyKind);
+  }
+  if (content.kind === "sequence") {
+    return name === "length"
+      ? constant(content.items.length)
+      : (content.items[Number(name)]?.value ?? "unread");
+  }
+  return content.kind === "unbounded" && Number.isInteger(Number(name))
+    ? content.element
+    : null;
+}
+
+function fieldIn(
+  content: RecordContent,
+  name: string,
+  keyKind: KeyKindOfValue | undefined,
+): Member {
+  const item = entryOf(content.fields, name, keyKind);
+  // A record that is a default taken over an unread value may have
+  // other fields than these, or none of them.
+  const unread = takenOverUnread(content);
+  if (item !== undefined) {
+    return unread ? overUnread(item.value) : item.value;
+  }
+  return unread || mayHaveUnread(content, name) ? "unread" : "missing";
+}
+
+/** The first or the last entry of a list. */
+type ListEnd = "first" | "last";
+
+/** Rows for a language's own methods that read an end of a list, such as Ruby's `first`. */
+export function readingEndRows(methods: Record<string, ListEnd>): Row[] {
+  return listRows(
+    Object.keys(methods),
+    ({ receiver, args, complete }, name) => ({
+      result:
+        args.length > 0 || complete === false
+          ? hole("value")
+          : entryAtEnd(receiver, methods[name] ?? "first"),
+    }),
+  );
+}
+
+/** Rows for a language's own methods that take an end of a list off and give it, such as Ruby's `shift`. */
+export function takingEndRows(methods: Record<string, ListEnd>): Row[] {
+  return writingListRows(
+    Object.keys(methods),
+    ({ receiver, args, complete }, name) => {
+      const end = methods[name] ?? "first";
+      if (
+        args.length > 0 ||
+        complete === false ||
+        receiver.kind !== "sequence"
+      ) {
+        return { result: hole("value"), receiver: reordered(receiver) };
+      }
+      const items =
+        end === "first" ? receiver.items.slice(1) : receiver.items.slice(0, -1);
+      return {
+        result: entryAtEnd(receiver, end),
+        // An entry that isn't always there may leave the one beside it in its place.
+        receiver: receiver.items.every((item) => item.presence === "one")
+          ? { kind: "sequence", items }
+          : reordered(receiver),
+      };
+    },
+  );
+}
+
+/**
+ * Rows for a language's own methods that change a list in ways the
+ * engine doesn't follow, such as `reverse` or `insert`.
+ */
+export function changedListRows(methods: readonly string[]): Row[] {
+  return writingListRows(methods, ({ receiver }) => ({
+    result: hole("value"),
+    receiver: reordered(receiver),
+  }));
+}
+
+function entryAtEnd(list: ListContent, end: ListEnd): Value {
+  if (list.kind === "unbounded") {
+    return list.element;
+  }
+  const item = end === "first" ? list.items[0] : list.items.at(-1);
+  return item?.presence === "one" ? item.value : hole("value");
+}
+
+/** The list once its entries may have moved, and others may have come in. */
+function reordered(list: ListContent): Value {
+  const entries =
+    list.kind === "unbounded"
+      ? [list.element]
+      : list.items.map((item) => item.value);
+  return unbounded(joinAll([...entries, hole("value")]));
+}
+
+type ListContent = Extract<Value, { kind: "sequence" | "unbounded" }>;
+
+interface ListCall extends Omit<CallInput, "receiver"> {
+  readonly receiver: ListContent;
+}
+
+function writingListRows(
+  methods: readonly string[],
+  apply: (call: ListCall, method: string) => CallOutput,
+): Row[] {
+  return listRows(methods, apply).map((row) => ({ ...row, writes: true }));
+}
+
+function listRows(
+  methods: readonly string[],
+  apply: (call: ListCall, method: string) => CallOutput,
+): Extract<Row, { kind: "method" }>[] {
+  return methods.flatMap((method) =>
+    (["sequence", "unbounded"] as const).map((on) => ({
+      kind: "method" as const,
+      method,
+      on,
+      apply: (call: CallInput) => {
+        const { receiver } = call;
+        return receiver?.kind === "sequence" || receiver?.kind === "unbounded"
+          ? apply({ ...call, receiver }, method)
+          : { result: hole("value") };
+      },
+    })),
+  );
 }
 
 /**
@@ -610,19 +802,20 @@ interface RecordCall extends Omit<CallInput, "receiver"> {
 function recordRows(
   methods: readonly string[],
   write: (call: RecordCall) => RecordContent,
+  read: (call: RecordCall) => Value = () => hole("value"),
 ): Row[] {
   return methods.map((method) => ({
     kind: "method",
     method,
     on: "record",
     writes: true,
-    apply: (call) => ({
-      result: hole("value"),
-      receiver:
-        call.receiver?.kind === "record"
-          ? write({ ...call, receiver: call.receiver })
-          : hole("value"),
-    }),
+    apply: (call) => {
+      if (call.receiver?.kind !== "record") {
+        return { result: hole("value"), receiver: hole("value") };
+      }
+      const onRecord = { ...call, receiver: call.receiver };
+      return { result: read(onRecord), receiver: write(onRecord) };
+    },
   }));
 }
 

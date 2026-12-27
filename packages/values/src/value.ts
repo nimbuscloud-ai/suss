@@ -451,11 +451,26 @@ export function overwritable(
   return marked;
 }
 
+/** What a key is, by its value alone. `"text"` is a string or a symbol, which only the source tells apart. */
+export type KeyKindOfValue = KeyKind | "text";
+
+export function keyKindOfValue(key: Value): KeyKindOfValue {
+  return key.kind === "constant" ? "constant" : "text";
+}
+
+/** The text a record has an entry under for this key, or null when the key isn't one value. */
+export function keyTextOf(key: Value): string | null {
+  const forced = force(key);
+  return forced.kind === "constant" && forced.options.length === 1
+    ? String(forced.options[0])
+    : literalOf(forced);
+}
+
 /** The entry for a key, which isn't the one with its text when that is known to be another kind of key. */
 export function entryOf(
   fields: ReadonlyMap<string, Item>,
   name: string,
-  keyKind: KeyKind | undefined,
+  keyKind: KeyKindOfValue | undefined,
 ): Item | undefined {
   const item = fields.get(name);
   return item !== undefined && isOtherKey(item.keyKind, keyKind)
@@ -479,7 +494,13 @@ export function setEntry(
   );
 }
 
-function isOtherKey(a: Item["keyKind"], b: Item["keyKind"]): boolean {
+function isOtherKey(
+  a: Item["keyKind"],
+  b: Item["keyKind"] | KeyKindOfValue,
+): boolean {
+  if (b === "text") {
+    return a === "constant";
+  }
   const areKnown = a !== undefined && b !== undefined;
   return areKnown && a !== "several" && b !== "several" && a !== b;
 }

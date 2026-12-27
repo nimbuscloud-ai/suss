@@ -2,11 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import { STRINGS_ONLY } from "./constantText.js";
 import { type Row, readingMethods } from "./language.js";
-import { join } from "./lattice.js";
+import { join, joinAll } from "./lattice.js";
 import {
   appended,
   caseRows,
   changedInPlaceRows,
+  changedListRows,
   environmentRead,
   environmentRows,
   equals,
@@ -23,6 +24,8 @@ import {
   plus,
   type RecordContent,
   readableFallback,
+  readingEndRows,
+  readingKeyRows,
   recased,
   removingKeyRows,
   settingWhenMissingRows,
@@ -33,6 +36,7 @@ import {
   stripped,
   takesLeftWhenFalse,
   isPresent as takesLeftWhenPresent,
+  takingEndRows,
 } from "./operations.js";
 import { requestUrlOf } from "./routePath.js";
 import { testConstantText, testTruthiness } from "./testLowering.js";
@@ -655,6 +659,99 @@ describe("rows that change a record in place", () => {
         methodOf(written(removing, [hole("key")])) ?? hole("value"),
       ),
     ).toBe(true);
+  });
+
+  /** What the one row for a method gives, called on a value. */
+  function called(
+    rows: readonly Row[],
+    receiver: Value,
+    args: readonly Value[] = [],
+    complete = true,
+  ) {
+    const row = rows.find(
+      (one) => one.kind === "method" && one.on === receiver.kind,
+    );
+    return row?.kind === "method"
+      ? row.apply({
+          receiver,
+          args,
+          complete,
+          contentOf: (value) => value,
+        })
+      : null;
+  }
+
+  it("gives what is under a key, or the argument after it when the key is missing", () => {
+    const headers = record([["method", text("POST")]]);
+    for (const rows of [readingKeyRows(["get"]), removingKeyRows(["pop"])]) {
+      const under = (args: readonly Value[], complete = true) =>
+        called(rows, headers, args, complete)?.result;
+      expect(under([text("method"), text("GET")])).toEqual(text("POST"));
+      expect(under([text("timeout"), constant(3)])).toEqual(constant(3));
+      expect(under([text("timeout")])).toEqual(constant(null));
+      expect(under([text("timeout")], false)).toEqual(hole("timeout"));
+      expect(under([hole("key")])).toEqual(hole("value"));
+    }
+  });
+
+  it("says nothing sure about a key that a record may lack", () => {
+    const open: Value = { kind: "record", fields: new Map(), open: true };
+    const optional: Value = {
+      kind: "record",
+      fields: new Map([
+        ["method", { value: text("POST"), presence: "optional" }],
+      ]),
+      open: false,
+    };
+    const reading = readingKeyRows(["get"]);
+    expect(called(reading, open, [text("method")])?.result).toEqual(
+      hole("method"),
+    );
+    expect(
+      called(reading, optional, [text("method"), text("GET")])?.result,
+    ).toEqual(join(text("POST"), text("GET")));
+  });
+
+  it("reads an end of a list, and leaves the list as it was", () => {
+    const reading = readingEndRows({ first: "first", last: "last" });
+    const list = sequence([text("a"), text("b")]);
+    const [first, last] = [reading.slice(0, 2), reading.slice(2)];
+    expect(called(first, list)).toEqual({ result: text("a") });
+    expect(called(last, list)).toEqual({ result: text("b") });
+    expect(called(first, unbounded(text("c")))).toEqual({ result: text("c") });
+    expect(called(first, list, [constant(2)])).toEqual({
+      result: hole("value"),
+    });
+    expect(called(first, sequence([]))).toEqual({ result: hole("value") });
+  });
+
+  it("takes an end off a list", () => {
+    const list = sequence([text("a"), text("b")]);
+    const shift = takingEndRows({ shift: "first" });
+    expect(called(shift, list)).toEqual({
+      result: text("a"),
+      receiver: sequence([text("b")]),
+    });
+    expect(called(takingEndRows({ pop: "last" }), list)).toEqual({
+      result: text("b"),
+      receiver: sequence([text("a")]),
+    });
+    expect(called(shift, list, [constant(1)])?.receiver).toEqual(
+      unbounded(joinAll([text("a"), text("b"), hole("value")])),
+    );
+    const optional: Value = {
+      kind: "sequence",
+      items: [{ value: text("a"), presence: "optional" }],
+    };
+    expect(called(shift, optional)?.receiver?.kind).toBe("unbounded");
+  });
+
+  it("keeps only what a list may have after a change it doesn't follow", () => {
+    const changing = changedListRows(["reverse"]);
+    expect(called(changing, unbounded(text("a")))?.receiver).toEqual(
+      unbounded(joinAll([text("a"), hole("value")])),
+    );
+    expect(readingMethods(changing).has("reverse")).toBe(false);
   });
 
   it("sets the one key a store names", () => {
