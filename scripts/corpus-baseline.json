@@ -15,14 +15,14 @@
     "directus-api": {
       "pin": "193a65a807a4b7557c7705e54b975eb0e1c53ecf",
       "commands": 2,
-      "summaries": 2441,
-      "boundaries": 2311
+      "summaries": 2450,
+      "boundaries": 2320
     },
     "twenty-server": {
       "pin": "0288021c9c0f76f0424e327dce984d1657271ef8",
       "commands": 2,
-      "summaries": 7654,
-      "boundaries": 7492
+      "summaries": 7655,
+      "boundaries": 7493
     },
     "twenty-front": {
       "pin": "0288021c9c0f76f0424e327dce984d1657271ef8",
