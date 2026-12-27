@@ -34,6 +34,12 @@ const COMPREHENSIONS = new Set([
 
 const PATTERNS = new Set(["pattern_list", "tuple_pattern", "list_pattern"]);
 
+/** `*rest` in a pattern. */
+export const STARRED = "list_splat_pattern";
+
+/** The key of a part that no value has. */
+export const UNKNOWN_PART = "*";
+
 const NOTHING: NamesGiven<PyNode> = { kind: "nothing" };
 
 /** A comprehension with one `for` in it, taken apart. */
@@ -81,11 +87,26 @@ export function namesIn(
     return [{ name: pattern, path }];
   }
 
+  if (pattern.type === STARRED) {
+    return children(pattern).flatMap((one) => namesIn(one, path));
+  }
   return PATTERNS.has(pattern.type)
     ? children(pattern).flatMap((one, at) =>
-        namesIn(one, [...path, String(at)]),
+        namesIn(one, [...path, partOfPatternAt(pattern, at)]),
       )
     : [];
+}
+
+/**
+ * The key a pattern's part at a position reads. In `first, *rest, last` the
+ * length of the value decides what `rest` and `last` get, so both are unknown.
+ */
+export function partOfPatternAt(pattern: PyNode, at: number): string {
+  return children(pattern)
+    .slice(0, at + 1)
+    .some((one) => one.type === STARRED)
+    ? UNKNOWN_PART
+    : String(at);
 }
 
 /** The loops, the comprehensions and the functions of one file. */

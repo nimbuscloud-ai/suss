@@ -63,9 +63,9 @@ function plain(value: Value): Plain {
     : ((known as Plain | undefined) ?? "unread");
 }
 
-/** What an expression in `app/main.py` comes to. */
-async function read(expression: string): Promise<Plain> {
-  const tree = await parsePython(`${START}subject = ${expression}\n`);
+/** What an expression in `app/main.py` comes to, below the lines before it. */
+async function read(expression: string, before = ""): Promise<Plain> {
+  const tree = await parsePython(`${START}${before}subject = ${expression}\n`);
   const assignment = children(children(tree.rootNode).at(-1) ?? null)[0];
   const written = field(assignment ?? tree.rootNode, "right");
   if (written === null) {
@@ -199,6 +199,29 @@ describe("what code does with the names in a folder", () => {
     `Path("app").rglob(GIVEN)`,
   ])("can't tell what %s comes to", async (expression) => {
     expect(await read(expression)).toBe("unread");
+  });
+
+  describe("with a starred name in a pattern", () => {
+    const OUTER = 'rest = "outer"\nlast = "outer"\n';
+    const LIST = '["a", "b", "c", "d"]';
+
+    it.each([
+      ["first, *rest, last", "first", "a"],
+      ["first, *rest, last", "rest", "unread"],
+      ["first, *rest, last", "last", "unread"],
+      ["*rest, last", "last", "unread"],
+    ])("after `%s = ...`, reads %s as %s", async (pattern, name, comesTo) => {
+      const before = `${OUTER}${pattern} = ${LIST}\n`;
+      expect(await read(name, before)).toBe(comesTo);
+    });
+
+    it.each([
+      "rest for first, *rest",
+      "last for first, *rest, last",
+      "last for *rest, last",
+    ])("leaves [%s in ...] unread", async (made) => {
+      expect(await read(`[${made} in [${LIST}]]`, OUTER)).toBe("unread");
+    });
   });
 
   it("can't tell whether a file that isn't Python is there", async () => {

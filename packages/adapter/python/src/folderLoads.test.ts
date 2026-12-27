@@ -404,6 +404,18 @@ def health():
     ]);
   });
 
+  it("mounts nothing under a wrong prefix when a loop's pattern has a starred name", async () => {
+    const served = await pathsOf({
+      ...PACKAGE,
+      "app/main.py": `${START}
+for name, *rest, last in [("orders", "x", "y", "z"), ("users", "x", "y", "z")]:
+    module = importlib.import_module(f"app.routers.{name}")
+    app.include_router(module.router, prefix="/" + last)
+`,
+    });
+    expect(served.filter((one) => one !== null)).toEqual([]);
+  });
+
   it("reads a prefix that each module has", async () => {
     expect(
       await pathsOf({

@@ -29,7 +29,14 @@ import {
   moduleText,
   OPERATOR_READS,
 } from "./folderRows.js";
-import { comprehensionAt, namesIn, sliceEnds } from "./loopScopes.js";
+import {
+  comprehensionAt,
+  namesIn,
+  partOfPatternAt,
+  STARRED,
+  sliceEnds,
+  UNKNOWN_PART,
+} from "./loopScopes.js";
 import { peelValue, placeholderName, pythonLowering } from "./lowering.js";
 import {
   COMPREHENSION,
@@ -323,10 +330,13 @@ function partOfComprehension(node: PyNode): FunctionShape<PyNode> | null {
       : null;
   const body =
     node.type === "for_in_clause" ? comprehension?.made : children(node)[0];
-  return comprehension === null || body === undefined
+  const names = comprehension === null ? [] : namesIn(comprehension.names);
+  return comprehension === null ||
+    body === undefined ||
+    names.some(({ path: at }) => at.includes(UNKNOWN_PART))
     ? null
     : {
-        parameters: namesIn(comprehension.names).map(({ name, path: at }) => ({
+        parameters: names.map(({ name, path: at }) => ({
           name: name.text,
           default: null,
           position: 0,
@@ -392,7 +402,8 @@ function asName(pattern: PyNode): PyNode | null {
 
 /** The part of a value that a name in the target of an assignment takes. */
 function partOfPattern(name: PyNode): Lowered {
-  const pattern = name.parent;
+  const part = name.parent?.type === STARRED ? name.parent : name;
+  const pattern = part.parent;
   const assignment = pattern?.parent;
   if (
     pattern === null ||
@@ -403,7 +414,10 @@ function partOfPattern(name: PyNode): Lowered {
   }
 
   const value = field(assignment, "right");
-  const at = children(pattern).findIndex((one) => one.id === name.id);
+  const at = children(pattern).findIndex((one) => one.id === part.id);
+  if (partOfPatternAt(pattern, at) === UNKNOWN_PART) {
+    return { kind: "opaque" };
+  }
   return value === null
     ? null
     : { kind: "operator", operator: itemAt(at), operands: [value] };
