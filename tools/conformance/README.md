@@ -184,6 +184,8 @@ suss reads all the forms of a framework in one run, so a form with imports of it
 
 `bugs.json` has the forms that aren't right yet, grouped by what suss says about them. When a form gets another grade or another detail, its test fails until the entry changes.
 
+The Express forms load their files with `require`. `src/importForms.ts` writes each one with `import` too, and the suite grades both. An entry in `bugs.json` counts for both, unless `loadedWith` says which one has the bug.
+
 After you change a form, run `npm run -w @suss/conformance passed-app:record`. It installs each framework in a temporary folder, starts all the forms with the `serve` file, and writes `recorded.json`. A form with two apps needs `two-apps` in its name.
 
 ### Adding a framework

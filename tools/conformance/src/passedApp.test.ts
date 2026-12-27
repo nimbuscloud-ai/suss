@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { withImports, writeWithImports } from "./importForms.js";
 import { INSTALLERS } from "./installers.js";
 import {
   copyForms,
@@ -18,11 +19,23 @@ import {
 } from "./passedApp.js";
 import { extractCopy, removeRunDirectory, runDirectory } from "./suss.js";
 
-import type { Reading } from "./passedApp.js";
+import type {
+  LoadedWith,
+  PassedAppFramework,
+  Reading,
+  UnreadRequests,
+} from "./passedApp.js";
 import type { RouteRow, Status } from "./rows.js";
 
 function route(path: string, statuses: Status[], method = "GET"): RouteRow {
   return { kind: "route", method, path, statuses };
+}
+
+function unread(
+  path: string | null,
+  methods: readonly string[] | null = null,
+): UnreadRequests {
+  return { methods, path };
 }
 
 describe("gradeForm", () => {
@@ -39,19 +52,25 @@ describe("gradeForm", () => {
 
   it("is in doubt when an entry says that something at the route is unread", () => {
     const grade = { verdict: "in doubt", detail: "GET /notes is unread" };
-    expect(gradeForm(sent, { routes: [orders], unread: [null] })).toEqual(
-      grade,
-    );
-    expect(gradeForm(sent, { routes: [orders], unread: ["/notes"] })).toEqual(
-      grade,
-    );
+    for (const one of [
+      unread(null),
+      unread("/notes"),
+      unread("/notes/{path*}"),
+      unread("/notes", ["GET", "HEAD"]),
+    ]) {
+      expect(gradeForm(sent, { routes: [orders], unread: [one] })).toEqual(
+        grade,
+      );
+    }
   });
 
   it("is silent when no entry covers the route that's left out", () => {
-    expect(gradeForm(sent, { routes: [orders], unread: ["/n"] })).toEqual({
-      verdict: "silent",
-      detail: "GET /notes is missing",
-    });
+    for (const one of [unread("/n"), unread("/notes", ["POST"])]) {
+      expect(gradeForm(sent, { routes: [orders], unread: [one] })).toEqual({
+        verdict: "silent",
+        detail: "GET /notes is missing",
+      });
+    }
   });
 
   it("is wrong with a route or a status that the form doesn't have", () => {
@@ -66,32 +85,90 @@ describe("gradeForm", () => {
   });
 
   it("accepts an unread part that nobody can know from the source", () => {
-    const unread = { routes: [orders], unread: [null] };
+    const unreadRoute = { routes: [orders], unread: [unread(null)] };
     const unreadStatus = {
       routes: [orders, route("/notes", ["unread"])],
       unread: [],
     };
-    expect(gradeForm(sent, unread, "route").verdict).toBe("right");
-    expect(gradeForm(sent, unread, "status").verdict).toBe("in doubt");
+    expect(gradeForm(sent, unreadRoute, "route").verdict).toBe("right");
+    expect(gradeForm(sent, unreadRoute, "status").verdict).toBe("in doubt");
     expect(gradeForm(sent, unreadStatus, "status").verdict).toBe("right");
     expect(gradeForm(sent, unreadStatus, "route").verdict).toBe("in doubt");
   });
 });
 
-describe.each(PASSED_APP_FRAMEWORKS)("an app passed on, in %s", (framework) => {
+describe("withImports", () => {
+  const read = (text: string): string =>
+    withImports(text, (module) => module === "./names");
+
+  it.each([
+    [
+      `  const { mountPages: go } = require("./pages");\n  go(app);\n`,
+      `import { mountPages as go } from "./pages.js";\n  go(app);\n`,
+    ],
+    [
+      `const names = require("./names");\nnames.add(app);\n`,
+      `import * as names from "./names.js";\nnames.add(app);\n`,
+    ],
+    [
+      `const express = require("express");\nexpress();\n`,
+      `import express from "express";\nexpress();\n`,
+    ],
+    [
+      `require("./names").createPages(options)(app);\n`,
+      `import { createPages } from "./names.js";\ncreatePages(options)(app);\n`,
+    ],
+    [
+      `require("./pages").createPages(options)(app);\n`,
+      `import pagesModule from "./pages.js";\npagesModule.createPages(options)(app);\n`,
+    ],
+    [
+      `require("./pages")(app);\n`,
+      `import pages from "./pages.js";\npages(app);\n`,
+    ],
+    ["module.exports = { init, mountPages };", "export { init, mountPages };"],
+    [
+      "module.exports = function setup() {};",
+      "export default function setup() {};",
+    ],
+  ])("writes %j as %j", (text, expected) => {
+    expect(read(text)).toBe(expected);
+  });
+});
+
+const PROGRAMS: ReadonlyArray<[PassedAppFramework, LoadedWith?]> = [
+  ...PASSED_APP_FRAMEWORKS.map((framework): [PassedAppFramework] => [
+    framework,
+  ]),
+  ["express", "import"],
+];
+
+describe.each(
+  PROGRAMS.map(([framework, loadedWith]) => ({
+    framework,
+    loadedWith,
+    name: loadedWith === undefined ? framework : `${framework}-${loadedWith}`,
+  })),
+)("an app passed on, in $name", ({ framework, loadedWith, name }) => {
   const forms = formsOf(framework);
   const config = readConfig(framework);
   const recorded = readRecorded()[framework];
-  const bugs = readBugs(framework);
+  const bugs = readBugs(framework, loadedWith);
   let out = "";
   let copy = "";
   let readingOf: (form: string) => Reading;
 
   beforeAll(() => {
     const root = path.join(os.tmpdir(), "suss-conformance");
-    out = runDirectory(root, `passed-app-${framework}`);
-    copy = runDirectory(root, `passed-app-${framework}-forms`);
+    out = runDirectory(root, `passed-app-${name}`);
+    copy = runDirectory(root, `passed-app-${name}-forms`);
     copyForms(framework, copy);
+    if (loadedWith === "import") {
+      for (const form of forms) {
+        writeWithImports(path.join(copy, form));
+      }
+    }
+
     readingOf = readingsOf(extractCopy(copy, config, out));
   });
 

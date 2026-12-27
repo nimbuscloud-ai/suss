@@ -7,58 +7,68 @@
       "bug": "The function gets the app and adds /notes to it. suss doesn't list the route, and says that it couldn't read the call that the app goes into.",
       "forms": [
         "arguments",
-        "arguments-named",
         "bind",
         "bind-no-argument",
-        "conditional-app",
-        "default-over-the-app",
         "factory",
         "field-of-a-class",
-        "generator",
-        "helper-through-an-object",
-        "helper-with-a-path",
-        "helper-with-a-path-other-file",
-        "inner-arrow-over-a-list",
-        "inner-function",
-        "library-handler",
         "library-handler-factory",
-        "method-in-a-name",
-        "method-in-brackets",
-        "optional-call",
-        "passed-on",
-        "path-from-a-parameter",
-        "plain",
         "private-field",
         "pushed-to-a-list",
-        "regex-path",
-        "rest-parameter",
-        "returned-app",
+        "stored-in-a-map"
+      ]
+    },
+    {
+      "framework": "express",
+      "loadedWith": "import",
+      "verdict": "in doubt",
+      "detail": "GET /notes is unread",
+      "bug": "The function goes through a module imported with import * as, and its file exports it with export { add }. suss doesn't list the route, and says that it couldn't read the call that the app goes into.",
+      "forms": ["helper-through-an-object"]
+    },
+    {
+      "framework": "express",
+      "verdict": "in doubt",
+      "detail": "GET /notes is unread",
+      "bug": "suss finds the call that adds /notes to the app, but can't tell which app it's called on, or can't read the method's name or the handler. It doesn't list the route, and says that it couldn't read the call, with its path and method when they're written there.",
+      "forms": [
+        "conditional-app",
+        "library-handler",
+        "method-in-a-name",
+        "method-in-brackets",
         "route-chain",
-        "stored-in-a-map",
-        "table-handler",
-        "two-apps",
-        "two-calls",
-        "written-to-a-let"
+        "table-handler"
+      ]
+    },
+    {
+      "framework": "express",
+      "verdict": "in doubt",
+      "detail": "GET /notes is unread",
+      "bug": "suss lists the route without a path, because it doesn't read a path from a regular expression or an inner loop, or can't tell which of two apps the route is on.",
+      "forms": ["inner-arrow-over-a-list", "regex-path", "two-apps"]
+    },
+    {
+      "framework": "express",
+      "verdict": "in doubt",
+      "detail": "GET /notes is unread; POST /notes is unread",
+      "bug": "The function adds /notes for more than one method, with a method that it reads from a list or a handler that a library makes. suss doesn't list the route, and says that it couldn't read the call.",
+      "forms": [
+        "all-with-a-library-handler",
+        "computed-method",
+        "computed-method-foreach"
       ]
     },
     {
       "framework": "express",
       "verdict": "in doubt",
       "detail": "GET /notes is unread; POST /notes is unread",
-      "bug": "The function adds /notes for more than one method. suss doesn't list the route, and says that it couldn't read the call that the app goes into.",
-      "forms": [
-        "all",
-        "all-with-a-library-handler",
-        "computed-method",
-        "computed-method-foreach",
-        "serving-middleware"
-      ]
+      "bug": "A middleware sends the response to every request below /notes. suss doesn't list a route for it, and says that the middleware may serve them.",
+      "forms": ["serving-middleware"]
     },
     {
       "framework": "express",
       "verdict": "in doubt",
       "detail": "GET /notes is unread; GET /n is unread",
-      "bug": "The function adds one route with a list of two paths. suss lists neither path, and says that it couldn't read the call that the app goes into.",
+      "bug": "The function adds one route with a list of two paths. suss lists one route without a path.",
       "forms": ["list-of-paths"]
     },
     {
@@ -78,9 +88,6 @@
         "guarded-awaited-factory",
         "guarded-bind",
         "guarded-call",
-        "guarded-context-property",
-        "guarded-default-parameter",
-        "guarded-destructured-rename",
         "guarded-factory-object-assigned",
         "guarded-factory-object-constant",
         "guarded-factory-object-direct",
@@ -92,19 +99,19 @@
         "guarded-object-parameter",
         "guarded-options-of-a-factory",
         "guarded-picked-by-key",
-        "guarded-rest",
         "guarded-spread-call",
-        "guarded-taken-out-of-module",
         "guarded-two-apps",
-        "guarded-two-apps-factory"
+        "guarded-two-apps-factory",
+        "guarded-two-apps-import"
       ]
     },
     {
       "framework": "express",
+      "loadedWith": "import",
       "verdict": "wrong",
-      "detail": "extra GET /items; GET /notes is missing; GET /api/items is missing",
-      "bug": "The function is imported and called with two apps. suss leaves both routes out and doesn't say that it couldn't read the calls, so check reports a 404 for every client of /notes and /api/items, at high confidence. It also lists the mounted router's route as /items.",
-      "forms": ["guarded-two-apps-import"]
+      "detail": "extra GET /items; GET /notes is unread; GET /api/items is unread",
+      "bug": "The function goes through a module imported with import * as, and its file exports it with export { mountPages }. suss doesn't list /notes, and lists the router's route as /items. The app sends a 404 for /items.",
+      "forms": ["guarded-off-module"]
     },
     {
       "framework": "fastapi",
@@ -122,16 +129,16 @@
     },
     {
       "framework": "fastapi",
-      "verdict": "silent",
-      "detail": "GET /notes is missing",
-      "bug": "The router's class extends APIRouter. suss doesn't list its routes and doesn't say so.",
+      "verdict": "in doubt",
+      "detail": "GET /notes is unread",
+      "bug": "The router's class extends APIRouter. suss doesn't list its routes, and says that it couldn't follow the router that the app includes.",
       "forms": ["router_subclass", "router_subclass_own_routes"]
     },
     {
       "framework": "fastapi",
-      "verdict": "silent",
-      "detail": "GET /api/items is missing",
-      "bug": "The router's class extends APIRouter and gives it the prefix /api in its constructor. suss doesn't list its routes and doesn't say so.",
+      "verdict": "in doubt",
+      "detail": "GET /api/items is unread",
+      "bug": "The router's class extends APIRouter and gives it the prefix /api in its constructor. suss doesn't list its routes, and says that it couldn't follow the router that the app includes.",
       "forms": ["router_subclass_own_prefix"]
     },
     {

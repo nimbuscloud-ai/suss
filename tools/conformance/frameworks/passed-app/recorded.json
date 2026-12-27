@@ -327,7 +327,8 @@
         "POST /notes": [200]
       },
       "setting": {
-        "GET /orders": [200]
+        "GET /orders": [200],
+        "GET /notes": [200]
       },
       "stored-in-a-map": {
         "GET /orders": [200],
