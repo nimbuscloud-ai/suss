@@ -117,6 +117,7 @@ function mergedUses(uses: readonly HeldUses[]): HeldUses {
   return {
     places: unique(uses.flatMap((one) => one.places)),
     calls: unique(uses.flatMap((one) => one.calls)),
+    keyedCalls: unique(uses.flatMap((one) => one.keyedCalls)),
     arguments: unique(uses.flatMap((one) => one.arguments)),
     into: new Set(uses.flatMap((one) => [...one.into])),
     stored: unique(uses.flatMap((one) => one.stored)),
