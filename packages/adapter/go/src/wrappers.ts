@@ -101,17 +101,22 @@ function layerWrappers(layer: WrapperLayer): RouteWrappers {
     site: value.site?.() ?? null,
     found: functionsOf(value, reading),
   });
+  const unreadAs = ({ call, wrappers }: WrapperUnread): LayerPiece[] => {
+    const written = `${call.calleeText()}(...)`;
+    return wrappers === undefined
+      ? [{ written, site: call.site?.() ?? null, found: null }]
+      : wrappers.map((value) => ({
+          ...listedAs(value),
+          mayNotRun: `only some ways to this route call ${written}`,
+        }));
+  };
+  const unreadAfter = (count: number): LayerPiece[] =>
+    unread
+      .filter(({ after = listed.length }) => after === count)
+      .flatMap(unreadAs);
   const read: LayerPiece[] = [
-    ...listed.map(listedAs),
-    ...unread.flatMap(({ call, wrappers }): LayerPiece[] => {
-      const written = `${call.calleeText()}(...)`;
-      return wrappers === undefined
-        ? [{ written, site: call.site?.() ?? null, found: null }]
-        : wrappers.map((value) => ({
-            ...listedAs(value),
-            mayNotRun: `only some ways to this route call ${written}`,
-          }));
-    }),
+    ...listed.flatMap((value, at) => [...unreadAfter(at), listedAs(value)]),
+    ...unreadAfter(listed.length),
     ...around.map((one) => ({
       written: callWritten(one),
       site: one.site,

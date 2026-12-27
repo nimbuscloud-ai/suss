@@ -1925,12 +1925,13 @@ g.GET("/items", listItems)
 ```
 
 That covers one in an `if`, one after an early return, and middleware
-that runs on only one of two ways to the same route. A `Use` in a
-function that suss can't see every caller of is still unread middleware,
-because the route table doesn't read what that call registers. A `Use`
-in the other arm of the route's `if` isn't on the route at all.
-`defer secure(r)` runs when its function returns, so it covers what the
-caller registers next.
+that runs on only one of two ways to the same route. The route lists it
+where it runs, so before the middleware that a later `Use` adds. A `Use`
+in a function that suss can't see every caller of is still unread
+middleware, because the route table doesn't read what that call
+registers. A `Use` in the other arm of the route's `if` isn't on the
+route at all. `defer secure(r)` runs when its function returns, so it
+covers what the caller registers next.
 
 A path built from a name with several values, as in a loop over
 `[]string{"v1", "v2"}`, gives a route for each value, up to 64. When one

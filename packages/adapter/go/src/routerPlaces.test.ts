@@ -399,6 +399,33 @@ func main() {
 
     expect(said(units)).toEqual(["GET /items list [maybe auth logged]"]);
   });
+
+  it("keeps the order each server runs it in, whichever server is read first", async () => {
+    const units = await served(`func main() {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /items", list)
+	go http.ListenAndServe(":80", logged(mux))
+	http.ListenAndServe(":81", auth(logged(mux)))
+}
+`);
+
+    expect(said(units)).toEqual(["GET /items list [maybe auth logged]"]);
+  });
+
+  it("has what an if puts around it as the outermost, which may not run", async () => {
+    const units = await served(`func main() {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /items", list)
+	var app http.Handler = logged(mux)
+	if len(os.Args) > 1 {
+		app = auth(app)
+	}
+	http.ListenAndServe(":80", app)
+}
+`);
+
+    expect(said(units)).toEqual(["GET /items list [maybe auth logged]"]);
+  });
 });
 
 describe("a router mounted on another", () => {

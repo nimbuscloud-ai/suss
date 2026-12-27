@@ -3,7 +3,7 @@
  * interpreter finds the app serves.
  *
  * Each route the app serves is one of:
- *   right      suss gives its path, method, handler and middleware
+ *   right      suss gives its path, method, handler and middleware, and says which may not run
  *   branch     the same, but a branch may give it other middleware, and suss doesn't say that
  *   unread     suss says it couldn't read some part of it
  *   wrong      suss gives a certain handler or middleware the app wouldn't have
@@ -29,6 +29,8 @@ interface Around {
   readonly name: string;
   /** False for one suss lists by what the source writes, with no function behind it. */
   readonly read: boolean;
+  /** Whether suss says that a condition can leave it out. */
+  readonly mayNotRun: boolean;
 }
 
 /** One route suss lists. */
@@ -111,12 +113,16 @@ function claimOf(
       id: `${identity.file}:${identity.range.start}`,
       name: identity.name,
       read: structure.bodyContent !== "elsewhere",
+      mayNotRun: false,
     },
-    around: (structure.wrappers ?? []).map(({ file, line, name }) => ({
-      id: `${file}:${line}`,
-      name,
-      read: known.has(`${file}:${line}:${name}`),
-    })),
+    around: (structure.wrappers ?? []).map(
+      ({ file, line, name, mayNotRun }) => ({
+        id: `${file}:${line}`,
+        name,
+        read: known.has(`${file}:${line}:${name}`),
+        mayNotRun: mayNotRun !== undefined,
+      }),
+    ),
     at: `${registered.file}:${registered.line}`,
     inTests,
   };
@@ -140,14 +146,27 @@ function isStep(one: Around, step: Step | undefined): boolean {
 
 type Match = "same" | "unread" | "missing" | "extra" | "order" | "other";
 
+/** Whether these steps are what suss lists, apart from some of the ones it says may not run. */
+function isWhatRan(said: readonly Around[], steps: readonly Step[]): boolean {
+  const [one, ...others] = said;
+  if (one === undefined) {
+    return steps.length === 0;
+  }
+  return (
+    (isStep(one, steps[0]) && isWhatRan(others, steps.slice(1))) ||
+    (one.mayNotRun && isWhatRan(others, steps))
+  );
+}
+
 /** How the middleware suss gives compares with what ran. */
-function aroundMatch(said: readonly Around[], steps: readonly Step[]): Match {
-  if (
-    said.length === steps.length &&
-    said.every((one, i) => isStep(one, steps[i]))
-  ) {
+function aroundMatch(all: readonly Around[], steps: readonly Step[]): Match {
+  if (isWhatRan(all, steps)) {
     return "same";
   }
+  const said = all.filter(
+    (one) =>
+      !(one.mayNotRun && one.read) || steps.some((step) => isStep(one, step)),
+  );
   const sure = said.filter(
     (one) => one.read || steps.some((step) => isStep(one, step)),
   );
@@ -226,10 +245,12 @@ function showSteps(steps: readonly Step[]): string {
 }
 
 function showClaim({ method, path, why, handler, around }: Claim): string {
-  const listed = around.map(({ name, id, read }) =>
-    read ? `${name}@${id}` : `${name}?`,
-  );
-  return `${method} ${path ?? `(${why})`} ${handler.name}@${handler.id} [${listed.join(", ")}]`;
+  return `${method} ${path ?? `(${why})`} ${handler.name}@${handler.id} [${around.map(showAround).join(", ")}]`;
+}
+
+function showAround({ name, id, read, mayNotRun }: Around): string {
+  const shown = read ? `${name}@${id}` : `${name}?`;
+  return mayNotRun ? `maybe ${shown}` : shown;
 }
 
 const MATCH_KIND: Readonly<Record<Match, string>> = {

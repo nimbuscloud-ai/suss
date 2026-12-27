@@ -461,6 +461,20 @@ func main() {
 }`,
       ["GET /a list [maybe auth]", "GET /b show [maybe auth]"],
     ],
+    [
+      "comes before what is registered after it, also when it may not run",
+      "gin",
+      `func main() {
+	r := web.New()
+	if len(os.Args) > 1 {
+		r.Use(auth)
+	}
+	r.Use(logged)
+	r.GET("/a", list)
+	r.Run(":80")
+}`,
+      ["GET /a list [maybe auth logged]"],
+    ],
   ]);
 });
 

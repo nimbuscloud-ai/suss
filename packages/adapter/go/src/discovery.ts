@@ -19,6 +19,7 @@ import { RoutesRun } from "@suss/recognize";
 import { goRouteFunctions } from "./callerConditions.js";
 import { functionAt, onlyRead, sharedFunction } from "./handlerReads.js";
 import { goHandlerTypes, parametersWritten } from "./handlerTypes.js";
+import { inOneOrder } from "./inOneOrder.js";
 import { goRouteSets, programReaders } from "./pack.js";
 import { filesServingNilElsewhere, libraryServers } from "./programServers.js";
 import {
@@ -410,16 +411,20 @@ function sharingWrappers(one: OutcomeUnits, other: OutcomeUnits): OutcomeUnits {
     `${file}:${line}:${name}`;
   const { wrappers: around = [], ...structure } = one.route.structure;
   const { wrappers: around2 = [] } = other.route.structure;
-  const here = new Map(around.map((each) => [spelled(each), each]));
-  const there = new Map(around2.map((each) => [spelled(each), each]));
-  const added = around2.filter((each) => !here.has(spelled(each)));
-  const wrappers = [...around, ...added].map((each): WrapperReference => {
-    const copies = [here, there].map((side) => side.get(spelled(each)));
-    const mayNotRun =
-      copies.find((copy) => copy?.mayNotRun !== undefined)?.mayNotRun ??
-      (copies.includes(undefined) ? onlySomeWaysRun(each.name) : undefined);
-    return mayNotRun === undefined ? each : { ...each, mayNotRun };
-  });
+  const wrappers = inOneOrder(around, around2, spelled).flatMap(
+    ([ours, theirs]): WrapperReference[] => {
+      const each = ours ?? theirs;
+      if (each === null) {
+        return [];
+      }
+      const isOnBoth = ours !== null && theirs !== null;
+      const mayNotRun =
+        ours?.mayNotRun ??
+        theirs?.mayNotRun ??
+        (isOnBoth ? undefined : onlySomeWaysRun(each.name));
+      return [mayNotRun === undefined ? each : { ...each, mayNotRun }];
+    },
+  );
   return {
     ...one,
     wrappers: [...one.wrappers, ...other.wrappers],

@@ -1135,6 +1135,41 @@ describe("a table whose adapter says where routers go", () => {
     ]);
   });
 
+  it("says how many wrappers are outside one in doubt, also when a helper registers it", () => {
+    const secure = fn({ name: "secure" }, "r");
+    const [r] = secure.params as [ValueOps];
+    const inside = (handler: string) =>
+      call({ name: "Use", onValue: r, args: [name(handler)], in: secure.fn });
+    inside("logged");
+    const some = inside("auth");
+    const main = fn({ name: "main" });
+    const e = call({ name: "gin.New", in: main.fn });
+    const outside = (handler: string) =>
+      call({ name: "Use", on: e, args: [name(handler)], in: main.fn });
+    outside("cors");
+    call({
+      name: "secure",
+      args: [built(e)],
+      callee: secure.fn,
+      in: main.fn,
+    });
+    outside("limited");
+    call({ name: "GET", on: e, args: [path("/a"), name("a")], in: main.fn });
+
+    const routerFlow = flowing({
+      runsByReturn: (site) => (site === some.site?.() ? "sometimes" : "always"),
+    });
+    const routes = composeAppRoutes(GIN_ROUTES, [module(GIN_NAMES)], {
+      routerFlow,
+    });
+    expect(said(routes)).toEqual(["GET /a a [cors logged limited]"]);
+    expect(
+      routes.outcomes.map((one) =>
+        "handler" in one ? one.wrappersUnread?.map(({ after }) => after) : null,
+      ),
+    ).toEqual([[2]]);
+  });
+
   it("says what a helper that may not be called registers, and keeps the doubt inside it", () => {
     const secure = fn({ name: "secure" }, "r");
     const [r] = secure.params as [ValueOps];

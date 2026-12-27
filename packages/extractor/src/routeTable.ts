@@ -835,6 +835,8 @@ export interface PathDoubt {
 export interface WrapperUnread {
   readonly call: CallOps;
   readonly reason: "spread" | "conditional" | "untraced";
+  /** How many of the route's own `wrappers` are outside what it registers. Absent for a router the table can't trace, where nothing says so. */
+  readonly after?: number;
   /** For one that only some ways run, what it puts around the route when it runs, outermost first. Absent when that isn't known. */
   readonly wrappers?: readonly ValueOps[];
 }
