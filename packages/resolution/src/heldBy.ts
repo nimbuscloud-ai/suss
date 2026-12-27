@@ -3,10 +3,10 @@
  * own code: the names it is written to, the modules that import it, the
  * parameters of the project functions it is passed to, the calls to a
  * project function that returns it, the calls to a method of its own
- * listed in `returnsReceiver`, and the reads of it off an object it was
- * written into. The rules say which call each
- * read of it goes to, so a caller can tell a call into a library from a
- * call into the project.
+ * listed in `returnsReceiver`, the reads of it off an object it was
+ * written into, and the expressions that give it in one branch, such as
+ * `custom || app`. The rules say which call each read of it goes to, so a
+ * caller can tell a call into a library from a call into the project.
  *
  * A served-beside reader asks this of an app its pack builds, to find
  * each place the app meets code suss does not read: a method the pack
@@ -34,6 +34,9 @@ const r = v("r");
 /** Each way a name is written with a value. */
 const NAME_WRITES = ["binds", "endsHolding", "mayHold"];
 
+/** Each expression that gives one of its branches, `custom || app` and `inner ? inner : app`. */
+const BRANCHES = ["fallbackBranch", "conditionalBranch"];
+
 /**
  * `heldBy(x, y)`: the value built at x is held at y. The module's own
  * namespace-import constant comes in from the caller, since the rules
@@ -48,6 +51,14 @@ export function heldByRules(namespaceImport: Term): Rule[] {
         [x, y],
         [lit("heldBy", x, z), lit(relation, y, z)],
         "written to a name",
+      ),
+    ),
+    ...BRANCHES.map((relation) =>
+      rule(
+        "heldBy",
+        [x, y],
+        [lit("heldBy", x, z), lit(relation, y, z)],
+        "one branch",
       ),
     ),
     rule(
@@ -150,6 +161,16 @@ export const HELD_BY_QUESTIONS: readonly Rule[] = [
       lit("call", c, r),
     ],
   ),
+  rule(
+    "wantedHeldKeyedCall",
+    [x, c],
+    [
+      lit(HOLDERS_QUESTION, x),
+      lit("heldBy", x, z),
+      lit("readsKeyed", r, z, v("k")),
+      lit("call", c, r),
+    ],
+  ),
   ...ARGUMENTS.map((relation) =>
     rule(
       "wantedHeldArgument",
@@ -229,6 +250,8 @@ export interface HeldUses {
   places: readonly string[];
   /** Each method called on it, by the call's key. */
   calls: readonly { call: string; method: string }[];
+  /** Each call of a method that the code picks by a key it doesn't write out, `app[method](path, handler)`. */
+  keyedCalls: readonly string[];
   /** Each call it is passed to, by position or keyword. */
   arguments: readonly string[];
   /** The calls among `arguments` that go to a project function whose parameter takes it. */
@@ -267,6 +290,7 @@ export function readHeldUses(db: Database, key: string): HeldUses {
       call,
       method,
     })),
+    keyedCalls: rows("wantedHeldKeyedCall").map(([, call = ""]) => call),
     arguments: unique(rows("wantedHeldArgument").map(([, call = ""]) => call)),
     into: new Set(rows("wantedHeldInto").map(([, call = ""]) => call)),
     stored: unique(rows("wantedHeldStored").map(([, object = ""]) => object)),

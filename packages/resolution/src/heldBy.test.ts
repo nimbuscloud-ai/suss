@@ -43,6 +43,34 @@ describe("where an app goes", () => {
     expect(uses.arguments).toEqual([]);
   });
 
+  it.each([
+    ["`inner ? inner : app`", "conditionalBranch"],
+    ["`custom || app`", "fallbackBranch"],
+  ])("follows it into the branch it is in, as in %s", (_, branch) => {
+    const uses = usesAfter([
+      ...BUILT,
+      [branch, "picked", "main#other"],
+      [branch, "picked", "main#app"],
+      ["binds", "main#target", "picked"],
+      ["readsProperty", "getRead", "main#target", "get"],
+      ["call", "getCall", "getRead"],
+    ]);
+
+    expect(uses.calls).toEqual([{ call: "getCall", method: "get" }]);
+  });
+
+  it("lists a call of a method the code picks by a key, apart from the ones it writes out", () => {
+    const uses = usesAfter([
+      ...BUILT,
+      ["readsKeyed", "keyedRead", "main#app", "main#method"],
+      ["call", "keyedCall", "keyedRead"],
+      ["readsKeyed", "setting", "main#app", "main#name"],
+    ]);
+
+    expect(uses.keyedCalls).toEqual(["keyedCall"]);
+    expect(uses.calls).toEqual([]);
+  });
+
   it("lists each place that has it, in the function it is passed to as well", () => {
     const uses = usesAfter([
       ...BUILT,

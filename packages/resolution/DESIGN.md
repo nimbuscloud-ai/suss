@@ -218,9 +218,9 @@ conditionalBranch(x, b)     x is a conditional expression and b is one
                             used as a value. Every language keeps a
                             conditional a written value, which the value
                             evaluator reads with its test, so only
-                            passedOn, a call through a table read in a
-                            branch, and the step to the class an arm is
-                            one of read this
+                            passedOn, heldBy, a call through a table read
+                            in a branch, and the step to the class an arm
+                            is one of read this
 instanceOf(x, cls)          x is one of cls, and nothing says which: a
                             method's receiver, or a name Python
                             annotates with a type. cls can be a name
@@ -1890,13 +1890,18 @@ heldBy(x, y)                     the value built at x is held at y: x
                                  parameter a project function takes it
                                  as, a call to a project function that
                                  returns it, a call to a method of its
-                                 own listed in returnsReceiver, or a
-                                 read of it off an object it is written
-                                 into, wherever that object goes. The
-                                 same goes for a parameter x and the
+                                 own listed in returnsReceiver, an
+                                 expression that gives it in one branch,
+                                 custom || app or inner ? inner : app,
+                                 or a read of it off an object it is
+                                 written into, wherever that object goes.
+                                 The same goes for a parameter x and the
                                  value that comes in there
 wantedHeldAt(x, y)               each of those places
 wantedHeldCall(x, c, n)          the method n is called on it at c
+wantedHeldKeyedCall(x, c)        a method is called on it at c, under a
+                                 key the source doesn't write out, as in
+                                 app[method](path, handler)
 wantedHeldArgument(x, c)         it is passed to the call c
 wantedHeldInto(x, c)             c is one of those, and goes to a project
                                  function whose parameter takes it
