@@ -13,7 +13,6 @@ interface Definition {
   readonly innerType?: z.ZodType;
   readonly in?: z.ZodType;
   readonly options?: readonly z.ZodType[];
-  readonly items?: readonly z.ZodType[];
   readonly valueType?: z.ZodType;
   readonly entries?: Record<string, string>;
   readonly values?: readonly unknown[];
@@ -44,7 +43,6 @@ const SAMPLES: Record<string, Samples> = {
   boolean: () => [true, false],
   null: () => [null],
   unknown: () => [EVERY_TEXT],
-  any: () => [EVERY_TEXT],
   enum: ({ entries = {} }) => Object.values(entries),
   literal: ({ values = [] }) => [...values],
   optional: inner("innerType"),
@@ -56,7 +54,6 @@ const SAMPLES: Record<string, Samples> = {
     options.flatMap((option) => within(option, seen)),
   array: ({ element }, seen) =>
     within(element as z.ZodType, seen).map((item) => [item]),
-  tuple: ({ items = [] }, seen) => [items.map((item) => within(item, seen)[0])],
   record: ({ valueType }, seen) =>
     within(valueType as z.ZodType, seen).map((value) => ({
       [EVERY_TEXT]: value,
@@ -135,7 +132,6 @@ export function textMapsIn(schema: z.ZodType): string[] {
       definition.valueType,
       definition.getter?.(),
       ...(definition.options ?? []),
-      ...(definition.items ?? []),
     ];
     for (const other of others) {
       if (other !== undefined) {

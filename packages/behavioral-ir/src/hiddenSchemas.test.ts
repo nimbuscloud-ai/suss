@@ -47,6 +47,12 @@ describe("a summary with the name of a secret in every field", () => {
   });
 });
 
+it("asks for samples when a schema has a kind of value that's new here", () => {
+  expect(() => samplesOf(z.object({ at: z.date() }))).toThrow(
+    "There are no samples for a date schema.",
+  );
+});
+
 describe("a map from a name to a text", () => {
   const TOLD_BY_ITS_NAME = ["args", "attrs", "envVarValues"];
   /** The keys of these are places in the source or in a call, or the text is one of suss's own. */

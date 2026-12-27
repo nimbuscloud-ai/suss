@@ -297,6 +297,12 @@ describe("hideConnectionSecrets", () => {
       ),
     ).toBe(`host=db password='${HIDDEN_VALUE}' sslmode=require`);
 
+    expect(
+      hideConnectionSecrets(
+        "host=db password='EXAMPLE \\' PASS' sslmode=require",
+      ),
+    ).toBe(`host=db password='${HIDDEN_VALUE}' sslmode=require`);
+
     expect(hideConnectionSecrets("host=db user=app dbname=orders")).toBe(
       "host=db user=app dbname=orders",
     );

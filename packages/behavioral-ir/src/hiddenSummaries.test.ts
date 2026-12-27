@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import { boundaryKey, restBinding } from "@suss/ir-core";
 
-import { alreadyHidden, hideSecrets, markCopy } from "./hiddenSummaries.js";
+import {
+  alreadyHidden,
+  beforeHiding,
+  hideSecrets,
+  markCopy,
+} from "./hiddenSummaries.js";
 
 const MADE_UP = "Example-Value-1";
 const HIDDEN_ARGUMENT = { kind: "identifier", name: "<hidden>" };
@@ -466,6 +471,30 @@ describe("a second walk", () => {
   });
 });
 
+describe("beforeHiding", () => {
+  it("gives back an effect as it was before the first of two walks", () => {
+    const effect = call(
+      "connect",
+      { kind: "object", fields: { password: text(MADE_UP) } },
+      text("Other-Value-1"),
+    );
+    const once = hideSecrets(summaryWith({ effects: [effect] }));
+    const twice = hideSecrets({
+      ...once,
+      metadata: { deployed: { envVarValues: { API_KEY: "Other-Value-1" } } },
+    });
+    const hidden = twice.transitions[0]?.effects[0] as typeof effect;
+    expect(JSON.stringify(hidden)).not.toContain("Value-1");
+    expect(hidden).not.toEqual(once.transitions[0]?.effects[0]);
+    expect(beforeHiding(hidden)).toBe(effect);
+  });
+
+  it("gives back the same object when nobody knows an earlier one", () => {
+    const fromFile = call("connect", HIDDEN_ARGUMENT);
+    expect(beforeHiding(fromFile)).toBe(fromFile);
+  });
+});
+
 describe("a copy of a summary", () => {
   const copyOf = <T extends { transitions: unknown }>(original: T): T =>
     markCopy(structuredClone(original), original);
@@ -528,6 +557,14 @@ describe("text that stays", () => {
       { kind: "identifier", name: "client_secret" },
     ];
     expect(hiddenArgs(callee, ...args)).toEqual(args);
+  });
+
+  it("keeps and hides the same after more texts than it remembers", () => {
+    const written = `connect({ password: "${MADE_UP}" })`;
+    const before = hideSecrets([written, "orders"]);
+    hideSecrets(Array.from({ length: 100_001 }, (_, at) => `order ${at}`));
+    expect(before).toEqual(['connect({ password: "<hidden>" })', "orders"]);
+    expect(hideSecrets([written, "orders"])).toEqual(before);
   });
 
   it("keeps a limit, and the start that every key of a kind has", () => {
