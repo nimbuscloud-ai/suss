@@ -25,6 +25,7 @@ import type { Grounding } from "./grounding.js";
 import type {
   DeclaredContainer,
   PossibleLink,
+  ReachedName,
   StorageAccessRecord,
 } from "./storagePairing.js";
 
@@ -55,6 +56,7 @@ export function storesInDoubt(
   /** The containers a name read in part could be, from the pass that claims accesses. */
   possible: readonly PossibleLink[],
   grounding: Grounding,
+  reachedByAccess: ReadonlyMap<StorageAccessRecord, readonly ReachedName[]>,
 ): StoreInDoubt[] {
   const fits = new Map<StorageAccessRecord, Set<DeclaredContainer>>();
   for (const { access, container, compared } of possible) {
@@ -65,7 +67,7 @@ export function storesInDoubt(
   // An access without a column, such as SQLAlchemy's `session.commit()`,
   // gives the check nothing to compare, whatever store it goes to.
   return accesses.filter(usesColumns).flatMap((access) => {
-    const inPart = nameRead(access, grounding);
+    const inPart = nameRead(access, grounding, reachedByAccess);
     const mayBe = inPart
       ? [...(fits.get(access) ?? [])]
       : containers.filter((container) => inSameStore(container, access));
@@ -111,7 +113,11 @@ export function uncheckedStores(
  * One caller that passes something suss can't read leaves the access
  * open to any table, whatever the other callers pass.
  */
-function nameRead(access: StorageAccessRecord, grounding: Grounding): boolean {
+function nameRead(
+  access: StorageAccessRecord,
+  grounding: Grounding,
+  reachedByAccess: ReadonlyMap<StorageAccessRecord, readonly ReachedName[]>,
+): boolean {
   const { summary, semantics } = access;
   if (semantics.container === null) {
     return false;
@@ -125,7 +131,7 @@ function nameRead(access: StorageAccessRecord, grounding: Grounding): boolean {
         const reference = referenceOf(name);
         return grounding.variableFor(summary, reference) === null
           ? grounding.passedFor(summary, reference).complete
-          : grounding.namesFor(summary, reference).length > 0;
+          : (reachedByAccess.get(access) ?? []).length > 0;
       },
     },
     parseBoundaryName(semantics.container),

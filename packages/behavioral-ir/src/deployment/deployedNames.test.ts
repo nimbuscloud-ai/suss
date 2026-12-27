@@ -154,21 +154,51 @@ describe("deploymentOf", () => {
     // Picking one of the two would be a guess, and an unpaired
     // boundary says less than a wrong pair.
     const handler = code("src/app/index.ts");
-    const deployment = deploymentOf([
-      handler,
-      runtime({
-        name: "Staging",
-        scope: "src/app",
-        values: { TABLE: "staging-orders" },
-      }),
-      runtime({
-        name: "Production",
-        scope: "src/app",
-        values: { TABLE: "prod-orders" },
-      }),
-    ]);
+    const staging = runtime({
+      name: "Staging",
+      scope: "src/app",
+      values: { TABLE: "staging-orders" },
+      targets: { QUEUE: { kind: "ref", logicalId: "StagingQueue" } },
+    });
+    const production = runtime({
+      name: "Production",
+      scope: "src/app",
+      values: { TABLE: "prod-orders" },
+      targets: { QUEUE: { kind: "ref", logicalId: "ProdQueue" } },
+    });
+    const deployment = deploymentOf([handler, staging, production]);
 
     expect(deployment(handler).setTo(bare("TABLE"))).toBeNull();
+    expect(deployment(handler).pointsAt(bare("QUEUE"))).toBeNull();
+    expect(deployment(handler).valuesOf(bare("TABLE"))).toEqual([
+      { value: "staging-orders", source: staging },
+      { value: "prod-orders", source: production },
+    ]);
+    expect(deployment(handler).targetsOf(bare("QUEUE"))).toEqual([
+      { logicalId: "StagingQueue", source: staging },
+      { logicalId: "ProdQueue", source: production },
+    ]);
+  });
+
+  it("returns no values or targets for an ordinary parameter or an undeployed unit", () => {
+    const handler = code("src/app/index.ts", [parameter("location", null)]);
+    const other = code("other/index.ts");
+    const env = runtime({
+      name: "App",
+      scope: "src/app",
+      values: { TABLE: "prod-orders" },
+      targets: { TABLE: { kind: "ref", logicalId: "OrdersTable" } },
+    });
+    const deployment = deploymentOf([handler, other, env]);
+
+    expect(
+      deployment(handler).valuesOf({ root: "location", fields: ["TABLE"] }),
+    ).toEqual([]);
+    expect(
+      deployment(handler).targetsOf({ root: "location", fields: ["TABLE"] }),
+    ).toEqual([]);
+    expect(deployment(other).valuesOf(bare("TABLE"))).toEqual([]);
+    expect(deployment(other).targetsOf(bare("TABLE"))).toEqual([]);
   });
 
   it("settles nothing with no deployment in the set at all", () => {

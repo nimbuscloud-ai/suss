@@ -12,8 +12,12 @@
  * is defined here once so no two callers can disagree about it.
  */
 
-import { deployedRefs } from "./deployedRefs.js";
-import { deployedValues } from "./deployedValues.js";
+import { type DeployedRef, targetsIn, targetTableOf } from "./deployedRefs.js";
+import {
+  type DeployedValue,
+  valuesIn,
+  valueTableOf,
+} from "./deployedValues.js";
 import { deploymentScope } from "./deploymentScope.js";
 
 import type { Deployment, Reference } from "@suss/ir-core";
@@ -23,6 +27,17 @@ import type { BehavioralSummary } from "../index.js";
 const CONFIG_ROLE = "config";
 
 /**
+ * A `Deployment` for one summary, including every runtime's own value
+ * or resource target when the same code is deployed more than once.
+ */
+export interface SummaryDeployment extends Deployment {
+  /** Every string value the variable is set to for this unit, each with its runtime. */
+  valuesOf(reference: Reference): DeployedValue[];
+  /** Every template resource the variable points at for this unit, each with its runtime. */
+  targetsOf(reference: Reference): DeployedRef[];
+}
+
+/**
  * A `Deployment` for each unit, built once for a set of summaries.
  *
  * Lookups are per unit because two services in one repository can both
@@ -30,33 +45,38 @@ const CONFIG_ROLE = "config";
  */
 export function deploymentOf(
   summaries: BehavioralSummary[],
-): (code: BehavioralSummary) => Deployment {
+): (code: BehavioralSummary) => SummaryDeployment {
   // Both lookups share one placement, so the module graph is walked once.
   const scope = deploymentScope(summaries);
-  const setTo = deployedValues(summaries, scope);
-  const pointsAt = deployedRefs(summaries, scope);
+  const values = valueTableOf(summaries, scope);
+  const targets = targetTableOf(summaries, scope);
 
   return (code) => {
     const variableFor = (reference: Reference): string | null =>
       variableAsked(code, reference);
-    const ask = (
-      reference: Reference,
-      of: (variable: string) => string | null,
-    ): string | null => {
+    const valuesOf = (reference: Reference): DeployedValue[] => {
       const variable = variableFor(reference);
-      return variable === null ? null : of(variable);
+      return variable === null ? [] : valuesIn(values, code, variable);
+    };
+    const targetsOf = (reference: Reference): DeployedRef[] => {
+      const variable = variableFor(reference);
+      return variable === null ? [] : targetsIn(targets, code, variable);
     };
     return {
       variableFor,
-      setTo: (reference) =>
-        ask(reference, (variable) => {
-          const values = new Set(
-            setTo(code, variable).map((found) => found.value),
-          );
-          return values.size === 1 ? ([...values][0] ?? null) : null;
-        }),
-      pointsAt: (reference) =>
-        ask(reference, (variable) => pointsAt(code, variable)),
+      valuesOf,
+      targetsOf,
+      setTo: (reference) => {
+        const found = new Set(valuesOf(reference).map((one) => one.value));
+        return found.size === 1 ? ([...found][0] ?? null) : null;
+      },
+      pointsAt: (reference) => {
+        const found = new Set(
+          targetsOf(reference).map((target) => target.logicalId),
+        );
+        const [only] = [...found];
+        return found.size === 1 && only !== undefined ? only : null;
+      },
     };
   };
 }

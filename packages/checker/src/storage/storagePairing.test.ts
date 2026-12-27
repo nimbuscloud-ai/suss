@@ -2660,6 +2660,610 @@ describe("an access whose store the deployment sets a variable to", () => {
   });
 });
 
+describe("an access whose variable points at a template or module resource", () => {
+  function templateTable(opts: {
+    logicalId: string;
+    file: string;
+    keyFields: string[];
+    recognition?: string;
+    physicalTable?: string;
+    accessPath?: string | null;
+    identityName?: string;
+    workspace?: string;
+  }): BehavioralSummary {
+    const recognition = opts.recognition ?? "cloudformation";
+    const base = makeProvider({
+      container: opts.logicalId,
+      storageSystem: "aws.dynamodb",
+      accessPath: opts.accessPath ?? null,
+      fields: opts.keyFields.map((name) => ({ name })),
+      fieldSet: "partial",
+      keyFields: opts.keyFields,
+      recognition,
+      ...(opts.physicalTable === undefined
+        ? {}
+        : { physicalTable: opts.physicalTable }),
+    });
+    return {
+      ...base,
+      location: {
+        ...base.location,
+        file: opts.file,
+        ...(opts.workspace === undefined ? {} : { workspace: opts.workspace }),
+      },
+      identity: {
+        ...base.identity,
+        name:
+          opts.identityName ??
+          (opts.accessPath != null
+            ? `${opts.logicalId}#${opts.accessPath}`
+            : opts.logicalId),
+      },
+    };
+  }
+
+  function templateRuntime(opts: {
+    instanceName: string;
+    file: string;
+    codeScope: string;
+    recognition?: string;
+    targets?: Record<string, { kind: "ref"; logicalId: string }>;
+    values?: Record<string, string>;
+    workspace?: string;
+  }): BehavioralSummary {
+    const deployableUnit = {
+      deploymentTarget: "lambda" as const,
+      instanceName: opts.instanceName,
+    };
+    const envVars = [
+      ...new Set([
+        ...Object.keys(opts.targets ?? {}),
+        ...Object.keys(opts.values ?? {}),
+      ]),
+    ].sort();
+    return {
+      kind: "library",
+      location: {
+        file: opts.file,
+        range: { start: 1, end: 1 },
+        exportName: null,
+        ...(opts.workspace === undefined ? {} : { workspace: opts.workspace }),
+      },
+      identity: {
+        name: opts.instanceName,
+        exportPath: null,
+        boundaryBinding: runtimeConfigBinding({
+          recognition: opts.recognition ?? "cloudformation",
+          ...deployableUnit,
+        }),
+        deployableUnit,
+      },
+      inputs: [],
+      transitions: [],
+      gaps: [],
+      confidence: { source: "declared", level: "high" },
+      metadata: withRuntimeContractMetadata(
+        { codeScope: { kind: "codeUri", path: opts.codeScope } },
+        {
+          envVars,
+          ...(opts.targets === undefined
+            ? {}
+            : { envVarTargets: opts.targets }),
+          ...(opts.values === undefined ? {} : { envVarValues: opts.values }),
+        },
+      ),
+    };
+  }
+
+  function tableRead(opts: {
+    name: string;
+    file: string;
+    container: string;
+    selector: string[];
+    accessPath?: string | null;
+    workspace?: string;
+  }): BehavioralSummary {
+    const summary = makeAccessSummary({
+      name: opts.name,
+      file: opts.file,
+      accesses: [
+        {
+          container: opts.container,
+          storageSystem: "aws.dynamodb",
+          accessPath: opts.accessPath ?? null,
+          kind: "read",
+          fields: ["*"],
+          selector: opts.selector,
+        },
+      ],
+    });
+    return opts.workspace === undefined
+      ? summary
+      : {
+          ...summary,
+          location: { ...summary.location, workspace: opts.workspace },
+        };
+  }
+
+  it("pairs a CloudFormation !Ref table without a physical TableName the same way as a named table", () => {
+    const refFindings = checkStorage([
+      templateTable({
+        logicalId: "OrdersTable",
+        file: "cloudformation:template.yaml",
+        keyFields: ["pk"],
+      }),
+      templateRuntime({
+        instanceName: "WriterFn",
+        file: "cloudformation:template.yaml",
+        codeScope: ".",
+        targets: { TABLE_NAME: { kind: "ref", logicalId: "OrdersTable" } },
+      }),
+      tableRead({
+        name: "handler",
+        file: "src/writer.ts",
+        container: "{TABLE_NAME}",
+        selector: ["wrongKey"],
+      }),
+    ]);
+
+    const namedFindings = checkStorage([
+      templateTable({
+        logicalId: "OrdersTable",
+        file: "cloudformation:template.yaml",
+        keyFields: ["pk"],
+        physicalTable: "orders-prod",
+      }),
+      templateRuntime({
+        instanceName: "WriterFn",
+        file: "cloudformation:template.yaml",
+        codeScope: ".",
+        values: { TABLE_NAME: "orders-prod" },
+      }),
+      tableRead({
+        name: "handler",
+        file: "src/writer.ts",
+        container: "{TABLE_NAME}",
+        selector: ["wrongKey"],
+      }),
+    ]);
+
+    expect(refFindings.map((f) => f.kind)).toEqual([
+      "boundarySelectorMismatch",
+    ]);
+    expect(refFindings[0]?.description).toContain("wrongKey");
+    expect(namedFindings.map((f) => f.kind)).toEqual([
+      "boundarySelectorMismatch",
+    ]);
+  });
+
+  it("pairs two services setting the same variable name to different tables", () => {
+    const compared: ComparedPair[] = [];
+    const findings = checkStorage(
+      [
+        templateTable({
+          logicalId: "OrdersTable",
+          file: "cloudformation:services/orders/template.yaml",
+          keyFields: ["orderId"],
+        }),
+        templateTable({
+          logicalId: "BillingTable",
+          file: "cloudformation:services/billing/template.yaml",
+          keyFields: ["invoiceId"],
+        }),
+        templateRuntime({
+          instanceName: "OrdersFn",
+          file: "cloudformation:services/orders/template.yaml",
+          codeScope: "services/orders",
+          targets: { TABLE_NAME: { kind: "ref", logicalId: "OrdersTable" } },
+        }),
+        templateRuntime({
+          instanceName: "BillingFn",
+          file: "cloudformation:services/billing/template.yaml",
+          codeScope: "services/billing",
+          targets: { TABLE_NAME: { kind: "ref", logicalId: "BillingTable" } },
+        }),
+        tableRead({
+          name: "getOrder",
+          file: "services/orders/src/handler.ts",
+          container: "{TABLE_NAME}",
+          selector: ["orderId"],
+        }),
+        tableRead({
+          name: "getInvoice",
+          file: "services/billing/src/handler.ts",
+          container: "{TABLE_NAME}",
+          selector: ["wrongBillingKey"],
+        }),
+      ],
+      undefined,
+      compared,
+    );
+
+    expect(compared).toHaveLength(2);
+    expect(findings.map((f) => f.kind)).toEqual(["boundarySelectorMismatch"]);
+    expect(findings[0]?.description).toContain("BillingTable");
+    expect(findings[0]?.description).toContain("wrongBillingKey");
+  });
+
+  it("keeps two templates with the same logical id separate, and reaches both for shared code", () => {
+    const compared: ComparedPair[] = [];
+    const findings = checkStorage(
+      [
+        templateTable({
+          logicalId: "OrdersTable",
+          file: "cloudformation:services/a/template.yaml",
+          keyFields: ["orderId"],
+        }),
+        templateTable({
+          logicalId: "OrdersTable",
+          file: "cloudformation:services/b/template.yaml",
+          keyFields: ["accountId"],
+        }),
+        templateRuntime({
+          instanceName: "ServiceAFn",
+          file: "cloudformation:services/a/template.yaml",
+          codeScope: "shared",
+          targets: { TABLE_NAME: { kind: "ref", logicalId: "OrdersTable" } },
+        }),
+        templateRuntime({
+          instanceName: "ServiceBFn",
+          file: "cloudformation:services/b/template.yaml",
+          codeScope: "shared",
+          targets: { TABLE_NAME: { kind: "ref", logicalId: "OrdersTable" } },
+        }),
+        tableRead({
+          name: "sharedRead",
+          file: "shared/src/dao.ts",
+          container: "{TABLE_NAME}",
+          selector: ["orderId"],
+        }),
+      ],
+      undefined,
+      compared,
+    );
+
+    expect(compared).toHaveLength(2);
+    expect(findings.map((f) => f.kind)).toEqual(["boundarySelectorMismatch"]);
+    expect(findings[0]?.provider.summary).toBe(
+      "cloudformation:services/b/template.yaml::OrdersTable",
+    );
+  });
+
+  it("does not pair a resource ref with a table in another template, nested stack, or unrelated schema", () => {
+    const compared: ComparedPair[] = [];
+    const unchecked: UncheckedStore[] = [];
+    const findings = checkStorage(
+      [
+        templateTable({
+          logicalId: "OrdersTable",
+          file: "cloudformation:services/b/template.yaml",
+          keyFields: ["pk"],
+        }),
+        templateTable({
+          logicalId: "OrdersTable",
+          file: "cloudformation:services/a/template.yaml#NestedStack",
+          keyFields: ["pk"],
+        }),
+        makeProvider({
+          container: "OrdersTable",
+          storageSystem: "aws.dynamodb",
+          fields: [{ name: "pk" }],
+          fieldSet: "partial",
+          keyFields: ["pk"],
+          recognition: "prisma",
+        }),
+        templateRuntime({
+          instanceName: "ServiceAFn",
+          file: "cloudformation:services/a/template.yaml",
+          codeScope: "services/a",
+          targets: { TABLE_NAME: { kind: "ref", logicalId: "OrdersTable" } },
+        }),
+        tableRead({
+          name: "handler",
+          file: "services/a/src/handler.ts",
+          container: "{TABLE_NAME}",
+          selector: ["wrongKey"],
+        }),
+      ],
+      undefined,
+      compared,
+      unchecked,
+    );
+
+    expect(compared).toEqual([]);
+    expect(findings).toEqual([]);
+    expect(unchecked).toHaveLength(1);
+  });
+
+  it("keeps an unresolved CloudFormation parameter ref in doubt instead of dropping it", () => {
+    const compared: ComparedPair[] = [];
+    const unchecked: UncheckedStore[] = [];
+    const findings = checkStorage(
+      [
+        templateTable({
+          logicalId: "RawEventsStore",
+          file: "cloudformation:template.yaml",
+          keyFields: ["pk"],
+        }),
+        templateRuntime({
+          instanceName: "SaveEventsFn",
+          file: "cloudformation:template.yaml",
+          codeScope: "src",
+          targets: {
+            TABLE_NAME: { kind: "ref", logicalId: "RawEventsStoreTableName" },
+          },
+        }),
+        tableRead({
+          name: "saveEvent",
+          file: "src/handler.ts",
+          container: "{TABLE_NAME}",
+          selector: ["wrongKey"],
+        }),
+      ],
+      undefined,
+      compared,
+      unchecked,
+    );
+
+    expect(compared).toEqual([]);
+    expect(findings).toEqual([]);
+    expect(unchecked).toHaveLength(1);
+    expect(unchecked[0]?.store).toBe("aws.dynamodb:{TABLE_NAME}");
+  });
+
+  it("does not cross-pair templates that share a relative filename across workspaces", () => {
+    const compared: ComparedPair[] = [];
+    const findings = checkStorage(
+      [
+        templateTable({
+          logicalId: "OrdersTable",
+          file: "cloudformation:template.yaml",
+          keyFields: ["pk"],
+          workspace: "service-b",
+        }),
+        templateRuntime({
+          instanceName: "FnA",
+          file: "cloudformation:template.yaml",
+          codeScope: "src",
+          targets: { TABLE_NAME: { kind: "ref", logicalId: "OrdersTable" } },
+          workspace: "service-a",
+        }),
+        tableRead({
+          name: "handler",
+          file: "src/handler.ts",
+          container: "{TABLE_NAME}",
+          selector: ["wrongKey"],
+        }),
+      ],
+      undefined,
+      compared,
+    );
+
+    expect(compared).toEqual([]);
+    expect(findings).toEqual([]);
+  });
+
+  it("pairs a secondary index query reached through !Ref against the index contract", () => {
+    const findings = checkStorage([
+      templateTable({
+        logicalId: "OrdersTable",
+        file: "cloudformation:template.yaml",
+        keyFields: ["pk"],
+      }),
+      templateTable({
+        logicalId: "OrdersTable",
+        file: "cloudformation:template.yaml",
+        keyFields: ["email"],
+        accessPath: "by-email",
+      }),
+      templateRuntime({
+        instanceName: "ReaderFn",
+        file: "cloudformation:template.yaml",
+        codeScope: "src",
+        targets: { TABLE_NAME: { kind: "ref", logicalId: "OrdersTable" } },
+      }),
+      tableRead({
+        name: "findByEmail",
+        file: "src/reader.ts",
+        container: "{TABLE_NAME}",
+        accessPath: "by-email",
+        selector: ["pk"],
+      }),
+    ]);
+
+    expect(findings.map((f) => f.kind)).toEqual(["boundarySelectorMismatch"]);
+    expect(findings[0]?.description).toContain("OrdersTable#by-email");
+  });
+
+  it("pairs Serverless Framework function refs with resources in the same service file only", () => {
+    const compared: ComparedPair[] = [];
+    const findings = checkStorage(
+      [
+        templateTable({
+          logicalId: "OrdersTable",
+          file: "serverless:services/orders/serverless.yml#resources",
+          keyFields: ["orderId"],
+          recognition: "serverless",
+        }),
+        templateTable({
+          logicalId: "OrdersTable",
+          file: "serverless:services/other/serverless.yml#resources",
+          keyFields: ["otherKey"],
+          recognition: "serverless",
+        }),
+        templateRuntime({
+          instanceName: "getOrder",
+          file: "serverless:services/orders/serverless.yml",
+          codeScope: "services/orders",
+          recognition: "serverless",
+          targets: { TABLE_NAME: { kind: "ref", logicalId: "OrdersTable" } },
+        }),
+        tableRead({
+          name: "getOrder",
+          file: "services/orders/handler.ts",
+          container: "{TABLE_NAME}",
+          selector: ["wrongKey"],
+        }),
+      ],
+      undefined,
+      compared,
+    );
+
+    expect(compared).toHaveLength(1);
+    expect(compared[0]?.provider).toBe(
+      "serverless:services/orders/serverless.yml#resources::OrdersTable",
+    );
+    expect(findings.map((f) => f.kind)).toEqual(["boundarySelectorMismatch"]);
+  });
+
+  it("pairs Terraform resource targets within the same module directory without leaking via physical name", () => {
+    const compared: ComparedPair[] = [];
+    const summaries = [
+      templateTable({
+        logicalId: "orders",
+        identityName: "aws_dynamodb_table.orders",
+        file: "infra/orders/tables.tf",
+        keyFields: ["orderId"],
+        physicalTable: "shared-orders",
+        recognition: "terraform",
+      }),
+      templateTable({
+        logicalId: "orders",
+        identityName: "aws_dynamodb_table.orders",
+        file: "infra/other/tables.tf",
+        keyFields: ["otherKey"],
+        physicalTable: "shared-orders",
+        recognition: "terraform",
+      }),
+      templateRuntime({
+        instanceName: "confirm",
+        file: "infra/orders/lambda.tf",
+        codeScope: "services/orders",
+        recognition: "terraform",
+        targets: { ORDERS_TABLE: { kind: "ref", logicalId: "orders" } },
+        values: { ORDERS_TABLE: "shared-orders" },
+      }),
+      tableRead({
+        name: "confirm",
+        file: "services/orders/confirm.ts",
+        container: "{ORDERS_TABLE}",
+        selector: ["orderId"],
+      }),
+    ];
+
+    const findings = checkStorage(summaries, undefined, compared);
+    expect(findings).toEqual([]);
+    expect(compared).toHaveLength(1);
+    expect(compared[0]?.provider).toBe(
+      "infra/orders/tables.tf::aws_dynamodb_table.orders",
+    );
+
+    const [access] = groundStorageAccesses(summaries).accesses;
+    expect(access?.reached).toHaveLength(1);
+    expect(access?.reached[0]?.name).toBe("orders");
+  });
+
+  it("keeps Terraform child module calls separate when they share a source file", () => {
+    const compared: ComparedPair[] = [];
+    const findings = checkStorage(
+      [
+        templateTable({
+          logicalId: "items",
+          identityName: "module.orders.aws_dynamodb_table.items",
+          file: "modules/service/tables.tf",
+          keyFields: ["orderId"],
+          recognition: "terraform",
+        }),
+        templateTable({
+          logicalId: "items",
+          identityName: "module.invoices.aws_dynamodb_table.items",
+          file: "modules/service/tables.tf",
+          keyFields: ["invoiceId"],
+          recognition: "terraform",
+        }),
+        templateRuntime({
+          instanceName: "module.orders.worker",
+          file: "modules/service/lambda.tf",
+          codeScope: "services/orders",
+          recognition: "terraform",
+          targets: {
+            ITEMS_TABLE: { kind: "ref", logicalId: "module.orders.items" },
+          },
+        }),
+        tableRead({
+          name: "readOrder",
+          file: "services/orders/index.ts",
+          container: "{ITEMS_TABLE}",
+          selector: ["orderId"],
+        }),
+      ],
+      undefined,
+      compared,
+    );
+
+    expect(findings).toEqual([]);
+    expect(compared).toHaveLength(1);
+    expect(compared[0]?.provider).toBe(
+      "modules/service/tables.tf::module.orders.aws_dynamodb_table.items",
+    );
+  });
+
+  it("falls back to the resolved value when a Terraform target points at a non-storage resource or module output", () => {
+    const compared: ComparedPair[] = [];
+    const summaries = [
+      templateTable({
+        logicalId: "main",
+        identityName: "module.orders.aws_dynamodb_table.main",
+        file: "modules/orders/main.tf",
+        keyFields: ["orderId"],
+        physicalTable: "prod-orders",
+        recognition: "terraform",
+      }),
+      templateRuntime({
+        instanceName: "api",
+        file: "main.tf",
+        codeScope: "services/api",
+        recognition: "terraform",
+        targets: { ORDERS_TABLE: { kind: "ref", logicalId: "orders" } },
+        values: { ORDERS_TABLE: "prod-orders" },
+      }),
+      tableRead({
+        name: "getOrder",
+        file: "services/api/handler.ts",
+        container: "{ORDERS_TABLE}",
+        selector: ["wrongKey"],
+      }),
+    ];
+
+    const findings = checkStorage(summaries, undefined, compared);
+    expect(compared).toHaveLength(1);
+    expect(findings.map((f) => f.kind)).toEqual(["boundarySelectorMismatch"]);
+    const [access] = groundStorageAccesses(summaries).accesses;
+    expect(access?.reached.map((r) => r.name)).toEqual(["prod-orders"]);
+  });
+
+  it("does not splice a resource logical id into a string table-name pattern", () => {
+    const grounded = groundStorageAccesses([
+      templateRuntime({
+        instanceName: "WriterFn",
+        file: "cloudformation:template.yaml",
+        codeScope: "src",
+        targets: { TABLE_NAME: { kind: "ref", logicalId: "OrdersTable" } },
+      }),
+      tableRead({
+        name: "archive",
+        file: "src/archive.ts",
+        container: "{TABLE_NAME}-archive",
+        selector: ["pk"],
+      }),
+    ]).accesses;
+
+    expect(grounded[0]?.reached.map((r) => r.name)).toEqual([
+      "{TABLE_NAME}-archive",
+    ]);
+  });
+});
+
 describe("a name two declared tables could both be", () => {
   /** A table a module declares under a name the deployment finishes. */
   function table(container: string, physical: string, key: string) {

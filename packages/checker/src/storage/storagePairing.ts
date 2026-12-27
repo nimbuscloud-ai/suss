@@ -13,11 +13,14 @@
  * explains each rule.
  */
 
+import path from "node:path";
+
 import {
   dispatchByType,
   fixedTextLength,
   namesAgree,
   parseBoundaryName,
+  parseDocumentLabel,
   readStorageContractMetadata,
   referenceFromName,
   referenceOf,
@@ -44,10 +47,11 @@ import {
 import { mostSpecificName } from "../pairing/mostSpecificName.js";
 import {
   type GroundedName,
+  type GroundedResource,
   type Grounding,
   groundReferences,
 } from "./grounding.js";
-import { enginesMatch, inSameStore } from "./sameStore.js";
+import { enginesMatch, inSameStore, sameService } from "./sameStore.js";
 import {
   accessesInDoubt,
   columnInDoubt,
@@ -274,6 +278,7 @@ function storageOf(
     accesses,
     claimed.possible,
     grounding,
+    claimed.reachedByAccess,
   );
   return { grounding, containers, accesses, reachedFor, claimed, inDoubt };
 }
@@ -330,6 +335,11 @@ export interface GroundedBy {
 export interface ReachedName {
   name: string;
   groundedBy: GroundedBy | null;
+  /**
+   * Present when the access reached a template or module resource
+   * reference rather than a plain string name.
+   */
+  resource?: GroundedResource;
 }
 
 interface Claims {
@@ -338,6 +348,8 @@ interface Claims {
   links: ClaimLink[];
   /** The containers an access might reach, for a name read in part. */
   possible: PossibleLink[];
+  /** The names each access used once resolved resource references win over fallback strings. */
+  reachedByAccess: Map<StorageAccessRecord, ReachedName[]>;
 }
 
 /** An access that the check compares with a container. */
@@ -400,9 +412,17 @@ function reachedBy(
 
 function eachNameOnce(grounded: readonly GroundedName[]): ReachedName[] {
   const reached = new Map<string, ReachedName>();
-  for (const { name, source, role } of grounded) {
-    if (!reached.has(name)) {
-      reached.set(name, { name, groundedBy: { summary: source, role } });
+  for (const { name, source, role, resource } of grounded) {
+    const key =
+      resource === undefined
+        ? `value\u0000${name}`
+        : `ref\u0000${resource.logicalId}\u0000${summaryIdentifier(resource.source)}`;
+    if (!reached.has(key)) {
+      reached.set(key, {
+        name,
+        groundedBy: { summary: source, role },
+        ...(resource === undefined ? {} : { resource }),
+      });
     }
   }
   return [...reached.values()];
@@ -450,8 +470,42 @@ function claimAccesses(
   const findings: Finding[] = [];
   const links: ClaimLink[] = [];
   const possible: PossibleLink[] = [];
+  const reachedByAccess = new Map<StorageAccessRecord, ReachedName[]>();
   for (const access of accesses) {
-    for (const reached of reachedFor(access)) {
+    const allReached = reachedFor(access);
+    const resourceRefs = allReached.filter(
+      (reached) => reached.resource !== undefined,
+    );
+    const plainNames = allReached.filter(
+      (reached) => reached.resource === undefined,
+    );
+    const resolvedRuntimes = new Set<BehavioralSummary>();
+    const keptReached: ReachedName[] = [];
+
+    for (const reached of resourceRefs) {
+      const choice = claimantsOf(containers, access, reached);
+      if (choice.chosen.length > 0 && reached.resource !== undefined) {
+        resolvedRuntimes.add(reached.resource.source);
+        keptReached.push(reached);
+      }
+      for (const container of choice.chosen) {
+        claim(byContainer, container, { access, partOfName: null });
+        links.push({ container, access, reached });
+      }
+    }
+
+    for (const reached of plainNames) {
+      // A runtime that already pointed this variable at a declared
+      // resource in its own template or module needs no string fallback,
+      // which would otherwise leak to an unrelated store with the same
+      // physical name.
+      if (
+        reached.groundedBy?.role === "runtime" &&
+        resolvedRuntimes.has(reached.groundedBy.summary)
+      ) {
+        continue;
+      }
+      keptReached.push(reached);
       const choice = claimantsOf(containers, access, reached);
       if (choice.tied.length > 0) {
         findings.push(
@@ -475,8 +529,9 @@ function claimAccesses(
         links.push({ container, access, reached });
       }
     }
+    reachedByAccess.set(access, keptReached);
   }
-  return { byContainer, findings, links, possible };
+  return { byContainer, findings, links, possible, reachedByAccess };
 }
 
 /** The containers a name read in part could turn out to be. */
@@ -515,18 +570,115 @@ function readInPart(reached: string): boolean {
 }
 
 /**
- * The containers that could claim what one access reached. A tie comes
- * back for the caller to report.
+ * The containers that could claim what one access reached. A variable
+ * pointing at a template or module resource leads directly to that
+ * resource in the same template or module, never by comparing its
+ * logical id as text against unrelated tables. A tie on name matching
+ * comes back for the caller to report.
  */
 function claimantsOf(
   containers: DeclaredContainer[],
   access: StorageAccessRecord,
   reached: ReachedName,
 ): NameChoice<DeclaredContainer> {
+  if (reached.resource !== undefined) {
+    const { resource } = reached;
+    const matched = containers.filter(
+      (container) =>
+        inSameStore(container, access) && matchesResource(container, resource),
+    );
+    return { chosen: matched, tied: [] };
+  }
   const candidates = candidatesFor(containers, access, (name) =>
     isReached(name, reached),
   );
   return mostSpecificName(closestTo(access, candidates));
+}
+
+/**
+ * Whether a declared container is the exact template or module resource
+ * a deployment reference points at.
+ */
+function matchesResource(
+  container: DeclaredContainer,
+  resource: GroundedResource,
+): boolean {
+  const runtimeRecognition =
+    resource.source.identity.boundaryBinding?.recognition;
+  const providerRecognition = container.binding.recognition;
+  if (
+    runtimeRecognition === undefined ||
+    providerRecognition === undefined ||
+    runtimeRecognition !== providerRecognition
+  ) {
+    return false;
+  }
+  if (!sameService(container.summary, resource.source)) {
+    return false;
+  }
+  if (
+    !sameResourceTemplate(
+      resource.source.location.file,
+      container.summary.location.file,
+      runtimeRecognition,
+    )
+  ) {
+    return false;
+  }
+  return (
+    resourceLogicalId(container.summary, runtimeRecognition) ===
+    resource.logicalId
+  );
+}
+
+/**
+ * Whether two summaries live in the same resource scope: one
+ * CloudFormation template, one Serverless service file (whose
+ * `resources:` block carries `#resources`), or one Terraform module
+ * directory.
+ */
+function sameResourceTemplate(
+  runtimeFile: string,
+  providerFile: string,
+  recognition: string,
+): boolean {
+  if (recognition === "serverless") {
+    return serverlessDocument(runtimeFile) === serverlessDocument(providerFile);
+  }
+  if (recognition === "terraform") {
+    return terraformDirectory(runtimeFile) === terraformDirectory(providerFile);
+  }
+  return runtimeFile === providerFile;
+}
+
+function serverlessDocument(file: string): string {
+  return file.replace(/#resources$/, "");
+}
+
+function terraformDirectory(file: string): string {
+  const location = parseDocumentLabel(file)?.location ?? file;
+  return path.posix.dirname(location.replaceAll("\\", "/"));
+}
+
+/**
+ * The logical id a deployment target uses for this declared container.
+ * Secondary indexes keep their table's logical id (stripped of
+ * `#<index>`), and Terraform drops the resource type segment from
+ * `[module.<call>.]<type>.<label>` to match `envVarTargets`.
+ */
+function resourceLogicalId(
+  summary: BehavioralSummary,
+  recognition: string,
+): string {
+  const base = summary.identity.name.split("#")[0] ?? summary.identity.name;
+  if (recognition !== "terraform") {
+    return base;
+  }
+  const parts = base.split(".");
+  if (parts.length < 2) {
+    return base;
+  }
+  return [...parts.slice(0, -2), parts[parts.length - 1]].join(".");
 }
 
 /** Every container of the access's store with a name that `covers` accepts. */
@@ -934,7 +1086,7 @@ export function groundStorageAccesses(
     if (container === null) {
       return [];
     }
-    const reached = reachedFor(access);
+    const reached = claimed.reachedByAccess.get(access) ?? reachedFor(access);
     const ungrounded =
       reached.length > 0
         ? undefined
