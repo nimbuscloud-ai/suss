@@ -64,6 +64,7 @@ One run reads every module under the folder. The summaries cover each route, eac
 | A response body | suss reads the fields when the handler encodes a value itself, as in `json.NewEncoder(w).Encode(order)`. When a helper takes the value as `any`, or the handler writes bytes, the route has its status and no fields. `check` then compares the status and doesn't say that it left the body out. |
 | A handler net/http makes | A route on `http.FileServer`, `http.NotFoundHandler` or `http.RedirectHandler` is listed without a status. |
 | A request sent through a helper | When a helper takes the method or the path and sends the request, suss lists the helper as one client with no method or path. `check` doesn't compare what its callers request. |
+| An environment variable read through a helper | suss lists `os.Getenv("PORT")` with the variable's name. When a helper takes the name, as in `mustEnv("PORT")`, the summary has a read without a name on the helper, and nothing says which variables its callers ask for. |
 | A `ResponseWriter` of your own | suss follows one that passes the status on, such as one that logs it. When its `WriteHeader` sends another status than it was given, the route has the status the handler wrote. |
 | A second run | When nothing has changed, the result comes from the extraction cache. After any edit, suss reads the whole project again. |
 | `suss ask "why does ..."` | "Why does a unit reach a boundary" prints the chain without the steps behind each call. "Why does a name resolve to a target" isn't supported. |
@@ -86,6 +87,7 @@ One run reads every crate under the folder. Each route has the statuses its hand
 |---|---|
 | What a handler calls | A summary covers one route and its handler, or one request and the function that sends it. suss doesn't list the functions either one calls, or its database queries. |
 | A request sent through a helper | When a helper takes the method or the path and sends the request, suss lists the helper as one client with no method or path. `check` doesn't compare what its callers request. |
+| Environment variables | suss doesn't read them in Rust. A program that calls `std::env::var("PORT")` has no read of `PORT` in its summaries, and the run doesn't mention it. |
 | Test code | suss leaves out the `tests`, `benches` and `examples` crates. The run counts their files, and `check` lists the count under `Not read`. |
 | Build scripts and generated code | suss doesn't run Cargo, so it never sees what a `build.rs` writes. A route a macro writes is only found when suss knows the macro. |
 | A route suss can't place | A route on a router that suss loses track of is listed without a path. The [axum pack](../../packages/framework/axum/README.md#what-it-cant-read) lists the routes it doesn't find at all. |
