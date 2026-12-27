@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { boundaryKey, restBinding } from "@suss/ir-core";
+
 import { alreadyHidden, hideSecrets, markCopy } from "./hiddenSummaries.js";
 
 const MADE_UP = "Example-Value-1";
@@ -43,6 +45,44 @@ function summaryWith(parts: {
     ...(parts.metadata === undefined ? {} : { metadata: parts.metadata }),
   };
 }
+
+describe("a summary's id", () => {
+  function idAt(path: string, recognition = "fetch") {
+    const boundaryBinding = restBinding({
+      transport: "http",
+      method: "POST",
+      path,
+      recognition,
+    });
+    const id = `src/notify.ts::notify#${boundaryKey(boundaryBinding)}`;
+    const summary = {
+      ...summaryWith({}),
+      identity: { name: "notify", exportPath: null, boundaryBinding, id },
+    };
+    return { id, hidden: hideSecrets(summary).identity.id };
+  }
+
+  it.each([
+    [
+      "/services/T0EXAMPLE/B0EXAMPLE/Example-Value-1",
+      "/services/t0example/b0example/<hidden>",
+    ],
+    [
+      "/bot123456789:Example_Value_1/sendMessage",
+      "/bot123456789:<hidden>/sendmessage",
+    ],
+    ["/keys/AKIAEXAMPLE000000001/rotate", "/keys/<hidden>/rotate"],
+  ])("has the key of the boundary with %s hidden", (path, key) => {
+    const { id, hidden } = idAt(path);
+    expect(id).toMatch(/example.value.1|akiaexample/i);
+    expect(hidden).toBe(`src/notify.ts::notify#POST ${key}`);
+  });
+
+  it("stays when nothing in the boundary is hidden", () => {
+    const { id, hidden } = idAt("/services/:team/orders");
+    expect(hidden).toBe(id);
+  });
+});
 
 describe("arguments", () => {
   it("hides a field with the name of a secret", () => {

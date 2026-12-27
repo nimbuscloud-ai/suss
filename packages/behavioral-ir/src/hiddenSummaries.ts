@@ -11,6 +11,8 @@
  * are limits.
  */
 
+import { type BoundaryBinding, boundaryKey } from "@suss/ir-core";
+
 import { canHaveText, hintsIn, type Marks, marksFor } from "./hiddenHints.js";
 import {
   CONSTANT_KEY,
@@ -137,7 +139,7 @@ class Hiding {
 
   private contents(item: unknown): unknown {
     return isSummary(item)
-      ? this.fields(item, null, false)
+      ? withItsNewKey(item, this.fields(item, null, false))
       : this.value(item, null, false);
   }
 
@@ -471,6 +473,26 @@ class Hiding {
       ? hiddenInText(source)
       : `${quoted.quote}${this.named(quoted.inside, name)}${quoted.quote}`;
   }
+}
+
+/**
+ * A summary's id can end with the key of its boundary. The key has the path
+ * in small letters and with `{name}` for `:name`, where the rules for a path
+ * don't find every token. So when a boundary lost a token, its id gets the
+ * key that the boundary has now.
+ */
+function withItsNewKey(read: Node, hidden: Node): Node {
+  const { id, boundaryBinding: before } = read.identity as Node;
+  const identity = hidden.identity as Node;
+  const after = identity.boundaryBinding;
+  if (before === after || typeof id !== "string") {
+    return hidden;
+  }
+
+  const was = boundaryKey(before as BoundaryBinding);
+  const is = boundaryKey(after as BoundaryBinding);
+  const renamed = hiddenInText(id.replace(`#${was}`, () => `#${is}`));
+  return withField(hidden, "identity", withField(identity, "id", renamed));
 }
 
 /** The first of these names that is one of a secret. */

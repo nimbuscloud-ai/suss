@@ -75,6 +75,9 @@ app.get("/accounts/:table", async (req: Request, res: Response) => {
   await fetch("https://hooks.slack.com/services/T0/B0/EXAMPLE_MARKER_WEBHOOK", {
     method: "POST",
   });
+  await fetch(
+    "https://api.telegram.org/bot123456789:EXAMPLE_MARKER_BOT/sendMessage",
+  );
   return res.status(200).json({ ok: true });
 });
 

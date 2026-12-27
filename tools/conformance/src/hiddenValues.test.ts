@@ -27,8 +27,8 @@ const RUNS_DIR = path.join(os.tmpdir(), "suss-conformance");
 
 type MarkerLang = "typescript" | "python" | "ruby" | "go";
 
-/** The words after `EXAMPLE_MARKER_`, which say where in the program the value is. */
-const MARKER = /EXAMPLE_MARKER_[A-Z_]+/g;
+/** The words after `EXAMPLE_MARKER_`, which say where in the program the value is. The key of a route has them in small letters. */
+const MARKER = /EXAMPLE_?MARKER_?[A-Z_]+/gi;
 
 interface Program {
   packs: readonly string[];
@@ -213,7 +213,7 @@ function markersIn(
     const markers = new Set(
       (surfaces[surface] ?? []).flatMap((text) => text.match(MARKER) ?? []),
     );
-    for (const marker of markers) {
+    for (const marker of new Set([...markers].map((m) => m.toUpperCase()))) {
       found[marker] = [...(found[marker] ?? []), surface];
     }
   }
@@ -330,7 +330,7 @@ describe.each(["typescript", "python", "ruby", "go"] as const)(
       expect(markersIn(surfaces)).toEqual(knownBugs(lang));
       // The markers in the SQL statements only count when the pack read them as queries.
       expect(read("summaries.json")).toMatch(/"container": ?"accounts"/);
-      expect(read("summaries.json")).toContain("/services/<hidden>");
+      expect(read("summaries.json")).toContain("/services/T0/B0/<hidden>");
     });
 
     it("hides them in what a strict run prints and in what the library returns", async () => {
