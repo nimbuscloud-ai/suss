@@ -8,6 +8,7 @@ import { goRouteUnits } from "../discovery.js";
 import { parametersWritten } from "../handlerTypes.js";
 import { packProject } from "./packProject.js";
 
+import type { WrapperReference } from "@suss/behavioral-ir";
 import type { InputMappingPattern, RouteRole } from "@suss/extractor";
 import type { GoRoutePack, GoRouteUnits, GoWrapperUnit } from "../discovery.js";
 
@@ -259,10 +260,15 @@ export function nextNameOf({ next }: GoWrapperUnit): string | null {
     : (parametersWritten(next.fn)[next.position]?.name ?? null);
 }
 
+/** A route's middleware by its name, or `maybe auth` when it may not run. */
+export function middlewareSaid({ name, mayNotRun }: WrapperReference): string {
+  return mayNotRun === undefined ? name : `maybe ${name}`;
+}
+
 /**
  * Each route as `METHOD path handler [middleware]`, sorted. A path that
- * did not read is `unread`, and middleware suss has no function for ends
- * in a question mark.
+ * did not read is `unread`, middleware suss has no function for ends in a
+ * question mark, and middleware that may not run is `maybe auth`.
  */
 export function routesSaid({ routes, wrappers }: GoRouteUnits): string[] {
   const read = new Set(
@@ -277,11 +283,10 @@ export function routesSaid({ routes, wrappers }: GoRouteUnits): string[] {
         semantics?.name === "rest"
           ? `${semantics.method ?? "?"} ${semantics.path ?? "unread"}`
           : "? unread";
-      const around = (structure.wrappers ?? []).map((one) =>
-        read.has([one.file, one.line, one.name].join(":"))
-          ? one.name
-          : `${one.name}?`,
-      );
+      const around = (structure.wrappers ?? []).map((one) => {
+        const isRead = read.has([one.file, one.line, one.name].join(":"));
+        return `${middlewareSaid(one)}${isRead ? "" : "?"}`;
+      });
       const handler = fn === null ? "?" : structure.identity.name;
       return `${at} ${handler} [${around.join(" ")}]`;
     })

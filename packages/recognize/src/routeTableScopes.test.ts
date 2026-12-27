@@ -987,7 +987,7 @@ function flowing(over: Partial<RouterFlow> = {}): RouterFlow {
   };
 }
 
-/** Each outcome, with the path of one on a router that isn't traced and why each registration around it is in doubt. */
+/** Each outcome, with the path of one on a router that isn't traced, why each registration around it is in doubt, and what that one would register. */
 function saidInDoubt(set: RouteSet): string[] {
   const lines = said(set);
   return set.outcomes.map((outcome, at) => {
@@ -996,7 +996,11 @@ function saidInDoubt(set: RouteSet): string[] {
         ? ` below ${outcome.untraced.below}`
         : "";
     const unread = ("handler" in outcome && outcome.wrappersUnread) || [];
-    const doubts = unread.map(({ reason }) => ` ?${reason}`).join("");
+    const doubts = unread
+      .map(({ reason, wrappers = [] }) =>
+        [` ?${reason}`, ...wrappers.map((one) => one.source?.())].join(" "),
+      )
+      .join("");
     return `${lines[at]}${below}${doubts}`;
   });
 }
@@ -1127,8 +1131,73 @@ describe("a table whose adapter says where routers go", () => {
     ).toEqual([
       "GET /same a [auth]",
       "GET /else b",
-      "GET /after c ?conditional",
+      "GET /after c ?conditional auth",
     ]);
+  });
+
+  it("says how many wrappers are outside one in doubt, also when a helper registers it", () => {
+    const secure = fn({ name: "secure" }, "r");
+    const [r] = secure.params as [ValueOps];
+    const inside = (handler: string) =>
+      call({ name: "Use", onValue: r, args: [name(handler)], in: secure.fn });
+    inside("logged");
+    const some = inside("auth");
+    const main = fn({ name: "main" });
+    const e = call({ name: "gin.New", in: main.fn });
+    const outside = (handler: string) =>
+      call({ name: "Use", on: e, args: [name(handler)], in: main.fn });
+    outside("cors");
+    call({
+      name: "secure",
+      args: [built(e)],
+      callee: secure.fn,
+      in: main.fn,
+    });
+    outside("limited");
+    call({ name: "GET", on: e, args: [path("/a"), name("a")], in: main.fn });
+
+    const routerFlow = flowing({
+      runsByReturn: (site) => (site === some.site?.() ? "sometimes" : "always"),
+    });
+    const routes = composeAppRoutes(GIN_ROUTES, [module(GIN_NAMES)], {
+      routerFlow,
+    });
+    expect(said(routes)).toEqual(["GET /a a [cors logged limited]"]);
+    expect(
+      routes.outcomes.map((one) =>
+        "handler" in one ? one.wrappersUnread?.map(({ after }) => after) : null,
+      ),
+    ).toEqual([[2]]);
+  });
+
+  it("says what a helper that may not be called registers, and keeps the doubt inside it", () => {
+    const secure = fn({ name: "secure" }, "r");
+    const [r] = secure.params as [ValueOps];
+    call({ name: "Use", onValue: r, args: [name("auth")], in: secure.fn });
+    const some = call({
+      name: "Use",
+      onValue: r,
+      args: [name("logged")],
+      in: secure.fn,
+    });
+    const main = fn({ name: "main" });
+    const e = call({ name: "gin.New", in: main.fn });
+    const secured = call({
+      name: "secure",
+      args: [built(e)],
+      callee: secure.fn,
+      in: main.fn,
+    });
+    call({ name: "GET", on: e, args: [path("/a"), name("a")], in: main.fn });
+
+    expect(
+      ginWith({
+        covers: (before) =>
+          before === secured.site?.() ? "sometimes" : "always",
+        runsByReturn: (site) =>
+          site === some.site?.() ? "sometimes" : "always",
+      }),
+    ).toEqual(["GET /a a ?conditional auth ?conditional logged"]);
   });
 
   it("puts in doubt what a helper registers on only some of its ways out", () => {
@@ -1153,7 +1222,7 @@ describe("a table whose adapter says where routers go", () => {
 
     expect(ginWith()).toEqual(["GET /a a [auth]"]);
     expect(ginWith({ runsByReturn: sometimes })).toEqual([
-      "GET /a a ?conditional",
+      "GET /a a ?conditional auth",
     ]);
     expect(
       ginWith({

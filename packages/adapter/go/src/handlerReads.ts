@@ -132,6 +132,8 @@ export interface AroundHandler {
   readonly written: string;
   /** Where the call is, or the function when the call isn't in sight. */
   readonly site: string | null;
+  /** Set when it is around only some of the handlers the route may run. */
+  readonly isOnSomeWays?: true;
 }
 
 /** A value with the expression that reads it, when that is known. */

@@ -15,6 +15,7 @@ import {
   isSetAgain,
   writtenThrough,
 } from "./handlerReads.js";
+import { inOneOrder } from "./inOneOrder.js";
 import { receiverLostAt, setByLoop, wrappedAt } from "./lostRouters.js";
 import {
   mountedOn,
@@ -678,20 +679,22 @@ function stepAt({ at, layer }: PlaceStep): LostAt {
   };
 }
 
-/** The calls around every handler a route may run, then each one around only some of them, which may not run and so has no function. */
-function sharedAround(reads: readonly HandlerRead[]): AroundHandler[] {
-  const [first, ...rest] = reads;
-  const all = first?.around ?? [];
-  const differs = all.findIndex((one, at) =>
-    rest.some((read) => read.around[at]?.site !== one.site),
+/** The calls around the handlers a route may run, outermost first. One that's around only some of them may not run. */
+function sharedAround([
+  first,
+  ...others
+]: readonly HandlerRead[]): readonly AroundHandler[] {
+  const keyOf = ({ site, written }: AroundHandler): string => site ?? written;
+  return others.reduce<readonly AroundHandler[]>(
+    (all, { around }) =>
+      inOneOrder(all, around, keyOf).flatMap(([ours, theirs]) => {
+        const one = ours ?? theirs;
+        if (one === null) {
+          return [];
+        }
+        const isOnBoth = ours !== null && theirs !== null;
+        return [isOnBoth ? one : { ...one, isOnSomeWays: true }];
+      }),
+    first?.around ?? [],
   );
-  const shared = differs < 0 ? all.length : differs;
-  const some = new Map(
-    reads.flatMap((read) =>
-      read.around
-        .slice(shared)
-        .map((one) => [one.site ?? one.written, { ...one, fn: null }] as const),
-    ),
-  );
-  return [...all.slice(0, shared), ...some.values()];
 }

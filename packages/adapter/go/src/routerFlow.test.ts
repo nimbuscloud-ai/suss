@@ -459,7 +459,21 @@ func main() {
 	second.GET("/b", show)
 	app.Run(":80")
 }`,
-      ["GET /a list [app.Use(...)?]", "GET /b show [app.Use(...)?]"],
+      ["GET /a list [maybe auth]", "GET /b show [maybe auth]"],
+    ],
+    [
+      "comes before what is registered after it, also when it may not run",
+      "gin",
+      `func main() {
+	r := web.New()
+	if len(os.Args) > 1 {
+		r.Use(auth)
+	}
+	r.Use(logged)
+	r.GET("/a", list)
+	r.Run(":80")
+}`,
+      ["GET /a list [maybe auth logged]"],
     ],
   ]);
 });
@@ -691,7 +705,7 @@ func main() {
 	r.GET("/a", list)
 	r.Run(":80")
 }`,
-      ["GET /a list [r.Use(...)?]"],
+      ["GET /a list [maybe auth]"],
     ],
     [
       "isn't on the routes when its branch ends the program",
@@ -721,7 +735,7 @@ func main() {
 	r.GET("/a", list)
 	r.Run(":80")
 }`,
-      ["GET /a list [r.Use(...)?]", "GET /b show []"],
+      ["GET /a list [maybe auth]", "GET /b show []"],
     ],
     [
       "is in doubt when the other arm is empty",
@@ -735,7 +749,7 @@ func main() {
 	r.GET("/a", list)
 	r.Run(":80")
 }`,
-      ["GET /a list [r.Use(...)?]"],
+      ["GET /a list [maybe auth]"],
     ],
     [
       "is in doubt when one turn of a loop adds it and a later one makes the route",
@@ -751,7 +765,7 @@ func main() {
 	}
 	r.Run(":80")
 }`,
-      ["GET /a list [r.Use(...)?]"],
+      ["GET /a list [maybe auth]"],
     ],
     [
       "runs in a loop with no condition",
@@ -781,7 +795,7 @@ func main() {
 	r.GET("/a", list)
 	r.Run(":80")
 }`,
-      ["GET /a list [r.Use(...)?]"],
+      ["GET /a list [maybe auth]"],
     ],
   ]);
 });

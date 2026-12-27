@@ -8,7 +8,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 
 import { packProject, removePackProjects } from "./__fixtures__/packProject.js";
-import { ROUTE_PACKS } from "./__fixtures__/routePacks.js";
+import { middlewareSaid, ROUTE_PACKS } from "./__fixtures__/routePacks.js";
 import { goRouteUnits } from "./discovery.js";
 import { programsIn } from "./programs.js";
 
@@ -68,7 +68,9 @@ async function served(
         } = structure;
         const semantics = boundaryBinding?.semantics;
         const path = semantics?.name === "rest" ? semantics.path : null;
-        const around = wrappers.map((one) => ` [${one.name}]`).join("");
+        const around = wrappers
+          .map((one) => ` [${middlewareSaid(one)}]`)
+          .join("");
         const [, lostAt = ""] = /(\(`.*` at [^)]*\))/.exec(unreadBinding) ?? [];
         const why = REASONS.find(([, text]) => unreadBinding.includes(text));
         return path === null || path === undefined
@@ -489,7 +491,7 @@ func main() {
         'http.HandleFunc("/health", list)',
         SERVE,
       ),
-    ).toEqual(["/health list [auth(...)]"]);
+    ).toEqual(["/health list [maybe auth]"]);
   });
 
   it("no longer serves what an import registered", async () => {

@@ -599,7 +599,7 @@ ${chiMain("mount(r, users())")}`,
       ["GET /song/orders show []", "GET /song/users list []"],
     ],
     [
-      "lists middleware suss can't name when a branch wraps the router",
+      "lists middleware that may not run when a branch wraps the router",
       "chi",
       `func mount(r chi.Router, h http.Handler) {
 	if os.Getenv("A") != "" {
@@ -609,7 +609,7 @@ ${chiMain("mount(r, users())")}`,
 }
 
 ${chiMain("users := chi.NewRouter()", 'users.Get("/users", list)', "mount(r, users)")}`,
-      ["GET /song/users list [auth(...)?]"],
+      ["GET /song/users list [maybe auth]"],
     ],
     [
       "lists middleware suss can't name when a branch replaces it",

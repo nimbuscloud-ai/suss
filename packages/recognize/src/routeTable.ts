@@ -4369,6 +4369,7 @@ function walkEntries(
 interface Registered {
   readonly item: Doubtful;
   readonly wrappers: readonly ValueOps[];
+  /** The registrations in it that are in doubt. `after` counts from the first of `wrappers` here. */
   readonly unread: readonly WrapperUnread[];
   /** The calls that registered the wrappers, to say when only some ways to a route run them. */
   readonly calls: readonly CallOps[];
@@ -4436,7 +4437,13 @@ function walkEach(
       readItem(item, one, walk);
     }
     const wrappers = after.wrappers.slice(here.wrappers.length);
-    const unread = after.wrappersUnread.slice(here.wrappersUnread.length);
+    const unread = after.wrappersUnread
+      .slice(here.wrappersUnread.length)
+      .map((one) =>
+        one.after === undefined
+          ? one
+          : { ...one, after: one.after - here.wrappers.length },
+      );
     if (wrappers.length > 0 || unread.length > 0) {
       const calls =
         item.form === "receiver" || item.form === "helper"
@@ -4630,24 +4637,41 @@ function coveredScope(
   const unread = new Map(
     scope.wrappersUnread.map((one) => [keyOf(one.call), one]),
   );
-  const add = (one: WrapperUnread): void => {
+  const add = (one: WrapperUnread, outside: number): void => {
     if (!unread.has(keyOf(one.call))) {
-      unread.set(keyOf(one.call), one);
+      const place = one.after === undefined ? {} : { after: outside };
+      unread.set(keyOf(one.call), { ...one, ...place });
     }
   };
   for (const one of made) {
     const coverage = coverageOf(one);
+    const outside = wrappers.length;
     if (coverage === "always") {
       wrappers.push(...one.wrappers);
-      one.unread.forEach(add);
+      for (const doubt of one.unread) {
+        add(doubt, outside + (doubt.after ?? 0));
+      }
     }
     if (coverage === "sometimes") {
-      for (const call of one.calls) {
-        add({ call, reason: "conditional" });
+      for (const doubt of mayRegister(one)) {
+        add(doubt, outside);
       }
     }
   }
   return { ...scope, wrappers, wrappersUnread: [...unread.values()] };
+}
+
+/** What an entry registers, for a route that only some ways run it on. The first of its calls has the wrappers of all of them. */
+function mayRegister({ calls, wrappers, unread }: Registered): WrapperUnread[] {
+  const known = new Set(unread.map(({ call }) => keyOf(call)));
+  const read = calls.filter((call) => !known.has(keyOf(call)));
+  const reason = "conditional";
+  const [first] = read;
+  const own =
+    first === undefined || wrappers.length === 0
+      ? read.map((call): WrapperUnread => ({ call, reason, after: 0 }))
+      : [{ call: first, reason, after: 0, wrappers } satisfies WrapperUnread];
+  return [...own, ...unread];
 }
 
 /** Reads what another program makes on its own copy of the value. An entry an earlier program makes too only adds what it registers. */
@@ -6161,7 +6185,10 @@ function withRegistered(scope: Scope, entry: Entry, from: number): Scope {
     ? wrapped
     : {
         ...wrapped,
-        wrappersUnread: [...wrapped.wrappersUnread, { call, reason: "spread" }],
+        wrappersUnread: [
+          ...wrapped.wrappersUnread,
+          { call, reason: "spread", after: wrapped.wrappers.length },
+        ],
       };
 }
 

@@ -496,7 +496,7 @@ describe("middleware under a condition on what the caller passes", () => {
         `r.Route(at, func(r chi.Router) { if private { r.Use(auth) }; r.Get("/", list) })`,
         ["false", "true"],
       ),
-      ["GET /a/ list []", "GET /b/ list [r.Use(...)?]"],
+      ["GET /a/ list []", "GET /b/ list [maybe auth]"],
     ],
   ]);
 });

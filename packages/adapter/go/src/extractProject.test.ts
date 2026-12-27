@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { goFixture } from "./__fixtures__/goProject.js";
 import { NET_HTTP } from "./__fixtures__/responseUnits.js";
-import { MUX } from "./__fixtures__/routePacks.js";
+import { MUX, ROUTE_PACKS } from "./__fixtures__/routePacks.js";
 import { GO_MOD } from "./__fixtures__/shownReach.js";
 import { extractGoProject } from "./extractProject.js";
 import { discoverGoProject, withoutTestFiles } from "./project.js";
@@ -38,7 +38,7 @@ const SERVE_MUX: GoProjectPack = { ...MUX, ...NET_HTTP };
 /** Reads a project the test writes, with a go.mod for `example.com/app`. */
 async function extracted(
   files: Record<string, string>,
-  options: Partial<Omit<ExtractGoOptions, "packs">> = {},
+  options: Partial<ExtractGoOptions> = {},
 ): Promise<ExtractGoResult> {
   const fixture = await goFixture({ "go.mod": GO_MOD, ...files });
   written.push(fixture);
@@ -194,6 +194,83 @@ func auth(next http.Handler) http.Handler {
       "200",
     ]);
   });
+
+  it.each([
+    [
+      "that Use registers",
+      `r := chi.NewRouter()
+	if os.Getenv("PRIVATE") != "" {
+		r.Use(auth)
+	}
+	r.Get("/orders", list)
+	http.ListenAndServe(":8080", r)`,
+      "only some ways to this route call r.Use(...)",
+    ],
+    [
+      "around the handler",
+      `mux := http.NewServeMux()
+	var h http.Handler = http.HandlerFunc(list)
+	if os.Getenv("PRIVATE") != "" {
+		h = auth(h)
+	}
+	mux.Handle("GET /orders", h)
+	http.ListenAndServe(":8080", mux)`,
+      "only some ways to this route run auth",
+    ],
+    [
+      "around the router",
+      `mux := http.NewServeMux()
+	mux.HandleFunc("GET /orders", list)
+	var h http.Handler = mux
+	if os.Getenv("PRIVATE") != "" {
+		h = auth(mux)
+	}
+	http.ListenAndServe(":8080", h)`,
+      "only some ways to this route run auth",
+    ],
+  ])(
+    "adds what middleware %s under an if responds with, in doubt and with the reason",
+    async (_, body, reason) => {
+      const library = body.includes("chi.") ? '\n\t"example.com/chi"' : "";
+      const run = await extracted(
+        {
+          "main.go": `package main
+
+import (
+	"net/http"
+	"os"
+${library}
+)
+
+func auth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "" {
+			http.Error(w, "no token", http.StatusUnauthorized)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func list(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func main() {
+	${body}
+}
+`,
+        },
+        { packs: ROUTE_PACKS.chi.map((pack) => ({ ...pack, ...NET_HTTP })) },
+      );
+      const route = summaryOf(run, "main.go::list");
+
+      expect(endingsOf(route)).toEqual(["401", "204"]);
+      expect(
+        route.transitions.map(({ confidence }) => confidence?.reason),
+      ).toEqual([reason, undefined]);
+    },
+  );
 
   it("links a call to the summary of the function it runs, also through an interface with one type behind it", async () => {
     const run = await extracted(APP);

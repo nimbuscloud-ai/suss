@@ -254,7 +254,7 @@ function behindCall(
 }
 
 /** What a function returns at a position. `return build()` gives every result of `build`, and a bare `return` what the result's name was set to. */
-function returnedBy(
+export function returnedBy(
   fn: GoNode,
   result: number,
 ): Pick<Value, "node" | "result">[] {
