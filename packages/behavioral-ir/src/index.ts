@@ -174,9 +174,13 @@ export { sameUnit, withDeclaredDelivery } from "./declaredDelivery.js";
 export {
   deploymentOf,
   parameterNamed,
+  type SummaryDeployment,
   variableAsked,
 } from "./deployment/deployedNames.js";
-export { deployedRefs } from "./deployment/deployedRefs.js";
+export {
+  type DeployedRef,
+  deployedRefs,
+} from "./deployment/deployedRefs.js";
 export {
   type DeployedValue,
   deployedValues,

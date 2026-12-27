@@ -21,6 +21,55 @@ import { runsIn } from "./unitScope.js";
 
 import type { BehavioralSummary } from "../index.js";
 
+/** A resource a deployment points a variable at, and the runtime that sets it. */
+export interface DeployedRef {
+  logicalId: string;
+  source: BehavioralSummary;
+}
+
+/** Indexed runtime variable targets ready to look up per unit. */
+export interface TargetTable {
+  readonly byFile: DeploymentScope["byFile"];
+  readonly runtimes: readonly {
+    readonly summary: BehavioralSummary;
+    readonly scope: DeploymentScope["runtimes"][number]["scope"];
+    readonly targets: Record<string, { logicalId: string }>;
+  }[];
+}
+
+/** Indexes every runtime's variable targets once for a set of summaries. */
+export function targetTableOf(
+  summaries: BehavioralSummary[],
+  scope?: DeploymentScope,
+): TargetTable {
+  const { runtimes: every, byFile } = scope ?? deploymentScope(summaries);
+  return {
+    byFile,
+    runtimes: every.map((runtime) => ({
+      summary: runtime.runtime,
+      scope: runtime.scope,
+      targets:
+        readRuntimeContractMetadata(runtime.runtime)?.envVarTargets ?? {},
+    })),
+  };
+}
+
+/** Every template resource a variable points at across the runtimes that run `summary`. */
+export function targetsIn(
+  table: TargetTable,
+  summary: BehavioralSummary,
+  variable: string,
+): DeployedRef[] {
+  const found: DeployedRef[] = [];
+  for (const { summary: source, scope, targets } of table.runtimes) {
+    const target = ownValue(targets, variable);
+    if (target !== undefined && runsIn(summary, scope, table.byFile)) {
+      found.push({ logicalId: target.logicalId, source });
+    }
+  }
+  return found;
+}
+
 /**
  * A lookup of the template resource a variable points at, for a given
  * unit.
@@ -34,23 +83,12 @@ export function deployedRefs(
   summaries: BehavioralSummary[],
   scope?: DeploymentScope,
 ): (summary: BehavioralSummary, variable: string) => string | null {
-  const { runtimes: every, byFile } = scope ?? deploymentScope(summaries);
-  if (every.length === 0) {
-    return () => null;
-  }
-  const runtimes = every.map((runtime) => ({
-    scope: runtime.scope,
-    targets: readRuntimeContractMetadata(runtime.runtime)?.envVarTargets ?? {},
-  }));
+  const table = targetTableOf(summaries, scope);
 
   return (summary, variable) => {
-    const found = new Set<string>();
-    for (const { scope, targets } of runtimes) {
-      const target = ownValue(targets, variable);
-      if (target !== undefined && runsIn(summary, scope, byFile)) {
-        found.add(target.logicalId);
-      }
-    }
+    const found = new Set(
+      targetsIn(table, summary, variable).map((target) => target.logicalId),
+    );
     const [only] = [...found];
     return found.size === 1 && only !== undefined ? only : null;
   };

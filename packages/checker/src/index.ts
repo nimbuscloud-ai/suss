@@ -365,7 +365,11 @@ export {
   type UncheckedRoute,
 } from "./unknown-route/unknownRoute.js";
 
-export type { GroundedName, Grounding } from "./storage/grounding.js";
+export type {
+  GroundedName,
+  GroundedResource,
+  Grounding,
+} from "./storage/grounding.js";
 export type { UncheckedStore } from "./storage/unreadStores.js";
 export type {
   UnreadRoute,

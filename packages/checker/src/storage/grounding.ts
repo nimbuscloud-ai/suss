@@ -14,7 +14,7 @@
  */
 
 import {
-  deployedValues,
+  deploymentOf,
   namePatternFromSub,
   parameterNamed,
   patternFilledIn,
@@ -26,8 +26,19 @@ import {
 
 import { argumentForParameter } from "../calls/passedArguments.js";
 
-import type { BehavioralSummary, Effect, Reference } from "@suss/behavioral-ir";
+import type {
+  BehavioralSummary,
+  Effect,
+  Reference,
+  SummaryDeployment,
+} from "@suss/behavioral-ir";
 import type { RecordedArgument as Argument } from "../calls/passedArguments.js";
+
+/** A template or module resource a deployment variable points at. */
+export interface GroundedResource {
+  logicalId: string;
+  source: BehavioralSummary;
+}
 
 /** A name a reference reaches, and the summary that supplied it. */
 export interface GroundedName {
@@ -39,6 +50,12 @@ export interface GroundedName {
   source: BehavioralSummary;
   /** Which of the two the source is. */
   role: "runtime" | "caller";
+  /**
+   * Present when a deployment sets the variable to a template or module
+   * resource rather than a plain string, so pairing reaches that
+   * resource by identity instead of comparing its logical id as text.
+   */
+  resource?: GroundedResource;
 }
 
 export interface Grounding {
@@ -93,7 +110,7 @@ interface ReceivedCall {
  * and against the configuration of the runtime that runs it.
  */
 export function groundReferences(summaries: BehavioralSummary[]): Grounding {
-  const configured = configuredNames(summaries);
+  const deployment = deploymentOf(summaries);
   const callsInto = new Map<string, ReceivedCall[]>();
   for (const summary of summaries) {
     for (const transition of summary.transitions) {
@@ -116,15 +133,28 @@ export function groundReferences(summaries: BehavioralSummary[]): Grounding {
     if (reference === null) {
       return [];
     }
+    const unit = deployment(summary);
     const found: GroundedName[] = [];
     const seen = new Set<string>();
-    for (const grounded of [
-      ...configured(summary, reference),
+    const candidates: GroundedName[] = [
+      ...unit.targetsOf(reference).map((target) => ({
+        name: target.logicalId,
+        source: target.source,
+        role: "runtime" as const,
+        resource: target,
+      })),
+      ...unit.valuesOf(reference).map((value) => ({
+        name: value.value,
+        source: value.source,
+        role: "runtime" as const,
+      })),
       ...passedByEachCall(summary, reference, callsInto).flatMap(
         (passed) => passed ?? [],
       ),
-    ]) {
-      const key = `${grounded.name}\u0000${summaryIdentifier(grounded.source)}`;
+    ];
+    for (const grounded of candidates) {
+      const kind = grounded.resource === undefined ? "value" : "ref";
+      const key = `${kind}\u0000${grounded.name}\u0000${summaryIdentifier(grounded.source)}`;
       if (seen.has(key)) {
         continue;
       }
@@ -136,7 +166,7 @@ export function groundReferences(summaries: BehavioralSummary[]): Grounding {
 
   return {
     groundedNamesFor,
-    filledIn: (summary, pattern) => filledInBy(configured, summary, pattern),
+    filledIn: (summary, pattern) => filledInBy(deployment(summary), pattern),
     namesFor(summary, reference) {
       return [
         ...new Set(
@@ -197,47 +227,17 @@ function passedByEachCall(
 }
 
 /**
- * What a variable is set to, for the runtimes that run a given summary.
- *
- * The same code deployed twice reads two values, and both count, so a
- * Worker sharing a module between staging and production pairs against
- * each store it addresses.
- */
-function configuredNames(
-  summaries: BehavioralSummary[],
-): (summary: BehavioralSummary, reference: Reference) => GroundedName[] {
-  const setTo = deployedValues(summaries);
-
-  return (summary, reference) => {
-    const variable = variableAsked(summary, reference);
-    if (variable === null) {
-      return [];
-    }
-    return setTo(summary, variable).map((found) => ({
-      name: found.value,
-      source: found.source,
-      role: "runtime" as const,
-    }));
-  };
-}
-
-/**
  * One name per runtime, so two holes of a name never take their values
- * from two deployments.
+ * from two deployments. Only plain string values fill a pattern: a
+ * resource reference names a template resource, not text to splice into
+ * another name.
  */
-function filledInBy(
-  configured: (
-    summary: BehavioralSummary,
-    reference: Reference,
-  ) => GroundedName[],
-  summary: BehavioralSummary,
-  pattern: string,
-): GroundedName[] {
+function filledInBy(unit: SummaryDeployment, pattern: string): GroundedName[] {
   const setBy = new Map<BehavioralSummary, Map<string | null, string>>();
   for (const reference of referencesInPattern(pattern)) {
-    for (const { name, source } of configured(summary, reference)) {
+    for (const { value, source } of unit.valuesOf(reference)) {
       const values = setBy.get(source) ?? new Map();
-      values.set(referenceName(reference), name);
+      values.set(referenceName(reference), value);
       setBy.set(source, values);
     }
   }
