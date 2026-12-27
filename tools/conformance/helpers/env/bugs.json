@@ -107,6 +107,234 @@
       "language": "ruby",
       "verdict": "in doubt",
       "detail": "region REGION is unread"
+    },
+    {
+      "case": "plain-param",
+      "language": "go",
+      "verdict": "missing",
+      "detail": "region REGION missing; bucket BUCKET missing"
+    },
+    {
+      "case": "default-param",
+      "language": "go",
+      "verdict": "missing",
+      "detail": "defaultRegion REGION missing; bucket BUCKET missing"
+    },
+    {
+      "case": "object-param",
+      "language": "go",
+      "verdict": "missing",
+      "detail": "region REGION missing; bucket BUCKET missing"
+    },
+    {
+      "case": "class-method",
+      "language": "go",
+      "verdict": "missing",
+      "detail": "region REGION missing; bucket BUCKET missing"
+    },
+    {
+      "case": "subscript-method",
+      "language": "go",
+      "verdict": "missing",
+      "detail": "region REGION missing; bucket APP_BUCKET missing"
+    },
+    {
+      "case": "ctor-prefix",
+      "language": "go",
+      "verdict": "missing",
+      "detail": "region APP_REGION missing; bucket APP_BUCKET missing"
+    },
+    {
+      "case": "chained-helpers",
+      "language": "go",
+      "verdict": "missing",
+      "detail": "region APP_REGION missing; bucket APP_BUCKET missing"
+    },
+    {
+      "case": "imported-helper",
+      "language": "go",
+      "verdict": "missing",
+      "detail": "region REGION missing; bucket BUCKET missing"
+    },
+    {
+      "case": "two-params",
+      "language": "go",
+      "verdict": "missing",
+      "detail": "ordersHost ORDERS_HOST missing; usersPort USERS_PORT missing"
+    },
+    {
+      "case": "unknown-arg",
+      "language": "go",
+      "verdict": "missing",
+      "detail": "region REGION missing; unknown caller dynamicSetting missing"
+    },
+    {
+      "case": "reassigned-param",
+      "language": "go",
+      "verdict": "missing",
+      "detail": "region APP_REGION missing; bucket APP_BUCKET missing"
+    },
+    {
+      "case": "conditional-param",
+      "language": "go",
+      "verdict": "missing",
+      "detail": "loadSetting PRIMARY_URL missing; loadSetting REPLICA_URL missing"
+    },
+    {
+      "case": "dict-caller",
+      "language": "go",
+      "verdict": "silent",
+      "detail": "bucket BUCKET silent"
+    },
+    {
+      "case": "library-caller",
+      "language": "go",
+      "verdict": "silent",
+      "detail": "bucket BUCKET silent"
+    },
+    {
+      "case": "spread-caller",
+      "language": "go",
+      "verdict": "silent",
+      "detail": "bucket BUCKET silent"
+    },
+    {
+      "case": "exported-helper",
+      "language": "go",
+      "verdict": "silent",
+      "detail": "region REGION missing; ask \"what calls Setting\" leaves out other projects without a caveat"
+    },
+    {
+      "case": "function-as-a-default",
+      "language": "go",
+      "verdict": "missing",
+      "detail": "region REGION missing; bucket APP_BUCKET missing"
+    },
+    {
+      "case": "one-write-unread",
+      "language": "go",
+      "verdict": "in doubt",
+      "detail": "region REGION is unread"
+    },
+    {
+      "case": "address-starts-empty",
+      "language": "go",
+      "verdict": "in doubt",
+      "detail": "region REGION is unread"
+    },
+    {
+      "case": "plain-param",
+      "language": "rust",
+      "verdict": "missing",
+      "detail": "region REGION missing; bucket BUCKET missing"
+    },
+    {
+      "case": "default-param",
+      "language": "rust",
+      "verdict": "missing",
+      "detail": "defaultRegion REGION missing; bucket BUCKET missing"
+    },
+    {
+      "case": "object-param",
+      "language": "rust",
+      "verdict": "missing",
+      "detail": "region REGION missing; bucket BUCKET missing"
+    },
+    {
+      "case": "class-method",
+      "language": "rust",
+      "verdict": "missing",
+      "detail": "region REGION missing; bucket BUCKET missing"
+    },
+    {
+      "case": "subscript-method",
+      "language": "rust",
+      "verdict": "missing",
+      "detail": "region REGION missing; bucket APP_BUCKET missing"
+    },
+    {
+      "case": "ctor-prefix",
+      "language": "rust",
+      "verdict": "missing",
+      "detail": "region APP_REGION missing; bucket APP_BUCKET missing"
+    },
+    {
+      "case": "chained-helpers",
+      "language": "rust",
+      "verdict": "missing",
+      "detail": "region APP_REGION missing; bucket APP_BUCKET missing"
+    },
+    {
+      "case": "imported-helper",
+      "language": "rust",
+      "verdict": "missing",
+      "detail": "region REGION missing; bucket BUCKET missing"
+    },
+    {
+      "case": "two-params",
+      "language": "rust",
+      "verdict": "missing",
+      "detail": "ordersHost ORDERS_HOST missing; usersPort USERS_PORT missing"
+    },
+    {
+      "case": "unknown-arg",
+      "language": "rust",
+      "verdict": "missing",
+      "detail": "region REGION missing; unknown caller dynamicSetting missing"
+    },
+    {
+      "case": "reassigned-param",
+      "language": "rust",
+      "verdict": "missing",
+      "detail": "region APP_REGION missing; bucket APP_BUCKET missing"
+    },
+    {
+      "case": "conditional-param",
+      "language": "rust",
+      "verdict": "missing",
+      "detail": "loadSetting PRIMARY_URL missing; loadSetting REPLICA_URL missing"
+    },
+    {
+      "case": "dict-caller",
+      "language": "rust",
+      "verdict": "silent",
+      "detail": "bucket BUCKET silent; ask \"what calls setting\" leaves out region, bucket without a caveat"
+    },
+    {
+      "case": "library-caller",
+      "language": "rust",
+      "verdict": "silent",
+      "detail": "bucket BUCKET silent; ask \"what calls setting\" leaves out region, bucket without a caveat"
+    },
+    {
+      "case": "spread-caller",
+      "language": "rust",
+      "verdict": "silent",
+      "detail": "bucket BUCKET silent; ask \"what calls setting\" leaves out region, bucket without a caveat"
+    },
+    {
+      "case": "exported-helper",
+      "language": "rust",
+      "verdict": "silent",
+      "detail": "region REGION missing; unknown caller setting missing; ask \"what calls setting\" leaves out region, other projects without a caveat"
+    },
+    {
+      "case": "function-as-a-default",
+      "language": "rust",
+      "verdict": "missing",
+      "detail": "region REGION missing; bucket APP_BUCKET missing"
+    },
+    {
+      "case": "one-write-unread",
+      "language": "rust",
+      "verdict": "missing",
+      "detail": "region REGION missing; unknown caller region missing"
+    },
+    {
+      "case": "address-starts-empty",
+      "language": "rust",
+      "verdict": "missing",
+      "detail": "region REGION missing"
     }
   ]
 }

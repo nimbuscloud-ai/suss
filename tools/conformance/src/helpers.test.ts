@@ -662,6 +662,8 @@ describe("gradeHelperCase", () => {
       "loadItem",
     );
     expect(normalizeUnitName("Client#create_order")).toBe("createOrder");
+    expect(normalizeUnitName("config.LoadSetting")).toBe("loadSetting");
+    expect(normalizeUnitName("[]")).toBe("[]");
 
     const fieldsSpec: HelperCaseSpec = {
       name: "response-interceptor",
@@ -991,6 +993,11 @@ describe("gradeCallerList", () => {
     expect(callerListQuestion(spec, "typescript")).toBe("what calls loadRow");
     expect(callerListQuestion(spec, "python")).toBe("what calls load_row");
     expect(callerListQuestion(spec, "ruby")).toBe("what calls load_row");
+    expect(callerListQuestion(spec, "rust")).toBe("what calls load_row");
+    expect(callerListQuestion(spec, "go")).toBe("what calls loadRow");
+    expect(callerListQuestion({ ...spec, exportsHelper: true }, "go")).toBe(
+      "what calls LoadRow",
+    );
   });
 
   it("takes a list with every caller that ran, and a shorter one with a caveat", () => {

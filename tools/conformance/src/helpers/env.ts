@@ -1,14 +1,13 @@
 /**
  * Environment variable lookup helper forms (`process.env[name]`,
- * `os.environ[name]`, `ENV[name]`). `method-param` is omitted because
- * environment lookups have no HTTP method or read/write verb.
+ * `os.environ[name]`, `ENV[name]`, `os.Getenv(name)`, `env::var(name)`).
+ * `method-param` is omitted because environment lookups have no HTTP method
+ * or read/write verb. Where Go or Rust doesn't have a form, the program has
+ * what people write there instead, and a comment at its top says which.
  */
 
-import {
-  HELPER_LANGUAGES,
-  hasSummaryReason,
-  normalizeUnitName,
-} from "./shared.js";
+import { LANGUAGE_NAMES } from "../languages.js";
+import { hasSummaryReason, normalizeUnitName } from "./shared.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
 import type {
@@ -146,6 +145,7 @@ export const ENV_HELPER_CASES: readonly HelperCaseSpec[] = [
       "The package exports the helper, so a project suss doesn't read can call it.",
     helpers: ["setting"],
     otherCallers: true,
+    exportsHelper: true,
     invocations: [
       { caller: "region" },
       { caller: "setting", args: ["RUNTIME_KEY"], unknown: true },
@@ -156,7 +156,11 @@ export const ENV_HELPER_CASES: readonly HelperCaseSpec[] = [
     description:
       "Helper parameter defaults to another function, and one caller omits that parameter.",
     helpers: ["withDefault", "plain", "prefixed"],
-    invocations: [{ caller: "region" }, { caller: "bucket" }],
+    invocations: [
+      { caller: "region" },
+      { caller: "bucket" },
+      { caller: "commit", only: "rust", readsNothing: true },
+    ],
   },
   {
     name: "one-write-unread",
@@ -164,7 +168,7 @@ export const ENV_HELPER_CASES: readonly HelperCaseSpec[] = [
       "Variable name starts as a literal and an if branch overwrites it with an unread parameter.",
     helpers: [],
     invocations: [
-      { caller: "region" },
+      { caller: "region", everyArg: [""] },
       { caller: "region", args: ["RUNTIME_KEY"], unknown: true },
     ],
   },
@@ -220,13 +224,16 @@ function extractEnvAccesses(
 
 export const envKindSpec: HelperKindSpec<RecordedEnvRead> = {
   kind: "env",
-  languages: HELPER_LANGUAGES,
+  languages: LANGUAGE_NAMES,
   runners: {
     typescript: { lang: "typescript", packs: ["node"] },
-    // Python and Ruby recognize os.environ and ENV without a dedicated env pack;
-    // a pack flag is passed only because `suss extract` requires at least one `-f`.
+    // The other languages have no pack for the environment. They get one of
+    // their client packs because `suss extract` requires at least one `-f`.
     python: { lang: "python", packs: ["httpx"] },
     ruby: { lang: "ruby", packs: ["faraday"] },
+    go: { lang: "go", packs: ["go-http"] },
+    // A Rust program without a route or a client call has no units yet.
+    rust: { lang: "rust", packs: ["reqwest"], allowEmpty: true },
   },
   cases: ENV_HELPER_CASES,
   requiresVerb: false,

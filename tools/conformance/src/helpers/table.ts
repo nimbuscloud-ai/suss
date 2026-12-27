@@ -6,11 +6,11 @@
 
 import { extractStorageAccesses, HELPER_LANGUAGES } from "./shared.js";
 
+import type { Language } from "../languages.js";
 import type {
   ExpectedAccess,
   HelperCaseSpec,
   HelperKindSpec,
-  HelperLanguage,
 } from "./shared.js";
 
 export const DYNAMO_RECORD_PORT = 18767;
@@ -218,7 +218,7 @@ function normalizeTableRecorded(
 }
 
 function tableAskQuestion(
-  language: HelperLanguage,
+  language: Language,
   access: string,
   table: string,
 ): string {

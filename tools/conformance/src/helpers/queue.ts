@@ -10,11 +10,11 @@ import {
   RECORD_HOST,
 } from "./shared.js";
 
+import type { Language } from "../languages.js";
 import type {
   ExpectedAccess,
   HelperCaseSpec,
   HelperKindSpec,
-  HelperLanguage,
 } from "./shared.js";
 
 export const SQS_RECORD_PORT = 18766;
@@ -226,7 +226,7 @@ function normalizeQueueChannel(
   return raw;
 }
 
-function queueAskQuestion(language: HelperLanguage, queue: string): string {
+function queueAskQuestion(language: Language, queue: string): string {
   if (language === "typescript") {
     return `what writes bus:aws_sqs ${SQS_QUEUE_PREFIX}${queue}`;
   }

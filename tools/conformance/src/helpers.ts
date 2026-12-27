@@ -1,7 +1,7 @@
 /**
  * A project's own helpers across boundary kinds (`http`, `env`, `queue`,
  * `table`, `graphql`, `bucket`, `topic`, and `response`), across TypeScript,
- * Python, and Ruby.
+ * Python, and Ruby, and for `env` also across Go and Rust.
  *
  * Each kind lives in its own file under `src/helpers/<kind>.ts`, and outgoing
  * kinds are indexed by `HELPER_KIND_SPECS` so dispatch needs no condition chain.
@@ -35,12 +35,11 @@ import type {
   HelperCaseSpec,
   HelperKind,
   HelperKindSpec,
-  HelperLanguage,
   RecordedFile,
 } from "./helpers/shared.js";
 import type { RecordedTableAccess } from "./helpers/table.js";
 import type { RecordedTopicPublish } from "./helpers/topic.js";
-import type { LanguageRunner } from "./languages.js";
+import type { Language, LanguageRunner } from "./languages.js";
 import type { AskJson } from "./suss.js";
 
 export * from "./helpers/bucket.js";
@@ -81,19 +80,16 @@ function kindSpecFor(kind: HelperKind): HelperKindSpec {
 
 /** Languages that have a suss pack for each helper kind. */
 export const HELPER_LANGUAGES_BY_KIND: Readonly<
-  Record<HelperKind, readonly HelperLanguage[]>
+  Record<HelperKind, readonly Language[]>
 > = Object.fromEntries(
   HELPER_KINDS.map((kind) => [kind, kindSpecFor(kind).languages]),
-) as Record<HelperKind, readonly HelperLanguage[]>;
+) as Record<HelperKind, readonly Language[]>;
 
 export const HELPER_RUNNERS: Readonly<
-  Record<HelperKind, Readonly<Partial<Record<HelperLanguage, LanguageRunner>>>>
+  Record<HelperKind, Readonly<Partial<Record<Language, LanguageRunner>>>>
 > = Object.fromEntries(
   HELPER_KINDS.map((kind) => [kind, kindSpecFor(kind).runners]),
-) as Record<
-  HelperKind,
-  Readonly<Partial<Record<HelperLanguage, LanguageRunner>>>
->;
+) as Record<HelperKind, Readonly<Partial<Record<Language, LanguageRunner>>>>;
 
 export const HELPER_CASES_BY_KIND: Readonly<
   Record<HelperKind, readonly HelperCaseSpec[]>
@@ -103,7 +99,7 @@ export const HELPER_CASES_BY_KIND: Readonly<
 
 export function helperRunnerFor(
   kind: HelperKind,
-  language: HelperLanguage,
+  language: Language,
 ): LanguageRunner {
   const runner = kindSpecFor(kind).runners[language];
   if (runner === undefined) {
@@ -138,7 +134,7 @@ export function extractHelperAccesses(
 export function askQuestionsFor(
   kind: HelperKind,
   expected: readonly ExpectedAccess[],
-  language: HelperLanguage,
+  language: Language,
 ): string[] {
   return askQuestionsForSpec(kindSpecFor(kind), expected, language);
 }
@@ -151,7 +147,7 @@ export function askQuestionsNeeded(
   kind: HelperKind,
   expected: readonly ExpectedAccess[],
   extracted: readonly ExtractedAccess[],
-  language: HelperLanguage,
+  language: Language,
 ): string[] {
   return askQuestionsNeededForSpec(
     kindSpecFor(kind),
@@ -168,7 +164,7 @@ export function askQuestionsNeeded(
 export function gradeHelperCase(
   kind: HelperKind,
   spec: HelperCaseSpec,
-  language: HelperLanguage,
+  language: Language,
   expected: readonly ExpectedAccess[],
   extracted: readonly ExtractedAccess[],
   askResults: ReadonlyMap<string, AskJson> = new Map(),

@@ -68,13 +68,15 @@ describe("helperCounts", () => {
         typescript: { right: 2, total: 4 },
         python: { right: 1, total: 2 },
         ruby: { right: 1, total: 2 },
+        rust: { right: 0, total: 0 },
+        go: { right: 0, total: 0 },
       });
       expect(formatHelperCounts(summary)).toBe(
         [
-          "kind     typescript  python  ruby  total",
-          "http            1/2     1/2   1/2    3/6",
-          "graphql         1/2       -     -    1/2",
-          "total           2/4     1/2   1/2    4/8",
+          "kind     typescript  python  ruby  rust  go  total",
+          "http            1/2     1/2   1/2     -   -    3/6",
+          "graphql         1/2       -     -     -   -    1/2",
+          "total           2/4     1/2   1/2     -   -    4/8",
         ].join("\n"),
       );
     } finally {
