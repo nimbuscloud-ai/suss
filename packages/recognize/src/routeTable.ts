@@ -3241,31 +3241,43 @@ function indexHelperCalls(
     return;
   }
   const pending = new Map(callees.withArguments());
-  const placed = new Map<CallOps, ReadonlySet<number>>();
+  const placed = new Map<CallOps, ReadonlySet<number | string>>();
   const touched = new Set<Made[]>();
   let added = true;
   while (added) {
     added = false;
     for (const [call, inner] of pending) {
-      const callee = calleeWithEntries(call, inner, found, walk);
-      const done = placed.get(call) ?? new Set<number>();
-      const positions =
-        callee === null
-          ? []
-          : positionsHanded(call, callee, found).filter(
-              ({ at }) => !done.has(at),
-            );
-      if (callee === null || positions.length === 0) {
+      const done = placed.get(call) ?? new Set();
+      const { callees, isPerFile } = calleesWithEntries(
+        call,
+        inner,
+        found,
+        walk,
+      );
+      const positions = callees
+        .flatMap((callee) =>
+          positionsHanded(call, callee, found).map((one) => ({
+            callee,
+            ...one,
+            place: isPerFile ? one.key : one.at,
+          })),
+        )
+        .filter(({ place }) => !done.has(place));
+      if (positions.length === 0) {
         continue;
       }
 
-      // A later round may find entries on the router a call hands second.
-      if (walk.sources.routerFlow === undefined) {
+      // A later round may find entries on the router a call hands second,
+      // or in the function of another file.
+      if (walk.sources.routerFlow === undefined && !isPerFile) {
         pending.delete(call);
       }
-      placed.set(call, new Set([...done, ...positions.map(({ at }) => at)]));
+      placed.set(
+        call,
+        new Set([...done, ...positions.map(({ place }) => place)]),
+      );
       added = true;
-      for (const { at, key } of positions) {
+      for (const { callee, at, key } of positions) {
         const lists = placeHelper(
           { call, callee, at, key },
           walk,
@@ -3294,14 +3306,15 @@ function indexHelperCalls(
  * parameters: the outermost of the functions those entries are written
  * in among the calls the callee writes. A callback is left out, since it
  * is read where it is handed. With a closure's calls kept by the function
- * around it, a call to the closure reaches neither.
+ * around it, a call to the closure reaches neither. In a loop over the
+ * files of a folder, `module.setup(app)` reaches one function per file.
  */
-function calleeWithEntries(
+function calleesWithEntries(
   call: CallOps,
   inCallee: readonly CallOps[],
   found: OnParameters,
   walk: Walk,
-): ValueOps | null {
+): { callees: readonly ValueOps[]; isPerFile: boolean } {
   const sites = new Set(
     inCallee.flatMap((inner) => found.madeIn.get(keyOf(inner)) ?? []),
   );
@@ -3309,14 +3322,29 @@ function calleeWithEntries(
     .flatMap((site) => found.functions.get(site) ?? [])
     .filter(calledByName);
   if (fns.length === 0) {
-    return null;
+    return { callees: [], isPerFile: false };
   }
+
+  const times = call.eachTime?.() ?? null;
+  const isPerFile = times !== null;
   const called =
-    walk.sources.routerFlow === undefined ? undefined : call.functionCalled?.();
-  if (called !== undefined) {
-    return fns.find((fn) => fn.site?.() === called?.site?.()) ?? null;
+    walk.sources.routerFlow === undefined
+      ? [undefined]
+      : (times ?? [call]).map((one) => one.functionCalled?.());
+  if (!called.includes(undefined)) {
+    const callees = fns.filter((fn) =>
+      called.some((one) => one?.site?.() === fn.site?.()),
+    );
+    return { callees, isPerFile };
   }
-  return fns.find((fn) => fns.every((other) => encloses(fn, other))) ?? null;
+
+  const outermost = fns.filter(
+    (fn) => !fns.some((other) => other !== fn && encloses(other, fn)),
+  );
+  return {
+    callees: outermost.length === 1 || isPerFile ? outermost : [],
+    isPerFile,
+  };
 }
 
 /** The positions a call hands its arguments at where the callee has entries made on its parameter, each with the key they are found by. */
@@ -6550,9 +6578,12 @@ function readMount(
   walk: Walk,
 ): void {
   if (role.prefix !== undefined) {
-    readValueMount(role, role.prefix, entry, scope, walk);
+    for (const one of eachTimeMade(entry, walk)) {
+      readValueMount(role, role.prefix, one, scope, walk);
+    }
     return;
   }
+
   const written = firstSource(entry.args, role.table);
   const owner = written === null ? null : walk.sources.ownerOf(written);
   const mountPath = firstValueWord(entry.args, role.at, scope);
@@ -6749,9 +6780,32 @@ function valueMounted(entry: ReceiverEntry, walk: Walk): Mounted | null {
   if (role?.role !== "mount" || role.prefix === undefined) {
     return null;
   }
-  const args = callArgs(entry.call, walk.keywords, {});
   const from = { mount: entry.call, into: null };
-  return mountedOf(firstPicked(args, role.table), from, walk);
+  const times = (entry.call.eachTime?.() ?? [entry.call]).map((call) => {
+    const args = callArgs(call, walk.keywords, {});
+    return mountedOf(firstPicked(args, role.table), from, walk);
+  });
+  return times.some((one) => one.kind === "unlisted")
+    ? UNLISTED
+    : {
+        kind: "values",
+        values: times.flatMap((one) =>
+          one.kind === "values" ? one.values : [],
+        ),
+      };
+}
+
+/** An entry once for each file that a loop around it loads, with that file's values, or the entry alone. */
+function eachTimeMade(entry: Entry, walk: Walk): readonly Entry[] {
+  const { source } = entry;
+  const times =
+    source.form === "call" ? (source.call.eachTime?.() ?? null) : null;
+  return (
+    times?.map((call) => ({
+      ...entry,
+      args: callArgs(call, walk.keywords, {}),
+    })) ?? [entry]
+  );
 }
 
 /**

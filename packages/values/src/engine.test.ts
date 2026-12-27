@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { Evaluator } from "./engine.js";
 import { ABSENT_FIELD, readField, UNREAD_FIELD } from "./fieldReading.js";
 import { parameter, siteOfItsCalls } from "./language.js";
-import { onCall } from "./settledRows.js";
+import { onCall, recordField } from "./settledRows.js";
 import {
   array,
   assign,
@@ -37,6 +37,7 @@ import {
 import {
   constant,
   defaultTakenOver,
+  deferred,
   force,
   hole,
   holePiece,
@@ -44,6 +45,7 @@ import {
   literalsOf,
   overUnread,
   type Piece,
+  record as recordValue,
   sequence,
   string,
   takenOverUnread,
@@ -1443,6 +1445,22 @@ describe("Evaluator", () => {
       );
       module([helper, expr(target)]);
       expect(literalOf(evaluate(target))).toBe("/api/items");
+    });
+
+    it("reads the parts of a tuple by their positions, and leaves one it doesn't have unknown", () => {
+      const partAt = (position: string): Value => {
+        const helper = fn(
+          [destructured("part", 0, ["1", position])],
+          name("part"),
+        );
+        const pair = array(lit("GET"), array(lit("/api"), lit("/items")));
+        const target = call(null, "helper", [pair], { calls: helper });
+        module([helper, expr(target)]);
+        return evaluate(target);
+      };
+      expect(literalOf(partAt("0"))).toBe("/api");
+      expect(literalOf(partAt("1"))).toBe("/items");
+      expect(force(partAt("2"))).toEqual(hole("part"));
     });
 
     it("reads a plain parameter that a pattern of two shifted", () => {
@@ -3228,6 +3246,42 @@ describe("Evaluator", () => {
         sequence([text("first")]),
       );
       expect(evaluator.evaluate(grown, { given }).kind).toBe("unbounded");
+    });
+
+    it("ends for a record that contains itself, and for a value that a row gives without an end", () => {
+      const folder = (): Value =>
+        recordValue([
+          ["name", text("/")],
+          ["parent", deferred(folder)],
+          ["root", deferred(folder)],
+        ]);
+      const evaluator = new Evaluator({
+        ...testLowering,
+        rows: [
+          ...(testLowering.rows ?? []),
+          onCall("test", "folder", () => folder()),
+        ],
+      });
+      const origin = { module: "test", name: "folder" };
+      const target = name("o");
+      const made = call(null, "Client", [], { constructs: true });
+      module([
+        declare({
+          o: record({ at: call(null, "folder", [], { origin }), client: made }),
+        }),
+        assign(member(name("o"), "self"), name("o")),
+        expr(target),
+      ]);
+
+      const value = evaluator.evaluate(target, {
+        given: new Map([[made, text("first")]]),
+      });
+      const at = recordField(value, "at") ?? hole("at");
+      expect(recordField(value, "self")).toEqual(hole("value"));
+      expect(literalOf(recordField(at, "name") ?? hole("name"))).toBe("/");
+      expect(literalOf(recordField(value, "client") ?? hole("client"))).toBe(
+        "first",
+      );
     });
 
     it("binds a call's arguments with the tokens it was given", () => {

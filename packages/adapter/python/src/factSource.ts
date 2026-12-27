@@ -55,6 +55,7 @@ import {
   localsGiven,
   readKey,
 } from "./facts/values.js";
+import { type CallTime, callTimesOf, isSettled } from "./folderTimes.js";
 import {
   isClassName,
   modelNamed,
@@ -106,20 +107,49 @@ export function factSourceOf(db: Database): PythonFactSource {
 
 /**
  * The fact source for one run's database. With arms, every value it
- * evaluates takes them, as `CallOps.takingArms` reads a call.
+ * evaluates takes them, as `CallOps.takingArms` reads a call. With a time,
+ * the arguments of that call are what `CallOps.eachTime` says they are then.
  */
 export function pythonFactSource(
   db: Database,
   arms?: ReadonlyMap<string, number>,
+  time?: CallTime,
 ): PythonFactSource {
   const nodeAt = (key: string | null): PyNode | null =>
     key === null ? null : nodeOfResolutionKey(key, db);
   const localOf = (key: string): string | null => localWithKey(key, db);
-  const evaluated = (node: PyNode, site?: string) =>
+  const exportThen = (key: string): string | null => {
+    const part = time?.partAt(key) ?? null;
+    return part === null ? null : (time?.exportRead(part) ?? null);
+  };
+  const writtenThen = (key: string): string | null => {
+    const exported = exportThen(key);
+    return writtenValueOf(db, exported ?? key) ?? exported;
+  };
+  const eachWrittenThen = (key: string): readonly string[] => {
+    const exported = exportThen(key);
+    const written = writtenValuesOf(db, exported ?? key);
+    return written.length > 0 || exported === null ? written : [exported];
+  };
+  const evaluatedThen = (argument: PyNode, then: CallTime): Value | null => {
+    const value = then.valueOf(argument);
+    if (isSettled(value)) {
+      return value;
+    }
+
+    const exported = then.exportRead(argument);
+    const node =
+      exported === null
+        ? null
+        : (nodeAt(writtenValueOf(db, exported)) ?? nodeAt(exported));
+    return node === null ? null : evaluatedValue(node, db);
+  };
+  const evaluated = (node: PyNode, site?: string): Value =>
+    (time?.isArgument(node) === true ? evaluatedThen(node, time) : null) ??
     evaluatedValue(node, db, site, arms);
   // A name has no node, so its value is what it was written as.
   const valueNode = (key: string): PyNode | null =>
-    nodeAt(key) ?? nodeAt(writtenValueOf(db, key));
+    time?.partAt(key) ?? nodeAt(key) ?? nodeAt(writtenValueOf(db, key));
   // The argument as the call writes it, so a name is read at the
   // assignment that reaches the call.
   const argumentNode = (at: ArgumentRead | undefined): PyNode | null => {
@@ -159,9 +189,9 @@ export function pythonFactSource(
   return {
     db,
     read: () => undefined,
-    writtenAs: (key) => writtenValueOf(db, key),
-    writtenAsEach: (key) => writtenValuesOf(db, key),
-    builtEarlier: (key) => builtEarlier(db, key),
+    writtenAs: writtenThen,
+    writtenAsEach: eachWrittenThen,
+    builtEarlier: (key) => builtEarlier(db, exportThen(key) ?? key),
     returnedItemsOf: (call) => {
       resolveCalls(db, [call]);
       const returned = objectReturnedBy(db, call);
@@ -269,7 +299,14 @@ export function pythonFactSource(
           )
         : null;
     },
-    takingArms: (taken) => pythonFactSource(db, taken),
+    takingArms: (taken) => pythonFactSource(db, taken, time),
+    eachTimeOf: (call) => {
+      // A source for one of the times has no more times in it.
+      const node = time === undefined ? nodeAt(call) : null;
+      const times =
+        node?.type === "call" ? callTimesOf(db, node, fileOfKey(call)) : null;
+      return times?.map((one) => pythonFactSource(db, arms, one)) ?? null;
+    },
     splatsOf: (call) => {
       const node = nodeAt(call);
       return node?.type === "call"
@@ -291,8 +328,9 @@ export function pythonFactSource(
       return hasNoSource(key) ? classBehind(key) : null;
     },
     comesTo: (key) => {
-      resolveCalls(db, [key]);
-      return answersFor(db, "wantedComesTo", key);
+      const from = exportThen(key) ?? key;
+      resolveCalls(db, [from]);
+      return answersFor(db, "wantedComesTo", from);
     },
     classBodyCalls: (key) => classBodyCalls(db, [key]).get(key) ?? [],
     givesBack: (key) => {

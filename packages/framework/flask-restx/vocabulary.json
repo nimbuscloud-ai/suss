@@ -7,7 +7,7 @@
   "ns": "flask-restx: the keyword on add_namespace(...) that takes the namespace",
   "app": "flask-restx: the keyword on Api(...) and init_app(...) that takes the app or blueprint",
   "abort": "flask-restx: the Api and Namespace method that raises for a status, as flask_restx.abort does",
-  "prefix": "flask-restx: the prefix keyword on Api(...), served in front of every namespace path",
+  "prefix": "language: Python spells a keyword of pkgutil.iter_modules the same way. flask-restx: the prefix keyword on Api(...), served in front of every namespace path",
   "init_app": "flask-restx: the Api method that takes the app or blueprint after the Api was built",
   "flask": "flask: the package Blueprint is imported from",
   "url_prefix": "flask: the prefix keyword on Blueprint(...) and register_blueprint(...)",

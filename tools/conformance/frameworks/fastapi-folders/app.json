@@ -1,0 +1,9 @@
+{
+  "lang": "python",
+  "packs": ["fastapi", "requests"],
+  "install": "pip",
+  "start": [".venv/bin/python", "-m", "parkapp.main"],
+  "env": { "STALLS_FOLDER": "stalls" },
+  "packages": ["fastapi"],
+  "versions": ["0"]
+}

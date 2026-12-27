@@ -1,0 +1,18 @@
+{
+  "requests": [
+    { "route": "GET /benches/oak/{}", "url": "/benches/oak/1" },
+    { "route": "GET /benches/oak/{}", "url": "/benches/oak/x" },
+    { "route": "POST /benches/steel", "url": "/benches/steel/" },
+    { "route": "GET /gates/north/{}", "url": "/gates/north/1" },
+    { "route": "GET /gates/north/{}", "url": "/gates/north/x" },
+    { "route": "DELETE /gates/south/{}", "url": "/gates/south/1" },
+    { "route": "DELETE /gates/south/{}", "url": "/gates/south/x" },
+    { "route": "GET /air/kites", "url": "/air/kites" },
+    { "route": "GET /lit/lamps", "url": "/lit/lamps" },
+    { "route": "GET /dim/lamps", "url": "/dim/lamps" },
+    { "route": "GET /ponds/{}", "url": "/ponds/1" },
+    { "route": "GET /ponds/{}", "url": "/ponds/x" },
+    { "route": "GET /trails", "url": "/trails" },
+    { "route": "GET /market/stalls", "url": "/market/stalls" }
+  ]
+}

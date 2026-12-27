@@ -37,6 +37,8 @@ import { findPythonFiles, packWordsOf } from "../project.js";
 import { bindModule } from "../scope.js";
 import { pythonSourceRoots } from "../sourceRoots.js";
 import { emitStarImportFacts, type StarImporter } from "../starImports.js";
+import { runFoldersOf } from "../values/folderEvaluator.js";
+import { emitFolderLoadFacts } from "./folderLoads.js";
 import { emitValueFacts, keepEveryName, nodeId, readKey } from "./values.js";
 
 import type { ValueLocation, WhyExplained } from "@suss/resolution";
@@ -185,7 +187,9 @@ export class PythonWhySession {
     ];
 
     const modules: StarImporter[] = [];
-    for (const file of findPythonFiles(this.root)) {
+    const files = findPythonFiles(this.root);
+    const folders = runFoldersOf(files, { root: this.root, roots });
+    for (const file of files) {
       const source = fs.readFileSync(file, "utf8");
       const tree = parsePythonSync(source);
       const root = tree.rootNode;
@@ -195,6 +199,7 @@ export class PythonWhySession {
       modules.push({ file, module });
       emitModuleImportFacts(this.db, file, module, { roots });
       emitValueFacts(this.db, file, root);
+      emitFolderLoadFacts(this.db, { file, root, module }, folders);
       indexFile(file, root, this.locations);
     }
     emitStarImportFacts(this.db, modules, { roots });

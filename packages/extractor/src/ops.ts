@@ -1165,6 +1165,14 @@ export interface CallOps {
   forks?(): CallForks | null;
   /** The same call, with every value read as if each fork with a listed key took that arm. */
   takingArms?(arms: ReadonlyMap<string, number>): CallOps;
+  /**
+   * The same call once for each file of a folder that a loop around it
+   * loads, with every value read as it is that time:
+   * `app.include_router(module.router)` with each module's own router.
+   * Null for a call that runs for no such file, and when suss can't read
+   * which files those are.
+   */
+  eachTime?(): readonly CallOps[] | null;
   /** Where the call unpacks a collection into its arguments, or unset where the adapter cannot say. */
   splats?(): Splats;
   /**
@@ -1688,6 +1696,8 @@ export interface FactSource {
   forksOf?(call: string): CallForks | null;
   /** This source, with every value it evaluates read as `CallOps.takingArms` says. */
   takingArms?(arms: ReadonlyMap<string, number>): FactSource;
+  /** One source for each time `CallOps.eachTime` gives the call at the key, which reads the call's values as they are then. */
+  eachTimeOf?(call: string): readonly FactSource[] | null;
   /** What `CallOps.splats` gives for the call at the key. */
   splatsOf?(call: string): Splats;
   /**

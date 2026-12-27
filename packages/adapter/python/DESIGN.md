@@ -559,20 +559,39 @@ def create_app():
 
 So suss looks for mounts inside function bodies as well as at the top level. The route table reads every router, namespace and mount the facts follow, a class method's included, and a name the mount reads after it is assigned a second router is the second router, as Python runs it.
 
-A mount inside a `for` goes one of two ways, depending on whether the source lists the routers the loop covers.
+A mount inside a `for` goes one of three ways, depending on whether suss can tell which routers the loop covers.
 
 | The loop reads | What suss does | Why |
 | --- | --- | --- |
 | a list or tuple of bare names, `for ns in [orders, users]` | mounts each of those names, exactly as a mount call that named it would | every element is a name the existing one-hop rule already follows |
+| the modules of a package or the files of a folder, `for found in pkgutil.iter_modules(routers.__path__)` | mounts the router of each module, with the prefix its turn of the loop gives | the files are on disk, and the section below says how suss reads them |
 | anything else, `for ns in loader.load_namespaces()` | mounts nothing, and every router it never saw mounted by name records the loop as the reason | no file shows which routers the call returns |
 
-The table takes a loop over a call the rules settle on a list, such as `for r in loader.load_routers()` where `load_routers` returns `[orders.router, users.router]`, as that list. It reads the first row a little wider: a list mounts each item that comes to a router, so `[orders, build_extra()]` still mounts `orders`, and a list that has an item the table cannot follow is read as the second row. A loop that takes each element apart, `for name, router in pairs`, is the second row too.
+The table takes a loop over a call the rules settle on a list, such as `for r in loader.load_routers()` where `load_routers` returns `[orders.router, users.router]`, as that list. It reads the first row a little wider: a list mounts each item that comes to a router, so `[orders, build_extra()]` still mounts `orders`, and a list that has an item the table cannot follow is read as the last row. A loop that takes each element apart, `for name, router in pairs`, is the last row too.
 
-Claiming a path for the second row would mean two guesses at once: that this router is in the collection at all, and that the mount states no prefix that would replace or extend the router's own. A wrong path is worse than no path here. A claimed path pairs the route with a contract on the other side, and every check after that treats the path as fact, with no way to tell it apart from a path suss followed all the way.
+Claiming a path for the last row would mean two guesses at once: that this router is in the collection at all, and that the mount states no prefix that would replace or extend the router's own. A wrong path is worse than no path here. A claimed path pairs the route with a contract on the other side, and every check after that treats the path as fact, with no way to tell it apart from a path suss followed all the way.
 
-The second row does improve the explanation. A router nobody mounts by name used to report "is never mounted through a single variable binding in the files read", which sent a reader looking for a registration that was sitting in the app factory all along. When suss saw a loop it could not enumerate, the reason now says so instead. It points at the fix that works: list the routers out in the source, or give suss the list.
+The last row does improve the explanation. A router nobody mounts by name used to report "is never mounted through a single variable binding in the files read", which sent a reader looking for a registration that was sitting in the app factory all along. When suss saw a loop it could not enumerate, the reason now says so instead. It points at the fix that works: list the routers out in the source, or give suss the list.
 
-Both rows were checked against a running app. A loop over a literal list serves each namespace under its constructor path, the same paths the direct mounts serve. A `path=` written on the mount inside the loop replaces every namespace's own path, which is one more reason not to treat a loop's mount as an ordinary registration.
+All three rows were checked against a running app. A loop over a literal list serves each namespace under its constructor path, the same paths the direct mounts serve. A `path=` written on the mount inside the loop replaces every namespace's own path, which is one more reason not to treat a loop's mount as an ordinary registration.
+
+#### A loop over the modules of a package
+
+```python
+for found in pkgutil.iter_modules(routers.__path__):
+    module = importlib.import_module(f"app.routers.{found.name}")
+    app.include_router(module.router, prefix=f"/{found.name}")
+```
+
+`facts/folderLoads.ts` works out which module `import_module` gives each time the loop runs, and states one `imports` fact for every file, as a written import has. A condition that skips a module counts, so a loop with `if found.name.startswith("_"): continue` leaves those out. `values/folderRows.ts` has what `os.listdir`, `glob`, `pathlib` and `pkgutil` give, and `TimesRun` in `@suss/values` lists the times.
+
+The facts say which modules `module` may be, and that isn't enough for the prefix: every router would get every prefix. So the route table asks the call for `eachTime()`, which gives the same call once per module with that module's router and prefix. `folderTimes.ts` has that part.
+
+The files come from the list of files the run reads, so a module added to the package is a change to the run by itself.
+
+suss doesn't mount anything when it can't read the call for one of the times, such as when the folder's name is in an environment variable. It doesn't read a function that yields the modules, `werkzeug.utils.find_modules` or `__import__` either. `def include_all(app, package)` is read when the call to it is in the same file, because `TimesRun` looks at one file.
+
+If suss throws an error on such a loop, it leaves that loop unread and lists the function around it in `RunUnread.functionsUnread`. The rest of the file is read as always.
 
 ### A mount inside a function runs only if the app calls that function
 

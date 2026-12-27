@@ -1,0 +1,19 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/gates/north/{}" },
+      "missing": true,
+      "bug": "A function in another file gets the package whose modules it loads. suss reads such a function only in the file that calls it."
+    },
+    {
+      "row": { "kind": "route", "method": "DELETE", "path": "/gates/south/{}" },
+      "missing": true,
+      "bug": "A function in another file gets the package whose modules it loads. suss reads such a function only in the file that calls it."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/market/stalls" },
+      "missing": true,
+      "bug": "GET /market/stalls comes from a folder whose name is in an environment variable, so suss can't read which modules it has."
+    }
+  ]
+}

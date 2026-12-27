@@ -92,7 +92,9 @@ import {
 } from "./exceptionClasses.js";
 import { exitSites, type FileExits, markExitCodeFunctions } from "./exits.js";
 import { factSourceOf } from "./factSource.js";
+import { emitFolderLoadFacts } from "./facts/folderLoads.js";
 import { SUBSCRIPT_METHOD } from "./facts/languageWords.js";
+import { loopsUnread } from "./facts/loopsUnread.js";
 import {
   emitValueFacts,
   namesToStore,
@@ -124,6 +126,7 @@ import { stdlibReads } from "./stdlib/dispatch.js";
 import { claimsLambdas, subUnitClaims } from "./subUnits.js";
 import { pythonTestIndex } from "./testCases.js";
 import { bindEvaluator, forgetEvaluations } from "./values/evaluator.js";
+import { runFoldersOf } from "./values/folderEvaluator.js";
 import { adapterStamp } from "./version.js";
 import { buildWrapperIndex } from "./wrappers.js";
 import { writtenFunctions } from "./writtenFunctions.js";
@@ -680,6 +683,10 @@ async function runPython(
   // Which function a resolved key was written as, so a recognizer can read
   // what it says it returns and the call walk can start from a route.
   const definitions = new Map<string, PyNode>();
+  const folders = runFoldersOf(files, {
+    root: summaryRootOf(options) ?? roots[0] ?? process.cwd(),
+    roots,
+  });
   timer.time("discover", () => {
     for (const { file, root, module: moduleBinding } of bound) {
       log?.startFile();
@@ -688,6 +695,11 @@ async function runPython(
         () => {
           emitModuleImportFacts(db, file, moduleBinding, { roots });
           emitValueFacts(db, file, root);
+          emitFolderLoadFacts(
+            db,
+            { file, root, module: moduleBinding },
+            folders,
+          );
           indexDefinitions(definitions, file, root);
         },
         undefined,
@@ -1219,6 +1231,7 @@ async function runPython(
   const unread = runUnreadOf({
     tallies,
     filesSkipped: skipped.list(),
+    functionsUnread: loopsUnread(db),
     handlersNotFound: handlersNotFound(
       options.packs.map(({ name, declaredDiscovery }) => ({
         name,
@@ -1240,12 +1253,15 @@ async function runPython(
     if (cacheDir === null || summaries.length === 0) {
       return;
     }
+    // A run that reuses the facts of a file doesn't read its loops, so it
+    // couldn't list the one suss threw on.
+    const startsOver = overBudget || unread.functionsUnread.length > 0;
     try {
       await cache.layer.write(
         cache.input,
         summaries,
         unread,
-        log === null || ledger === null || overBudget
+        log === null || ledger === null || startsOver
           ? undefined
           : pythonAttribution({
               summaries,

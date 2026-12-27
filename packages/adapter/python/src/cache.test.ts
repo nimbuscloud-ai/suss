@@ -32,6 +32,7 @@ vi.mock("./body/index.js", async (importOriginal) => {
 
 import { readServedBesideMetadata } from "@suss/behavioral-ir";
 import { constructedFrom, global } from "@suss/recognize";
+import { Evaluator } from "@suss/values";
 
 import {
   fastapiTestRoutes,
@@ -972,6 +973,100 @@ describe("extractPythonProject's on-disk cache", () => {
 
       expect(cached).toBe(cold);
       expect(diagnostics[1]).toEqual({ kind: "hit" });
+    });
+
+    const LISTS_THE_FOLDER = {
+      "app/main.py": `import os
+from importlib import import_module
+from fastapi import FastAPI
+
+app = FastAPI()
+for file in os.listdir("app/routes"):
+    if file.endswith(".py") and file != "__init__.py":
+        module = import_module("app.routes." + file[:-3])
+        app.include_router(module.router, prefix="/api")
+`,
+    };
+
+    const LOADS_IN_ANOTHER_FILE = {
+      "app/main.py": `from fastapi import FastAPI
+from app.load import include_all
+
+app = FastAPI()
+include_all(app)
+`,
+      "app/load.py": `import pkgutil
+from importlib import import_module
+from app import routes
+
+
+def include_all(app):
+    for found in pkgutil.iter_modules(routes.__path__):
+        module = import_module(f"app.routes.{found.name}")
+        app.include_router(module.router, prefix="/api")
+`,
+    };
+
+    it.each([
+      ["listdir", LISTS_THE_FOLDER],
+      ["iter_modules in another file", LOADS_IN_ANOTHER_FILE],
+    ])(
+      "reads the app again when a module is added to a folder it loads with %s, or removed",
+      async (_form, files) => {
+        shopProject();
+        for (const [name, text] of Object.entries(files)) {
+          write(name, text);
+        }
+        const diagnostics: CacheDiagnostic[] = [];
+        const run = () => bothRuns(findPythonFiles(tmpDir), diagnostics);
+
+        const before = await run();
+        const stock = write(
+          "app/routes/stock.py",
+          ORDERS.replaceAll("orders", "stock"),
+        );
+        const added = await run();
+        fs.rmSync(stock);
+        const removed = await run();
+
+        expect(before.cold).toContain('"/api/orders');
+        expect(added.cold).toContain('"/api/stock');
+        expect(added.cached).toBe(added.cold);
+        expect(removed.cold).toBe(before.cold);
+        expect(removed.cached).toBe(removed.cold);
+      },
+    );
+
+    it("still lists a loop suss throws on after another file changes", async () => {
+      shopProject();
+      write("app/main.py", LISTS_THE_FOLDER["app/main.py"]);
+      const files = findPythonFiles(tmpDir);
+      const original = Evaluator.prototype.evaluate;
+      const evaluate = vi
+        .spyOn(Evaluator.prototype, "evaluate")
+        .mockImplementation(function (this: Evaluator<object>, node, options) {
+          if (options?.given !== undefined) {
+            throw new RangeError("Maximum call stack size exceeded");
+          }
+          return original.call(this, node, options);
+        });
+      const unreadNow = async () => {
+        const { unread } = await extractPythonProject({
+          files,
+          roots: [tmpDir],
+          packs: [fastapiLike],
+          projectRoot: tmpDir,
+        });
+        return unread.functionsUnread.map(({ name }) => name);
+      };
+
+      try {
+        expect(await unreadNow()).toEqual(["main.py"]);
+        write("app/helpers.py", "def unrelated():\n    return 2\n");
+        expect(await unreadNow()).toEqual(["main.py"]);
+      } finally {
+        evaluate.mockRestore();
+      }
     });
   });
 

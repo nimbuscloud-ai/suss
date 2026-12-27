@@ -33,7 +33,7 @@ A resource declared on a namespace is served under the namespace's own path, and
 | `api.add_namespace(ns, "/over")` | `/over`, whatever the namespace states |
 | `app.register_blueprint(bp, url_prefix="/v2")` | under `/v2`, in place of the blueprint's own `url_prefix` |
 
-The table follows a namespace however a file gets to it: imported from another module, kept on a field, mounted in a function or a loop over a list. The Python adapter's DESIGN.md has a table for each place a prefix is written.
+The table follows a namespace however a file gets to it: imported from another module, kept on a field, mounted in a function, a loop over a list, or a loop that imports each module of a package. The Python adapter's DESIGN.md has a table for each place a prefix is written.
 
 When suss can't read a path, it depends on why:
 
