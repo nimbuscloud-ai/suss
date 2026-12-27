@@ -23,11 +23,12 @@ import {
   decoratorReceiver,
   unwrapDecorator,
 } from "./decorators.js";
+import { pythonProgram, settledFunction } from "./facts/resolve.js";
 import { callArguments } from "./facts/values.js";
 import { dottedModuleOf } from "./moduleResolver.js";
 import { argOf, calleeText, ownBodyCalls } from "./paths/effects.js";
 import { libraryUnit } from "./reach/closure.js";
-import { reachedFunctionOf } from "./reach/resolveCallee.js";
+import { isClassValue, reachedFunctionOf } from "./reach/resolveCallee.js";
 import {
   askWrittenValues,
   constructionBehind,
@@ -355,16 +356,25 @@ function taskBehind(
     return { type: "notTask" };
   }
   const key = resolutionKeyOf(receiver, facts);
-  const outcome = key === null ? null : calleeOutcomeOf(facts, key);
-  if (outcome?.kind !== "function") {
+  const outcome =
+    key === null ? null : calleeOutcomeOf(facts, key, pythonProgram(facts));
+  const fnKey =
+    key === null
+      ? null
+      : outcome?.kind === "function"
+        ? outcome.key
+        : outcome?.kind === "object" && !isClassValue(facts, key, outcome.key)
+          ? settledFunction(facts, key)
+          : null;
+  if (fnKey === null) {
     return { type: "unsettled" };
   }
-  noteKeyRead(facts, outcome.key);
-  const definition = nodeOfResolutionKey(outcome.key, facts);
+  noteKeyRead(facts, fnKey);
+  const definition = nodeOfResolutionKey(fnKey, facts);
   const task =
     definition === null
       ? null
-      : declaredTask(definition, fileOfKey(outcome.key), facts);
+      : declaredTask(definition, fileOfKey(fnKey), facts);
   return task === null ? { type: "notTask" } : { type: "oneTask", task };
 }
 

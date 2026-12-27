@@ -297,7 +297,7 @@ export function shapeFromName(
 export function projectClassNamed(
   name: string,
   scope: Scope,
-  ctx: AnnotationContext,
+  ctx: Pick<AnnotationContext, "importedDefinition" | "scopeMaps">,
 ): PyNode | null {
   const binding = resolveName(scope, name);
   if (binding?.kind === "classDef") {

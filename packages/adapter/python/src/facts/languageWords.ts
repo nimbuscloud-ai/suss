@@ -214,6 +214,9 @@ export const MAPPING_BUILTIN = "map";
 /** The method Python runs on a new instance. */
 export const INIT_METHOD = "__init__";
 
+/** The method Python runs when an instance is called. */
+export const CALL_METHOD = "__call__";
+
 /** The decorator that passes a method the class it was called on in place of an instance. */
 export const CLASS_METHOD_DECORATOR = "classmethod";
 

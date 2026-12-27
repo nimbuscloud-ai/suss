@@ -43,6 +43,7 @@ import {
   handedNamesAt,
   objectReturnedBy,
   originsOf,
+  pythonProgram,
   resolveCalls,
   resolveStreamObjects,
   usesOf,
@@ -332,7 +333,8 @@ export function pythonFactSource(
       resolveCalls(db, [from]);
       return answersFor(db, "wantedComesTo", from);
     },
-    classBodyCalls: (key) => classBodyCalls(db, [key]).get(key) ?? [],
+    classBodyCalls: (key) =>
+      classBodyCalls(db, [key], pythonProgram(db)).get(key) ?? [],
     givesBack: (key) => {
       resolveCalls(db, [key]);
       return givenBackFunction(db, key);

@@ -25,18 +25,13 @@ import {
   namesCalled,
 } from "@suss/recognize";
 import { factCallOps } from "@suss/recognize/ops";
-import {
-  fileOfKey,
-  memberOf,
-  noteKeyRead,
-  noteLookup,
-  resolutionProgram,
-} from "@suss/resolution";
+import { fileOfKey, memberOf, noteKeyRead, noteLookup } from "@suss/resolution";
 
 import {
   aliasValueOf,
   annotationTarget,
   genericFormOf,
+  projectClassNamed,
 } from "./annotations.js";
 import {
   children,
@@ -66,6 +61,7 @@ import {
   classPathsInPack,
 } from "./exceptionClasses.js";
 import { factSourceOf, inModule } from "./factSource.js";
+import { pythonProgram } from "./facts/resolve.js";
 import { callArguments, nameKeyIn, nodeId } from "./facts/values.js";
 import {
   bodyTerminals,
@@ -78,7 +74,7 @@ import {
   invocationSites,
 } from "./paths/effects.js";
 import { raisedResponses, statusNumberOf } from "./paths/raisedResponses.js";
-import { functionNamed, reachedFunctionOf } from "./reach/resolveCallee.js";
+import { callableOf, reachedFunctionOf } from "./reach/resolveCallee.js";
 import { resolveName, scopeAt } from "./scope.js";
 import {
   type ImportOrigin,
@@ -92,6 +88,7 @@ import { originOf } from "./values/origin.js";
 import type { HandedError, WrapperReference } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
 import type {
+  AstCapableValueOps,
   CallOps,
   DecoratedMatch,
   Decorator,
@@ -199,7 +196,12 @@ const EVERY_ROUTE = "wrapEvery ";
 const OWN_ROUTES = "wrapOwn ";
 const MOUNTED = "wrapMounted ";
 const ON_ROOT = "wrapRoot ";
+const DEP_SIGNATURE = "depSig ";
 const KEY_SEPARATOR = "\u0000";
+
+type PendingWrapperUnit =
+  | { kind: "form"; target: ReachedFunction; declared: FormOf }
+  | { kind: "closure"; target: ReachedFunction; closure: DecoratorClosure };
 
 /** Why a handler registered on this object may not run for a route, by what the route table says. */
 const ROOT_DOUBTS = {
@@ -253,7 +255,7 @@ export class PythonWrapperIndex {
   private readonly ownRoutes = new Map<string, Registered[]>();
   /** By pack name: what a root or a router mounted on it registered for all the root's routes. */
   private readonly onRoots = new Map<string, OnRoot[]>();
-  private readonly unitsByKey = new Map<string, RawCodeStructure>();
+  private readonly registeredKeys = new Set<string>();
   /** By pack name: the app constructions its routes run under. */
   private readonly appCalls = new Map<
     string,
@@ -261,7 +263,8 @@ export class PythonWrapperIndex {
   >();
   /** By wrapper reference: the function a dependency runs. */
   private readonly dependencies = new Map<string, ReachedFunction>();
-  private readonly unitsByFile = new Map<string, RawCodeStructure[]>();
+  private readonly pendingByFile = new Map<string, PendingWrapperUnit[]>();
+  private readonly signatures = new Map<string, string | null>();
   /** The wrapper references whose middleware may send something other than what its continuation returned. */
   private readonly replacing = new Set<string>();
   /** By pattern and router key: whether a form registers on that router for its own routes. */
@@ -315,6 +318,9 @@ export class PythonWrapperIndex {
           : this.registeredOnRoot(router.pack, router.pattern, router.key),
       );
     }
+    if (id.startsWith(DEP_SIGNATURE)) {
+      return this.signatureAt(id.slice(DEP_SIGNATURE.length));
+    }
     return null;
   }
 
@@ -365,12 +371,12 @@ export class PythonWrapperIndex {
       : { node: alias.node, file: alias.file ?? file };
   }
 
-  /** The project function a module-level name in this file refers to, or null for anything else. */
+  /** The project callable a module-level name in this file refers to, or null for anything else. */
   functionCalled(file: string, name: string): ReachedFunction | null {
     if (this.options.facts === undefined) {
       return null;
     }
-    return functionNamed(nameKeyIn(file, null, name), {
+    return callableOf(nameKeyIn(file, null, name), {
       filesByPath: this.filesByPath,
       roots: this.options.roots,
       facts: this.options.facts,
@@ -447,7 +453,7 @@ export class PythonWrapperIndex {
     if (facts === undefined || key === null) {
       return null;
     }
-    return functionNamed(key, {
+    return callableOf(key, {
       filesByPath: this.filesByPath,
       roots,
       facts,
@@ -459,22 +465,16 @@ export class PythonWrapperIndex {
     bound: BoundPythonFile,
     name: string,
   ): { file: BoundPythonFile; node: PyNode } | null {
-    const binding = resolveName(bound.module.moduleScope, name);
-    if (binding?.kind === "classDef") {
-      return { file: bound, node: binding.node };
-    }
-    if (binding?.kind !== "import" && binding?.kind !== "importFrom") {
+    const node = projectClassNamed(name, bound.module.moduleScope, {
+      scopeMaps: [bound.module.scopeFor],
+      importedDefinition: this.options.importedDefinition ?? null,
+    });
+    if (node === null) {
       return null;
     }
-    const imported =
-      this.options.importedDefinition?.(bound.module.moduleScope, name) ?? null;
-    if (imported === null || imported.node.type !== "class_definition") {
-      return null;
-    }
-    const clsFile = this.filesByPath.get(imported.file);
-    return clsFile === undefined
-      ? null
-      : { file: clsFile, node: imported.node };
+    const key = resolutionKeyOf(node, this.options.facts);
+    const clsFile = key === null ? bound : this.filesByPath.get(fileOfKey(key));
+    return clsFile === undefined ? null : { file: clsFile, node };
   }
 
   private projectClassDependency(
@@ -499,7 +499,7 @@ export class PythonWrapperIndex {
       facts,
       nodeId(cls.file.file, cls.node),
       "__init__",
-      resolutionProgram(),
+      pythonProgram(facts),
     );
     if (initKey === null) {
       return { kind: "inert" };
@@ -571,19 +571,21 @@ export class PythonWrapperIndex {
    * about the exceptions that reach it when it is an exception handler.
    */
   registered(
-    target: ReachedFunction,
+    rawTarget: ReachedFunction,
     declared: FormOf,
     handles?: HandlerRegistration,
   ): Registered {
+    const target = namedWrapperTarget(rawTarget);
     this.onRegistered?.(target, declared);
     const span = spanOf(target.node);
-    const key = `${target.file.file}:${span.start}-${span.end}`;
-    if (!this.unitsByKey.has(key)) {
-      const unit = wrapperUnit(target, declared, this.options);
-      this.unitsByKey.set(key, unit);
-      const inFile = this.unitsByFile.get(target.file.file) ?? [];
-      inFile.push(unit);
-      this.unitsByFile.set(target.file.file, inFile);
+    const key = `${target.file.file}:${span.start}-${span.end}:${target.name}`;
+    if (!this.registeredKeys.has(key)) {
+      this.registeredKeys.add(key);
+      addTo(this.pendingByFile, target.file.file, {
+        kind: "form",
+        target,
+        declared,
+      });
     }
     const reference: WrapperReference = {
       file: target.file.displayPath,
@@ -591,7 +593,10 @@ export class PythonWrapperIndex {
       ...(isThrowForm(declared.form) ? { onThrow: true, ...handles } : {}),
       ...raisedOutside(declared.form, this.options.facts),
     };
-    if (mayReplaceResponse(target.node, declared.form, this.options.facts)) {
+    if (
+      declared.form.type === "decoratedWrapper" &&
+      mayReplaceResponse(target.node, declared.form, this.options.facts)
+    ) {
       this.replacing.add(referenceKey(reference));
     }
     if (declared.form.type === "dependency") {
@@ -635,12 +640,13 @@ export class PythonWrapperIndex {
     this.onRegistered?.(target, closure);
     const span = spanOf(target.node);
     const key = `${target.file.file}:${span.start}-${span.end}`;
-    if (!this.unitsByKey.has(key)) {
-      const unit = closureUnit(target, closure, this.options);
-      this.unitsByKey.set(key, unit);
-      const inFile = this.unitsByFile.get(target.file.file) ?? [];
-      inFile.push(unit);
-      this.unitsByFile.set(target.file.file, inFile);
+    if (!this.registeredKeys.has(key)) {
+      this.registeredKeys.add(key);
+      addTo(this.pendingByFile, target.file.file, {
+        kind: "closure",
+        target,
+        closure,
+      });
     }
     return { file: target.file.displayPath, name: target.name };
   }
@@ -657,7 +663,7 @@ export class PythonWrapperIndex {
     });
   }
 
-  /** The project function an expression refers to, `f` in `Depends(f)`, or null for anything else. */
+  /** The project callable an expression refers to, `f` or `Guard(403)` in `Depends(...)`, or null for anything else. */
   functionBehind(written: PyNode): PyNode | null {
     const found = this.reachedFunctionBehind(written);
     return found === null ? null : this.readFrom(found);
@@ -674,7 +680,7 @@ export class PythonWrapperIndex {
 
   /** Whether a callee expression resolves to a project function or class definition. */
   isProjectCallee(callee: PyNode): boolean {
-    if (this.functionBehind(callee) !== null) {
+    if (this.reachedFunctionBehind(callee) !== null) {
       return true;
     }
     const key = resolutionKeyOf(callee, this.options.facts);
@@ -710,10 +716,50 @@ export class PythonWrapperIndex {
 
   /** The function's node, for a caller about to read its signature in the file that writes it. */
   private readFrom(found: ReachedFunction): PyNode {
-    if (this.options.facts !== undefined) {
-      noteKeyRead(this.options.facts, found.file.file);
+    const facts = this.options.facts;
+    if (facts !== undefined) {
+      const id = `${found.file.file}${KEY_SEPARATOR}${found.exportPath.join(".")}`;
+      const sig = this.signatureFor(id, found);
+      if (sig === null) {
+        noteKeyRead(facts, found.file.file);
+      } else {
+        noteLookup(facts, `${DEP_SIGNATURE}${id}`, sig);
+      }
     }
     return found.node;
+  }
+
+  private signatureFor(id: string, found: ReachedFunction): string | null {
+    const cached = this.signatures.get(id);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const target = findFunctionByExportPath(found.file, found.exportPath);
+    const sig =
+      target === found.node
+        ? dependencySignature(found.file, found.node)
+        : null;
+    this.signatures.set(id, sig);
+    return sig;
+  }
+
+  private signatureAt(id: string): string {
+    const cached = this.signatures.get(id);
+    if (cached !== undefined) {
+      return cached ?? "";
+    }
+    const [file = "", pathText = ""] = id.split(KEY_SEPARATOR);
+    const bound = this.filesByPath.get(file);
+    const node =
+      bound === undefined || pathText === ""
+        ? null
+        : findFunctionByExportPath(bound, pathText.split("."));
+    const sig =
+      bound === undefined || node === null
+        ? null
+        : dependencySignature(bound, node);
+    this.signatures.set(id, sig);
+    return sig ?? "";
   }
 
   wrappersFor(query: RouteWrapperQuery): WrapperReference[] {
@@ -1083,8 +1129,85 @@ export class PythonWrapperIndex {
   }
 
   unitsIn(file: string): RawCodeStructure[] {
-    return this.unitsByFile.get(file) ?? [];
+    return (this.pendingByFile.get(file) ?? []).map((entry) =>
+      entry.kind === "form"
+        ? wrapperUnit(entry.target, entry.declared, this.options)
+        : closureUnit(entry.target, entry.closure, this.options),
+    );
   }
+}
+
+function findFunctionByExportPath(
+  bound: BoundPythonFile,
+  exportPath: readonly string[],
+): PyNode | null {
+  const [first = "", second] = exportPath;
+  const binding = bound.module.moduleScope.bindings.get(first);
+  if (second === undefined) {
+    return binding?.kind === "functionDef" ? binding.node : null;
+  }
+  const method =
+    binding?.kind === "classDef"
+      ? bound.module.scopeFor.get(binding.node.id)?.bindings.get(second)
+      : undefined;
+  return method?.kind === "functionDef" ? method.node : null;
+}
+
+/**
+ * The dependency's parameter list and any imports it names, when nothing in
+ * the signature refers to a local definition in the same file. Returning null
+ * tells the caller to charge the whole file instead.
+ */
+function dependencySignature(
+  bound: BoundPythonFile,
+  definition: PyNode,
+): string | null {
+  const params = field(definition, "parameters");
+  const scope = scopeAt(definition, bound.module);
+  const imports = new Map<string, string>();
+  const hasStarImports = bound.module.openImports.length > 0;
+  const inspect = (node: PyNode | null): boolean => {
+    if (node === null) {
+      return true;
+    }
+    if (node.type === "string" || node.type === "concatenated_string") {
+      return false;
+    }
+    if (node.type === "attribute") {
+      return inspect(field(node, "object"));
+    }
+    if (node.type === "keyword_argument") {
+      return inspect(field(node, "value"));
+    }
+    if (node.type === "identifier") {
+      const binding = resolveName(scope, node.text);
+      if (binding === null) {
+        return !hasStarImports;
+      }
+      if (binding.kind === "import") {
+        imports.set(
+          node.text,
+          `i:${binding.relativeLevel}:${binding.module}:${binding.localName}`,
+        );
+        return true;
+      }
+      if (binding.kind === "importFrom") {
+        imports.set(
+          node.text,
+          `f:${binding.relativeLevel}:${binding.module}:${binding.importedName}`,
+        );
+        return true;
+      }
+      return false;
+    }
+    return children(node).every(inspect);
+  };
+  for (const param of children(params)) {
+    if (!inspect(field(param, "type")) || !inspect(field(param, "value"))) {
+      return null;
+    }
+  }
+  return JSON.stringify([params?.text ?? "", [...imports].sort()]);
 }
 
 function referenceKey(reference: WrapperReference): string {
@@ -1637,7 +1760,7 @@ interface DependencyTarget {
 }
 
 function astNodeOf(value: ValueOps): PyNode | null {
-  const raw = (value as unknown as { ast?: () => unknown }).ast?.();
+  const raw = (value as Partial<AstCapableValueOps>).ast?.();
   return (raw as PyNode | undefined) ?? null;
 }
 

@@ -14,13 +14,13 @@ import {
   couldBeSettled,
   hasMemberNamed,
   memberOf,
-  resolutionProgram,
+  settlingFacts,
 } from "@suss/resolution";
 
 import { field } from "./ast.js";
 import { SUBSCRIPT_METHOD } from "./facts/languageWords.js";
 import {
-  PYTHON_SETTLING_FACTS,
+  pythonProgram,
   resolveCalls,
   settleWrittenValues,
   writtenValuesOf,
@@ -80,10 +80,12 @@ function objectRead(subscript: PyNode, facts: Database): string | null {
   return key !== null && hasKnownSource(key, facts) ? key : null;
 }
 
+const SETTLING_FACTS = settlingFacts();
+
 /** Whether a fact says what this is: a value it's given, a type, or the module it's imported from. */
 function hasKnownSource(key: string, facts: Database): boolean {
   return (
-    couldBeSettled(facts, key, PYTHON_SETTLING_FACTS) ||
+    couldBeSettled(facts, key, SETTLING_FACTS) ||
     facts.lookup("instanceOf", 0, key).length > 0 ||
     facts.lookup("imports", 0, key).length > 0
   );
@@ -100,6 +102,6 @@ function classRead(object: string, facts: Database): string | null {
   ) {
     return null;
   }
-  const method = memberOf(facts, cls, SUBSCRIPT_METHOD, resolutionProgram());
+  const method = memberOf(facts, cls, SUBSCRIPT_METHOD, pythonProgram(facts));
   return method !== null && facts.has("func", [method]) ? cls : null;
 }
