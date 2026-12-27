@@ -33,7 +33,7 @@ import { stateImplementations } from "@suss/resolution";
 import { rustClientUnits } from "./clients/clientUnits.js";
 import { bindRustProject } from "./factSource.js";
 import { emitRustFacts, readRustFiles } from "./facts/modules.js";
-import { rustPackRows, rustPackWords } from "./pack.js";
+import { rustPackRows, rustPackWords, rustUnreadRouters } from "./pack.js";
 import { rustRouteUnits } from "./routes/routeUnits.js";
 import { adapterStamp } from "./version.js";
 
@@ -171,7 +171,17 @@ function summarized(
   );
   return {
     summaries,
-    unread: runUnreadOf({ tallies }),
+    unread: runUnreadOf({
+      tallies,
+      registrationsUnread: rustUnreadRouters(
+        files.filter(
+          ({ parsed, displayPath }) =>
+            parsed.testCode === null && listed.has(displayPath),
+        ),
+        packs,
+        run.db,
+      ),
+    }),
     unreadFiles: run.read.unread,
   };
 }

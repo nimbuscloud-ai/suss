@@ -22,6 +22,7 @@ import type {
   HandlersRole,
   MountRole,
   RouteTableDeclaration,
+  ScopesRole,
   ServesRole,
 } from "@suss/extractor";
 import type { PackDeclaration } from "@suss/ir-core";
@@ -30,9 +31,15 @@ import type { PackDeclaration } from "@suss/ir-core";
  * What the extraction cache keys this pack's results on. Bump it on any
  * change to the units it finds or what it reads into them.
  */
-const VERSION = "2";
+const VERSION = "3";
 
-const ROUTING = ["axum", "axum::routing", "utoipa_axum::router"];
+const ROUTING = [
+  "axum",
+  "axum::routing",
+  "utoipa_axum::router",
+  "aide::axum",
+  "aide::axum::routing",
+];
 
 const HANDLER: readonly EntryPick[] = [{ at: 0 }];
 
@@ -60,11 +67,12 @@ const METHODS: Readonly<Record<string, string>> = {
   any: "*",
 };
 
-/** Each of those functions, with the one that takes a tower service. */
+/** Each of those functions, with the one that takes a tower service and aide's, which takes a function for the documentation too. */
 const SERVES: Readonly<Record<string, ServesRole>> = Object.fromEntries(
   Object.entries(METHODS).flatMap(([name, method]) => [
     [name, serves(method)],
     [`${name}_service`, serves(method)],
+    [`${name}_with`, serves(method)],
   ]),
 );
 
@@ -84,13 +92,26 @@ const PASSES = [
   "handle_error",
 ];
 
-/** The calls on a utoipa-axum router that give its OpenAPI document. */
-const GIVES_DOCUMENT = [
+/** `route(path, methods)`, whose second argument lists the methods at the path. */
+const ROUTE: ScopesRole = {
+  role: "scopes",
+  path: [{ at: 0 }],
+  noValue: "unreadable",
+  children: { in: "chain", at: 1, passes: PASSES },
+};
+
+/** The calls on a utoipa-axum or an aide router that are only about its OpenAPI document. */
+const DOCUMENT_CALLS = [
   "split_for_parts",
   "into_openapi",
   "to_openapi",
   "get_openapi",
   "get_openapi_mut",
+  "finish_api",
+  "finish_api_with",
+  "api_route_docs",
+  "api_route_docs_with",
+  "with_path_items",
 ];
 
 /** `.routes(routes!(list, create))`, whose handlers each have their method and path in a `utoipa::path` attribute. */
@@ -109,8 +130,8 @@ const DOCUMENTED: HandlersRole = {
 
 export const AXUM_ROUTES: RouteTableDeclaration = {
   roots: {
-    kinds: { Router: 0, OpenApiRouter: 0 },
-    children: { in: "chain", passes: [...PASSES, ...GIVES_DOCUMENT] },
+    kinds: { Router: 0, OpenApiRouter: 0, ApiRouter: 0 },
+    children: { in: "chain", passes: [...PASSES, ...DOCUMENT_CALLS] },
     in: "file",
     servedBy: {
       methods: [
@@ -133,12 +154,9 @@ export const AXUM_ROUTES: RouteTableDeclaration = {
   loops: ["for"],
   roles: {
     ...SERVES,
-    route: {
-      role: "scopes",
-      path: [{ at: 0 }],
-      noValue: "unreadable",
-      children: { in: "chain", at: 1, passes: PASSES },
-    },
+    route: ROUTE,
+    api_route: ROUTE,
+    api_route_with: ROUTE,
     route_service: {
       role: "serves",
       methods: ["*"],
@@ -147,6 +165,7 @@ export const AXUM_ROUTES: RouteTableDeclaration = {
     },
     nest: NESTS,
     nest_service: NESTS,
+    nest_api_service: NESTS,
     merge: { role: "mount", table: [{ at: 0 }], at: [], prefix: "inFront" },
     routes: DOCUMENTED,
   },
@@ -287,6 +306,9 @@ export function axumFramework(): RustPack {
     responses: AXUM_RESPONSES,
     extractors: AXUM_EXTRACTORS,
     fallbacks: ["fallback", "fallback_service", "method_not_allowed_fallback"],
+    unreadRouters: [
+      { from: ["loco_rs::prelude", "loco_rs::controller"], named: ["Routes"] },
+    ],
     otherMethods: {
       headOnGet: { library: "axum", versions: ">=0.6.0 <0.9.0" },
     },
