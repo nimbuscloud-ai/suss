@@ -47,6 +47,7 @@ const ADAPTER_FACILITIES = {
     "values",
     "facts",
     "walk",
+    "checkerMemo.ts",
     "moduleExports.ts",
     "resolve/functionBehind.ts",
     "discovery/resolveValue.ts",
@@ -102,6 +103,12 @@ const PROBES = [
   },
   {
     text: ".getSymbol()",
+    reads: "ts-morph",
+    says: "walks to a symbol to find out what a name is; `resolveWrittenValue` answers that",
+  },
+  {
+    pattern: /\bsymbolOf\(/,
+    label: "symbolOf()",
     reads: "ts-morph",
     says: "walks to a symbol to find out what a name is; `resolveWrittenValue` answers that",
   },

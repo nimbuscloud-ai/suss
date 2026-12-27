@@ -102,6 +102,7 @@ import {
   copyReadInstead,
   sourceFileFor,
 } from "../bootstrap/sourceFileLookup.js";
+import { symbolOf } from "../checkerMemo.js";
 import {
   recordCallerSearch,
   recordFileDependency,
@@ -1534,7 +1535,7 @@ export class ResolutionStore {
       return NO_ENVIRONMENTS;
     }
     const { reached } = this.environmentAnswers(value.getProject());
-    const declared = name.getSymbol()?.getValueDeclaration();
+    const declared = symbolOf(name)?.getValueDeclaration();
     return (
       reached.get(nodeId(name)) ??
       (declared === undefined ? undefined : reached.get(nodeId(declared))) ??
@@ -2759,7 +2760,7 @@ export class ResolutionStore {
     if (modules.length === 0 || !Node.isIdentifier(name)) {
       return [];
     }
-    return (name.getSymbol()?.getDeclarations() ?? [])
+    return (symbolOf(name)?.getDeclarations() ?? [])
       .flatMap(loadsBehind)
       .filter(
         ({ load, name: loaded }) =>
@@ -2782,7 +2783,7 @@ export class ResolutionStore {
     if (!Node.isIdentifier(name)) {
       return [];
     }
-    return (name.getSymbol()?.getDeclarations() ?? [])
+    return (symbolOf(name)?.getDeclarations() ?? [])
       .flatMap(loadsBehind)
       .filter(({ load }) => loadsOneOf(load, modules, this.generatedModules))
       .map((one) => one.name.canonical);
@@ -3805,5 +3806,5 @@ function declarationOf(value: Node): Node {
   const nameNode = Node.isPropertyAccessExpression(value)
     ? value.getNameNode()
     : value;
-  return nameNode.getSymbol()?.getDeclarations()[0] ?? value;
+  return symbolOf(nameNode)?.getDeclarations()[0] ?? value;
 }

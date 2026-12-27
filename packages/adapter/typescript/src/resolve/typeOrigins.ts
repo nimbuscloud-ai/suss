@@ -14,6 +14,7 @@
 
 import { Node, SyntaxKind } from "ts-morph";
 
+import { symbolOf } from "../checkerMemo.js";
 import { recordReads } from "../depTracking.js";
 import { isFunctionRoot } from "../discovery/shared.js";
 import { createProgramMemo } from "../programMemo.js";
@@ -74,14 +75,14 @@ import type { FunctionRoot } from "../conditions.js";
  * reported to the cache.
  */
 export function declarationsOf(name: Node): Node[] {
-  const declarations = declarationsBehind(name.getSymbol());
+  const declarations = declarationsBehind(symbolOf(name));
   recordFilesPassedOver(name, declarations);
   return declarations;
 }
 
 /** Reports the files `declarationsOf` would, for a name that other code looks up by itself. */
 export function recordFilesThatCouldDeclare(name: Node): void {
-  recordFilesPassedOver(name, declarationsBehind(name.getSymbol()));
+  recordFilesPassedOver(name, declarationsBehind(symbolOf(name)));
 }
 
 function recordFilesPassedOver(name: Node, found: readonly Node[]): void {
@@ -455,7 +456,7 @@ function declaredBy(type: Type, members: readonly Node[]): boolean {
 }
 
 function memberLeadsTo(access: MemberAccess): Step {
-  const found = declarationsBehind(access.getSymbol());
+  const found = declarationsBehind(symbolOf(access));
   const object = access.getExpression();
   return membersOf(object.getType(), object, found);
 }

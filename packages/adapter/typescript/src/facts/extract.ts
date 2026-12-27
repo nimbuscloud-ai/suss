@@ -52,6 +52,7 @@ import {
 } from "@suss/resolution";
 
 import { declaresGlobals } from "../bootstrap/moduleScope.js";
+import { symbolOf } from "../checkerMemo.js";
 import { withReadsNoted } from "../depTracking.js";
 import {
   declarationCarryingTheBody,
@@ -769,7 +770,7 @@ export function boundInProgram(name: Node): boolean {
 }
 
 function declarationsOf(name: Node): Node[] {
-  return name.getSymbol()?.getDeclarations() ?? [];
+  return symbolOf(name)?.getDeclarations() ?? [];
 }
 
 function declaredInProgram(declarations: readonly Node[]): boolean {
@@ -2021,7 +2022,7 @@ export function referencedSymbol(nameNode: Node): TsSymbol | undefined {
   ) {
     return parent.getValueSymbol();
   }
-  return nameNode.getSymbol();
+  return symbolOf(nameNode);
 }
 
 /**
@@ -3147,7 +3148,7 @@ function returnedTypeReference(
 function classBehindTypeName(
   reference: TypeReferenceNode,
 ): ClassDeclaration | null {
-  const symbol = reference.getTypeName().getSymbol();
+  const symbol = symbolOf(reference.getTypeName());
   if (symbol === undefined) {
     return null;
   }
@@ -3985,7 +3986,7 @@ function emitLocalExportLists(
     if (!Node.isIdentifier(expression)) {
       continue;
     }
-    const declarations = expression.getSymbol()?.getDeclarations() ?? [];
+    const declarations = symbolOf(expression)?.getDeclarations() ?? [];
     for (const declaration of declarations) {
       if (declaresALocal(declaration) && readsMayDiffer(declaration)) {
         emitExport(db, table, filePath, "default", expression);

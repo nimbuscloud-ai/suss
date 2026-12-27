@@ -14,6 +14,7 @@ import { Node } from "ts-morph";
 
 import { byOrigin, lastValueWins } from "@suss/extractor";
 
+import { symbolOf } from "../checkerMemo.js";
 import {
   propertyValueOf,
   scalarValueOf,
@@ -806,7 +807,7 @@ function memberReadAt(value: Node): PropertyAccessExpression | null {
   if (!Node.isIdentifier(value)) {
     return null;
   }
-  const declarations = value.getSymbol()?.getDeclarations() ?? [];
+  const declarations = symbolOf(value)?.getDeclarations() ?? [];
   const declared = declarations.length === 1 ? declarations[0] : undefined;
   if (
     declared === undefined ||

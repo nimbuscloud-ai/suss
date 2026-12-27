@@ -15,6 +15,7 @@ import { Node, SyntaxKind } from "ts-morph";
 
 import { normalizeCalleeText } from "@suss/behavioral-ir";
 
+import { symbolOf } from "../checkerMemo.js";
 import { toFunctionRoot } from "../discovery/index.js";
 import { FUNCTION_METHODS } from "../facts/languageWords.js";
 import { hasSeveralValues, readsVaryingModule } from "./severalWrites.js";
@@ -134,7 +135,7 @@ export function functionCalledAt(
   if (readsVaryingModule(callee)) {
     return null;
   }
-  return functionAmong(declarationsBehind(callee.getSymbol()));
+  return functionAmong(declarationsBehind(symbolOf(callee)));
 }
 
 const FUNCTION_METHOD_NAMES: ReadonlySet<string> = new Set(
@@ -171,8 +172,7 @@ export function functionMethodCall(
   ) {
     return null;
   }
-  const declarations =
-    callee.getNameNode().getSymbol()?.getDeclarations() ?? [];
+  const declarations = symbolOf(callee.getNameNode())?.getDeclarations() ?? [];
   if (declarations.length === 0 || !declarations.every(declaredOnFunction)) {
     return null;
   }
@@ -236,7 +236,7 @@ export function constructorCalledAt(
   if (Node.isThisExpression(made)) {
     return null;
   }
-  const cls = classAmong(declarationsBehind(made.getSymbol()));
+  const cls = classAmong(declarationsBehind(symbolOf(made)));
   return cls === null ? null : constructorOf(cls);
 }
 
@@ -302,7 +302,7 @@ export function symbolBehind(node: Identifier): TsSymbol | undefined {
   if (parent !== undefined && Node.isShorthandPropertyAssignment(parent)) {
     return parent.getValueSymbol();
   }
-  return node.getSymbol();
+  return symbolOf(node);
 }
 
 /**
