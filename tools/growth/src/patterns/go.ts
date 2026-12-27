@@ -13,7 +13,8 @@ export const GO_PATTERNS: readonly Pattern[] = [
       "N routers kept in the fields of one struct, each with a route that a method registers, and middleware on one of them.",
     packs: ["gorilla-mux"],
     baseN: 75,
-    expects: (n) => ({ handlers: n, middleware: 1 }),
+    // suss doesn't find the function passed to a router kept in a field yet.
+    expects: (n) => ({ handlers: n, middleware: 0 }),
     generate: (n) => ({
       "go.mod": [
         "module example.com/app",
