@@ -62,7 +62,7 @@ export const TYPESCRIPT_PATTERNS: readonly Pattern[] = [
     description:
       "Two helpers returning their argument wrapped around one value, called from N functions as `options = withDefaults(withHeaders(options))`.",
     packs: ["fetch"],
-    baseN: 75,
+    baseN: 125,
     expects: (n) => ({ clients: n, clientsWithPath: n }),
     generate: (n) => {
       const lines = [
