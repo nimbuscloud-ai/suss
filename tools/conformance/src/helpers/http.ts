@@ -189,6 +189,27 @@ export const HTTP_HELPER_CASES: readonly HelperCaseSpec[] = [
     invocations: [{ caller: "orders" }, { caller: "users" }],
   },
   {
+    name: "client-in-a-base-class",
+    description:
+      "An API class gets its client through its base class, takes paths from an object of routes, and one of the client's functions is passed on.",
+    helpers: ["load", "remove", "safe"],
+    invocations: [{ caller: "orders" }, { caller: "deleteOrder" }],
+  },
+  {
+    name: "client-in-a-module-variable",
+    description:
+      "One function puts the client in a variable, another gets it from there, and the client adds the method to the options it's given.",
+    helpers: ["load", "remove", "request", "getInstance", "instance"],
+    invocations: [{ caller: "orders" }, { caller: "deleteOrder" }],
+  },
+  {
+    name: "made-from-options",
+    description:
+      "A function makes each caller from an object with the method and a function that returns the path.",
+    helpers: ["createMutation", "mutate"],
+    invocations: [{ caller: "createOrder" }, { caller: "deleteOrder" }],
+  },
+  {
     name: "mutate-options-url",
     description:
       "Helper mutates the url field of its options object before sending.",

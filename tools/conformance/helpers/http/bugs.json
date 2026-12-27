@@ -397,6 +397,60 @@
       "detail": "orders GET /orders missing; users GET /users missing"
     },
     {
+      "case": "client-in-a-base-class",
+      "language": "typescript",
+      "verdict": "wrong",
+      "detail": "ask \"what calls GET /orders\" attributed request to helper load; extra GET /orders on load"
+    },
+    {
+      "case": "client-in-a-base-class",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "orders GET /orders missing; deleteOrder DELETE /orders/1 missing"
+    },
+    {
+      "case": "client-in-a-base-class",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "orders GET /orders missing; deleteOrder DELETE /orders/1 missing"
+    },
+    {
+      "case": "client-in-a-module-variable",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders GET /orders missing; deleteOrder DELETE /orders/1 missing"
+    },
+    {
+      "case": "client-in-a-module-variable",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "orders GET /orders missing; deleteOrder DELETE /orders/1 missing"
+    },
+    {
+      "case": "client-in-a-module-variable",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "orders GET /orders missing; deleteOrder DELETE /orders/1 missing"
+    },
+    {
+      "case": "made-from-options",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "createOrder POST /orders missing; deleteOrder DELETE /orders/1 missing"
+    },
+    {
+      "case": "made-from-options",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "createOrder POST /orders missing; deleteOrder DELETE /orders/1 missing"
+    },
+    {
+      "case": "made-from-options",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "createOrder POST /orders missing; deleteOrder DELETE /orders/1 missing"
+    },
+    {
       "case": "mutate-options-url",
       "language": "typescript",
       "verdict": "wrong",
