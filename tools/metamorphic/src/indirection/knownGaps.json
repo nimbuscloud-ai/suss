@@ -41,7 +41,6 @@
       "router: a field of a class": "no route",
       "router: a constructor's parameter": "no route",
       "router: a parameter taken apart": "no route",
-      "router: an untyped parameter in another file": "no route",
       "router: a setter and a getter in another file": "no route",
       "router: a bound method": "no route",
       "request: a constructor's parameter": "the condition of 400",
@@ -49,9 +48,7 @@
       "response: a constructor's parameter": "no 400",
       "response: a factory with two callers": "no 400",
       "handler: a field of a class": "no route",
-      "handler: a constructor's parameter": "no route",
-      "handler: a setter and a getter in another file": "no route",
-      "middleware: a field of a class": "no 401"
+      "handler: a constructor's parameter": "no route"
     },
     "fastify": {
       "app: a setter and a getter in another file": "no route",
@@ -74,7 +71,6 @@
       "app: a bound method": "no route",
       "router: a field of a class": "no route",
       "router: a constructor's parameter": "no route",
-      "router: a setter and a getter in another file": "no route",
       "request: a constructor's parameter": "the condition of 400",
       "request: the return value of a function": "the condition of 400",
       "response: another name": "no 400",
@@ -85,8 +81,7 @@
       "response: the return value of a function": "no 400",
       "response: a factory with two callers": "no 400",
       "handler: a field of a class": "no route",
-      "handler: a constructor's parameter": "no route",
-      "handler: a setter and a getter in another file": "no route"
+      "handler: a constructor's parameter": "no route"
     },
     "hono": {
       "app: a setter and a getter in another file": "no route",
@@ -104,14 +99,11 @@
       "router: a field of a class": "no route",
       "router: a constructor's parameter": "no route",
       "router: a parameter taken apart": "no route",
-      "router: an untyped parameter in another file": "no route",
       "router: a setter and a getter in another file": "no route",
       "router: a bound method": "no route",
       "request: a constructor's parameter": "the condition of 400",
       "handler: a field of a class": "no route",
-      "handler: a constructor's parameter": "no route",
-      "handler: a setter and a getter in another file": "no route",
-      "middleware: a field of a class": "no 401"
+      "handler: a constructor's parameter": "no route"
     },
     "nestjs-rest": {
       "request: a constructor's parameter": "the condition of 400",
@@ -143,8 +135,7 @@
     "nextjs, require": {
       "request: a constructor's parameter": "the condition of 400",
       "handler: a field of a class": "no route",
-      "handler: a constructor's parameter": "no route",
-      "handler: a setter and a getter in another file": "no route"
+      "handler: a constructor's parameter": "no route"
     },
     "react-router": {
       "request: a constructor's parameter": "the condition of 303",
@@ -160,8 +151,7 @@
       "request: a constructor's parameter": "the condition of 400",
       "request: the return value of a function": "the condition of 400",
       "handler: a field of a class": "no route",
-      "handler: a constructor's parameter": "no route",
-      "handler: a setter and a getter in another file": "no route"
+      "handler: a constructor's parameter": "no route"
     },
     "cloudflare-workers": {
       "request: a constructor's parameter": "part of an ending",
@@ -343,7 +333,6 @@
       "object: a constructor's parameter": "no call",
       "object: a parameter taken apart": "no call",
       "object: an untyped parameter in another file": "no call",
-      "object: a setter and a getter in another file": "no call",
       "object: a factory with two callers": "no call"
     },
     "fetch": {
@@ -381,8 +370,7 @@
       "object: a field of an object": "no call",
       "object: a constructor's parameter": "no call",
       "object: an untyped constructor's parameter": "no call",
-      "object: a context object it is written onto": "no call",
-      "object: a bound method": "no call"
+      "object: a context object it is written onto": "no call"
     },
     "faraday": {
       "object: a field of an object": "no call",
@@ -405,9 +393,7 @@
     },
     "pg, require": {
       "object: a constructor's parameter": "no call",
-      "object: a parameter taken apart": "no call",
-      "object: an untyped parameter in another file": "no call",
-      "object: a setter and a getter in another file": "no call"
+      "object: a parameter taken apart": "no call"
     },
     "typeorm": {
       "object: a parameter taken apart": "no call"
@@ -566,7 +552,6 @@
       "object: a context object it is written onto": "no call",
       "object: destructuring": "no call",
       "object: a parameter taken apart": "no call",
-      "object: an untyped parameter in another file": "no call",
       "object: the return value of a function": "no call",
       "object: a setter and a getter in another file": "no call",
       "object: a destructured method": "not reached"
@@ -720,7 +705,6 @@
     "express, require": {
       "app: a constructor's parameter": "no route",
       "app: a parameter taken apart": "no route",
-      "app: an untyped parameter in another file": "no route",
       "request: a field of an object": "the condition of 400",
       "request: a context object it is written onto": "the condition of 400",
       "request: destructuring": "the condition of 400",
@@ -732,9 +716,9 @@
       "response: the return value of a function": "no 400, 200",
       "response: a bound method": "no 400",
       "handler: a parameter taken apart": "no 400, 200",
+      "middleware: a field of a class": "no 401",
       "middleware: a constructor's parameter": "no 401",
-      "middleware: a parameter taken apart": "no 401",
-      "middleware: a setter and a getter in another file": "no 401"
+      "middleware: a parameter taken apart": "no 401"
     },
     "fastify": {
       "app: a parameter taken apart": "no route",
@@ -750,7 +734,6 @@
     "fastify, require": {
       "app: a constructor's parameter": "no route",
       "app: a parameter taken apart": "no route",
-      "app: an untyped parameter in another file": "no route",
       "router: a parameter taken apart": "no route",
       "request: a field of an object": "the condition of 400",
       "request: a context object it is written onto": "the condition of 400",
@@ -760,8 +743,7 @@
       "handler: a parameter taken apart": "no 400",
       "middleware: a field of a class": "no 401",
       "middleware: a constructor's parameter": "no 401",
-      "middleware: a parameter taken apart": "no 401",
-      "middleware: a setter and a getter in another file": "no 401"
+      "middleware: a parameter taken apart": "no 401"
     },
     "hono": {
       "app: a parameter taken apart": "no route",
@@ -780,7 +762,6 @@
     "hono, require": {
       "app: a constructor's parameter": "no route",
       "app: a parameter taken apart": "no route",
-      "app: an untyped parameter in another file": "no route",
       "response: another name": "no 400, 200",
       "response: a field of an object": "no 400, 200",
       "response: a constructor's parameter": "no 400",
@@ -790,9 +771,9 @@
       "response: a factory with two callers": "no 400",
       "response: a bound method": "no 400",
       "handler: a parameter taken apart": "no 400, 200",
+      "middleware: a field of a class": "no 401",
       "middleware: a constructor's parameter": "no 401",
-      "middleware: a parameter taken apart": "no 401",
-      "middleware: a setter and a getter in another file": "no 401"
+      "middleware: a parameter taken apart": "no 401"
     },
     "nestjs-rest": {
       "request: a field of an object": "the condition of 400",
@@ -840,8 +821,7 @@
       "handler: a parameter taken apart": "no 400, 200",
       "middleware: a field of a class": "no 401",
       "middleware: a constructor's parameter": "no 401",
-      "middleware: a parameter taken apart": "no 401",
-      "middleware: a setter and a getter in another file": "no 401"
+      "middleware: a parameter taken apart": "no 401"
     },
     "react-router": {
       "response: another name": "no 303",
@@ -1069,11 +1049,9 @@
       "resolvers: a field of a class": "no resolver",
       "resolvers: a constructor's parameter": "no resolver",
       "resolvers: a parameter taken apart": "no resolver",
-      "resolvers: a setter and a getter in another file": "no resolver",
       "handler: a field of a class": "part of an ending",
       "handler: a constructor's parameter": "part of an ending",
       "handler: a parameter taken apart": "part of an ending",
-      "handler: a setter and a getter in another file": "part of an ending",
       "context: a field of an object": "part of an ending",
       "context: a context object it is written onto": "part of an ending",
       "context: destructuring": "part of an ending",
