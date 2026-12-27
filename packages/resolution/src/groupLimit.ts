@@ -6,12 +6,14 @@
  * group closes after it, and the next question derives the same rows
  * again. A run then does the same work once per question. So a group has
  * room for several questions as large as the largest one so far, as long
- * as that fits in the heap.
+ * as that fits in the heap. In a heap too small for even the usual limit,
+ * such as a CI container with 512 MB, a group closes sooner: the run is
+ * slower, and it doesn't run out of memory.
  */
 
 import v8 from "node:v8";
 
-/** How many rows a group may always have, whatever the heap. That's about 0.2 GB. */
+/** How many rows a group may have in any heap with room for them. That's about 0.2 GB. */
 export const GROUP_ROWS = 500_000;
 
 /**
@@ -40,5 +42,5 @@ export function groupLimit(
 ): number {
   const fits = Math.floor((heapBytes * SHARE_OF_HEAP) / BYTES_PER_ROW);
   const room = largestQuestion * LARGEST_QUESTIONS_IN_A_GROUP;
-  return Math.max(GROUP_ROWS, Math.min(room, fits));
+  return Math.min(Math.max(GROUP_ROWS, room), fits);
 }
