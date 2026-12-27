@@ -58,6 +58,7 @@ import {
   isTakenFromCaller,
   mayHaveUnreadCallers,
   NAMESPACE_IMPORT_NAME,
+  OVERRIDDEN_QUESTION,
   once,
   PASSED_CALLEE_QUESTION,
   PASSED_THROUGH_ANSWER,
@@ -76,6 +77,7 @@ import {
   readDispatchOutcomes,
   readElementsRun,
   readHeldUses,
+  readOverridden,
   readPassedCallee,
   readUses,
   resolutionProgram,
@@ -111,6 +113,7 @@ import {
   withReadsNoted,
 } from "../depTracking.js";
 import { isFunctionRoot } from "../discovery/shared.js";
+import { fileMentions } from "../fileMentions.js";
 import { askedOnce } from "../readOnce.js";
 import { Reads } from "../reads.js";
 import { inTestFile } from "../testCode.js";
@@ -245,6 +248,7 @@ type Question =
   | typeof CLASS_BODY_QUESTION
   | typeof ELEMENTS_RUN_QUESTION
   | typeof PASSED_THROUGH_QUESTION
+  | typeof OVERRIDDEN_QUESTION
   | "wantedSubject"
   | "wantedUses"
   | "wantedExportsOf"
@@ -335,6 +339,12 @@ export interface ExplainedResolution {
 export interface PassedArgument {
   call: Node;
   argument: Node;
+}
+
+/** A function in a class or an object, with the key it's written under. */
+export interface NamedMember {
+  readonly fn: Node;
+  readonly name: string;
 }
 
 /** What a call that takes its function out of a table may run. */
@@ -496,6 +506,8 @@ export class ResolutionStore {
   /** Keyed by value and site both, since one value differs per site. */
   private readonly evaluatedUnderSite = new Map<string, () => Node | null>();
   private readonly constructionSites = new Map<string, () => string[]>();
+  /** See `isOverridden`, by the method's fact key. */
+  private readonly overridden = new Map<string, () => boolean>();
   /** What each local's reads do with it, by its declaration. A local's function is walked whole, so an answer stays true. */
   private readonly localUses = new Map<string, ValueUses>();
   /** See `callsRunBy`. */
@@ -1171,6 +1183,46 @@ export class ResolutionStore {
         return allocationSitesOf(this.db, key);
       });
     });
+  }
+
+  /** Whether a call that finds this method may run a subclass's own instead. */
+  isOverridden({ fn, name }: NamedMember): boolean {
+    const key = nodeId(fn);
+    return askedOnce(this.overridden, key, () => {
+      this.readFilesNaming(name, fn.getSourceFile());
+      return this.askAbout(fn, OVERRIDDEN_QUESTION, () => {
+        this.derive();
+        return readOverridden(this.db, key);
+      });
+    });
+  }
+
+  /** Whether a call that finds this member may run something else that a write puts in its place, in any file that imports the member's. */
+  isReplaced({ fn, name }: NamedMember, call: Node): boolean {
+    this.readFilesNaming(name, fn.getSourceFile());
+    const key = nodeId(call);
+    return this.calleeChecksAt([key]).get(key)?.runsSeveral === true;
+  }
+
+  /**
+   * States every loaded file that mentions a name and reaches `target`
+   * through its imports. Unlike the search for callers, this reads the
+   * files no pack walks too, since one of those may declare a class's
+   * method again or write another function into a member.
+   */
+  private readFilesNaming(name: string, target: SourceFile): void {
+    this.callerReads += 1;
+    recordCallerSearch(target.getFilePath());
+    const naming = target
+      .getProject()
+      .getSourceFiles()
+      .filter((one) => !one.isInNodeModules() && fileMentions(one, name));
+    const [reaching = []] = this.graph.filesReachingFile([
+      { sourceFiles: new Set(naming), target },
+    ]);
+    for (const sourceFile of [target, ...reaching]) {
+      this.stateCallsIn(sourceFile);
+    }
   }
 
   /**

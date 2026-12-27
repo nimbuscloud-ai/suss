@@ -18,6 +18,7 @@ import {
   hashKeyName,
   isLambdaArgument,
   MODULE_SCOPE_STOPS,
+  type NodeSet,
   OWN_BODY_TYPES,
   pairValue,
   rangeOf,
@@ -36,6 +37,7 @@ import {
   localNamesIn,
   localsVisibleIn,
 } from "./bareCalls.js";
+import { raisingCallsIn } from "./callsThatRaise.js";
 import { type Catchers, lowerRubyBody, outsideStatements } from "./lowering.js";
 import { placeOfTest } from "./testPlaces.js";
 
@@ -273,6 +275,8 @@ export interface ReadableBody {
   readonly formatSwitch?: RbFormatSwitch | undefined;
   /** Which `rescue` clauses may catch each raise in the body. */
   readonly catchers?: Catchers;
+  /** The calls in the body of project methods that always raise. */
+  readonly raisingCalls?: NodeSet;
   /** The run's facts, which say which calls rescue what their block raises. */
   readonly facts?: Database | undefined;
 }
@@ -299,6 +303,7 @@ export function methodBody(
     ...(formatSwitch === undefined ? {} : { formatSwitch }),
     ...(facts === undefined ? {} : { facts }),
     ...(catchers === undefined ? {} : { catchers }),
+    raisingCalls: raisingCallsIn(definitionNode, facts),
   };
   const ownBody = claimedBodyOf(definitionNode, facts);
   if (ownBody !== null) {
@@ -589,6 +594,7 @@ function sitesIn(
         claimed: read.claimed,
         formatSwitch: read.formatSwitch,
         catchers: read.catchers,
+        raisingCalls: read.raisingCalls,
         facts: read.facts,
       }),
     firstLine: (node) => rangeOf(node).start,

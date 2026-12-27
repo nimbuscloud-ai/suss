@@ -118,10 +118,13 @@ function withoutAncestry(reference: WrapperReference): WrapperReference {
 }
 
 function settledEffect(effect: Effect): Effect {
-  if (effect.type !== "invocation" || effect.caughtBy === undefined) {
+  if (
+    effect.type !== "invocation" ||
+    (effect.caughtBy === undefined && effect.neverReturns === undefined)
+  ) {
     return effect;
   }
-  const { caughtBy: _, ...rest } = effect;
+  const { caughtBy: _caughtBy, neverReturns: _neverReturns, ...rest } = effect;
   return rest;
 }
 

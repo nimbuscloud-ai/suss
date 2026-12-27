@@ -73,6 +73,7 @@ export const ASKING_RELATIONS: readonly string[] = [
   "wantedCallers",
   "wantedCalleeCheck",
   "wantedPassedCallee",
+  "wantedOverridden",
 ];
 
 /**

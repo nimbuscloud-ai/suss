@@ -11,10 +11,7 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { extractPythonProject, findPythonFiles } from "@suss/adapter-python";
-import { extractRubyProject, findRubyFiles } from "@suss/adapter-ruby";
-import { createTypeScriptAdapter } from "@suss/adapter-typescript";
-
+import { RUN_IN_LANGUAGE } from "./__fixtures__/languageRuns.js";
 import { packagesSettled } from "./__fixtures__/packagesSettled.js";
 import { ADAPTER_SAMPLES, PACK_SAMPLES } from "./__fixtures__/packSamples.js";
 import {
@@ -22,26 +19,15 @@ import {
   specOf,
   writeSample,
 } from "./__fixtures__/writtenSample.js";
-import {
-  languageOfPack,
-  resolveFramework,
-  resolvePythonPack,
-  resolveRubyPack,
-} from "./extract.js";
+import { languageOfPack } from "./extract.js";
 import { parseLanguage } from "./language.js";
 
 import type { CacheDiagnostic } from "@suss/extractor";
+import type { RunOver } from "./__fixtures__/languageRuns.js";
 import type { PackSample } from "./__fixtures__/packSamples.js";
 import type { Language } from "./language.js";
 
 const FIXTURES = path.resolve(__dirname, "../../../fixtures");
-
-interface RunOver {
-  readonly root: string;
-  readonly specs: readonly string[];
-  readonly cacheDir: string;
-  readonly onCacheDiagnostic: (one: CacheDiagnostic) => void;
-}
 
 interface LanguageRun {
   readonly run: (over: RunOver) => Promise<unknown>;
@@ -51,44 +37,21 @@ interface LanguageRun {
 /** Null for a language suss reads without a cache. */
 const LANGUAGES: Record<Language, LanguageRun | null> = {
   typescript: {
-    run: async ({ root, specs, ...cache }) =>
-      createTypeScriptAdapter({
-        tsConfigFilePath: path.join(root, "tsconfig.json"),
-        frameworks: await Promise.all(
-          specs.map((spec) => resolveFramework(spec, undefined, root)),
-        ),
-        ...cache,
-      }).extractAll(),
+    run: RUN_IN_LANGUAGE.typescript,
     unrelated: {
       file: "unrelated.ts",
       text: "export function unrelated() {\n  return 1;\n}\n",
     },
   },
   python: {
-    run: async ({ root, specs, ...cache }) =>
-      extractPythonProject({
-        files: findPythonFiles(root),
-        packs: await Promise.all(
-          specs.map((spec) => resolvePythonPack(spec, undefined, root)),
-        ),
-        projectRoot: root,
-        ...cache,
-      }),
+    run: RUN_IN_LANGUAGE.python,
     unrelated: {
       file: "unrelated.py",
       text: "def unrelated():\n    return 1\n",
     },
   },
   ruby: {
-    run: async ({ root, specs, ...cache }) =>
-      extractRubyProject({
-        files: findRubyFiles(root),
-        packs: await Promise.all(
-          specs.map((spec) => resolveRubyPack(spec, undefined, root)),
-        ),
-        projectRoot: root,
-        ...cache,
-      }),
+    run: RUN_IN_LANGUAGE.ruby,
     unrelated: {
       file: "unrelated.rb",
       text: "def unrelated\n  1\nend\n",

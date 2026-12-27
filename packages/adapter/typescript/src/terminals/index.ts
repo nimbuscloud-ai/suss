@@ -15,6 +15,7 @@ import {
 } from "../walk/descent.js";
 import { forEachDescendantOfKinds } from "../walk/rawDescent.js";
 import { tryMatchParameterArgumentCall } from "./argumentCall.js";
+import { tryMatchCallThatThrows } from "./callThatThrows.js";
 import { tryMatchParameterCall } from "./continuation.js";
 import { declaredStatusCode, unreadSendMark } from "./extract.js";
 import { tryMatchJsxReturn } from "./jsx.js";
@@ -204,7 +205,8 @@ export function findTerminals(
       foundOrNone(tryMatchJsxReturn(node, pattern, resolution)),
     throwExpression: (node, pattern) =>
       foundOrNone(
-        tryMatchThrowExpression(node, pattern, pattern.match, resolution),
+        tryMatchThrowExpression(node, pattern, pattern.match, resolution) ??
+          tryMatchCallThatThrows(node, resolution),
       ),
     throwingCall: (node, pattern) =>
       foundOrNone(

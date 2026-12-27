@@ -86,7 +86,11 @@ import {
   slotProvenance,
   withSlotSources,
 } from "./provenance.js";
-import { raisedStatusBranches, raisesRead } from "./raisedStatuses.js";
+import {
+  raisedStatusBranches,
+  raisesRead,
+  raisingCallsAmong,
+} from "./raisedStatuses.js";
 import { libraryUnit } from "./reach/closure.js";
 import {
   hookReference,
@@ -155,7 +159,11 @@ import type {
   RubyPack,
 } from "./pack.js";
 import type { RbNode } from "./parser.js";
-import type { EffectAt, InheritedMethods } from "./paths/effects.js";
+import type {
+  EffectAt,
+  InheritedMethods,
+  InvocationSite,
+} from "./paths/effects.js";
 import type {
   HandledEffect,
   HandlerClasses,
@@ -963,12 +971,14 @@ function raisesReadIn(
   bodyRead: BodyReadOptions,
 ): Omit<RaisesRead, "handlers"> {
   const raised = new NodeMap<RaiseRead[]>();
-  for (const raise of raisesRead(method, bodyRead.exceptions, bodyRead.facts)) {
+  const read = raisesRead(method, bodyRead.exceptions, bodyRead.facts);
+  for (const raise of read) {
     raised.set(raise.call, [...(raised.get(raise.call) ?? []), raise]);
   }
   return {
     raised,
     catchers: catchersIn(method, bodyRead.exceptions, bodyRead.facts),
+    raisingCalls: raisingCallsAmong(read),
   };
 }
 
@@ -1159,7 +1169,7 @@ function buildControllerActionUnit(
             reading: absentReading,
             libraryDefault: pattern.defaultStatusCode,
           },
-          effects: everyEffect(body.effects),
+          effects: everyEffect<RawEffect>(body.effects),
           ...(body.extraEffects === undefined
             ? {}
             : { extraEffects: everyEffect(body.extraEffects) }),
@@ -1343,7 +1353,7 @@ export interface BodyReport {
   bodyContent?: BodyContent;
   readings: Reading<unknown>[];
   /** The calls the method makes, each with where it is written and the conditions it runs under. */
-  effects?: PlacedEffect<RawEffect>[];
+  effects?: InvocationSite[];
   /** Effects a recognizer built in IR form, such as database work, each with where it is written and the handlers around it. */
   extraEffects?: (PlacedEffect<Effect> & HandledEffect)[];
   /** Where the values in the slots of `extraEffects` came from. */

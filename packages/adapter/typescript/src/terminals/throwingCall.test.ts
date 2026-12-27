@@ -219,6 +219,36 @@ describe("a call that throws", () => {
     });
   });
 
+  it.each([
+    ["410", { type: "literal", value: 410 }],
+    [
+      "Number(allowed())",
+      { type: "unresolved", sourceText: "Number(allowed())" },
+    ],
+  ])(
+    "sends the status it's called with, as in stop(%s)",
+    async (written, statusCode) => {
+      const { match } = stopThrows();
+      const [transition] = await transitionsOf(
+        "GET",
+        {
+          "node_modules/halt/now.d.ts":
+            "export declare function stop(status: number): never;",
+          ...route(`export function GET() { stop(${written}); }`),
+        },
+        pack({
+          kind: "throw",
+          match,
+          extraction: { statusCode: { from: "argument", position: 0 } },
+        }),
+      );
+      expect(transition?.output).toMatchObject({
+        type: "response",
+        statusCode,
+      });
+    },
+  );
+
   it("has the status the unit's own pack gives it over the one every unit gets", async () => {
     const transitions = await transitionsOf(
       "GET",

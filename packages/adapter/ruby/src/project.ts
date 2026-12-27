@@ -132,6 +132,7 @@ import {
   inflectionsIn,
 } from "./pack.js";
 import { parseRuby, parseRubySync } from "./parser.js";
+import { bindCallsThatRaise } from "./paths/callsThatRaise.js";
 import {
   EVERY_ARGLESS_CALL,
   moduleScopeInvocationEffects,
@@ -145,6 +146,7 @@ import {
   reachedFunctions,
 } from "./reach/closure.js";
 import { buildReachContext, writtenFunctions } from "./reach/context.js";
+import { functionCalledAt } from "./reach/resolveCallee.js";
 import {
   lookAgainIn,
   rubyEntryReuse,
@@ -995,6 +997,12 @@ async function runRuby(
     libraryExceptions ?? {},
   );
   bindRunExceptions(db, exceptions);
+  bindCallsThatRaise(db, {
+    files: parsed,
+    methods: () =>
+      [...reachContext.definitions.values()].map(({ node }) => node),
+    calleeOf: (call, file) => functionCalledAt(call, file, reachContext),
+  });
   // Facts keep the absolute path because they are joined on it. Only a
   // summary's `location.file` is shortened.
   const displayPathOf = (file: string): string =>

@@ -93,7 +93,7 @@ import {
 import { forEachDescendantOfKinds } from "./walk/rawDescent.js";
 import { peelValue } from "./walk/unwrap.js";
 
-import type { Effect, HandedError, RaisedClass } from "@suss/behavioral-ir";
+import type { Effect, HandedError } from "@suss/behavioral-ir";
 import type {
   AccessRecognizer,
   BodyContent,
@@ -144,14 +144,17 @@ const preconditionsOf = (effect: RawEffect): RawCondition[] | undefined =>
 /**
  * The class a throw throws, and the handlers around it. A throw of what a
  * catch caught is marked where the calls in its `try` pass on what they
- * raise.
+ * raise, and so is a call of a function that always throws.
  */
 function underHandlers(
-  node: Node,
-  terminal: RawTerminal,
+  {
+    node,
+    terminal,
+    raised: raisedThere,
+    raisedAtCalls,
+  }: Pick<FoundTerminal, "node" | "terminal" | "raised" | "raisedAtCalls">,
   handlers: HandlersIn,
   func: FunctionRoot,
-  raisedThere: RaisedClass | undefined,
 ): Pick<RawBranch, "raised" | "caughtBy" | "raisedAtCalls" | "handedOn"> {
   if (terminal.kind !== "throw") {
     // The framework throws this one after the function returned, so no `catch` in it applies.
@@ -181,7 +184,7 @@ function underHandlers(
   const handedOn = passedToNext ? { handedOn: true as const } : {};
   const hasStatus =
     terminal.statusCode !== null || terminal.statusWhenUncaught !== undefined;
-  if (!hasStatus && rethrowsWhatCallsRaise(node, func)) {
+  if (raisedAtCalls || (!hasStatus && rethrowsWhatCallsRaise(node, func))) {
     return { raisedAtCalls: true, ...under, ...handedOn };
   }
   return { ...thrown, ...under, ...handedOn };
@@ -258,6 +261,11 @@ function writesTerminal(call: Node, terminalNodes: ReadonlySet<Node>): boolean {
     current = parent;
   }
 }
+
+/** False for a call of a project function that throws, which is an effect as well as the end of its path. */
+const isWholeTerminal = (
+  found: Pick<FoundTerminal, "raisedAtCalls">,
+): boolean => found.raisedAtCalls !== true;
 
 /** Whether `parent` reads `node` as the thing it calls or accesses. */
 function isReceiverOf(node: Node, parent: Node): boolean {
@@ -685,28 +693,14 @@ export function extractRawBranches(
     within === undefined ? unreadSends : [],
   );
   // `return reply` hands the response on, so it is never a returned value.
-  const terminals = walked.terminals.filter(
+  const found = walked.terminals.filter(
     ({ node }) => !elsewhere.returns.has(node),
   );
-
-  // One condition list per path from entry to terminal. Anything the
-  // path engine cannot enumerate comes back as the enclosing conditions
-  // plus an opaque conjunct, so there is no second code path here.
-  const endsPath = pathEndingKinds(terminalPatterns, within !== undefined);
-  const endings: Endings = new Map([
-    ...terminals
-      .filter(({ terminal }) => endsPath.has(terminal.kind))
-      .map(
-        ({ node, terminal }) =>
-          [node, terminal.kind === "exit" ? "quit" : "return"] as const,
-      ),
-    ...terminals
-      .filter(isThrowingCall)
-      .map(({ node }) => [node, "throw"] as const),
-  ]);
   // `res.status(404)` inside `res.status(404).json(body)` is part of the
   // terminal, which reads its status already.
-  const matched = new Set(terminals.map(({ node }) => node));
+  const matched = new Set(
+    found.filter(isWholeTerminal).map(({ node }) => node),
+  );
   const reading: HelperReading = {
     terminalPatterns,
     resolution,
@@ -750,6 +744,27 @@ export function extractRawBranches(
           ...handOffSites(invocations, matched, handOff, reading),
         ];
   const handOffs = inOrderRun([...throughWrapper, ...helperCalls.handOffs]);
+  // A helper that was handed the response may have sent it before it threw.
+  const handedOver = new Set(handOffs.map(({ call }) => call));
+  const terminals = found.filter(
+    (one) => isWholeTerminal(one) || !handedOver.has(one.node),
+  );
+
+  // One condition list per path from entry to terminal. Anything the
+  // path engine cannot enumerate comes back as the enclosing conditions
+  // plus an opaque conjunct, so there is no second code path here.
+  const endsPath = pathEndingKinds(terminalPatterns, within !== undefined);
+  const endings: Endings = new Map([
+    ...terminals
+      .filter(({ terminal }) => endsPath.has(terminal.kind))
+      .map(
+        ({ node, terminal }) =>
+          [node, terminal.kind === "exit" ? "quit" : "return"] as const,
+      ),
+    ...terminals
+      .filter(isThrowingCall)
+      .map(({ node }) => [node, "throw"] as const),
+  ]);
   // What a `finally` that returns can't undo. A helper that was given the
   // response object sends it, unless the pack's calls only make a response.
   const done: DoneWhereWritten = new Map([
@@ -949,21 +964,26 @@ export function extractRawBranches(
 
   const settled = new Map<Node, SettledCondition | null>();
   const handlers = handlersIn(func);
-  const placedAt = ({
-    node,
-    terminal,
-    whenAlso,
-    sendsWrittenStatus,
-    raised,
-    notDefault,
-  }: Omit<FoundTerminal, "source">): BranchOnPath<Node>[] => {
+  const neverReturning = new Set(
+    terminals.filter((one) => !isWholeTerminal(one)).map(({ node }) => node),
+  );
+  const endingCalls = new Map<Node, RawEffect>(
+    invocations
+      .filter((site) => neverReturning.has(site.node))
+      .map((site) => [site.node, site.effect] as const),
+  );
+  const placedAt = (
+    found: Omit<FoundTerminal, "source">,
+  ): BranchOnPath<Node>[] => {
+    const { node, terminal, whenAlso, sendsWrittenStatus, notDefault } = found;
     // A terminal that no path from the entry reaches doesn't make a
     // branch, since a terminal that cannot fire is not behavior.
     const conditionLists = byTerminal.get(node) ?? [];
     const marksOnPaths = marks.get(node) ?? [];
     const caughtOnPaths = caughtOn.get(node) ?? [];
     const loopAround = placement.get(node)?.loopAround;
-    const raise = underHandlers(node, terminal, handlers, func, raised);
+    const raise = underHandlers(found, handlers, func);
+    const endedBy = endingCalls.get(node);
     const branchOn = (
       infos: ConditionInfo[],
       caughtThrows: readonly CaughtThrow<Node>[],
@@ -1002,6 +1022,7 @@ export function extractRawBranches(
         ...skippedBy(caughtThrows),
         isDefault: notDefault !== true && isDefaultConditionList(infos),
         ...raise,
+        ...(endedBy === undefined ? {} : { endedBy }),
         ...(handed === null ? {} : { handedError: handed }),
       };
       return { branch, terminal: node, caughtThrows };
@@ -1078,7 +1099,7 @@ export function extractRawBranches(
   // terminal and would otherwise count twice. So is a status write that
   // passes nothing but the status, which the terminal sends.
   const terminalNodes = new Set([
-    ...terminals.map(({ node }) => node),
+    ...terminals.filter(isWholeTerminal).map(({ node }) => node),
     ...writes.filter((site) => !site.passesMore).map(({ node }) => node),
   ]);
 

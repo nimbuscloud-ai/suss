@@ -514,7 +514,7 @@ type Output =
   | { type: "throw"; exceptionType: string | null; message: string | null;
       exceptionAncestors?: string[]; ancestryIncomplete?: boolean;
       mayBeSubclass?: "read" | "any";
-      statusWhenUncaught?: number }
+      statusWhenUncaught?: number; unreadStatus?: ValueRef }
   | { type: "render"; component: string; props?: Record<string, unknown>;
       root?: RenderNode }
   | { type: "return"; value: TypeShape | null }
@@ -551,7 +551,9 @@ Where an adapter reads the class's ancestry, as the Ruby adapter does for a `rai
 
 `statusWhenUncaught` is the status the framework sends by itself when the exception isn't caught, such as the 404 Rails sends for a record `find` didn't find.
 
-On a route where the throw isn't caught, composition replaces it with that response. Where a handler only may catch it, composition keeps both.
+`unreadStatus` is there instead when the framework sends a status that suss couldn't read as a number. A helper that ends in `throw new HttpException(message, statusCode)` has `{ "type": "unresolved", "sourceText": "statusCode" }` there.
+
+On a route where the throw isn't caught, composition replaces it with a response that has that status. Where a handler only may catch it, composition keeps both.
 
 #### Exit codes
 

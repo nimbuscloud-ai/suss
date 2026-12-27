@@ -27,14 +27,10 @@ import { evaluatedValue } from "./values/evaluator.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
-import type {
-  PlacedEffect,
-  RawBranch,
-  RawEffect,
-  RawTerminal,
-} from "@suss/extractor";
+import type { RawBranch, RawTerminal } from "@suss/extractor";
 import type { RunExceptions } from "./exceptionClasses.js";
 import type { RbNode } from "./parser.js";
+import type { InvocationSite } from "./paths/effects.js";
 import type { EndingCall } from "./responseStatus.js";
 
 /** The code each Kernel method exits with when it is handed none. */
@@ -128,7 +124,7 @@ function exitCodeOf(
  */
 export function exitingBranches(
   method: RbNode,
-  effects: readonly PlacedEffect<RawEffect>[],
+  effects: readonly InvocationSite[],
   facts?: Database,
   raises: readonly EndingCall[] = [],
   exceptions?: RunExceptions,

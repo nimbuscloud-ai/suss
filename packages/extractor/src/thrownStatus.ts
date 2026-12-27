@@ -12,6 +12,7 @@ import type {
   ConfidenceInfo,
   RaisedClass,
   Transition,
+  ValueRef,
 } from "@suss/behavioral-ir";
 import type { ComposeOptions } from "./composeWrappers.js";
 
@@ -21,8 +22,20 @@ export type ThrowOutput = Extract<Transition["output"], { type: "throw" }>;
 
 /** The status sent for a throw nothing catches, and why it may be another, where it may. */
 export interface UncaughtStatus {
-  status: number;
+  statusCode: ValueRef;
   doubt?: ConfidenceInfo;
+}
+
+/** The status the adapter read beside a throw. When it isn't a number, the framework sends one that suss doesn't know. */
+export function statusBesideThrow({
+  statusWhenUncaught,
+  unreadStatus,
+}: Pick<ThrowOutput, "statusWhenUncaught" | "unreadStatus">):
+  | ValueRef
+  | undefined {
+  return statusWhenUncaught === undefined
+    ? unreadStatus
+    : { type: "literal", value: statusWhenUncaught };
 }
 
 /**
@@ -33,16 +46,17 @@ export interface UncaughtStatus {
  */
 export function uncaughtStatusOn(
   route: BehavioralSummary,
-  output: Pick<ThrowOutput, "statusWhenUncaught">,
+  output: Pick<ThrowOutput, "statusWhenUncaught" | "unreadStatus">,
   raised: RaisedClass | undefined,
   options: ComposeOptions,
 ): UncaughtStatus | undefined {
-  if (output.statusWhenUncaught !== undefined) {
-    return { status: output.statusWhenUncaught };
+  const beside = statusBesideThrow(output);
+  if (beside !== undefined) {
+    return { statusCode: beside };
   }
   const fromFields = statusSentOn(route, raised?.statusFields, options);
   if (fromFields !== undefined) {
-    return { status: fromFields };
+    return { statusCode: { type: "literal", value: fromFields } };
   }
   const recognition = route.identity.boundaryBinding?.recognition;
   if (recognition === undefined) {
@@ -52,10 +66,11 @@ export function uncaughtStatusOn(
   if (fallback === undefined) {
     return undefined;
   }
+  const statusCode: ValueRef = { type: "literal", value: fallback };
   return valueRead(raised, options.thrownStatusFields?.[recognition] ?? [])
-    ? { status: fallback }
+    ? { statusCode }
     : {
-        status: fallback,
+        statusCode,
         doubt: {
           source: "inferred_static",
           level: "low",

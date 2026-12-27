@@ -15,7 +15,7 @@
 
 import { catchMatch, raiseLeaves } from "@suss/extractor";
 
-import { rangeOf } from "./ast.js";
+import { NodeSet, rangeOf } from "./ast.js";
 import {
   caughtClassesOf,
   classesRaisedAt,
@@ -31,6 +31,7 @@ import {
   RUBY_EXCEPTIONS,
   unreadException,
 } from "./exceptionClasses.js";
+import { raisingCallsIn } from "./paths/callsThatRaise.js";
 import { raisesIn } from "./raises.js";
 
 import type { CaughtBy, Effect } from "@suss/behavioral-ir";
@@ -77,6 +78,8 @@ export interface RaisesRead {
   handlers: CoveringHandlers;
   /** Which `rescue` clauses in the body may catch each raise. */
   catchers?: Catchers | undefined;
+  /** The ones in `raised` that are calls of a project method that always raises. */
+  raisingCalls?: NodeSet | undefined;
 }
 
 /** Whether one of the handlers covering the code catches the exception, or may. */
@@ -252,13 +255,16 @@ export function endingsAtRaises(
   rescueFacts: Database | undefined = facts,
 ): EndingCall[] {
   return raisesRead(method, exceptions, facts, rescueFacts)
-    .map(({ call, exception, under }) => ({
+    .map(({ call, exception, under, raisedAtCalls }) => ({
       call,
       terminal: terminalOf(call, exception),
       under,
+      ...(raisedAtCalls === undefined ? {} : { raisedAtCalls }),
     }))
     .filter(
-      ({ terminal, under }) => raiseLeaves({ terminal, ...under }) !== "no",
+      // The path to a call has to end there, also where a handler surely catches what it raises.
+      ({ terminal, under, raisedAtCalls }) =>
+        raisedAtCalls === true || raiseLeaves({ terminal, ...under }) !== "no",
     );
 }
 
@@ -267,12 +273,16 @@ export interface RaiseRead {
   call: RbNode;
   exception: RaisedException | null;
   under: UnderHandlers;
+  /** Set for a call of a project method that always raises, whose own summary says what. */
+  raisedAtCalls?: true;
 }
 
 /**
  * Every raise in a method, or in a block or lambda a pack claims, once
- * for each class it may raise. The rescue reader gets the facts in
- * `rescueFacts`, which a reached method has even when it lacks `facts`.
+ * for each class it may raise, and every call of a project method that
+ * always raises. The readers of a `rescue` and of what a call runs get the
+ * facts in `rescueFacts`, which a reached method has even when it lacks
+ * `facts`.
  */
 export function raisesRead(
   method: RbNode,
@@ -280,7 +290,8 @@ export function raisesRead(
   facts?: Database,
   rescueFacts: Database | undefined = facts,
 ): RaiseRead[] {
-  const calls = raisesIn(method, claimedIn(method, facts));
+  const raisingCalls = raisingCallsIn(method, rescueFacts);
+  const calls = raisesIn(method, claimedIn(method, facts), raisingCalls);
   if (calls.length === 0) {
     return [];
   }
@@ -291,7 +302,19 @@ export function raisesRead(
         call,
         exception,
         under: underHandlers([around(call)], exception),
+        ...(raisingCalls.has(call) ? { raisedAtCalls: true as const } : {}),
       }),
+    ),
+  );
+}
+
+/** The calls among these raises, for the reader of the paths to end one there. */
+export function raisingCallsAmong(
+  raises: readonly Pick<RaiseRead, "call" | "raisedAtCalls">[],
+): NodeSet {
+  return new NodeSet(
+    raises.flatMap(({ call, raisedAtCalls }) =>
+      raisedAtCalls === true ? [call] : [],
     ),
   );
 }

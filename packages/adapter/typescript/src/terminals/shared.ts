@@ -48,6 +48,8 @@ export interface FoundTerminal {
    * may catch either. A `throw` statement's class is read off the statement.
    */
   raised?: RaisedClass;
+  /** Set for a call of a project function that always throws. What it throws is on that function's own summary. */
+  raisedAtCalls?: true;
   /** Set when `whenAlso` failed, so this isn't what the function does when none of its tests matched. */
   notDefault?: true;
   /**

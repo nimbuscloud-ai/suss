@@ -99,6 +99,8 @@ export interface RubyLoweringOptions {
    * runs whichever side the path goes on from.
    */
   readonly endings?: boolean;
+  /** The calls of project methods that always raise. A path ends at one as it does at a raise. */
+  readonly raisingCalls?: NodeSet | undefined;
   /** Which `rescue` clauses may catch each raise, so the path to it goes on into them. */
   readonly catchers?: Catchers | undefined;
   /** The run's facts, which say which calls rescue what their block raises. */
@@ -466,7 +468,7 @@ class Lowerer {
   /** A bare `raise` parses as an identifier, as a local with that name would. */
   private raisesAt(node: RbNode): boolean {
     if (!isRaiseCall(node)) {
-      return false;
+      return this.options.raisingCalls?.has(node) === true;
     }
     if (node.type === "call") {
       return true;

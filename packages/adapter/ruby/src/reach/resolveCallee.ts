@@ -31,7 +31,9 @@ import { methodFileOf, methodInAncestry, methodOwnerOf } from "../ancestry.js";
 import {
   children,
   definesClassMethod,
+  enclosingDefinition,
   field,
+  instanceMethodsByName,
   singletonMethodsByName,
   symbolValue,
 } from "../ast.js";
@@ -61,6 +63,7 @@ import { calleeMethodName, receiverOf } from "../paths/effects.js";
 
 import type { UnfollowedReason } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
+import type { CalledFunction } from "@suss/extractor";
 import type { CalleeOutcome, SelfForm, SubclassPlace } from "@suss/resolution";
 import type {
   AncestorLookup,
@@ -255,6 +258,55 @@ export function resolveCallee(
     site,
     ctx,
   );
+}
+
+/** The method `resolveCallee` finds for a call that somebody has no site for. Null where it stops, or where the load order decides. */
+export function functionCalledAt(
+  call: RbNode,
+  file: string,
+  ctx: ReachContext,
+): CalledFunction<RbNode> | null {
+  const method = enclosingDefinition(call);
+  const owner = nodeId(file, method ?? call.tree.rootNode);
+  const enclosing = ctx.definitions.get(owner);
+  const callee = resolveCallee(
+    call,
+    {
+      file,
+      method,
+      owner,
+      enclosingQualifiedName: enclosing?.enclosingQualifiedName ?? null,
+    },
+    ctx,
+  );
+  if (callee.kind === "stopped" || !hasOneDefinition(callee.target, ctx)) {
+    return null;
+  }
+  const { file: declaring, node, exportPath } = callee.target;
+  return {
+    key: nodeId(declaring, node),
+    node,
+    isMember: exportPath.length > 1,
+  };
+}
+
+/** False for a method that a class defines in more than one of the places it is opened in. */
+function hasOneDefinition(
+  { node, name, enclosingQualifiedName }: ReachedFunction,
+  { lookup, bodyBlocks }: ReachContext,
+): boolean {
+  const blocks =
+    enclosingQualifiedName === null
+      ? null
+      : lookup.localDefinition?.(enclosingQualifiedName);
+  const methodsIn = definesClassMethod(node, bodyBlocks)
+    ? singletonMethodsByName
+    : instanceMethodsByName;
+  const defining = (blocks ?? []).filter(
+    ({ info }) =>
+      info.bodyNode !== null && methodsIn(info.bodyNode, bodyBlocks).has(name),
+  );
+  return defining.length < 2;
 }
 
 /**
@@ -1066,7 +1118,8 @@ function singletonMethodOn(
   if (ownBlocks === null) {
     return stop("outsideRun");
   }
-  for (const block of ownBlocks) {
+  // The definition that Ruby reads last replaces the others.
+  for (const block of [...ownBlocks].reverse()) {
     if (block.info.bodyNode === null) {
       continue;
     }

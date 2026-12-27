@@ -86,7 +86,7 @@ export function tryMatchThrowingCall(
   });
   const terminal: RawTerminal = {
     kind: "throw",
-    statusCode: null,
+    statusCode: status?.type === "dynamic" ? status : null,
     body: null,
     exceptionType: match.functionName,
     message: null,

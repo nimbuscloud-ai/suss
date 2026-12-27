@@ -23,16 +23,16 @@ import { constantOf } from "@suss/values";
 import { children, field, rangeOf, stringLiteralValue } from "./ast.js";
 import { callArguments, nodeId } from "./facts/values.js";
 import { bodyTerminals, enumerateBodyBranches } from "./paths/bodyBranches.js";
-import { callStatementOf } from "./paths/raisedResponses.js";
 import { returnedBodyShape } from "./paths/returnedShape.js";
+import { callStatementOf } from "./paths/statusCalls.js";
 import { isBuiltin, isStdlibMember } from "./stdlibNames.js";
 import { evaluatedValue } from "./values/evaluator.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
-import type { PlacedEffect, RawBranch, RawTerminal } from "@suss/extractor";
+import type { RawBranch, RawTerminal } from "@suss/extractor";
 import type { PyNode } from "./parser.js";
-import type { InvocationEffect } from "./paths/bodyBranches.js";
+import type { InvocationSite } from "./paths/effects.js";
 import type { RaisedResponse } from "./paths/raisedResponses.js";
 import type { ModuleBinding, Scope } from "./scope.js";
 
@@ -154,7 +154,7 @@ function exitCodeOf(
 export function exitingBranches(
   definition: PyNode,
   module: ModuleBinding,
-  effects: readonly PlacedEffect<InvocationEffect>[],
+  effects: readonly InvocationSite[],
   facts?: Database,
   responses: readonly RaisedResponse[] = [],
 ): RawBranch[] | null {

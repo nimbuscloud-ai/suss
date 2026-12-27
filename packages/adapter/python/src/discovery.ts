@@ -147,12 +147,8 @@ import type {
   RequestChecks,
 } from "./pack.js";
 import type { PyNode } from "./parser.js";
-import type {
-  BodyTerminal,
-  InvocationEffect,
-  TerminalBranch,
-} from "./paths/bodyBranches.js";
-import type { EffectAt } from "./paths/effects.js";
+import type { BodyTerminal, TerminalBranch } from "./paths/bodyBranches.js";
+import type { EffectAt, InvocationSite } from "./paths/effects.js";
 import type {
   DeclaredInput,
   FilledParameters,
@@ -1165,7 +1161,7 @@ function terminalBranchOf(
 
 interface PerTerminalOptions {
   definitionNode: PyNode;
-  effects: readonly PlacedEffect<InvocationEffect>[];
+  effects: readonly InvocationSite[];
   responseStatusCalls: readonly PyStatusCall[];
   ctx: TerminalContext;
 }

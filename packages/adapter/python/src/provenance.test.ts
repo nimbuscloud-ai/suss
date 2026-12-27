@@ -446,8 +446,8 @@ describe("where a FastAPI route's query values came from", () => {
       orders: statusesOf("list_orders"),
       items: statusesOf("list_items"),
     }).toEqual({
-      orders: [null, { type: "literal", value: 409 }],
-      items: [null, { type: "literal", value: 404 }],
+      orders: [{ type: "literal", value: 409 }],
+      items: [{ type: "literal", value: 404 }],
     });
   });
 });
@@ -774,7 +774,8 @@ describe("what a route reads from the function around it", () => {
       "    send(box)",
       "",
       "def loop(box):",
-      "    loop(box)",
+      "    if box:",
+      "        loop(box)",
       "",
       "def put_later(box):",
       "    def inner():",

@@ -15,6 +15,7 @@ import {
   PathBudgetExceeded,
   pathsThatRespond,
   placeTerminals,
+  throwsOnEveryPath,
   UnmodeledFlow,
 } from "./enumeratePaths.js";
 
@@ -883,6 +884,40 @@ describe("leavesOnEveryPath", () => {
         [],
       ),
     ).toThrow(TypeError);
+  });
+});
+
+describe("throwsOnEveryPath", () => {
+  const quit = (): S => ({ kind: "exit", exit: "quit", exitKind: "return" });
+
+  it.each<[string, S[]]>([
+    ["a throw at the end", [opq(), thr()]],
+    ["a throw on both sides of a test", [mkIf(cond("a"), [thr()], [thr()])]],
+    [
+      "a throw in each arm and the default",
+      [mkSwitch([group("a", false, [thr()]), group(null, false, [thr()])])],
+    ],
+    ["a handler that throws again", [mkTry([opq(), thr()], [[thr()]], null)]],
+    ["a cleanup that throws", [mkTry([ret()], [], [thr()])]],
+  ])("is true for %s", (_what, statements) => {
+    expect(throwsOnEveryPath(statements)).toBe(true);
+  });
+
+  it.each<[string, S[]]>([
+    ["no statements", []],
+    ["a return before the throw", [mkIf(cond("a"), [ret()], null), thr()]],
+    ["a throw on one side", [mkIf(cond("a"), [thr()], null)]],
+    ["a throw in a loop, which may not run", [mkLoop("rows", [thr()])]],
+    ["arms without a default", [mkSwitch([group("a", false, [thr()])])]],
+    ["a handler that goes on", [mkTry([thr()], [[opq()]], null)]],
+    ["a cleanup that returns", [mkTry([thr()], [], [ret()])]],
+    ["the end of the process", [quit()]],
+    [
+      "too many paths to follow",
+      [...Array.from({ length: 6 }, threeWaySwitch), thr()],
+    ],
+  ])("is false for %s", (_what, statements) => {
+    expect(throwsOnEveryPath(statements)).toBe(false);
   });
 });
 

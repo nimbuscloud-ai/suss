@@ -58,7 +58,6 @@ import type {
   PlacedEffect,
   RawBranch,
   RawCodeStructure,
-  RawEffect,
 } from "@suss/extractor";
 import type {
   Ancestry,
@@ -75,6 +74,7 @@ import type { Actions, Coverage, Running, Skip } from "./filterCoverage.js";
 import type { ListedClasses } from "./listedClasses.js";
 import type { ControllerActions, RbControllerFilter } from "./pack.js";
 import type { RbNode } from "./parser.js";
+import type { InvocationSite } from "./paths/effects.js";
 import type { HandlerClasses, RaisesRead } from "./raisedStatuses.js";
 import type { RespondingHelper } from "./responseStatus.js";
 
@@ -407,7 +407,7 @@ export function unreadFilterReference(
 
 /** What the filter method's body does, as `bodyOfMethod` reports it. */
 export interface FilterBody {
-  effects?: readonly PlacedEffect<RawEffect>[] | undefined;
+  effects?: readonly InvocationSite[] | undefined;
   extraEffects?: readonly PlacedEffect<Effect>[] | undefined;
   provenance?: RawBranch["provenance"];
   bodyContent?: RawCodeStructure["bodyContent"];
