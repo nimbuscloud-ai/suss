@@ -7,7 +7,8 @@ workspaces and packages, the crates each package builds, each crate's
 module tree, which files are test code, and where each `use` path leads.
 It states what every name in the source refers to as facts for the
 shared resolution rules, and reads the routes a web pack declares into
-summaries. The CLI does not call this package yet.
+summaries. The adapter ships inside `@suss/cli`, and
+`suss extract --lang rust` runs it.
 
 ```ts
 import { readFile } from "node:fs/promises";

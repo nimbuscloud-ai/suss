@@ -153,7 +153,7 @@ The panel shows `"none"` as the plan of a closed account, because it never reads
 
 ### Does it work with our stack?
 
-suss reads TypeScript and JavaScript, Python, Ruby, Go and Rust, through 76 packs. These are the main ones:
+suss reads TypeScript and JavaScript, Python, Ruby, Go and Rust, through 76 packs. Go and Rust are in [preview](/reference/compatibility#languages). These are the main packs:
 
 | | TypeScript and JavaScript | Python | Ruby | Go | Rust |
 |---|---|---|---|---|---|
