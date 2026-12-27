@@ -108,16 +108,6 @@
       "adds": { "statuses": ["unread"] },
       "removes": { "statuses": [200, 404] },
       "bug": "code is 200, or 404 when fetch raises an error. suss doesn't read a status that can have more than one value, so it lists a status it couldn't read."
-    },
-    {
-      "row": {
-        "kind": "route",
-        "method": "GET",
-        "path": "/unpacked/{}"
-      },
-      "adds": { "statuses": ["unread"] },
-      "removes": { "statuses": [409] },
-      "bug": "code gets 409 from a list, in code, why = 409, \"taken\". suss doesn't read a status that a variable gets this way, so it lists a status it couldn't read."
     }
   ]
 }

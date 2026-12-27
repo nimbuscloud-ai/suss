@@ -235,4 +235,14 @@ describe("the read ops over the facts", () => {
   it("can't say which reads a call decides when the adapter doesn't", () => {
     expect(factReadOps("needCall", source()).readsFilledIn(ENV)).toBeNull();
   });
+
+  it("gives the adapter's reason why a read may have more callers, and none when it can't tell", () => {
+    const facts = source({
+      unreadCallersOf: (site) => (site === "keyed" ? "unreadCaller" : null),
+    });
+    expect(
+      ["keyed", "a"].map((site) => factReadOps(site, facts).unreadCallers?.()),
+    ).toEqual(["unreadCaller", null]);
+    expect(factReadOps("keyed", source()).unreadCallers?.()).toBeNull();
+  });
 });

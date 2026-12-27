@@ -571,6 +571,26 @@ describe("the environment reads that calls decide", () => {
     expect(asked).toEqual([["read"]]);
   });
 
+  it("keeps two calls in one file apart", () => {
+    const { source } = programOf({
+      "a.py:1-9": { runs: "read", inside: null, passes: text("REGION") },
+      "a.py:20-29": { runs: "read", inside: null, passes: text("PORT") },
+    });
+    const reads = new EnvironmentReads({
+      ...source,
+      keys: () => [readIn("read")],
+      copes: () => false,
+      noteLookup: () => undefined,
+    });
+
+    expect(
+      ["a.py:1-9", "a.py:20-29"].map((call) => reads.decidedAt(call)),
+    ).toEqual([
+      [{ site: "read in read", entries: ["REGION"] }],
+      [{ site: "read in read", entries: ["PORT"] }],
+    ]);
+  });
+
   it("notes what the call's file got, which another run can work out again", () => {
     const { reads, noted } = readsOver(text("REGION"));
     reads.decidedAt("a.py:20-29");

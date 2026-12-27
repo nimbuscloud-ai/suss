@@ -21,12 +21,6 @@
     },
     {
       "language": "ruby",
-      "row": { "kind": "body", "path": "/pattern" },
-      "instead": { "values": ["unread"] },
-      "bug": "A multiple assignment binds neither name, though the list on its right is written out. `status` should be \"done\" or \"pending\" and `note` should be \"none\"."
-    },
-    {
-      "language": "ruby",
       "row": { "kind": "body", "path": "/counter" },
       "instead": { "values": ["unread"] },
       "bug": "A local a block writes is unread, even when every write keeps the kind of value it starts with. It starts at 0 and the block adds 1, so it should be a number."

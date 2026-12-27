@@ -82,16 +82,6 @@
       "row": {
         "kind": "route",
         "method": "GET",
-        "path": "/unpacked/{}"
-      },
-      "adds": { "statuses": ["unread"] },
-      "removes": { "statuses": [409] },
-      "bug": "code gets 409 from a tuple, in code, why = 409, \"taken\". suss doesn't read a status that a name gets this way, so it lists a status it couldn't read."
-    },
-    {
-      "row": {
-        "kind": "route",
-        "method": "GET",
         "path": "/walrus/{}"
       },
       "removes": { "statuses": [410] },
@@ -174,19 +164,6 @@
         "statuses": ["unread"]
       },
       "bug": "suss tells getTwoArms that it isn't sure about this route, because it didn't read one of its statuses."
-    },
-    {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "lowConfidence",
-        "boundary": "GET /unpacked/{}",
-        "severity": "info",
-        "confidence": "low",
-        "unit": "getUnpacked",
-        "statuses": ["unread"]
-      },
-      "bug": "suss tells getUnpacked that it isn't sure about this route, because it didn't read one of its statuses."
     }
   ]
 }
