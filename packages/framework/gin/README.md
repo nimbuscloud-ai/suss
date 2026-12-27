@@ -49,6 +49,7 @@ This pack doesn't take any options.
 - When a struct of your own has the `gin.Engine` in a field and a `net/http` `ServeMux` serves the struct, suss lists the engine's routes without a path.
 - `gin.WrapH` and `gin.WrapF` take a `net/http` handler. suss gets the status when the handler calls `http.Error`, `http.NotFound` or `http.Redirect`. A handler that calls `w.WriteHeader(204)` itself is listed with 200, which is wrong.
 - When a middleware value is stored in a struct field typed as a project interface and registered through that field, suss lists the routes registered on it without a path.
+- The fields of a JSON body are read only for some values. [Fields of a Go response body](../../../docs/reference/compatibility.md#fields-of-a-go-response-body) shows which.
 
 ## More
 

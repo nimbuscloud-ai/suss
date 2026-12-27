@@ -49,7 +49,8 @@ On the response, `StatusCode`, `Body` and `Header` are the members a caller read
 
 ## Where it stops
 
-- **A method the pack can't settle is left unread.** `http.NewRequest(method, ..)` with a parameter for a method gives a client with a path and no method, and `Do` on a request that came in as a parameter gives a client with neither. The pack never fills in GET.
+- **A method or a path that a helper takes as a parameter.** When the project calls the helper in one place, the client has what that call passes. When there are several calls, the parameter is unread, so `http.NewRequest(method, ..)` gives a client without a method. The pack never fills in GET.
+- **A field the server never sends, when only the error is tested.** A function that returns on `err != nil` and never tests `resp.StatusCode` gets no finding for such a field. `suss check` reports the field once the function tests the status.
 - **A request passed to another function to send.** The function that calls `Do` is the client, with no method or path. The one that built the request is not a client.
 - **A struct that embeds `*http.Client`.** A call on the promoted method, such as `api.Get(url)`, is not read. The struct may have written its own `Get` over the client's, and the declaration can't tell the two apart yet.
 - **A request changed before it is sent.** After `req = req.WithContext(ctx)`, the name has two values, and the pack leaves the method and URL unread. `client.Do(req.WithContext(ctx))` is read.

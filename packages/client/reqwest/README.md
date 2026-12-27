@@ -50,7 +50,9 @@ A field that serde can do without, such as an `Option` or one with `#[serde(defa
 
 ## What it can't read
 
-- **A method or a URL that suss can't settle.** The client then has no method, or no path, and doesn't pair with a route. suss never fills in GET.
+- **A method or a URL that suss can't settle.** A client without a path doesn't pair with a route. A client without a method pairs only when the routes at its path all serve the same method. suss never fills in GET.
+- **A path that a helper takes as a parameter**, when the project calls the helper in several places. With one call, the client has the path from that call. A method the helper takes as a parameter is unread either way.
+- **A field the server never sends, when only the error is tested.** A function that uses `?` and never tests the status gets no finding for such a field. `suss check` reports the field once the function tests the status or calls `error_for_status`.
 - **A base URL that is joined on in a helper.** suss follows a project's own function that puts the URL together. It can't follow one in another crate.
 - **A request that goes to `client.execute(request)`** after `build()`.
 - **A client that doesn't follow redirects.** With `Policy::none()` a 3xx comes back to the caller, and suss still says that redirects are followed.
