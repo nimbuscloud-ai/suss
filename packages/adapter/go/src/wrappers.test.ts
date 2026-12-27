@@ -204,6 +204,63 @@ func main() {
     expect(wrappers).toEqual([]);
   });
 
+  it("lists middleware by its name alone when it hands the next handler back on every way out", async () => {
+    const at = await packProject({
+      "main.go": `package main
+
+import (
+	"net/http"
+	"os"
+
+	"example.com/router"
+	"example.com/tracing"
+)
+
+func logged(next http.Handler) http.Handler {
+	if os.Getenv("QUIET") != "" {
+		return next
+	}
+	return next
+}
+
+func traced(next http.Handler) http.Handler {
+	if os.Getenv("QUIET") != "" {
+		return next
+	}
+	return tracing.Wrap(next)
+}
+
+func audited(next http.Handler) http.Handler {
+	next = tracing.Wrap(next)
+	return next
+}
+
+func guarded(next http.Handler) http.Handler {
+	if os.Getenv("CLOSED") != "" {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(503)
+		})
+	}
+	next = tracing.Wrap(next)
+	return next
+}
+
+func stats(w http.ResponseWriter, r *http.Request) {}
+
+func main() {
+	r := router.NewRouter()
+	r.Use(logged, traced, audited, guarded)
+	r.Get("/stats", stats)
+}
+`,
+    });
+    const { routes } = goRouteUnits(at.files(), [ROUTER], at.db);
+
+    expect(wrappersSaid(routes)).toEqual([
+      "stats [logged traced(...) audited(...) guarded(...)]",
+    ]);
+  });
+
   it("keeps a registration that spreads a list into its arguments as middleware it can't read", async () => {
     const at = await packProject({
       "main.go": `package main

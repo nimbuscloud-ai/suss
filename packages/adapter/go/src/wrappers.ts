@@ -10,6 +10,7 @@
  */
 
 import { goNodeAt } from "./factSource.js";
+import { localDeclarationOf } from "./facts/names.js";
 import { functionsIn } from "./functionNames.js";
 import {
   fileOfKey,
@@ -22,6 +23,9 @@ import {
   withBudget,
 } from "./handlerReads.js";
 import { parametersWritten } from "./handlerTypes.js";
+import { peelParens } from "./values/nodes.js";
+import { isParameter, mayBeSetAgain } from "./valuesBefore.js";
+import { returnedBy } from "./valuesLost.js";
 
 import type { WrapperReference } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
@@ -94,10 +98,13 @@ function layerWrappers(layer: WrapperLayer): RouteWrappers {
   }
   const functionsOf = WRAPPER_FUNCTIONS[form];
   const listedAs = (value: ValueOps): LayerPiece => ({
-    written: callWritten({
-      fn: form === "takesNext" ? (value.function?.() ?? null) : null,
-      written: value.source?.() ?? "",
-    }),
+    written: callWritten(
+      {
+        fn: form === "takesNext" ? (value.function?.() ?? null) : null,
+        written: value.source?.() ?? "",
+      },
+      reading,
+    ),
     site: value.site?.() ?? null,
     found: functionsOf(value, reading),
   });
@@ -118,7 +125,7 @@ function layerWrappers(layer: WrapperLayer): RouteWrappers {
     ...listed.flatMap((value, at) => [...unreadAfter(at), listedAs(value)]),
     ...unreadAfter(listed.length),
     ...around.map((one) => ({
-      written: callWritten(one),
+      written: callWritten(one, reading),
       site: one.site,
       found: returnedHandlers(one.fn, null, reading, 0),
       ...(one.isOnSomeWays ? { mayNotRun: onlySomeWaysRun(one.written) } : {}),
@@ -150,13 +157,40 @@ export function onlySomeWaysRun(middleware: string): string {
  * What to call the middleware `auth(next)` when suss can't read it. `fn`
  * is `auth` when that is a function of the project. With its name alone,
  * a reader would find the summary of `auth`, and what `auth` returns isn't
- * what the middleware sends.
+ * what the middleware sends, except when it only hands `next` back.
  */
-function callWritten({
-  fn,
-  written,
-}: Pick<AroundHandler, "fn" | "written">): string {
-  return fn === null || written.endsWith(")") ? written : `${written}(...)`;
+function callWritten(
+  { fn, written }: Pick<AroundHandler, "fn" | "written">,
+  reading: HandlerReading,
+): string {
+  return fn === null || written.endsWith(")") || handsNextBack(fn, reading)
+    ? written
+    : `${written}(...)`;
+}
+
+/** Whether `func logged(next http.Handler) http.Handler { return next }` returns what it was handed on every way out. */
+function handsNextBack(fn: ValueOps, reading: HandlerReading): boolean {
+  const at = functionAt(fn, reading.db);
+  const next = at === null ? null : nextParameterOf(at, reading.types);
+  const returned = fn.returns?.() ?? [];
+  return (
+    at !== null &&
+    next !== null &&
+    returned.length > 0 &&
+    returned.every((value) => value.parameterAt?.(fn) === next.position) &&
+    !returnsParameterSetAgain(at.node)
+  );
+}
+
+/** Whether a function returns `next` after `next = wrap(next)`, which the facts still take for what it was handed. */
+function returnsParameterSetAgain(fn: GoNode): boolean {
+  return returnedBy(fn, 0).some(({ node }) => {
+    const read = peelParens(node);
+    const declared = localDeclarationOf(read)?.declaration.name;
+    return (
+      declared !== undefined && isParameter(declared) && mayBeSetAgain(read)
+    );
+  });
 }
 
 /** One piece of middleware in a layer. */
@@ -237,7 +271,11 @@ function returnedHandlers(
   depth: number,
 ): WrapperFunction[] | null {
   const outer = fn === null ? null : functionAt(fn, reading.db);
-  if (fn === null || outer === null || depth > WRAPPING_DEPTH) {
+  const isUnread =
+    outer === null ||
+    depth > WRAPPING_DEPTH ||
+    returnsParameterSetAgain(outer.node);
+  if (fn === null || isUnread) {
     return null;
   }
   const name =
