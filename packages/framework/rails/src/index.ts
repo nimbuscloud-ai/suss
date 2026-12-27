@@ -27,6 +27,7 @@ import {
 } from "./engines.js";
 import { filesIn } from "./folders.js";
 import { inflectionFiles, readInflections } from "./inflections.js";
+import { loadedRoutesIn } from "./loadedRoutes.js";
 import {
   drawDirectoryOf,
   filesRequiredBy,
@@ -318,6 +319,7 @@ export function railsFramework(options: RailsPackOptions = {}): RubyPack {
   const inflections =
     appRoot === undefined ? EMPTY_INFLECTIONS : readInflections(appRoot);
   const acronyms = inflections.acronyms;
+  const loaded = loadedRoutesIn(railsRoot, routesFile);
 
   const routesInput = (): RoutesInput => ({
     routesFile: {
@@ -335,6 +337,12 @@ export function railsFramework(options: RailsPackOptions = {}): RubyPack {
       file,
       displayPath: displayPathOf(file),
     })),
+    addedFiles: loaded.added().files.map((file) => ({
+      file,
+      displayPath: displayPathOf(file),
+    })),
+    loaded,
+    displayPathOf,
     inflections,
   });
 
@@ -387,8 +395,9 @@ export function railsFramework(options: RailsPackOptions = {}): RubyPack {
     routingGaps: () => routeTable().gaps,
     routedElsewhere: () => [
       ...routeTable().elsewhere,
-      ...configuredBeside(railsRoot, displayPathOf),
+      ...configuredBeside(railsRoot, displayPathOf, loaded),
     ],
+    routingReads: loaded.reads,
     declaredRoutes: () => routeTable().declared,
     optionalFormat: true,
   };

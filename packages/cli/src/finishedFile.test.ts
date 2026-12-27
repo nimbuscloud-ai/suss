@@ -209,6 +209,25 @@ for found in pkgutil.iter_modules(routers.__path__):
     edit: writes({ "src/routers/second.py": ROUTER.replace("first", "late") }),
   },
   {
+    name: "a file appears in a folder whose routes a Rails app loads",
+    packs: ["rails"],
+    checkout: "app",
+    files: {
+      "app/controllers/application_controller.rb":
+        "class ApplicationController < ActionController::API\nend\n",
+      "app/controllers/orders_controller.rb":
+        "class OrdersController < ApplicationController\n  def index\n    render json: []\n  end\nend\n",
+      "config/routes.rb": `Rails.application.routes.draw do
+  Dir[Rails.root.join("config/routes/*.rb")].each { |file| instance_eval(File.read(file)) }
+end
+`,
+      "config/routes/first.rb": 'get "/first", to: "orders#index"\n',
+    },
+    edit: writes({
+      "config/routes/second.rb": 'get "/late", to: "orders#index"\n',
+    }),
+  },
+  {
     name: "a file appears in public/, which is sent before the route of that path",
     files: {
       "package.json": json({ name: "shop", dependencies: { next: "^14.0.0" } }),

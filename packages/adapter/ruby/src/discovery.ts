@@ -16,10 +16,11 @@ import {
   messageBusBinding,
   restBinding,
 } from "@suss/behavioral-ir";
-import { absentReading, runPackHook, unreadableReading } from "@suss/extractor";
+import { absentReading, unreadableReading } from "@suss/extractor";
 import { discoverDeclared, methodsReadBy } from "@suss/recognize";
 import { spanOfKey } from "@suss/resolution";
 
+import { routesOfAction } from "./actionRoutes.js";
 import {
   ancestryOf,
   extendedModules,
@@ -922,28 +923,16 @@ async function controllerActionUnits(
   return units;
 }
 
-/**
- * The routes the pattern gives one action of a controller in this file.
- * When `routesFor` throws the action gets none, so it is still a unit
- * with no route, and the failure goes on the pack's tally.
- */
+/** The routes the pattern gives one action of a controller in this file. */
 function routesOf(
   pack: RubyPack,
   pattern: ControllerActions,
   controller: string,
-  actionName: string,
+  action: string,
   options: DiscoveryOptions,
 ): readonly ControllerRoute[] {
-  return runPackHook(
-    options.tallies?.get(pack.name),
-    {
-      pack: pack.name,
-      hook: "routesFor",
-      file: options.absoluteFile ?? options.filePath,
-    },
-    () => pattern.routesFor(controller, actionName),
-    [],
-  );
+  const file = options.absoluteFile ?? options.filePath;
+  return routesOfAction(pack, pattern, { controller, action, file }, options);
 }
 
 /** The exception classes each handler is registered for. */

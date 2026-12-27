@@ -1,0 +1,12 @@
+{
+  "requests": [
+    { "route": "GET /health", "url": "/health" },
+    { "route": "GET /ferries", "url": "/ferries" },
+    { "route": "GET /tides", "url": "/tides" },
+    { "route": "GET /boats", "url": "/boats" },
+    { "route": "GET /north/cranes", "url": "/north/cranes" },
+    { "route": "GET /south/ropes", "url": "/south/ropes" },
+    { "route": "GET /berths/free", "url": "/berths/free" },
+    { "route": "GET /drafts", "url": "/drafts", "unserved": true }
+  ]
+}

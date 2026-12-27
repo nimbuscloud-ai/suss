@@ -1,11 +1,6 @@
 {
   "bugs": [
     {
-      "row": { "kind": "route", "method": "GET", "path": "/reports/visitors" },
-      "missing": true,
-      "bug": "The routes file evaluates every file of a folder with instance_eval. suss doesn't read which files those are."
-    },
-    {
       "row": { "kind": "route", "method": "GET", "path": "/exports/csv" },
       "missing": true,
       "bug": "The route is made in a loop over a constant from another file, which suss doesn't read in a routes file."

@@ -31,6 +31,7 @@ vi.mock("./body/index.js", async (importOriginal) => {
 });
 
 import { readServedBesideMetadata } from "@suss/behavioral-ir";
+import { RunReads } from "@suss/extractor";
 
 import { graphqlRubyTestPack } from "./__fixtures__/graphqlRubyPattern.js";
 import {
@@ -679,6 +680,55 @@ describe("extractRubyProject's on-disk cache", () => {
       expect(cached).toBe(cold);
       expect(diagnostics[1]?.kind).toBe("partial");
     });
+
+    /** A pack whose routing goes by which files a folder has. The run doesn't walk those files, so only the listing changes. */
+    function routedByFolder(): RubyPack {
+      const reads = new RunReads();
+      return railsTestPack({
+        root: path.join(tmpDir, "app", "controllers"),
+        routesFor: (controller, action) =>
+          reads
+            .list(path.join(tmpDir, "config/routes/*"))
+            .some((one) => path.basename(one.path) === `${controller}.txt`)
+            ? [{ method: "GET", path: `/${controller}/${action}` }]
+            : [],
+        routingReads: () => reads,
+      });
+    }
+
+    it.each([
+      [
+        "added",
+        () => {
+          write("config/routes/OrdersController.txt", "");
+        },
+      ],
+      [
+        "removed",
+        () => fs.rmSync(path.join(tmpDir, "config/routes/ItemsController.txt")),
+      ],
+    ])(
+      "reads a controller again after the routes file for it is %s",
+      async (_what, edit) => {
+        const { files } = shopProject();
+        write("config/routes/ItemsController.txt", "");
+        const diagnostics: CacheDiagnostic[] = [];
+        const before = await bothRuns(files(), [routedByFolder()], diagnostics);
+        const same = await bothRuns(files(), [routedByFolder()], diagnostics);
+        edit();
+
+        const after = await bothRuns(files(), [routedByFolder()], diagnostics);
+
+        expect(same.cached).toBe(before.cold);
+        expect(after.cold).not.toBe(before.cold);
+        expect(after.cached).toBe(after.cold);
+        expect(diagnostics.map((one) => one.kind)).toEqual([
+          "miss",
+          "hit",
+          "partial",
+        ]);
+      },
+    );
 
     it("gives what a run without the cache gives after a model a controller named is added", async () => {
       const { files, packs } = shopProject();

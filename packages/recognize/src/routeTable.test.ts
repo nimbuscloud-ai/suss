@@ -947,6 +947,73 @@ describe("composeRoutes", () => {
   });
 });
 
+describe("calls that run other files", () => {
+  const RUNNING: RouteTableDeclaration = {
+    ...TABLE,
+    outside: { runs: { load: "always" }, router: "self" },
+  };
+
+  const loads = (...files: readonly string[]): CallOps => ({
+    ...call("load", { args: [ref("file")] }),
+    filesRun: () => ({ files }),
+  });
+
+  const gets = (at: string): CallOps =>
+    call("get", { args: [word(at)], keywords: { to: word("a#b") } });
+
+  const composed = (
+    files: Readonly<Record<string, ModuleOps>>,
+    ...calls: CallOps[]
+  ) =>
+    composeRoutes(RUNNING, {
+      ...sources([module(...calls)]),
+      files: [
+        {
+          module: module(...calls),
+          displayPath: "routes0.rb",
+          onlyRoutes: true,
+        },
+      ],
+      open: (file) =>
+        files[file] === undefined
+          ? null
+          : { module: files[file], displayPath: file },
+    });
+
+  const scoped = (...inside: CallOps[]): CallOps =>
+    root(
+      "Rails.application",
+      "draw",
+      call("scope", { args: [word("v1")], block: inside }),
+    );
+
+  it("reads their entries under the scope around the call", () => {
+    const set = composed({ a: module(gets("/x")) }, scoped(loads("a")));
+    expect(set.routesFor("a", "b")).toEqual([{ method: "GET", path: "/v1/x" }]);
+    expect(set.gaps).toEqual([]);
+  });
+
+  it("reads the tables of files that run beside a table, each once", () => {
+    const own = root("Rails.application", "draw", gets("/own"));
+    const set = composed({ a: module(own, loads("a")) }, loads("a"));
+    expect(set.routesFor("a", "b")).toEqual([{ method: "GET", path: "/own" }]);
+    expect(set.gaps).toEqual([]);
+  });
+
+  it.each([
+    ["isn't there", {}],
+    ["runs itself", { a: module(loads("a")) }],
+    [
+      "starts a table of its own",
+      { a: module(root("Rails.application", "draw", gets("/own"))) },
+    ],
+  ])("leaves the scope unread when a file %s", (_why, files) => {
+    const set = composed(files, scoped(loads("a")));
+    expect(set.routesFor("a", "b")).toEqual([]);
+    expect(set.gaps).toEqual([expect.objectContaining({ kind: "unread" })]);
+  });
+});
+
 describe("joinRoutePath", () => {
   it("joins with one slash between, and gives the prefix or `/` for a segment that is nothing", () => {
     expect(joinRoutePath("", "")).toBe("/");

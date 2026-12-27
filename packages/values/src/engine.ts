@@ -498,10 +498,12 @@ export class Evaluator<N extends object> {
       lowering.rows.filter((row) => row.kind === "callee"),
       (row) => row.origin.name,
     );
+    // Reversed, so that the first row for an operator is the one kept, as it is for a method.
     this.operatorRows = new Map(
       lowering.rows
         .filter((row) => row.kind === "operator")
-        .map((row) => [`${row.operator}/${row.arity}`, row]),
+        .map((row) => [`${row.operator}/${row.arity}`, row] as const)
+        .reverse(),
     );
   }
 

@@ -69,6 +69,7 @@ export {
 export {
   extractRubyProject,
   factsForFile,
+  filesAddedInFile,
   findRubyFiles,
   keptRubyParses,
   moduleOpsForFile,
@@ -115,6 +116,7 @@ export type {
   RubyValueHandle,
   RubyWhySessionOptions,
 } from "./facts/why.js";
+export type { NamedFileList } from "./fileLists.js";
 export type { GemfileLock } from "./gemfileLock.js";
 export type {
   ControllerActions,
@@ -145,6 +147,7 @@ export type {
   RbSuppressingCall,
   RbTestCases,
   RbTestClasses,
+  RoutingReads,
   RubyDiscoveryPattern,
   RubyPack,
 } from "./pack.js";
@@ -164,3 +167,4 @@ export type {
 } from "./stubEvidence.js";
 export type { TypeReadContext } from "./typeShape.js";
 export type { EvaluatedFile, ProjectNodes } from "./values/evaluator.js";
+export type { FolderSetting } from "./values/folderRows.js";

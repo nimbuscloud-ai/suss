@@ -16,7 +16,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { moduleOpsForFile, pluralize, singularize } from "@suss/adapter-ruby";
+import { pluralize, singularize } from "@suss/adapter-ruby";
 import { composeRoutes, rowRoutes } from "@suss/recognize";
 
 import { pathWithOptionalGroups } from "./optionalSegments.js";
@@ -34,6 +34,7 @@ import type {
   TableOwner,
 } from "@suss/recognize";
 import type { RailsEngine } from "./engines.js";
+import type { LoadedRoutes } from "./loadedRoutes.js";
 
 export interface Route {
   method: string;
@@ -329,6 +330,10 @@ export interface RoutesInput {
   readonly engines: readonly (RailsEngine & { readonly displayPath: string })[];
   /** Files beyond the routes file that add routes, by a `routes.draw`, `routes.append` or `routes.prepend` block written anywhere in them. */
   readonly routesFiles: readonly RoutesSource[];
+  /** Files that only have routes, which the app's configuration adds to its own routes file. */
+  readonly addedFiles: readonly RoutesSource[];
+  readonly loaded: LoadedRoutes;
+  readonly displayPathOf: (file: string) => string;
   /**
    * The words the project's inflector declares, which change the
    * controller a singular resource routes to and the parameter a
@@ -367,10 +372,15 @@ function declaringFiles(input: RoutesInput): RouteSources["files"] {
       ? []
       : [{ file: engine.routesFile, displayPath: engine.displayPath }],
   );
-  return [input.routesFile, ...input.routesFiles, ...engineFiles]
+  return [
+    input.routesFile,
+    ...input.addedFiles,
+    ...input.routesFiles,
+    ...engineFiles,
+  ]
     .filter((source) => fs.existsSync(source.file))
     .map((source) => ({
-      module: moduleOpsForFile(source.file),
+      module: input.loaded.moduleOf(source.file),
       displayPath: source.displayPath,
       // One of `routesFiles`, such as a plugin's, loads its other code too.
       onlyRoutes: !input.routesFiles.includes(source),
@@ -430,12 +440,19 @@ export function readRoutes(input: RoutesInput): RouteTable {
     };
   }
   const drawDirectory = drawDirectoryOf(input.routesFile.file);
+  const opened = new Map<string, string>();
   const set = composeRoutes(RAILS_ROUTES, {
     files: declaringFiles(input),
     ownerOf: ownerIn(input.engines),
     include: (name) => {
       const file = path.join(drawDirectory, `${name}.rb`);
-      return fs.existsSync(file) ? moduleOpsForFile(file) : null;
+      return fs.existsSync(file) ? input.loaded.moduleOf(file) : null;
+    },
+    open: (file) => {
+      const module = input.loaded.loadedBy(file);
+      const displayPath = input.displayPathOf(file);
+      opened.set(displayPath, file);
+      return module === null ? null : { module, displayPath };
     },
     naming: {
       singular: (word) => singularize(word, input.inflections),
@@ -449,7 +466,7 @@ export function readRoutes(input: RoutesInput): RouteTable {
     gaps: gapMessages(set.gaps, drawDirectory),
     elsewhere: set.gaps
       .filter((gap) => !URL_HELPERS.has(gap.name))
-      .map((gap) => routedElsewhere(gap, input)),
+      .map((gap) => routedElsewhere(gap, input, opened)),
     declared: set.routed.map(({ controllerKey, action, route }) => ({
       method: route.method,
       path: pathWithOptionalGroups(route.path),
@@ -467,12 +484,16 @@ const URL_HELPERS = new Set(["direct", "resolve"]);
  * the place it adds something at, and any path when that didn't read. A
  * gem's block that suss walked may only change what it has inside.
  */
-function routedElsewhere(gap: RouteGap, input: RoutesInput): ServedBesideEntry {
+function routedElsewhere(
+  gap: RouteGap,
+  input: RoutesInput,
+  opened: ReadonlyMap<string, string>,
+): ServedBesideEntry {
   const at = gap.kind === "unread" ? gap.at?.replace(/\/+$/, "") : undefined;
   return {
     by: gap.name === "mount" && at !== undefined ? "mount" : "unread",
     ...(at === undefined ? {} : { path: `${at}/{path*}` }),
-    file: sourceFileOf(gap.file, input),
+    file: opened.get(gap.file) ?? sourceFileOf(gap.file, input),
     line: 1,
     written: gap.name,
     ...(gap.kind === "walkedBlock" ? {} : { routerUnread: true }),
@@ -483,6 +504,7 @@ function routedElsewhere(gap: RouteGap, input: RoutesInput): ServedBesideEntry {
 function sourceFileOf(displayPath: string, input: RoutesInput): string {
   const sources = [
     input.routesFile,
+    ...input.addedFiles,
     ...input.routesFiles,
     ...input.engines.flatMap((engine) =>
       engine.routesFile === null

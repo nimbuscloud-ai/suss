@@ -99,7 +99,11 @@ import { railsTestPack } from "./__fixtures__/railsControllerPattern.js";
 import { extractRubyProject } from "./project.js";
 
 import type { BehavioralSummary, Effect } from "@suss/behavioral-ir";
-import type { CacheDiagnostic, RunUnread } from "@suss/extractor";
+import type {
+  CacheDiagnostic,
+  RunUnread,
+  UnreadFunction,
+} from "@suss/extractor";
 import type { RubyPack } from "./pack.js";
 
 const FILES = {
@@ -865,4 +869,29 @@ describe("a Ruby request hook that throws", () => {
       },
     ]);
   });
+});
+
+it("lists a routes file with a loop that suss threw an error on, also when the cache serves the run", async () => {
+  const entry: UnreadFunction = {
+    file: at("routes.rb"),
+    line: 1,
+    name: "routes.rb",
+    missing: "calls",
+    message: "Maximum call stack size exceeded",
+  };
+  const routed = railsTestPack({
+    root,
+    routingReads: () => ({
+      files: new Set(),
+      listings: new Map(),
+      functionsUnread: [entry],
+    }),
+  });
+
+  const first = await run([ENTRIES, routed]);
+  const second = await run([ENTRIES, routed]);
+
+  expect(first.unread.functionsUnread).toEqual([entry]);
+  expect(second.kind).toBe("hit");
+  expect(second.unread.functionsUnread).toEqual([entry]);
 });

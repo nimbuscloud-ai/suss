@@ -52,6 +52,7 @@ import type {
   FactSource,
   FieldCall,
   FieldReading,
+  FilesRun,
   Global,
   HandedBy,
   Imported,
@@ -420,6 +421,10 @@ class FactCall implements CallOps {
     return (
       sources?.flatMap((source) => factCallOps(this.key, source) ?? []) ?? null
     );
+  }
+
+  filesRun(bound: ReadonlyMap<string, string>): FilesRun | null {
+    return this.source.filesRunBy?.(this.key, bound) ?? null;
   }
 
   splats(): Splats {

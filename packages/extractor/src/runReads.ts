@@ -48,6 +48,17 @@ export class RunReads {
     this.read.add(filePath);
   }
 
+  /** Adds what another reader of the run read, such as a pack's routing. */
+  include({ files, listings }: Pick<RunReads, "files" | "listings">): void {
+    for (const file of files) {
+      this.read.add(file);
+    }
+
+    for (const [glob, hash] of listings) {
+      this.noteListing(glob, hash);
+    }
+  }
+
   /** What is there now. A folder that doesn't exist is an empty one. */
   list(glob: string): FolderEntry[] {
     return this.listUpTo(glob, Number.POSITIVE_INFINITY) ?? [];
