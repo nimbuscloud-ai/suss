@@ -7,6 +7,7 @@ import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { preloadRubyGrammar } from "@suss/adapter-ruby";
 
 import { configuredBeside } from "./appConfig.js";
+import { loadedRoutesIn } from "./loadedRoutes.js";
 
 beforeAll(async () => {
   await preloadRubyGrammar();
@@ -34,12 +35,14 @@ function besideOf(files: Record<string, string[]>): [string, string][] {
     fs.mkdirSync(path.dirname(at), { recursive: true });
     fs.writeFileSync(at, [...lines, ""].join("\n"));
   }
-  return configuredBeside(root, (file) => path.relative(root, file)).map(
-    (entry) => {
-      expect(entry.path).toBeUndefined();
-      return [entry.file, entry.written ?? ""];
-    },
-  );
+  return configuredBeside(
+    root,
+    (file) => path.relative(root, file),
+    loadedRoutesIn(root),
+  ).map((entry) => {
+    expect(entry.path).toBeUndefined();
+    return [entry.file, entry.written ?? ""];
+  });
 }
 
 describe("what a Rails app's configuration hands to code suss does not read", () => {
@@ -123,6 +126,7 @@ describe("what a Rails app's configuration hands to code suss does not read", ()
   });
 
   it("covers nothing for an app with no config directory", () => {
-    expect(configuredBeside(makeTempDir("rails-"), (f) => f)).toEqual([]);
+    const root = makeTempDir("rails-");
+    expect(configuredBeside(root, (f) => f, loadedRoutesIn(root))).toEqual([]);
   });
 });

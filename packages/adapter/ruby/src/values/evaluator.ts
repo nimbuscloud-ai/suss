@@ -234,6 +234,11 @@ export function forgetEvaluations(db: Database): void {
   }
 }
 
+/** What an evaluator asks the facts through `db`, or null until a project has been bound. */
+export function evaluationContextOf(db: Database): EvaluationContext | null {
+  return contexts.get(db) ?? null;
+}
+
 /**
  * An object that lives as long as the evaluator over `db` does, for a
  * memo that has to start over whenever `forgetEvaluations` does.

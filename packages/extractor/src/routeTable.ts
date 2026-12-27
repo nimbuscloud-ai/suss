@@ -593,6 +593,8 @@ export interface RouteSources {
   readonly ownerOf: (owner: string) => TableOwner | null;
   /** The file an include reads by name, or null when there is none. */
   readonly include: (name: string) => ModuleOps | null;
+  /** A file that a call in the table's `outside.runs` runs, by its path, or null when there is none. Unset leaves those calls unread. */
+  readonly open?: (file: string) => RouteSources["files"][number] | null;
   /** How the library inflects an expansion's name, for its controller and its nesting parameter. */
   readonly naming: {
     readonly singular: (word: string) => string;

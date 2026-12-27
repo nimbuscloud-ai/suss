@@ -8,7 +8,10 @@ import { discoverDeclared } from "@suss/recognize";
 
 import { graphqlFields } from "./__fixtures__/graphqlRubyPattern.js";
 import { preloadRubyGrammar } from "./parser.js";
-import { moduleOpsForFile } from "./project.js";
+import { filesAddedInFile, moduleOpsForFile } from "./project.js";
+
+import type { UnreadFunction } from "@suss/extractor";
+import type { FolderSetting } from "./values/folderRows.js";
 
 let dir: string;
 
@@ -210,4 +213,55 @@ describe("one Ruby file read on its own as module ops", () => {
         .map((call) => call.calleeText()),
     ).toEqual(["it", "[1].each", "cancel"]);
   });
+});
+
+it("lists a file with a loop that suss throws on, and reads the rest of the file", () => {
+  const folderThrows = (): never => {
+    throw new RangeError("Maximum call stack size exceeded");
+  };
+  const unread: UnreadFunction[] = [];
+  const setting: FolderSetting = {
+    files: {
+      directlyIn: folderThrows,
+      below: folderThrows,
+      matching: folderThrows,
+    },
+    startsIn: dir,
+    folders: {},
+    noteUnread: (one) => {
+      unread.push(one);
+    },
+  };
+  const file = path.join(dir, "routes.rb");
+  fs.writeFileSync(
+    file,
+    `load "first.rb"
+Dir["routes/*.rb"].each { |one| load one }
+config.paths["routes.rb"].concat(Dir["more/*.rb"])
+`,
+  );
+
+  const loads = moduleOpsForFile(file, setting)
+    .calls("file")
+    .filter((call) => call.calleeText() === "load")
+    .map((call) => call.filesRun?.(new Map()));
+  const added = filesAddedInFile(
+    file,
+    { of: "paths", name: "routes.rb" },
+    setting,
+  );
+
+  expect(loads).toEqual([
+    { files: [path.join(dir, "first.rb")] },
+    { files: null },
+  ]);
+  expect(added).toBeNull();
+  const entry: UnreadFunction = {
+    file,
+    line: 1,
+    name: "routes.rb",
+    missing: "calls",
+    message: "Maximum call stack size exceeded",
+  };
+  expect(unread).toEqual([entry, entry]);
 });

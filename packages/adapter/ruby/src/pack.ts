@@ -21,8 +21,10 @@ import type {
   PackWords,
   PatternPack,
   RequestRecognizer,
+  RunReads,
   SubclassOfMatch,
   TestCasesMatch,
+  UnreadFunction,
 } from "@suss/extractor";
 import type { UnwrapsByName } from "@suss/resolution";
 import type { BodyBlockKind, BodyBlocks } from "./ast.js";
@@ -586,6 +588,15 @@ export interface DeclaredRoute extends ControllerRoute {
 }
 
 /**
+ * The folders the routing listed and the files it read from them. A stored
+ * run reads the routing again when one of them changes.
+ */
+export interface RoutingReads extends Pick<RunReads, "files" | "listings"> {
+  /** The files with a loop that suss threw an error on, for the run to list. */
+  readonly functionsUnread?: readonly UnreadFunction[];
+}
+
+/**
  * A class whose ancestry reaches one of `baseClassNames` or
  * `ancestryRootClassNames` is a controller, and every instance method it
  * defines directly is an action. `routesFor` binds each action to the
@@ -676,6 +687,8 @@ export interface ControllerActions {
    * `ActionController::Metal` subclass, so it may serve its path.
    */
   declaredRoutes?: () => readonly DeclaredRoute[];
+  /** What the routing read, once it has been read. */
+  routingReads?: () => RoutingReads;
   /** The class-level calls that run one of the controller's own methods around its actions, Rails' `before_action` and `rescue_from`. */
   filters?: RbControllerFilter[];
   /**

@@ -75,6 +75,8 @@
   "isolate_namespace": "Rails: Rails::Engine.isolate_namespace, which puts every controller the engine routes under the given module",
   "lib": "Rails: the directory under an engine's root its Engine class is defined in, which Rails takes the root from",
   "config": "Rails: the directory under an engine's root its routes.rb is in",
+  "paths": "suss: @suss/adapter-ruby has a field of this name for where a test pattern's calls come from. Rails: Rails::Engine::Configuration#paths, whose \"config/routes.rb\" entry lists the files Rails loads routes from",
+  "draw": "Rails routing DSL: ActionDispatch::Routing::Mapper::Resources#draw, which evaluates config/routes/<name>.rb in the scope around it",
   "initializers": "Rails: the directory under config whose every .rb file Rails runs at boot, inflections.rb among them",
   "module": "language: Ruby's module keyword, which the Rails routing DSL spells as the keyword resources and scope take a module under, putting each controller under one more directory",
   "included": "Rails: ActiveSupport::Concern#included, which evaluates its block against the class doing the including",

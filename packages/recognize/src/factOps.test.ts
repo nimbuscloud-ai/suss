@@ -3547,6 +3547,21 @@ describe("a request's URL and the receiver it is made on, over the facts", () =>
     });
   });
 
+  it("says which files a call runs, and that it runs none when the adapter does not say", () => {
+    const { facts } = requesting();
+    const run = { files: ["/app/a.rb"] };
+    const running: FactSource = {
+      ...facts,
+      filesRunBy: (_call, bound) => (bound.get("name") === "a" ? run : null),
+    };
+    const ops = factCallOps("viaModule", running);
+    expect(ops?.filesRun?.(new Map([["name", "a"]]))).toBe(run);
+    expect(ops?.filesRun?.(new Map())).toBeNull();
+    expect(
+      factCallOps("viaModule", facts)?.filesRun?.(new Map([["name", "a"]])),
+    ).toBeNull();
+  });
+
   it("hands the source the reads of a host and its port, and of a string", () => {
     const asked: unknown[] = [];
     const facts: FactSource = {

@@ -1173,6 +1173,12 @@ export interface CallOps {
    * which files those are.
    */
   eachTime?(): readonly CallOps[] | null;
+  /**
+   * The files whose code the call runs, such as `load file` in a loop over
+   * a folder, or null for a call that runs none. `bound` has the loop
+   * variables the reader has settled, by name.
+   */
+  filesRun?(bound: ReadonlyMap<string, string>): FilesRun | null;
   /** Where the call unpacks a collection into its arguments, or unset where the adapter cannot say. */
   splats?(): Splats;
   /**
@@ -1698,6 +1704,11 @@ export interface FactSource {
   takingArms?(arms: ReadonlyMap<string, number>): FactSource;
   /** One source for each time `CallOps.eachTime` gives the call at the key, which reads the call's values as they are then. */
   eachTimeOf?(call: string): readonly FactSource[] | null;
+  /** What `CallOps.filesRun` gives for the call at the key. */
+  filesRunBy?(
+    call: string,
+    bound: ReadonlyMap<string, string>,
+  ): FilesRun | null;
   /** What `CallOps.splats` gives for the call at the key. */
   splatsOf?(call: string): Splats;
   /**
@@ -1847,6 +1858,12 @@ export interface FactSource {
 export interface Splats {
   readonly positionalFrom: number | null;
   readonly keywords: boolean;
+}
+
+/** The files whose code a call runs, over every time that it runs. */
+export interface FilesRun {
+  /** Absolute paths, or null when suss can't read which files those are. */
+  readonly files: readonly string[] | null;
 }
 
 /**

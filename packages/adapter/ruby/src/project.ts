@@ -78,6 +78,7 @@ import {
   walkRecordsByFile,
 } from "@suss/resolution";
 
+import { routingReadsOf } from "./actionRoutes.js";
 import { rangeOf } from "./ast.js";
 import { rescueTakes } from "./caughtBy.js";
 import { claimsSubUnits } from "./claims.js";
@@ -123,8 +124,10 @@ import {
   useStoredNames,
 } from "./facts/values.js";
 import { emitRequireFacts } from "./facts.js";
+import { filesAddedTo, type NamedFileList } from "./fileLists.js";
 import { projectGemfileLock } from "./gemfileLock.js";
 import { jobDeclarationsIn } from "./jobs.js";
+import { loadedFilesOf, loadReaderOf } from "./loadedFiles.js";
 import { moduleExportUnits, settleRubyModules } from "./moduleSurface.js";
 import {
   bodyBlocksIn,
@@ -236,6 +239,7 @@ import type {
 } from "./reuse.js";
 import type { SubUnitReading } from "./subUnits.js";
 import type { EvaluatedFile } from "./values/evaluator.js";
+import type { FolderSetting } from "./values/folderRows.js";
 
 export interface ExtractRubyOptions extends CacheListeners {
   /** Absolute paths of the files to parse and extract. */
@@ -559,11 +563,38 @@ export function factsForFile(options: FileFactsOptions): Database {
 /**
  * One file read on its own, as `factsForFile` states it with no pack, as
  * the module ops a declared reader asks. A pack that reads a file the
- * walk does not, such as a routes file, reads it through these.
+ * walk does not, such as a routes file, reads it through these. With a
+ * `setting`, the ops also say which files the code loads.
  */
-export function moduleOpsForFile(file: string): ModuleOps {
+export function moduleOpsForFile(
+  file: string,
+  setting?: FolderSetting,
+): ModuleOps {
+  const { root, db } = readAlone(file);
+  const source = rubyFactSource(db);
+  return rubyModuleOps(
+    root,
+    file,
+    db,
+    setting === undefined
+      ? source
+      : { ...source, ...loadedFilesOf(db, loadReaderOf(db, file, setting)) },
+  );
+}
+
+/** What `filesAddedTo` gives for one file read on its own. */
+export function filesAddedInFile(
+  file: string,
+  list: NamedFileList,
+  setting: FolderSetting,
+): readonly string[] | null {
+  const { root, db } = readAlone(file);
+  return filesAddedTo(list, root, loadReaderOf(db, file, setting));
+}
+
+function readAlone(file: string): { root: RbNode; db: Database } {
   const root = parseRubySync(fs.readFileSync(file, "utf8")).rootNode;
-  return rubyModuleOps(root, file, factsForFile({ file, root, packs: [] }));
+  return { root, db: factsForFile({ file, root, packs: [] }) };
 }
 
 /** A unit's record while the run that will store it is still going. */
@@ -1027,7 +1058,7 @@ async function runRuby(
             records: previous.records,
             ledger,
             log,
-            lookAgain: lookAgainIn(plainContext, dynamicNames),
+            lookAgain: lookAgainIn(plainContext, dynamicNames, options.packs),
           });
           return rubyEntryReuse(
             previous.records,
@@ -1473,6 +1504,12 @@ async function runRuby(
     (name) => tallies.get(name),
     readByRun,
   );
+  const routings = options.packs
+    .flatMap((pack) => pack.discovery)
+    .flatMap((pattern) => routingReadsOf(pattern) ?? []);
+  for (const routing of routings) {
+    readByRun.include(routing);
+  }
 
   for (const summary of summaries) {
     const absoluteFile =
@@ -1505,6 +1542,7 @@ async function runRuby(
   const unread = runUnreadOf({
     tallies,
     filesSkipped: skipped.list(),
+    functionsUnread: routings.flatMap((one) => one.functionsUnread ?? []),
     handlersNotFound: handlersNotFound(
       options.packs.map(({ name, declaredDiscovery }) => ({
         name,

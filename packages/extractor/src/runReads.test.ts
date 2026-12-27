@@ -164,6 +164,22 @@ describe("RunReads", () => {
     });
   });
 
+  it("takes in what another reader of the run read", () => {
+    const [run, pack] = [new RunReads(), new RunReads()];
+    run.list(at("public/*"));
+    const full = run.listings.get(at("public/*"));
+    pack.file(at("routes.rb"));
+    pack.listUpTo(at("public/*"), 9);
+    pack.listUpTo(at("public/images/*"), 9);
+    run.include(pack);
+    expect([...run.files]).toEqual([at("routes.rb")]);
+    expect([...run.listings.keys()]).toEqual([
+      at("public/*"),
+      at("public/images/*"),
+    ]);
+    expect(run.listings.get(at("public/*"))).toBe(full);
+  });
+
   it("keeps a listing of an earlier run as it was", () => {
     const [before, now] = [new RunReads(), new RunReads()];
     before.listUpTo(at("public/*"), 1);

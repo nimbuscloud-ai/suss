@@ -9,6 +9,7 @@ import { preloadRubyGrammar } from "@suss/adapter-ruby";
 import { routePathsMeet } from "@suss/ir-core";
 
 import { railsFramework } from "./index.js";
+import { loadedRoutesIn } from "./loadedRoutes.js";
 import { readRoutes } from "./routes.js";
 
 import type { ControllerActions } from "@suss/adapter-ruby";
@@ -1886,6 +1887,9 @@ describe("railsFramework", () => {
         routesFiles: [
           { file: path.join(dir, "missing.rb"), displayPath: "missing.rb" },
         ],
+        addedFiles: [],
+        loaded: loadedRoutesIn(dir),
+        displayPathOf: (file) => path.relative(dir, file),
         inflections: {},
       });
       expect(table.routesFor("status", "show")).toEqual([

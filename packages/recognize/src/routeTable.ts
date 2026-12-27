@@ -455,6 +455,8 @@ interface Walk {
   readonly fragments: Map<string, Children>;
   /** Names an include has read, so a file that includes itself stops. */
   readonly included: Set<string>;
+  /** The files that calls such as `load file` are running, so a file that runs itself stops. */
+  readonly running: Set<string>;
   /** The first root of each mounted table, by the table's name. */
   readonly mounted: Map<string, Root>;
   /** Tables being walked under a mount, so a table that mounts itself stops. */
@@ -584,6 +586,7 @@ export function composeRoutes(
     outcomes: [],
     fragments: new Map(),
     included: new Set(),
+    running: new Set(),
     mounted: new Map(),
     mounting: new Set(),
     opened: [],
@@ -1379,9 +1382,14 @@ function rootsIn(
       found.push(root);
       return;
     }
-    if (onlyRoutes === true && runsOtherCode(call, walk)) {
-      const name = nameOf(call);
-      walk.gaps.push({ kind: "unread", file: displayPath, name });
+    if (onlyRoutes === true) {
+      const files = filesOpened(call, EMPTY_SCOPE, walk) ?? [];
+      if (files === "unread") {
+        const name = hasReceiver(call) ? call.calleeText() : nameOf(call);
+        walk.gaps.push({ kind: "unread", file: displayPath, name });
+        return;
+      }
+      found.push(...rootsOfFilesRun(files, walk));
     }
     if (scope === "file") {
       return;
@@ -1402,6 +1410,22 @@ function rootsIn(
     visit(call);
   }
   return found;
+}
+
+function rootsOfFilesRun(
+  files: readonly OpenedFile[],
+  walk: Walk,
+): { owner: string; root: Root }[] {
+  return files.flatMap((file) => {
+    if (walk.running.has(file.displayPath)) {
+      return [];
+    }
+
+    walk.running.add(file.displayPath);
+    const roots = rootsIn({ ...file, onlyRoutes: true }, walk);
+    walk.running.delete(file.displayPath);
+    return roots;
+  });
 }
 
 function asRoot(
@@ -4902,7 +4926,14 @@ const UNMATCHED: {
       walkChildren(wrapped, scope, walk);
       return;
     }
-    if (!loadsLibrary(source.call, walk)) {
+    if (loadsLibrary(source.call, walk)) {
+      return;
+    }
+
+    const files = filesOpened(source.call, scope, walk);
+    const isRead =
+      files !== null && files !== "unread" && walkFilesRun(files, scope, walk);
+    if (!isRead) {
       pushUnreadUnder(name, scope, walk);
     }
   },
@@ -4947,25 +4978,84 @@ function loadsLibrary(call: CallOps, walk: Walk): boolean {
   );
 }
 
+type OpenedFile = RouteSources["files"][number];
+
 /**
- * Whether a call on another value may add entries: it is handed the
- * router, or something in its block is called on the router, as in
- * `Dir["routes/*.rb"].each { |file| instance_eval(File.read(file)) }`.
+ * The files a call on another value runs on the router, as
+ * `Dir["routes/*.rb"].each { |file| instance_eval(File.read(file)) }`
+ * runs each file of the folder. Null when the call may add entries some
+ * other way: suss can't read which files, or the call gets the router.
  */
-function mayAddEntries(call: CallOps, walk: Walk): boolean {
+function filesRunOnRouter(
+  call: CallOps,
+  scope: Scope,
+  walk: Walk,
+): readonly OpenedFile[] | null {
   const router = walk.table.outside?.router;
   if (positionalOf(call).some((value) => value.source?.() === router)) {
-    return true;
+    return null;
   }
+
+  const opened = filesOpened(call, scope, walk);
+  if (opened !== null) {
+    return opened === "unread" ? null : opened;
+  }
+
+  if (!hasReceiver(call)) {
+    return loadsLibrary(call, walk) ? [] : null;
+  }
+
   const rule = walk.table.roots.children;
   const inside = childrenOf({ form: "call", call }, rule, null, walk);
-  return (inside?.entries ?? []).some(
-    (inner) =>
-      inner.form === "call" &&
-      (hasReceiver(inner.call)
-        ? mayAddEntries(inner.call, walk)
-        : !loadsLibrary(inner.call, walk)),
+  const files = (inside?.entries ?? []).map((inner) =>
+    inner.form === "call" ? filesRunOnRouter(inner.call, scope, walk) : [],
   );
+  return files.includes(null) ? null : files.flatMap((one) => one ?? []);
+}
+
+/** The files whose code the call runs, or "unread" when suss can't say which or can't open one. Null for a call that runs none. */
+function filesOpened(
+  call: CallOps,
+  scope: Scope,
+  walk: Walk,
+): readonly OpenedFile[] | "unread" | null {
+  if (loadsLibrary(call, walk)) {
+    return null;
+  }
+
+  const run = call.filesRun?.(scope.bindings) ?? null;
+  if (run === null) {
+    return runsOtherCode(call, walk) ? "unread" : null;
+  }
+
+  const files = run.files?.map((file) => walk.sources.open?.(file) ?? null);
+  return files === undefined || files.includes(null)
+    ? "unread"
+    : files.flatMap((one) => one ?? []);
+}
+
+/** Reads the entries of files that run on this scope's router. False when one of them starts a table of its own, or runs itself. */
+function walkFilesRun(
+  files: readonly OpenedFile[],
+  scope: Scope,
+  walk: Walk,
+): boolean {
+  const canRead = files.every(
+    (file) =>
+      !walk.running.has(file.displayPath) && rootsIn(file, walk).length === 0,
+  );
+  if (!canRead) {
+    return false;
+  }
+
+  for (const { module, displayPath } of files) {
+    walk.running.add(displayPath);
+    inFile(walk, displayPath, () => {
+      walkChildren(callsAsChildren(module.bodyCalls()), scope, walk);
+    });
+    walk.running.delete(displayPath);
+  }
+  return true;
 }
 
 /**
@@ -4989,7 +5079,8 @@ function readCallOnValue(call: CallOps, scope: Scope, walk: Walk): void {
     !walk.table.loops.includes(call.method() ?? "") ||
     !writtenAsList(loop.over)
   ) {
-    if (outside && mayAddEntries(call, walk)) {
+    const files = outside ? filesRunOnRouter(call, scope, walk) : [];
+    if (files === null || !walkFilesRun(files, scope, walk)) {
       pushUnreadUnder(call.calleeText(), scope, walk);
     }
     return;

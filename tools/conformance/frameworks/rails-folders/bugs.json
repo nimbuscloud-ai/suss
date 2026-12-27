@@ -1,0 +1,9 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/berths/free" },
+      "missing": true,
+      "bug": "GET /berths/free comes from a folder whose name is in an environment variable, so suss can't read which files it has."
+    }
+  ]
+}

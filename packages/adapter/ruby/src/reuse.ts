@@ -17,6 +17,7 @@ import {
   WatchedMap,
 } from "@suss/resolution";
 
+import { ACTION_ROUTES, actionRoutesAgain } from "./actionRoutes.js";
 import { instanceMethodsByName, singletonMethodsByName } from "./ast.js";
 import { filesDeclaring } from "./baseClass.js";
 import {
@@ -44,6 +45,7 @@ import type { Ancestry, ReachedBody } from "./ancestry.js";
 import type { BodyBlocks } from "./ast.js";
 import type { DefinedNames, DynamicNames } from "./defineMethod.js";
 import type { FileCache } from "./discovery.js";
+import type { RubyPack } from "./pack.js";
 import type { RbNode } from "./parser.js";
 import type { StoredScan } from "./reach/closure.js";
 import type { ReachContext, ReachedFunction } from "./reach/resolveCallee.js";
@@ -274,6 +276,7 @@ export function watchFileCache(
 export function lookAgainIn(
   ctx: ReachContext,
   names: DynamicNames,
+  packs: readonly RubyPack[],
 ): (id: string) => string | null {
   const onDisk = createConstantFileCache();
   const table: Record<string, (argument: string) => string> = {
@@ -285,6 +288,7 @@ export function lookAgainIn(
     [DYNAMIC]: (classKey) => describeDefined(names.get(classKey)),
     [CONSTANT_FILE]: (key) => resolveConstantFileAgain(key, onDisk) ?? "",
     [CLASSES_IN_RUN]: (name) => filesDeclaring(ctx.facts, name).join("\n"),
+    [ACTION_ROUTES]: (noted) => actionRoutesAgain(packs, noted),
   };
   return (id) => {
     const space = id.indexOf(" ");

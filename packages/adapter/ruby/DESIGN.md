@@ -83,6 +83,21 @@ The lowering reads the call as a try with an empty handler, so the code after it
 
 An entry may apply from a version of a gem, as `find_or_create_by` does from `activerecord` 7.2. The run reads the version from the `Gemfile.lock` in the project root, the same file the CLI reads the app's gems from, and the cache key has the locked version of each gem a `from` field mentions. Before that version the run states no fact for the entry. When the version can't be read, the fact has the reason, and the handler the call makes may not see the raise: its `CaughtBy` has `thrown: "may"` and the reason. The raise leaves marked as one a handler may catch, and the extractor puts the reason on the outcome as low confidence. The reason stops at the summary where the call is. A route that calls a helper with the call in it gets the uncertain outcome without the reason, because helper raises are worked out without the path they took.
 
+## The files a loop loads
+
+```ruby
+Dir[Rails.root.join("config/routes/*.rb")].sort.each do |file|
+  next if File.basename(file).start_with?("_")
+  instance_eval(File.read(file))
+end
+```
+
+`loadedFiles.ts` works out which files such a call runs. `TimesRun` in `@suss/values` gives the values that `file` has each time the loop runs, without the times that `next if` skips. `values/folderRows.ts` has what `Dir`, `Pathname` and `File` return, and lists the folder with `folderFilesFrom`. When one of the paths can't be read, the call has no list of files at all. A list that lacks a file would make a route look like it's missing.
+
+A pack asks for this on a file it reads by itself, as the Rails pack does with `config/routes.rb`. `moduleOpsForFile` takes a `FolderSetting`, which says where `Rails.root` is and which folder `draw(:admin)` looks in. The route table then asks a call for `filesRun()` and reads those files in the scope the call is in. A file that the run walks anyway doesn't need it, because the adapter reads every Ruby file of the project whether something loads it or not.
+
+The routes of an action are now an answer that can change without a change to the controller. When the routing listed a folder, `actionRoutes.ts` keeps the answer for each action with the controller's record, and the next run asks again. `routingReads` gives the folders to the run, so the unchanged-run check sees a file that was added.
+
 ## The method behind a field
 
 Most fields in a graphql-ruby schema get their value from a method. A summary should report that a field has no method behind it only when the adapter looked for one and found none.

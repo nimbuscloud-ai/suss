@@ -1587,6 +1587,21 @@ describe("Evaluator", () => {
       expect(literalOf(evaluate(target))).toBe("/a/b");
     });
 
+    it("reads an operator with the row in front when it has two", () => {
+      const inFront: Row = {
+        kind: "operator",
+        operator: "+",
+        arity: 2,
+        apply: () => text("in front"),
+      };
+      const target = op("+", lit("/a"), lit("/b"));
+      module([expr(target)]);
+      const rows = [inFront, ...(testLowering.rows ?? [])];
+      expect(
+        literalOf(new Evaluator({ ...testLowering, rows }).evaluate(target)),
+      ).toBe("in front");
+    });
+
     it("keeps the mark of a default taken over an unread value through a method or callee row", () => {
       const method = call(name("region"), "trim", []);
       const callee = call(null, "trim", [name("region")], {
