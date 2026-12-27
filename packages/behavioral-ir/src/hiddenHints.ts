@@ -210,6 +210,57 @@ class Search {
   }
 }
 
+/** The parts of the records that a cache read, whose values were hidden when it wrote them. */
+const FROM_CACHE = new WeakSet<object>();
+
+/**
+ * The fields of a record, the items of its lists and the fields of those.
+ * An edit puts some of these into a new record for a file that didn't change.
+ */
+const partsOf = (record: object): object[] =>
+  Object.values(record).flatMap((part) => {
+    const items = Array.isArray(part) ? part.filter(isObject) : [];
+    return isObject(part)
+      ? [part, ...items, ...items.flatMap(Object.values).filter(isObject)]
+      : [];
+  });
+
+/** Remembers the parts of a record that a cache read, and gives them back. */
+export function partsFromCache(record: unknown): readonly object[] {
+  const parts = isObject(record) ? partsOf(record) : [];
+  for (const part of parts) {
+    FROM_CACHE.add(part);
+  }
+  return parts;
+}
+
+const withoutCached = (value: unknown, levels: number): unknown => {
+  if (!isObject(value)) {
+    return value;
+  }
+
+  if (FROM_CACHE.has(value)) {
+    return null;
+  }
+
+  if (levels === 0) {
+    return value;
+  }
+
+  const inside = (one: unknown) => withoutCached(one, levels - 1);
+  return Array.isArray(value)
+    ? value.map(inside)
+    : Object.fromEntries(
+        Object.entries(value).map(([key, one]) => [key, inside(one)]),
+      );
+};
+
+/** The record with null for each part that a cache read, or null when it has no such part. */
+export const newPartsOf = (record: object): unknown =>
+  partsOf(record).some((part) => FROM_CACHE.has(part))
+    ? withoutCached(record, 3)
+    : null;
+
 /** Every object and list in `item` that the walk has to go into, `item` too. */
 export function hintsIn(item: unknown): ReadonlySet<unknown> {
   const search = new Search();

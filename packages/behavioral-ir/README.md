@@ -44,6 +44,8 @@ The cache keeps a copy of each summary from before the later steps change it. `m
 
 Summaries from the cache are marked as hidden with `alreadyHidden`. That stays right when the rules change, because the name of a cache entry includes a hash of this package's build.
 
+After an edit, the cache writes the record of every file again, and for a file that didn't change it puts the parts it read into a new record. `recordFromCache` remembers those parts, and `hideSecretsInRecord` looks only at the others. When one of the others has something to hide, it goes through the whole record, because the same text can be in an old part too. An adapter may not put a value from the source into a part it got from the cache.
+
 A summary that has a secret under one name can have the same text under another, such as the default of `API_KEY` returned as `fallback`. So when a name gives a text away, the summary's other copies of it are hidden too. A plain word such as `development` isn't, because it can be a password in one place and a mode in another.
 
 An adapter puts the value of a constant where the source has only its name, and it writes `"v1:" + API_TOKEN` as one text. That text doesn't say where it's from. So when the evaluator in `@suss/values` reads a text under the name of a secret, it remembers that for the value and for every text computed from it. Whoever writes such a text into a summary calls `withSecrets`, which puts a list called `secrets` on the literal. `hideSecrets` replaces the texts on the list and takes the list off. A text is only on it when suss would hide it beside that name, so the value of `API_KEY_HEADER` isn't.

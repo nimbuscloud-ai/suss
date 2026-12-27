@@ -223,7 +223,9 @@ export {
   alreadyHidden,
   beforeHiding,
   hideSecrets,
+  hideSecretsInRecord,
   markCopy,
+  recordFromCache,
 } from "./hiddenSummaries.js";
 export { hideSecretsInText } from "./hiddenText.js";
 export {
