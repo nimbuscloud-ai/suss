@@ -1505,7 +1505,8 @@ function throwsFirst<Cond>(
 
   const [taken] = made.caughtIn ?? [];
   return (
-    taken?.site === site &&
+    taken !== undefined &&
+    taken.site === site &&
     taken.surely &&
     taken.handlers.length === 1 &&
     callsIn(first) < 2
