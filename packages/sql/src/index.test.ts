@@ -83,6 +83,31 @@ describe("what a statement touches", () => {
     expect(orders.fields).toEqual([]);
   });
 
+  it.each(["postgresql", "mysql"])(
+    "reads the tables of a join in parentheses in %s",
+    (dialect) => {
+      expect(
+        touched(
+          "SELECT o.id, t.name FROM orders o LEFT OUTER JOIN (order_tags AS ot JOIN tags AS t ON t.id = ot.tag_id) ON o.id = ot.order_id WHERE ot.kind = 'x'",
+          dialect,
+        ),
+      ).toEqual([
+        "read orders fields=id selector=",
+        "read order_tags fields= selector=kind",
+        "read tags fields=name selector=",
+      ]);
+      expect(
+        tablesIn(
+          "SELECT a.id FROM (a JOIN b ON a.id = b.a_id) JOIN c ON c.id = a.id JOIN (SELECT id FROM d) e ON e.id = a.id",
+          dialect,
+        ),
+      ).toEqual(["a", "b", "c", "d"]);
+      expect(
+        tablesIn("SELECT a.id FROM (a JOIN b ON a.id = b.a_id), c", dialect),
+      ).toEqual(["a", "b", "c"]);
+    },
+  );
+
   it("reads the columns an insert writes", () => {
     expect(
       readSqlAccess("INSERT INTO users (id, email) VALUES ($1, $2)"),
