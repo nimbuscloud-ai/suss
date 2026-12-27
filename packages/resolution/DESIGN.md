@@ -1143,6 +1143,26 @@ and the tests compare the two on random programs. Python and Ruby are
 also checked with random programs in the language itself. A test runs
 them, and every value a read got has to be on the walk's list.
 
+The same walk says whether two `if (conn)` in a function are one test.
+`TestsOfFile` gives it a single name for everything the first one reads,
+with a write wherever that may change, and the two are the same when no
+such write comes in between. It only looks at one round of a loop around
+both, because a path has the conditions of the last round.
+
+```ts
+const isLogin = !config;
+if (isLogin) { open(); }
+await transaction(async () => { if (isLogin) { close(); } });
+```
+
+The walk can't say when the callback runs, so the order doesn't help
+here. The two are the same test because `isLogin` has one write and that
+comes before both. A variable with a second write, or a field, makes
+them two tests.
+
+`linesOfOneArm` says where only one of two arms of a `switch` can run,
+which is the innermost loop or function around it.
+
 ## What runs before what
 
 ```ts

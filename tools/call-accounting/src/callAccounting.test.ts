@@ -15,9 +15,12 @@ const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
 
 /**
  * A dropped call this check has already looked at and decided is not a
- * bug, keyed the way `keyOf` spells one. Empty until one turns up.
+ * bug, keyed the way `keyOf` spells one.
  */
-const EXEMPT: ReadonlySet<string> = new Set();
+const EXEMPT: ReadonlySet<string> = new Set([
+  // `/locks/kept` returned already when `owner` was set, and nothing writes the constant after that, so its second test never passes.
+  `${path.join(REPO_ROOT, "fixtures/effect-placement/locks.ts")}:78:dynamo.send`,
+]);
 
 function resolveGlob(glob: string): string {
   return glob.startsWith("!")

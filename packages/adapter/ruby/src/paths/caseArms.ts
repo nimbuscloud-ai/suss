@@ -87,6 +87,18 @@ function subjectOf(arm: RbNode): RbNode | null {
   return arm.parent === null ? null : field(arm.parent, "value");
 }
 
+/** The nodes an arm's test reads, or null for any other node. */
+export function caseTestedNodes(node: RbNode): RbNode[] | null {
+  const arm = caseArmOf(node);
+  if (arm === null) {
+    return null;
+  }
+  const read = arm.tests.flatMap((test) =>
+    test.kind === "condition" ? [test.test] : [test.subject, test.pattern],
+  );
+  return arm.guard === null ? read : [...read, arm.guard.test];
+}
+
 /** Whether the arm runs whatever the subject is, as an `else` does. */
 export function matchesAnything(arm: CaseArm): boolean {
   return arm.tests.length === 0 && arm.guard === null;

@@ -29,6 +29,7 @@ import { askWrittenValues, evaluatedValue } from "../values/evaluator.js";
 import { caseTestedNodes } from "./caseArms.js";
 import { type GuardInputs, operandsOf, predicateOf } from "./predicates.js";
 import { bodyWithNodes } from "./statementsIn.js";
+import { placeOfTest } from "./testPlaces.js";
 
 import type { CaughtBy, Effect } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
@@ -426,7 +427,8 @@ export function effectSitesIn(
   if (body === null || nodes.length === 0) {
     return (node) => ({ line: rangeOf(node).start });
   }
-  return sitesIn(body, nodes, facts).plainSiteOf;
+  const sites = sitesIn(body, nodes, facts);
+  return (node, readGuard) => sites.plainSiteOf(node, readGuard, placeOfTest);
 }
 
 function invocationEffectsIn(
@@ -458,8 +460,10 @@ function invocationEffectsIn(
   const inputs = gatingInputs(body, gatingOf, facts);
 
   return calls.map((call, index) => {
-    const conditions = sharedGatingConditions(gatingOf[index], (condition) =>
-      predicateOf(condition, facts, inputs),
+    const conditions = sharedGatingConditions(
+      gatingOf[index],
+      placeOfTest,
+      (condition) => predicateOf(condition, facts, inputs),
     );
     return {
       call,

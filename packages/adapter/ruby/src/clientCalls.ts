@@ -36,6 +36,7 @@ import { RUBY_PROGRAM } from "./facts/resolve.js";
 import { nodeId } from "./facts/values.js";
 import { invocationSites, pathsToCall } from "./paths/effects.js";
 import { operandsOf, predicateOf } from "./paths/predicates.js";
+import { placeOfTest } from "./paths/testPlaces.js";
 import {
   askSourcesOfValues,
   guardInputs,
@@ -439,7 +440,7 @@ function requestGate(
   ]);
   const operands = gateOperands(paths);
   if (operands.length === 0) {
-    return sharedGatingConditions(paths);
+    return sharedGatingConditions(paths, placeOfTest);
   }
   const read = new Map(guardInputs(operands, { facts, unit: method }));
   for (const operand of operands) {
@@ -449,7 +450,7 @@ function requestGate(
       read.set(operand.id, { type: "literal", value: literal });
     }
   }
-  return sharedGatingConditions(paths, (condition) =>
+  return sharedGatingConditions(paths, placeOfTest, (condition) =>
     predicateOf(condition, read, facts),
   );
 }

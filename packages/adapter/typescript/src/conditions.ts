@@ -12,8 +12,11 @@ import {
   Node,
 } from "ts-morph";
 
+import { rawConditionOf } from "@suss/extractor";
+
 import { lineRangeOf } from "./lines.js";
-import { caseArmOf, caseArmText } from "./paths/caseArms.js";
+import { armsAbove, caseArmOf, caseArmText } from "./paths/caseArms.js";
+import { placeOfTest } from "./paths/testPlaces.js";
 import { predicateOfCondition } from "./predicates.js";
 
 import type { LineRange, RawCondition } from "@suss/extractor";
@@ -129,12 +132,7 @@ export function collectAncestorConditionInfosBelow(
         );
       }
     } else if (Node.isCaseClause(current)) {
-      const arm = caseArmOf(current);
-      if (arm !== null) {
-        result.unshift(
-          makeConditionInfo(caseArmText(arm), "positive", "explicit", current),
-        );
-      }
+      result.unshift(...conditionsInClause(current, terminalNode));
     } else if (Node.isCatchClause(current)) {
       result.unshift({
         ...makeConditionInfo("catch", "positive", "catchBlock", null),
@@ -179,6 +177,26 @@ export function collectAncestorConditionInfosBelow(
 }
 
 /**
+ * The statements of a `case` run once its arm is picked. Its label is read
+ * to find that out, on every run that didn't pick an arm above it.
+ */
+function conditionsInClause(clause: CaseClause, node: Node): ConditionInfo[] {
+  return isAncestorOrSelf(clause.getExpression(), node)
+    ? armsAbove(clause).flatMap((above) => conditionOfArm(above, "negative"))
+    : conditionOfArm(clause, "positive");
+}
+
+function conditionOfArm(
+  clause: CaseClause,
+  polarity: ConditionInfo["polarity"],
+): ConditionInfo[] {
+  const arm = caseArmOf(clause);
+  return arm === null
+    ? []
+    : [makeConditionInfo(caseArmText(arm), polarity, "explicit", clause)];
+}
+
+/**
  * Public API: returns RawCondition[] with structured: null.
  * Use collectAncestorConditionInfos when you need the Expression nodes.
  */
@@ -216,20 +234,12 @@ export function conditionInfoToRawCondition(
     info.expression !== null
       ? predicateOfCondition(info.expression, unit)
       : null;
-  const condition: RawCondition = {
-    sourceText: info.sourceText,
-    structured,
-    polarity: info.polarity,
-    source: info.source,
-    ...(info.handlerOf === undefined
-      ? {}
-      : {
-          handlerOf: {
-            ...info.handlerOf,
-            file: unit.getSourceFile().getFilePath(),
-          },
-        }),
-  };
+  const condition = rawConditionOf(info, structured, placeOfTest);
+  if (info.handlerOf !== undefined) {
+    const file = unit.getSourceFile().getFilePath();
+    condition.handlerOf = { ...info.handlerOf, file };
+  }
+
   if (info.expression !== null) {
     nodeOfCondition.set(condition, info.expression);
   }

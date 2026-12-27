@@ -20,6 +20,7 @@ import { IdMap, IdSet } from "./nodeIdentity.js";
 import type { Predicate } from "@suss/behavioral-ir";
 import type { EffectSite } from "../effectGuards.js";
 import type { RawCondition } from "../index.js";
+import type { ReadsPlace } from "../sameTest.js";
 import type {
   KeepsArms,
   StructuredPathConditionsInput,
@@ -217,7 +218,11 @@ export interface StatementSites<N, Cond> {
    * statement passes. `readGuard` gives a predicate for the ones the
    * caller can read, and null for the others.
    */
-  plainSiteOf: (node: N, readGuard?: GuardReader<Cond>) => EffectSite;
+  plainSiteOf: (
+    node: N,
+    readGuard?: GuardReader<Cond>,
+    readsPlace?: ReadsPlace<Cond>,
+  ) => EffectSite;
 }
 
 /** What a caller makes of a guard's expression, or null when it can't read it. */
@@ -288,7 +293,10 @@ export function sitesFrom<N, Key, Cond>({
   return {
     pathsTo,
     siteOf,
-    plainSiteOf: (node, readGuard) =>
-      siteOf(node, sharedGatingConditions(pathsTo(node), readGuard)),
+    plainSiteOf: (node, readGuard, readsPlace) =>
+      siteOf(
+        node,
+        sharedGatingConditions(pathsTo(node), readsPlace ?? null, readGuard),
+      ),
   };
 }

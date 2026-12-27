@@ -1,7 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
-import { type NamePoints, pointsOf, writesWithTests } from "./points.js";
+import { pointsOf, writesBehind, writesWithTests } from "./points.js";
 import { programs, type Seen, shown, writesSeen } from "./randomPrograms.js";
 import { reachingWrites } from "./reachingWrites.js";
 
@@ -49,22 +49,6 @@ const functionOf = (
     body: { statements, startsNew: (name) => own.includes(name) },
   },
 });
-
-/** The writes behind a read, or null for a read no path gets to. */
-function writesBehind(
-  { reads, joins }: NamePoints,
-  key: string,
-): string[] | null {
-  const point = reads.get(key);
-  if (point === undefined || point === null) {
-    return point === null ? [] : null;
-  }
-  const found = new Set([point]);
-  for (const one of found) {
-    joins.get(one)?.forEach((input) => found.add(input));
-  }
-  return [...found].filter((one) => !joins.has(one)).sort();
-}
 
 const answer = (statements: Statement[], key = "r"): string[] | null =>
   writesBehind(pointsOf(statements, "join"), key);

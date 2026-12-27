@@ -45,4 +45,6 @@ export const KNOWN_CALLS: Partial<KnownCalls> = {
       : callee.kind === "read" &&
         callee.variable.declaredBy === "outside" &&
         USES_UP.has(callee.variable.name ?? ""),
+
+  emptyIsFalse: true,
 };

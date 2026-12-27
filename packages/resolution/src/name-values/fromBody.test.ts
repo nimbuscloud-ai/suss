@@ -22,7 +22,7 @@ import {
   type KnownCalls,
   statementsOfBody,
 } from "./fromBody.js";
-import { pointsOf } from "./points.js";
+import { pointsOf, writesBehind } from "./points.js";
 
 import type { Block, Expression, Step, Test, Variable } from "../body/body.js";
 import type { Contents, MadeBody } from "../body/madeBody.js";
@@ -56,16 +56,11 @@ function behind(
     },
     known,
   );
-  const { reads, joins } = pointsOf(statements, "join");
-  const point = reads.get("r");
-  if (point === undefined) {
+  const writes = writesBehind(pointsOf(statements, "join"), "r");
+  if (writes === null) {
     throw new Error("no path gets to the read");
   }
-  const found = new Set(point === null ? [] : [point]);
-  for (const one of found) {
-    joins.get(one)?.forEach((input) => found.add(input));
-  }
-  return [...found].filter((one) => !joins.has(one)).sort();
+  return writes;
 }
 
 describe("the order of a body's reads and writes", () => {

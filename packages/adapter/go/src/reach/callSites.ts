@@ -62,7 +62,7 @@ export function callSitesIn(
       ? { line: firstLineOf(node) }
       : found.siteOf(
           node,
-          sharedGatingConditions(found.pathsTo(node), predicateOf),
+          sharedGatingConditions(found.pathsTo(node), null, predicateOf),
         );
   };
   return (node) => {

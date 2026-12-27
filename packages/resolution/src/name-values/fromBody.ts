@@ -74,6 +74,11 @@ export interface AskedNames {
     readonly passedBy: string;
     keyOf(test: Test, isTrue: boolean): string;
   };
+  /** More lines before and after a step or an expression, for a caller that asks about a place in the body. */
+  readonly around?: {
+    before(one: Step | Expression): readonly Line[];
+    after(one: Step | Expression): readonly Line[];
+  };
 }
 
 /** What only a language knows about its own library. */
@@ -88,6 +93,8 @@ export interface KnownCalls {
   readonly endsTheRun: (call: Call) => boolean;
   /** Whether a pattern can give some of its names a value and then not fit, as in Ruby. */
   readonly patternsWriteFirst: boolean;
+  /** Whether an empty list counts as false in a test, as in Python. */
+  readonly emptyIsFalse: boolean;
 }
 
 const NOTHING_KNOWN: KnownCalls = {
@@ -96,6 +103,7 @@ const NOTHING_KNOWN: KnownCalls = {
   runsItsBlock: () => false,
   endsTheRun: () => false,
   patternsWriteFirst: false,
+  emptyIsFalse: false,
 };
 
 /**
@@ -411,7 +419,15 @@ class BodyStatements implements Visitor {
   step(step: Step): void {
     this.keepTemporary(step);
     const read = this.steps[step.kind] as (step: Step) => void;
+    this.linesAround("before", step);
     read(step);
+    this.linesAround("after", step);
+  }
+
+  private linesAround(side: "before" | "after", one: Step | Expression): void {
+    for (const line of this.asked.around?.[side](one) ?? []) {
+      this.line(line);
+    }
   }
 
   private readonly steps: ReadsKinds<Step> = {
@@ -664,11 +680,13 @@ class BodyStatements implements Visitor {
     const read = this.expressions[expression.kind] as
       | ((expression: Expression) => void)
       | undefined;
+    this.linesAround("before", expression);
     if (read === undefined) {
       visitExpression(expression, this);
-      return;
+    } else {
+      read(expression);
     }
-    read(expression);
+    this.linesAround("after", expression);
   }
 
   private readonly expressions: Partial<ReadsKinds<Expression>> = {

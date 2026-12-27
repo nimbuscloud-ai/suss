@@ -12,9 +12,9 @@
 
 import { isDeepStrictEqual } from "node:util";
 
-import { conditionKey, oppositeKey } from "./effectGuards.js";
 import { mergeReadShapes } from "./mergedReads.js";
 import { unmodeledFlowCondition } from "./paths/enumeratePaths.js";
+import { testKey, withPlaceOf } from "./sameTest.js";
 
 import type { Predicate, TypeShape } from "@suss/behavioral-ir";
 import type { RawBranch, RawCondition, RawTerminal } from "./index.js";
@@ -28,6 +28,13 @@ export const MAX_HELPER_PATHS = 16;
 const TESTS_LEFT_OUT = unmodeledFlowCondition<never>(
   `other tests in a function with more than ${MAX_HELPER_PATHS} paths`,
 ).sourceText;
+
+// The tests here read a response, which stays the same, so their text is enough.
+const conditionKey = (condition: RawCondition): string =>
+  `${condition.polarity}:${testKey(condition)}`;
+
+const oppositeKey = (condition: RawCondition): string =>
+  `${condition.polarity === "positive" ? "negative" : "positive"}:${testKey(condition)}`;
 
 /**
  * The helper's paths, each test marked as the helper's. Null when no
@@ -45,7 +52,9 @@ export function pathsForCaller(
   }
   return fewEnough(paths, isKept).map((path) => ({
     ...path,
-    conditions: path.conditions.map((test) => ({ from: helper, ...test })),
+    conditions: path.conditions.map((test) =>
+      withPlaceOf(test, { from: helper, ...test }),
+    ),
   }));
 }
 
