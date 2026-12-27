@@ -865,6 +865,120 @@
       }
     ]
   },
+  "client-in-a-base-class": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "deleteOrder",
+        "method": "DELETE",
+        "path": "/orders/1"
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "deleteOrder",
+        "method": "DELETE",
+        "path": "/orders/1"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "deleteOrder",
+        "method": "DELETE",
+        "path": "/orders/1"
+      }
+    ]
+  },
+  "client-in-a-module-variable": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "deleteOrder",
+        "method": "DELETE",
+        "path": "/orders/1"
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "deleteOrder",
+        "method": "DELETE",
+        "path": "/orders/1"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "deleteOrder",
+        "method": "DELETE",
+        "path": "/orders/1"
+      }
+    ]
+  },
+  "made-from-options": {
+    "typescript": [
+      {
+        "caller": "createOrder",
+        "method": "POST",
+        "path": "/orders"
+      },
+      {
+        "caller": "deleteOrder",
+        "method": "DELETE",
+        "path": "/orders/1"
+      }
+    ],
+    "python": [
+      {
+        "caller": "createOrder",
+        "method": "POST",
+        "path": "/orders"
+      },
+      {
+        "caller": "deleteOrder",
+        "method": "DELETE",
+        "path": "/orders/1"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "createOrder",
+        "method": "POST",
+        "path": "/orders"
+      },
+      {
+        "caller": "deleteOrder",
+        "method": "DELETE",
+        "path": "/orders/1"
+      }
+    ]
+  },
   "mutate-options-url": {
     "typescript": [
       {

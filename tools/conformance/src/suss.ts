@@ -149,6 +149,7 @@ export async function extractCopyAsync(
 export interface CheckJson {
   findings: Finding[];
   run: Array<{ kind: string; description?: string }>;
+  pairs: Array<{ key: string; provider: string; consumer: string }>;
 }
 
 // 1 is a finding at the error threshold, which the mismatch client is

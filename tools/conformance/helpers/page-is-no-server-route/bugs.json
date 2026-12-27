@@ -1,0 +1,10 @@
+{
+  "bugs": [
+    {
+      "case": "page-is-no-server-route",
+      "language": "typescript",
+      "verdict": "wrong",
+      "detail": "loadOrder pairs with OrderPage"
+    }
+  ]
+}
