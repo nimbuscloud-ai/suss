@@ -59,7 +59,7 @@ import {
 } from "./paths/settledConditions.js";
 import { placeOfTest } from "./paths/testPlaces.js";
 import { guardInputs } from "./provenance.js";
-import { raisedTerminal } from "./raisedStatuses.js";
+import { raisedTerminal, raisingCallsAmong } from "./raisedStatuses.js";
 import { raisesIn } from "./raises.js";
 import { bodyReadingOfCall } from "./responseBody.js";
 import { evaluatedValue } from "./values/evaluator.js";
@@ -85,6 +85,7 @@ import type { UnderHandlers } from "./caughtBy.js";
 import type { RunExceptions } from "./exceptionClasses.js";
 import type { ControllerActions, RbStatusCall, RbStatusWrite } from "./pack.js";
 import type { RbNode } from "./parser.js";
+import type { InvocationSite } from "./paths/effects.js";
 import type { RaiseRead, RaisesRead } from "./raisedStatuses.js";
 
 /** The argument giving this call's status, or null when the call writes none. */
@@ -820,11 +821,11 @@ function loopAroundOf(placed: {
  */
 export function returnPathBranches(
   method: RbNode,
-  effects: readonly PlacedEffect<RawEffect>[],
+  effects: readonly InvocationSite[],
   exits: readonly EndingCall[] = [],
   facts?: Database,
   keepsArms?: KeepsArms<RbNode>,
-  raises: readonly EndingCall[] = [],
+  everyRaise: readonly EndingCall[] = [],
   endingOfReturn: ReturnEnding = returnWithoutValue,
   reached: readonly EndingCall[] = [],
   exceptions: RunExceptions = RUBY_EXCEPTIONS,
@@ -836,6 +837,14 @@ export function returnPathBranches(
   }
   const returns = collectReturns(body, []);
   const exitCalls = exits.map((exit) => exit.call);
+  const raisingCalls = withoutHandedOver(
+    raisingCallsAmong(everyRaise),
+    reached.map((one) => one.call),
+  );
+  const raises = everyRaise.filter(
+    ({ call, raisedAtCalls }) =>
+      raisedAtCalls !== true || raisingCalls.has(call),
+  );
   const rescues = rescuesOf(body);
   // A path that runs off the end of a clause ends on that clause's value,
   // which only matters to a caller that reads one.
@@ -863,6 +872,7 @@ export function returnPathBranches(
         responseCalls: exitCalls,
         claimed,
         endings: true,
+        raisingCalls,
         catchers,
         facts,
         splitsOn: keepsArms,
@@ -903,7 +913,7 @@ export function returnPathBranches(
           location: terminal.location,
           ...loopAroundOf({ loopAround: placement?.loopAround }),
           ...skippedBy(caughtThrows),
-          ...ending?.under,
+          ...(ending === undefined ? {} : underRaise(ending, effects)),
           isDefault: conditions.length === 0,
         },
         { effects },
@@ -970,8 +980,33 @@ interface PathsReached {
 function raisedAt(
   read: RaisesRead | undefined,
   call: RbNode,
-): ReadonlyArray<Pick<RaiseRead, "exception" | "under">> {
-  return read?.raised.get(call) ?? [{ exception: null, under: {} }];
+): readonly RaiseRead[] {
+  return read?.raised.get(call) ?? [{ call, exception: null, under: {} }];
+}
+
+/** What a branch says about the raise it ends at: the handlers around it, and the call when the raise is in the method that runs. */
+function underRaise(
+  { call, under, raisedAtCalls }: Omit<EndingCall, "terminal">,
+  effects: readonly InvocationSite[],
+): Pick<RawBranch, "raised" | "caughtBy" | "raisedAtCalls" | "endedBy"> {
+  if (raisedAtCalls === undefined) {
+    return under ?? {};
+  }
+  const site = effects.find((one) => one.call.id === call.id);
+  return {
+    ...under,
+    raisedAtCalls,
+    ...(site === undefined ? {} : { endedBy: site.effect }),
+  };
+}
+
+/** The calls that end a path, without the ones whose own paths take the place of the call. */
+function withoutHandedOver(
+  calls: Iterable<RbNode>,
+  handedOver: readonly RbNode[],
+): NodeSet {
+  const handed = new NodeSet(handedOver);
+  return new NodeSet([...calls].filter((call) => !handed.has(call)));
 }
 
 /** The `rescue` clauses a method or a block has of its own. */
@@ -985,6 +1020,8 @@ export interface EndingCall {
   terminal: RawTerminal;
   /** Set for a raise: the handlers written around it. */
   under?: UnderHandlers;
+  /** Set for a call of a project method that always raises. */
+  raisedAtCalls?: true;
 }
 
 /**
@@ -1029,7 +1066,7 @@ export function returnTerminal(location: Range): RawTerminal {
 export function responseBranches(
   method: RbNode,
   pattern: ControllerActions,
-  effects: readonly PlacedEffect<RawEffect>[],
+  effects: readonly InvocationSite[],
   extraEffects: readonly PlacedEffect<Effect>[] | undefined,
   options: BranchOptions = {},
 ): RawBranch[] | null {
@@ -1061,13 +1098,18 @@ export function responseBranches(
   const claimed = claimedIn(method, options.facts);
   const responses = collectResponseCalls(body, responders, []);
   const returns = collectReturns(body, []);
-  const raises = options.raises === undefined ? [] : raisesIn(method, claimed);
   const handOffs = sometimesRespondingCalls(
     method,
     responders,
     pattern,
     options,
   );
+  const raisingCalls = withoutHandedOver(
+    options.raises?.raisingCalls ?? [],
+    handOffs.map(({ call }) => call),
+  );
+  const raises =
+    options.raises === undefined ? [] : raisesIn(method, claimed, raisingCalls);
   const statusNames = pattern.statusCodeNames ?? {};
   const writes = statusWritesIn(
     body,
@@ -1088,6 +1130,7 @@ export function responseBranches(
         formatSwitch: pattern.formatSwitch,
         claimed,
         endings: true,
+        raisingCalls,
         catchers: options.raises?.catchers,
         facts: options.facts,
       }),
@@ -1177,13 +1220,14 @@ export function responseBranches(
     const loopAround = enumerated.placement.get(call)?.loopAround;
     const paths = enumerated.byTerminal.get(call) ?? [];
     const caughtOnPaths = enumerated.caughtThrows.get(call) ?? [];
-    return raisedAt(read, call).flatMap(({ exception, under }) => {
+    return raisedAt(read, call).flatMap((raise) => {
       const terminal = raisedTerminal(
         pattern,
-        exception,
+        raise.exception,
         read?.handlers ?? [],
         rangeOf(call),
       );
+      const ending = underRaise(raise, effects);
       return paths.map((path, index): BranchOnPath<RbNode> => {
         const caughtThrows = caughtOnPaths[index] ?? [];
         const branch = withEffectsThatRun(
@@ -1194,7 +1238,7 @@ export function responseBranches(
             location: terminal.location,
             ...loopAroundOf({ loopAround }),
             ...skippedBy(caughtThrows),
-            ...under,
+            ...ending,
             isDefault: false,
           },
           placed,

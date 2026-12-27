@@ -16,6 +16,7 @@ import { handOffAt, helperPathsOnVariables } from "@suss/extractor";
 
 import {
   field,
+  isRaiseCall,
   rangeOf,
   readAsType,
   readCallArgs,
@@ -59,7 +60,9 @@ function raiseTerminal(
   exception: ExceptionClass | null,
   facts: Database | undefined,
 ): RawTerminal {
-  const [first, second] = readCallArgs(field(call, "arguments")).positional;
+  const [first, second] = isRaiseCall(call)
+    ? readCallArgs(field(call, "arguments")).positional
+    : [];
   const message = first === undefined ? null : stringLiteralValue(first);
   return {
     kind: "throw",

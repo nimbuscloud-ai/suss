@@ -37,8 +37,9 @@ import {
 } from "./handlers.js";
 import { siteOfCatcher } from "./paths/bodyQuestions.js";
 import { caseArmOf } from "./paths/caseArms.js";
-import { endingCallIn, raisedResponses } from "./paths/raisedResponses.js";
+import { raisedResponses } from "./paths/raisedResponses.js";
 import { statementsOfBody, statementsOfClause } from "./paths/statementsIn.js";
+import { endingCallIn } from "./paths/statusCalls.js";
 import { callsOneOf, gathersExceptions, suppressorsOf } from "./suppressors.js";
 import { moduleOf, writtenNodesOf } from "./values/evaluator.js";
 

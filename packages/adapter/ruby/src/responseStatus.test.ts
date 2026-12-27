@@ -89,14 +89,14 @@ function atTheTop<E>(effect: E): PlacedEffect<E> {
 async function branchesOf(
   actionBody: string,
   pattern: Partial<ControllerActions> = RAILS_LIKE,
-  effects: RawEffect[] = [],
+  effects: Extract<RawEffect, { type: "invocation" }>[] = [],
   extraEffects?: RawBranch["extraEffects"],
 ): Promise<RawBranch[]> {
   const method = await actionMethod(actionBody);
   const branches = responseBranches(
     method,
     controllerActionsPattern(pattern),
-    effects.map(atTheTop),
+    effects.map((effect) => ({ ...atTheTop(effect), call: method })),
     extraEffects?.map(atTheTop),
   );
   if (branches === null) {

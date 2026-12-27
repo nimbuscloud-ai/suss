@@ -236,6 +236,7 @@ export {
   selfResultOf,
   variantKey,
 } from "./receiverSelf.js";
+export { RepeatedReads } from "./repeatedReads.js";
 export {
   addNamedRestEntry,
   addNamedRestRows,
@@ -247,6 +248,13 @@ export {
   restEntryKeys,
   restOfEntry,
 } from "./restParameters.js";
+export {
+  isOverridden,
+  OVERRIDDEN_QUESTION,
+  readOverridden,
+  runsAnotherAgain,
+  runsSeveral,
+} from "./runsAnother.js";
 export {
   CALLS_LEADING_TO_QUESTION,
   CALLS_RUN_QUESTION,
@@ -399,6 +407,7 @@ import {
   SELF_QUESTIONS,
   SELF_RULES,
 } from "./receiverSelf.js";
+import { OVERRIDDEN_QUESTIONS } from "./runsAnother.js";
 import { RUNS_CALL_QUESTIONS, RUNS_CALL_RULES } from "./runsCall.js";
 import { RUNS_ELEMENT_QUESTIONS, RUNS_ELEMENT_RULES } from "./runsElement.js";
 import { INSTANCE_STEP, RESULT_STEP, VALUE_STEP } from "./stepKinds.js";
@@ -3530,6 +3539,8 @@ export const RESOLUTION_QUESTIONS = [
   ...HELD_BY_QUESTIONS,
 
   ...SELF_QUESTIONS,
+
+  ...OVERRIDDEN_QUESTIONS,
 
   ...METHOD_SET_QUESTIONS,
 

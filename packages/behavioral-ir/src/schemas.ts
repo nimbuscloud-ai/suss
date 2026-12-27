@@ -517,6 +517,11 @@ export const OutputSchema = z.discriminatedUnion("type", [
      * catches the throw, as Rails does for a record `find` did not find.
      */
     statusWhenUncaught: z.number().int().optional(),
+    /**
+     * What the code writes for that status when suss couldn't read a number
+     * there, as `statusCode` in `throw new HttpException(text, statusCode)`.
+     */
+    unreadStatus: ValueRefSchema.optional(),
   }),
   z.object({
     type: z.literal("render"),
@@ -676,6 +681,12 @@ export const EffectSchema = z.discriminatedUnion("type", [
      * calls has none. An adapter sets it and composition takes it off.
      */
     caughtBy: z.array(z.array(CaughtBySchema)).optional(),
+    /**
+     * Set on the call a transition ends at, when the function it runs
+     * throws on every path. The transition's conditions are then the ones
+     * the call runs under. An adapter sets it and composition takes it off.
+     */
+    neverReturns: z.literal(true).optional(),
   }),
   z.object({
     ...repeatCount,
@@ -929,9 +940,10 @@ export const TransitionSchema = z.object({
   handedError: HandedErrorSchema.optional(),
   /**
    * Set on a throw of what a catch caught, when every call in the `try`
-   * leads to code the run reads. Composition already passes on what those
-   * calls raise at each call, so this throw adds nothing of its own, and
-   * composition takes the mark off.
+   * leads to code the run reads, and on a path that ends at a call marked
+   * `neverReturns`. Composition already passes on what those calls raise at
+   * each call, so this throw adds nothing of its own, and composition takes
+   * the mark off.
    */
   raisedAtCalls: z.literal(true).optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),

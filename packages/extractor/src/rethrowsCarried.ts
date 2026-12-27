@@ -221,6 +221,7 @@ function withRaiseOf(branch: RawBranch, original: RawBranch): RawBranch {
     terminal: { ...original.terminal, location: branch.terminal.location },
     ...(original.raised === undefined ? {} : { raised: original.raised }),
     ...(original.raisedAtCalls === true ? { raisedAtCalls: true } : {}),
+    ...(original.endedBy === undefined ? {} : { endedBy: original.endedBy }),
     ...(original.statusCodeReading === undefined
       ? {}
       : { statusCodeReading: original.statusCodeReading }),

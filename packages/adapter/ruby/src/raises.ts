@@ -8,6 +8,8 @@
 import {
   children,
   field,
+  isRaiseCall,
+  type NodeSet,
   OWN_BODY_TYPES,
   readCallArgs,
   statementsOf,
@@ -24,11 +26,13 @@ import type { ConstantRef } from "./scope.js";
 
 /**
  * Every raise in a method, or in a block or lambda a pack claims, in
- * source order, the ones in `claimed` left out.
+ * source order, the ones in `claimed` left out. `raisingCalls` are the
+ * calls that count as one, because the method they run always raises.
  */
 export function raisesIn(
   method: RbNode,
   claimed?: ReadonlySet<number>,
+  raisingCalls?: NodeSet,
 ): RbNode[] {
   const body = statementsOf(method);
   if (body === null) {
@@ -39,9 +43,8 @@ export function raisesIn(
     if (OWN_BODY_TYPES.has(node.type) || isClaimed(node, claimed)) {
       return;
     }
-    if (isRaise(node)) {
+    if (isRaise(node) || raisingCalls?.has(node) === true) {
       found.push(node);
-      return;
     }
     children(node).forEach(visit);
   };
@@ -53,12 +56,16 @@ export function raisesIn(
  * The class a raise raises: `raise NotAllowed`, `raise NotAllowed, "why"`
  * or `raise NotAllowed.new("why")`. A message alone raises RuntimeError.
  * With the facts, `raise unauthorized_error` raises what the method builds.
+ * Null for any other call, whose arguments aren't what it raises.
  */
 export function raisedClassRef(
   call: RbNode,
   nesting: readonly string[],
   facts?: Database,
 ): ConstantRef | null {
+  if (!isRaiseCall(call)) {
+    return null;
+  }
   const first = readCallArgs(field(call, "arguments")).positional[0];
   if (first === undefined) {
     return null;

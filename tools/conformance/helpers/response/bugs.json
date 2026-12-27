@@ -147,8 +147,8 @@
     {
       "case": "job-raise-helper",
       "language": "typescript",
-      "verdict": "missing",
-      "detail": "processOrders raises OrderConflictError missing; processUsers raises UserMissingError missing"
+      "verdict": "in doubt",
+      "detail": "processOrders raises OrderConflictError is unread; processUsers raises UserMissingError is unread"
     },
     {
       "case": "job-raise-helper",
@@ -183,8 +183,8 @@
     {
       "case": "job-raise-imported",
       "language": "typescript",
-      "verdict": "missing",
-      "detail": "processOrders raises OrderConflictError missing; processUsers raises UserMissingError missing"
+      "verdict": "in doubt",
+      "detail": "processOrders raises OrderConflictError is unread; processUsers raises UserMissingError is unread"
     },
     {
       "case": "job-raise-imported",

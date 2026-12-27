@@ -535,6 +535,91 @@ describe("assembleSummary: one entry per effect", () => {
   });
 });
 
+describe("assembleSummary: a call that ends a path", () => {
+  type Call = Extract<RawEffect, { type: "invocation" }>;
+
+  const callOf = (callee: string, more: Partial<Call> = {}): Call => ({
+    type: "invocation",
+    callee,
+    args: [],
+    async: false,
+    ...more,
+  });
+
+  const branchOf = (
+    kind: RawTerminal["kind"],
+    line: number,
+    more: Partial<RawBranch>,
+  ): RawBranch => ({
+    conditions: [],
+    terminal: makeTerminal({ kind, location: { start: line, end: line } }),
+    effects: [],
+    location: { start: line, end: line },
+    isDefault: false,
+    ...more,
+  });
+
+  /** The callees on each path, with a mark on the call a path ends at. */
+  const calleesOf = (branches: RawBranch[]): string[][] =>
+    assembleSummary({
+      ...twoPathRaw,
+      declaredContract: null,
+      branches,
+    }).transitions.map(({ effects }) =>
+      effects.flatMap((one) =>
+        one.type === "invocation"
+          ? [`${one.callee}${one.neverReturns ? " ends it" : ""}`]
+          : [],
+      ),
+    );
+
+  it("lists the call on the path that ends there and on no path that goes on", () => {
+    const [load, refuse, save] = ["load", "refuse", "save"].map((one) =>
+      callOf(one),
+    );
+    const effects = [load, refuse, save] as RawEffect[];
+
+    expect(
+      calleesOf([
+        branchOf("throw", 3, {
+          effects: effects.slice(0, 2),
+          endedBy: refuse,
+          raisedAtCalls: true,
+        }),
+        branchOf("return", 5, { effects }),
+      ]),
+    ).toEqual([
+      ["load", "refuse ends it"],
+      ["load", "save"],
+    ]);
+  });
+
+  it("lists it on its own path also when the walk left it out there", () => {
+    const refuse = callOf("refuse");
+
+    expect(
+      calleesOf([
+        branchOf("throw", 3, { endedBy: refuse, raisedAtCalls: true }),
+      ]),
+    ).toEqual([["refuse ends it"]]);
+  });
+
+  it("keeps it on a path through the handler that caught what it threw", () => {
+    const refuse = callOf("refuse", { caughtBy: [{ clauses: [{}] }] });
+
+    expect(
+      calleesOf([
+        branchOf("throw", 3, {
+          effects: [refuse],
+          endedBy: refuse,
+          raisedAtCalls: true,
+        }),
+        branchOf("return", 5, { effects: [refuse] }),
+      ]),
+    ).toEqual([["refuse ends it"], ["refuse"]]);
+  });
+});
+
 describe("assembleSummary: where a slot's value came from", () => {
   /** A read of `orders` picked by `tenant_id`, at one call site. */
   const read = (callee: string): Effect => ({

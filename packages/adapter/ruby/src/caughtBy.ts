@@ -434,7 +434,8 @@ export function classesRaisedAgain(
 /**
  * Each class a raise may raise, with a null for one the run can't read:
  * what a `rescue` caught when the raise raises that again, and otherwise
- * the class written after `raise`, read in the modules around `at`.
+ * the class written after `raise`, read in the modules around `at`. What a
+ * call of a method that always raises gives is on that method's summary.
  */
 export function classesRaisedAt(
   raise: RbNode,
@@ -443,6 +444,9 @@ export function classesRaisedAt(
   facts: Database | undefined,
   rescueFacts: Database | undefined = facts,
 ): Array<RaisedException | null> {
+  if (!isRaiseCall(raise)) {
+    return [null];
+  }
   const again = classesRaisedAgain(raise, at, exceptions, rescueFacts);
   if (again !== null) {
     return classesOrUnread(again);

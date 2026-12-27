@@ -105,11 +105,43 @@ What becomes of a throw depends on the unit:
 
 - A route with no error handler gets the status the framework sends for it straight away.
 - A route with error handlers, and a wrapper, keep the throw, and composing the wrappers settles it on each route, the same as a throw the route writes itself.
-- A throw with no status the framework sends counts only on a route with an error handler that surely catches it: one that lists its class or one it inherits from, one whose paths test for its class, or one that lists and tests no class and responds on every path. The last of these catches a throw whose class the run didn't read as well. Any other such throw stays on the helper. What the route sends for it is not known, and a throw no handler surely catches would put every status from 400 up in doubt on the route.
+- A throw with no status the framework sends counts only on a route with an error handler that surely catches it: one that lists its class or one it inherits from, one whose paths test for its class, or one that lists and tests no class and responds on every path. The last of these catches a throw whose class the run didn't read as well. Any other such throw stays on the helper, unless the route's path ends at the call. What the route sends for it is not known, and a throw no handler surely catches would put every status from 400 up in doubt on the route.
 
 A `catch` that throws what it caught again, around calls that all go to code the run read, throws only what those calls raise, and the route already has those from their summaries. The adapter marks that throw `raisedAtCalls`, and composition marks it `caught` and does not put it through the error handlers. Otherwise every handler's outcome would land on the route. The mark is right only while the calls pass on what they raise. Where a call raises something that a handler on the route may catch and the call passes nothing on for it, `composeCalleeThrows` takes the mark off, and the throw reaches the handlers itself. A wrapper passes on no throw without a status, so its mark comes off whenever such a throw gets past its call.
 
 A status the route's contract declares that only a helper sends counts as produced, by the same comparison composing the wrappers runs.
+
+### A call that never comes back
+
+Some helpers throw on every path, and the caller's path ends where it calls one:
+
+```ts
+if (!team) {
+  refuse({ message: "no team", statusCode: 404 });
+}
+return team;
+```
+
+Without that, the route would send its 200 whether or not there is a team. So an adapter ends the path at the call, the way it does at a `throw` statement, and marks the call `neverReturns`. The 200 then has `team` as its condition. `composeCalleeThrows` gives the path that ends there what the helper raises, with the path's own conditions. It adds `refuse throws` as a condition only when the helper can raise more than one thing.
+
+`AlwaysThrows` works out which functions these are, over the same path engine that reads every other function. A language only says what the statements of a function are and which calls are in them. A helper that calls a helper that always throws comes out by itself. While a function is being read, a call of it counts as one that ends the path, so a function that only ever calls itself always throws too.
+
+A path has to go on whenever the call may come back. These calls don't end it:
+
+| The call | Why it may come back |
+|---|---|
+| `refuse?.(error)`, `guard&.refuse` | It may not run at all. |
+| an `async` helper nobody awaits | The error stays in the promise or the coroutine. |
+| a method a subclass declares again, in any file | The subclass's own may run. |
+| a member another file writes a function into | That function may run. |
+| a function out of a table, or one of several | Another entry may run. |
+| `with suppress(...)`, or a manager of the project whose `__exit__` may return something true | The error may stop there. |
+| in Ruby, a call with a block, or a method a class defines in two places | What runs isn't settled. |
+| in Python and Ruby, a method that raises `NotImplementedError` | A subclass is meant to declare it, and may be in another project. |
+
+Asking what every call runs would cost too much. Python and Ruby list the functions whose last statement may throw, and ask only about a call with one of their names. TypeScript asks the type checker, which has the answer already.
+
+A path like this depends on code in other files, and two edits need care with a cache. When a helper that always throws gets a way to come back, its file has changed, and every path that ends at it was read from that file. When somebody writes the first helper with a name, no earlier run read its file. So each Python and Ruby file notes which of the names are in its text, and the next run looks again.
 
 ### Handlers around a call or a raise
 
@@ -156,7 +188,7 @@ Which unread class may be under which class follows the gem assumption each adap
 
 A raise can also be of one of several classes the adapter knows, listed in `raised.orClasses` beside `exceptionType`. Werkzeug's `abort(code)` raises the class it has for the status. When the adapter can't tell the status, it lists every one of those classes. `catchMatch` asks about each class and combines the answers: a handler that catches all of them surely catches the raise, one that catches none doesn't, and any other handler may catch it.
 
-`raises` has the outcomes that surely leave a helper, and `mayRaise` adds the ones a handler on the way may catch. `composeUnits` takes `caughtBy`, `raised`, `handedError`, `raisedAtCalls`, `rejects`, each handler's `catchesAncestry` and each throw's `subclassesFrom` and `unreadFrom` off every summary when it is done, so they never reach the output.
+`raises` has the outcomes that surely leave a helper, and `mayRaise` adds the ones a handler on the way may catch. `composeUnits` takes `caughtBy`, `neverReturns`, `raised`, `handedError`, `raisedAtCalls`, `rejects`, each handler's `catchesAncestry` and each throw's `subclassesFrom` and `unreadFrom` off every summary when it is done, so they never reach the output.
 
 ### Gaps in reading handlers
 

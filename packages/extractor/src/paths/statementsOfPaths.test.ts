@@ -413,6 +413,38 @@ describe("statementsOfPaths, tries", () => {
     });
   });
 
+  it.each([
+    ["a throw", raise("Busy"), ["always"]],
+    ["a call that always throws", run("fail"), ["always"]],
+    [
+      "a call whose argument may throw first",
+      run(call("fail", call("load"))),
+      ["catch", "always"],
+    ],
+    [
+      "a call that may run a function first",
+      run(
+        call(
+          "fail",
+          fn(() => []),
+        ),
+      ),
+      ["catch", "always"],
+    ],
+  ])("goes into the handler of a try that starts with %s", (_, first, log) => {
+    const body = bodyOf(() => [
+      attempt([first, run("save")], [handler(null, [run("log")])]),
+    ]);
+    expect(pathsTo(body, "log")).toEqual({ log });
+  });
+
+  it("goes into a handler that only may take the first throw both ways", () => {
+    const body = bodyOf(() => [
+      attempt([raise("Busy")], [handler("Unknown", [run("maybe")])]),
+    ]);
+    expect(pathsTo(body, "maybe")).toEqual({ maybe: ["catch", "always"] });
+  });
+
   it("says which lines a throw skips on its way to the handler", () => {
     const thrown = raise("Busy");
     const last = run("save");

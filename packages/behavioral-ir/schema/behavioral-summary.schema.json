@@ -830,6 +830,9 @@
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
+                    },
+                    "unreadStatus": {
+                      "$ref": "#/$defs/__schema0"
                     }
                   },
                   "required": ["type", "exceptionType", "message"],
@@ -1412,6 +1415,10 @@
                             "additionalProperties": false
                           }
                         }
+                      },
+                      "neverReturns": {
+                        "type": "boolean",
+                        "const": true
                       }
                     },
                     "required": ["type", "callee", "args", "async"],

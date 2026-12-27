@@ -28,6 +28,7 @@ import { envLookupAgain } from "./envReads.js";
 import { factSourceOf } from "./factSource.js";
 import { RUBY_PROGRAM } from "./facts/resolve.js";
 import { nodeId } from "./facts/values.js";
+import { raisingCallsAgain } from "./paths/callsThatRaise.js";
 import { rubyNodeOfKey } from "./values/evaluator.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
@@ -291,7 +292,8 @@ export function lookAgainIn(
     return again === undefined
       ? (memberNamedAgain(ctx.facts, id) ??
           callersAgain(ctx.facts, id, RUBY_PROGRAM) ??
-          envLookupAgain(factSourceOf(ctx.facts), id))
+          envLookupAgain(factSourceOf(ctx.facts), id) ??
+          raisingCallsAgain(ctx.facts, id))
       : again(id.slice(space + 1));
   };
 }

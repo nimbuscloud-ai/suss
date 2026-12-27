@@ -37,10 +37,11 @@ import { resolveCalls } from "../facts/resolve.js";
 import { nodeId, readKey } from "../facts/values.js";
 import { resolveModule } from "../moduleResolver.js";
 import { moduleFound, noteModuleNamed } from "../reuse.js";
-import { resolveName } from "../scope.js";
+import { resolveName, scopeAt } from "../scope.js";
 
 import type { UnfollowedReason } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
+import type { CalledFunction } from "@suss/extractor";
 import type { CalleeOutcome, SubclassPlace } from "@suss/resolution";
 import type { BoundPythonFile } from "../boundFiles.js";
 import type { PyNode } from "../parser.js";
@@ -159,6 +160,33 @@ export function resolveCallee(
     ? { kind: "stopped", reason: "selfCallInMixin" }
     : asCallee(outcome, site.owner, ctx);
   return onReceiverClass(call, site, ctx, settled) ?? settled;
+}
+
+/** The function `resolveCallee` finds for a call that somebody has no site for. Null where it stops. */
+export function functionCalledAt(
+  call: PyNode,
+  file: BoundPythonFile,
+  ctx: ResolveContext,
+): CalledFunction<PyNode> | null {
+  const owner = enclosingFunction(call) ?? file.root;
+  const callee = resolveCallee(
+    call,
+    {
+      file,
+      scope: scopeAt(call, file.module),
+      owner: nodeId(file.file, owner),
+    },
+    ctx,
+  );
+  if (callee.kind === "stopped") {
+    return null;
+  }
+  const { file: declaring, node, exportPath } = callee.target;
+  return {
+    key: nodeId(declaring.file, node),
+    node,
+    isMember: exportPath.length > 1,
+  };
 }
 
 /** A method call's receiver and the name it reads off it. */

@@ -106,9 +106,6 @@ export function composeCalleeThrows(
 ): BehavioralSummary[] {
   const targets = new CallTargets(summaries);
   const raised = raisedByHelper(summaries, targets);
-  if (raised.size === 0) {
-    return [...summaries];
-  }
   const chain = wrapperIndex(summaries);
   return summaries.map((summary) =>
     servesRequests(summary)
@@ -151,6 +148,7 @@ function withCalleeThrows(
   const added = new Map<string, Transition>();
   const seen = new Set<string>();
   const dropping = new Set<string>();
+  const ended = new Set<Transition>();
   for (const transition of unit.transitions) {
     transition.effects.forEach((effect, index) => {
       if (!canEndCaller(effect)) {
@@ -158,18 +156,25 @@ function withCalleeThrows(
       }
       const site = `${effect.callee}@${effect.location?.start ?? ""}`;
       const under = callUnder(effect);
+      const endsPath = effect.neverReturns === true;
       const callee = targets.reachedBy(effect, unit);
       const reached = callee === null ? undefined : raised.get(callee);
-      if (reached === undefined || seen.has(under)) {
+      if (reached === undefined || (seen.has(under) && !endsPath)) {
         return;
       }
-      seen.add(under);
-      const conditions = [...(effect.preconditions ?? []), raisedAt(effect)];
       const past = raisesPast(effect, reached);
-      if (dropsWhatAHandlerMaySee(past, caller)) {
-        dropping.add(under);
+      const atCall = outputsAtCall(past, caller, endsPath);
+      if (endsPath) {
+        ended.add(transition);
+      } else {
+        seen.add(under);
+        if (dropsWhatAHandlerMaySee(past, caller)) {
+          dropping.add(under);
+        }
       }
-      const atCall = outputsAtCall(past, caller);
+      const { conditions, ...way } = endsPath
+        ? wayToItsEnd(transition, effect, atCall)
+        : wayToTheCall(transition, effect, index);
       for (const { output, raised: thrown, sure, ...unsure } of atCall) {
         const doubt =
           unsure.doubt ??
@@ -190,14 +195,12 @@ function withCalleeThrows(
           id,
           conditions,
           output,
-          effects: transition.effects.slice(0, index + 1),
-          location: effect.location ?? transition.location,
-          isDefault: false,
+          ...way,
           ...(thrown === undefined ? {} : { raised: thrown }),
           ...(sure && !handedOn
             ? {}
             : {
-                metadata: withWrapperMetadata(undefined, {
+                metadata: withWrapperMetadata(way.metadata, {
                   ...(sure ? {} : { catchUncertain: true }),
                   ...(handedOn ? { handedOn: true } : {}),
                 }),
@@ -207,7 +210,12 @@ function withCalleeThrows(
       }
     });
   }
-  const own = withRethrowsSettled(unit.transitions, dropping);
+  const own = withRethrowsSettled(
+    ended.size === 0
+      ? unit.transitions
+      : unit.transitions.filter((transition) => !ended.has(transition)),
+    dropping,
+  );
   if (added.size === 0) {
     return own === unit.transitions ? unit : { ...unit, transitions: own };
   }
@@ -220,6 +228,42 @@ function withCalleeThrows(
         gaps: withContractStatusGaps(unit, transitions, []),
       }
     : { ...unit, transitions };
+}
+
+/** A transition for what a call throws, before it has the output. */
+type Way = Omit<Transition, "id" | "output" | "raisedAtCalls">;
+
+/** For a call that may come back: the tests around it, and that it throws this time. */
+function wayToTheCall(
+  transition: Transition,
+  effect: Invocation,
+  index: number,
+): Way {
+  return {
+    conditions: [...(effect.preconditions ?? []), raisedAt(effect)],
+    effects: transition.effects.slice(0, index + 1),
+    location: effect.location ?? transition.location,
+    isDefault: false,
+  };
+}
+
+/**
+ * For a call that never comes back: the path itself, which ends there. That
+ * the call throws is a condition only beside another thing it can throw.
+ */
+function wayToItsEnd(
+  transition: Transition,
+  effect: Invocation,
+  atCall: readonly AtCall[],
+): Way {
+  const { id: _id, output: _output, raisedAtCalls: _at, ...path } = transition;
+  return {
+    ...path,
+    ...(atCall.length > 1
+      ? { conditions: [...transition.conditions, raisedAt(effect)] }
+      : {}),
+    location: effect.location ?? transition.location,
+  };
 }
 
 function isSure(transition: Transition): boolean {
@@ -253,15 +297,19 @@ function raisesPast(
 /**
  * What each outcome is at the call, each different one once, by status
  * and then by spelling, so the order does not depend on which summary
- * the run read first.
+ * the run read first. A path that ends at the call keeps each of them, as
+ * it keeps each throw the unit writes itself.
  */
 function outputsAtCall(
   raises: readonly HelperRaise[],
   caller: Caller,
+  endsPath: boolean,
 ): AtCall[] {
   const byKey = new Map<string, AtCall>();
   for (const raise of raises) {
-    const atCall = outputAtCall(raise, caller);
+    const atCall =
+      outputAtCall(raise, caller) ??
+      (endsPath ? { output: raise.output } : null);
     if (atCall !== null) {
       const { output, doubt = raise.doubt } = atCall;
       const handed = output.type === "throw" || mayBeHandled(raise, caller);
@@ -379,7 +427,7 @@ function outputAtCall(
     uncaught.doubt ??
     (rejections === undefined ? undefined : lowConfidence(rejections.reason));
   return {
-    output: uncaughtResponse(uncaught.status),
+    output: uncaughtResponse(uncaught.statusCode),
     ...(doubt === undefined ? {} : { doubt }),
   };
 }
@@ -444,15 +492,13 @@ function callUnder(effect: Invocation): string {
 /**
  * The unit's transitions, with a throw of what a `catch` caught left to
  * the calls in its `try` only where each of them passed on what it
- * raises. Otherwise the throw reaches the error handlers itself.
+ * raises. Otherwise the throw reaches the error handlers itself, and so
+ * does a path's end at a call when the run doesn't know what it throws.
  */
 function withRethrowsSettled(
   transitions: Transition[],
   dropping: ReadonlySet<string>,
 ): Transition[] {
-  if (dropping.size === 0) {
-    return transitions;
-  }
   let changed = false;
   const settled = transitions.map((transition) => {
     if (
@@ -460,8 +506,8 @@ function withRethrowsSettled(
       !transition.effects.some(
         (effect) =>
           effect.type === "invocation" &&
-          effect.caughtBy !== undefined &&
-          dropping.has(callUnder(effect)),
+          (effect.neverReturns === true ||
+            (effect.caughtBy !== undefined && dropping.has(callUnder(effect)))),
       )
     ) {
       return transition;

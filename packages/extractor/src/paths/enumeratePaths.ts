@@ -820,9 +820,15 @@ function stepClauses<Cond, Terminal>(
   const unraised =
     stmt.elseBody === null ? tried : enumerateFrom(ctx, stmt.elseBody, tried);
   const catchPath = [...path, catchEntryCond<Cond>(stmt.lines)];
-  const handled = stmt.handlers.flatMap((handler, at) =>
-    enumerateFrom(ctx, handler, [catchPath, ...(caught[at] ?? [])]),
-  );
+  const handled = stmt.handlers.flatMap((handler, at) => {
+    const thrown = caught[at] ?? [];
+    const isCovered = stmt.throwsFirst === true && thrown.length > 0;
+    return enumerateFrom(
+      ctx,
+      handler,
+      isCovered ? thrown : [catchPath, ...thrown],
+    );
+  });
   return [...unraised, ...withoutRepeats(handled)];
 }
 
@@ -1525,18 +1531,54 @@ function withRejoined<Cond>(paths: PathCond<Cond>[][]): PathCond<Cond>[][] {
 export function leavesOnEveryPath<Cond>(
   statements: StatementBlock<Cond>,
 ): boolean {
+  const paths = pathsUnlessUnread<Cond, never>(statements, new Map());
+  return paths !== null && !paths.fallthroughEnds.includes("endOfBody");
+}
+
+/** Whether every path through the statements of a function ends in an error that leaves the function. */
+export function throwsOnEveryPath<Cond>(
+  statements: StatementBlock<Cond>,
+): boolean {
+  const comesBack = new Map(
+    endsWithoutError(statements).map((end) => [end, [end]] as const),
+  );
+  const paths = pathsUnlessUnread(statements, comesBack);
+  return (
+    paths !== null &&
+    paths.fallthrough.length === 0 &&
+    [...paths.byTerminal.values()].every((ways) => ways.length === 0)
+  );
+}
+
+/** Every `return` of a function and every call that ends the process, without the ones in its callbacks. */
+function endsWithoutError<Cond>(
+  statements: StatementBlock<Cond>,
+): StructuredStatement<Cond>[] {
+  return statements.flatMap((one) =>
+    one.kind === "exit"
+      ? one.exit === "return" || one.exit === "quit"
+        ? [one]
+        : []
+      : endsWithoutError(ownBlocksOf(one)),
+  );
+}
+
+/** The paths to these ends, or null for statements that the engine can't follow or that have too many paths. */
+function pathsUnlessUnread<Cond, Terminal>(
+  statements: StatementBlock<Cond>,
+  terminalsByStmt: ReadonlyMap<StructuredStatement<Cond>, readonly Terminal[]>,
+): StructuredPathConditionsResult<Cond, Terminal> | null {
   try {
-    const { fallthroughEnds } = enumerateStructuredPaths<Cond, never>({
+    return enumerateStructuredPaths({
       statements,
-      terminalsByStmt: new Map(),
+      terminalsByStmt,
       isResult: () => true,
     });
-    return !fallthroughEnds.includes("endOfBody");
   } catch (error) {
     if (reasonToDegrade(error) === null) {
       throw error;
     }
-    return false;
+    return null;
   }
 }
 

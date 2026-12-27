@@ -25,6 +25,7 @@ import {
 import { environmentReadsOf } from "./envReads.js";
 import { factSourceOf } from "./factSource.js";
 import { resolveModule } from "./moduleResolver.js";
+import { raisingCallsAgain } from "./paths/callsThatRaise.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
@@ -314,6 +315,7 @@ export function lookAgainIn(args: {
       memberNamedAgain(args.db, id) ??
       callersAgain(args.db, id) ??
       args.wrapperIndex.lookAgain(id) ??
+      raisingCallsAgain(args.db, id) ??
       environmentReadsOf(factSourceOf(args.db)).lookupAgain(id)
     );
   };

@@ -253,6 +253,51 @@ describe("composeCalleeThrows", () => {
     ]);
   });
 
+  it("gives the route a response without a number for a throw whose status suss couldn't read, unless a handler catches it", () => {
+    const helper = unit("refuse", "library", [
+      ending("refuse:throw", {
+        type: "throw",
+        exceptionType: "Busy",
+        message: null,
+        exceptionAncestors: ["StandardError"],
+        unreadStatus: { type: "unresolved", sourceText: "statusCode" },
+      }),
+    ]);
+    const handler = unit("on_busy", "middleware", [
+      ending("on_busy:503", respondsWith(503)),
+    ]);
+    const guards = unit("guard", "middleware", [
+      {
+        ...ending("guard:pass", { type: "delegate", to: "next" }, [
+          calls("refuse", "app.py::refuse", 5),
+        ]),
+        conditions: [],
+      },
+    ]);
+    const guarded: WrapperReference = { name: "guard", file: "app.py" };
+    const unread = { type: "unresolved", sourceText: "statusCode" };
+
+    const [bare] = composeUnits([route("refuse"), helper]);
+    const [handled] = composeUnits([
+      route("refuse", [ON_BUSY]),
+      helper,
+      handler,
+    ]);
+    const [behind] = composeUnits([
+      { ...route("load", [guarded]), transitions: [] },
+      helper,
+      guards,
+    ]);
+
+    expect(outputsOf(bare)).toEqual([{ type: "literal", value: 200 }, unread]);
+    expect(outputsOf(handled)).toEqual([
+      { type: "literal", value: 200 },
+      "throw",
+      { type: "literal", value: 503 },
+    ]);
+    expect(outputsOf(behind)).toEqual([unread]);
+  });
+
   it("doubts the route's status where the helper's own throw is in doubt", () => {
     const doubted = lowConfidence("a setting decides the status");
     const forbids = (name: string): BehavioralSummary =>
@@ -866,6 +911,129 @@ const MAY_CATCH: CaughtBy[][] = [[{ clauses: [{ mayCatchAny: true }] }]];
 const uncertainOf = (transition: Transition | undefined): boolean =>
   transition !== undefined &&
   readWrapperMetadata(transition)?.catchUncertain === true;
+
+describe("a path that ends at a call of a function that always throws", () => {
+  const refuse: Effect = {
+    ...calls("refuse", "app.py::refuse", 7),
+    preconditions: [guard("missing")],
+    neverReturns: true,
+  };
+
+  /** `if (missing) refuse(); return thing;`, where the path through the `if` ends at the call. */
+  function refusing(wrappers?: WrapperReference[], more: Effect[] = []) {
+    const thrown: Transition["output"] = {
+      type: "throw",
+      exceptionType: null,
+      message: null,
+    };
+    const handler = unit(
+      "read_orchard",
+      "handler",
+      [
+        {
+          ...ending("missing", thrown, [...more, refuse]),
+          raisedAtCalls: true,
+        },
+        ending("ok", respondsWith(200), more),
+      ],
+      wrappers,
+    );
+    return handler;
+  }
+
+  const raising = (...statuses: number[]): BehavioralSummary =>
+    unit(
+      "refuse",
+      "library",
+      statuses.map((one) => ending(`refuse:${one}`, respondsWith(one))),
+    );
+
+  it("sends what the function raises under the conditions of the path", () => {
+    const load = calls("load", "app.py::load", 4);
+    const [composed] = composeUnits([
+      refusing(undefined, [load]),
+      raising(404),
+    ]);
+    const [ok, missing] = composed?.transitions ?? [];
+
+    expect(outputsOf(composed)).toEqual([
+      { type: "literal", value: 200 },
+      { type: "literal", value: 404 },
+    ]);
+    expect(ok?.conditions).toEqual([guard("ok")]);
+    expect(missing).toMatchObject({
+      conditions: [guard("missing")],
+      location: { start: 7, end: 7 },
+    });
+    expect(
+      missing?.effects.map((one) => "callee" in one && one.callee),
+    ).toEqual(["load", "refuse"]);
+    expect(JSON.stringify(composed)).not.toMatch(/neverReturns|raisedAtCalls/);
+  });
+
+  it("says that the call throws only where it can throw one of several things", () => {
+    const [composed] = composeUnits([refusing(), raising(404, 410)]);
+
+    expect(outputsOf(composed)).toEqual(
+      [200, 404, 410].map((value) => ({ type: "literal", value })),
+    );
+    expect(composed?.transitions[1]?.conditions).toEqual([
+      guard("missing"),
+      guard("refuse throws"),
+    ]);
+  });
+
+  it("stays a throw when the run doesn't know what the function raises", () => {
+    const silent = unit("refuse", "library", []);
+    for (const others of [[], [silent]]) {
+      const [composed] = composeUnits([refusing(), ...others]);
+
+      expect(outputsOf(composed)).toEqual([
+        "throw",
+        { type: "literal", value: 200 },
+      ]);
+      expect(composed?.transitions[0]?.conditions).toEqual([guard("missing")]);
+    }
+  });
+
+  it("keeps the class of a throw that no framework gives a status", () => {
+    const helper = unit("refuse", "library", [
+      ending("refuse:throw", {
+        type: "throw",
+        exceptionType: "Busy",
+        message: null,
+        exceptionAncestors: ["StandardError"],
+      }),
+    ]);
+    const handler = unit("on_busy", "middleware", [
+      ending("on_busy:503", respondsWith(503)),
+    ]);
+    const [bare] = composeUnits([refusing(), helper]);
+    const [handled] = composeUnits([refusing([ON_BUSY]), helper, handler]);
+
+    expect(bare?.transitions.map(statusOrClass)).toContain("Busy");
+    expect(outputsOf(handled)).toContainEqual({ type: "literal", value: 503 });
+  });
+
+  it("goes on in a helper, which keeps its own throw for the route that calls it", () => {
+    const thrown: Transition = {
+      ...ending("check:throw", {
+        type: "throw",
+        exceptionType: null,
+        message: null,
+      }),
+      effects: [refuse],
+      raisedAtCalls: true,
+    };
+    const check = unit("check", "library", [thrown, ending("fine", returns)]);
+    const [composed] = composeUnits([route("check"), check, raising(404)]);
+
+    expect(outputsOf(composed)).toEqual([
+      { type: "literal", value: 200 },
+      { type: "literal", value: 404 },
+    ]);
+  });
+});
 
 describe("handlers around a call", () => {
   it("stops a helper's raise at a try around the call that catches its class", () => {

@@ -22,9 +22,9 @@ import { children, NodeMap, NodeSet } from "../ast.js";
 import { catchesIn, handlersIn, rethrownTry } from "../caughtBy.js";
 import { guardInputs } from "../provenance.js";
 import { type GuardInputs, operandsOf, predicateOf } from "./predicates.js";
-import { endingCallIn } from "./raisedResponses.js";
 import { settledConditionOf } from "./settledConditions.js";
 import { bodyWithNodes } from "./statementsIn.js";
+import { endingCallIn } from "./statusCalls.js";
 import {
   type StatusWrite,
   statusSetLastOn,
@@ -40,7 +40,6 @@ import type {
   ConditionInfo,
   KeepsArms,
   PathTarget,
-  PlacedEffect,
   RawBranch,
   RawCondition,
   RawEffect,
@@ -52,6 +51,7 @@ import type {
 import type { HandlersIn } from "../caughtBy.js";
 import type { PyNode } from "../parser.js";
 import type { EndingCall } from "./bodyQuestions.js";
+import type { InvocationSite } from "./effects.js";
 import type { RaisedResponse } from "./raisedResponses.js";
 
 export type InvocationEffect = Extract<RawEffect, { type: "invocation" }>;
@@ -70,6 +70,7 @@ export type BodyTerminal =
       statement: PyNode;
       terminal: RawTerminal;
       raised?: RaisedClass | undefined;
+      raisedAtCalls?: true | undefined;
     }
   | ({ type: "continuation" } & Continuation);
 
@@ -83,7 +84,10 @@ const endOf = (found: BodyTerminal): PyNode =>
 /** Everything about a branch except the conditions and the effects on the path that reaches it. */
 export type TerminalBranch = Pick<RawBranch, "terminal" | "location"> &
   Partial<
-    Pick<RawBranch, "statusCodeReading" | "bodyShapeReading" | "handedError">
+    Pick<
+      RawBranch,
+      "statusCodeReading" | "bodyShapeReading" | "handedError" | "endedBy"
+    >
   >;
 
 /**
@@ -125,6 +129,7 @@ export function bodyTerminals(
         statement: response.statement,
         terminal: response.terminal,
         raised: response.raised,
+        raisedAtCalls: response.raisedAtCalls,
       }),
     ),
     ...continuations.map(
@@ -138,7 +143,7 @@ export interface EnumerateBodyOptions {
   body: PyNode;
   terminals: readonly BodyTerminal[];
   raised: readonly RaisedResponse[];
-  effects: readonly PlacedEffect<InvocationEffect>[];
+  effects: readonly InvocationSite[];
   branchOf: (terminal: BodyTerminal) => TerminalBranch;
   /** What a path that runs off the end of the body does. When unset, those paths are dropped. */
   fallthrough?: TerminalBranch;
@@ -191,19 +196,37 @@ function conditionInputs(
       ]);
 }
 
-/** The class a branch raises and the handlers it is written under. */
+/** The class a branch raises, or that it ends at a call which does, and the handlers it is written under. */
 function underHandlers(
   found: BodyTerminal,
   handlers: HandlersIn,
-): Pick<RawBranch, "raised" | "caughtBy"> {
-  if (found.type !== "raise" || found.raised === undefined) {
+): Pick<RawBranch, "raised" | "raisedAtCalls" | "caughtBy"> {
+  if (found.type !== "raise") {
+    return {};
+  }
+  const { raised, raisedAtCalls } = found;
+  if (raised === undefined && raisedAtCalls === undefined) {
     return {};
   }
   const caughtBy = handlers.around(found.statement);
   return {
-    raised: found.raised,
+    ...(raised === undefined ? {} : { raised }),
+    ...(raisedAtCalls === undefined ? {} : { raisedAtCalls }),
     ...(caughtBy.length === 0 ? {} : { caughtBy: [caughtBy] }),
   };
+}
+
+/** The effect of the call a path ends at, when that call always raises. */
+function endingEffect(
+  found: BodyTerminal,
+  sites: readonly InvocationSite[],
+): Pick<RawBranch, "endedBy"> {
+  if (found.type !== "raise" || found.raisedAtCalls === undefined) {
+    return {};
+  }
+  const call = endingCallIn(found.statement);
+  const site = sites.find((one) => one.call.id === call.id);
+  return site === undefined ? {} : { endedBy: site.effect };
 }
 
 /** Which objects' status a terminal sends, and the marks each path to it passed. */
@@ -336,7 +359,11 @@ export function enumerateBodyBranches(
     const { paths, caughtThrows } = pathsTo(end);
     if (paths !== undefined) {
       push(
-        { ...options.branchOf(found), ...underHandlers(found, handlers) },
+        {
+          ...options.branchOf(found),
+          ...underHandlers(found, handlers),
+          ...endingEffect(found, options.effects),
+        },
         end,
         paths,
         caughtThrows,

@@ -6,9 +6,8 @@
  * `raise` of one of them, or a bare call to one written as a statement on
  * its own, becomes a throw terminal that the extractor reads as the
  * response the library sends. A callable the pack says raises does so
- * anywhere in an expression. Any other `raise` becomes a throw terminal
- * with no status, so the outcome is still reported and no status is
- * claimed for it.
+ * anywhere in an expression, and so does a project function that raises on
+ * every path. Any other `raise` becomes a throw terminal with no status.
  *
  * The match goes through the file's own imports, so a project function
  * called `abort` is not mistaken for Flask's.
@@ -42,7 +41,9 @@ import {
 } from "../values/evaluator.js";
 import { peelValue } from "../values/lowering.js";
 import { originOf } from "../values/origin.js";
+import { alwaysRaises } from "./callsThatRaise.js";
 import { evaluatedBodyShape } from "./returnedShape.js";
+import { callStatementOf, importedStatusCall } from "./statusCalls.js";
 
 import type { Predicate, RaisedClass, TypeShape } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
@@ -63,6 +64,8 @@ export interface RaisedResponse {
   terminal: RawTerminal;
   /** The class it raises, where the run can place it. */
   raised?: RaisedClass;
+  /** Set for a call of a project function that always raises, whose own summary says what. */
+  raisedAtCalls?: true;
   /** Set for a call that returns when this is true, as `r.raise_for_status()` does for a status that passes. */
   unless?: Predicate;
 }
@@ -133,8 +136,8 @@ export function statusCallsOfRun(
 /**
  * The raises in a function no pack discovered that end the request with
  * a status some pack in the run declares, or raise a class the run can
- * place, which an exception handler may send a status for. Any other
- * raise is left out.
+ * place, which an exception handler may send a status for, and its calls
+ * of a project function that always raises. Any other raise is left out.
  */
 export function declaredRaisesIn(
   body: PyNode | null,
@@ -150,6 +153,7 @@ export function declaredRaisesIn(
   }).filter(
     (response) =>
       response.terminal.producesResponse === true ||
+      response.raisedAtCalls === true ||
       response.raised?.exceptionAncestors !== undefined,
   );
 }
@@ -181,22 +185,6 @@ export function raisesIn(
   return found;
 }
 
-/** What a path ends at when it ends at this call: the statement that is only the call, or else the call itself. */
-export function callStatementOf(call: PyNode): PyNode {
-  const parent = call.parent;
-  return parent?.type === "expression_statement" &&
-    parent.namedChildren.length === 1
-    ? parent
-    : call;
-}
-
-/** The call in what `callStatementOf` gave. */
-export function endingCallIn(statement: PyNode): PyNode {
-  return statement.type === "expression_statement"
-    ? (statement.namedChild(0) ?? statement)
-    : statement;
-}
-
 /** The expression a node ends the request with, per kind of node. */
 const ENDING_EXPRESSION: Record<string, (node: PyNode) => PyNode | null> = {
   raise_statement: (node) => node.namedChild(0) ?? null,
@@ -217,11 +205,33 @@ function raisedInsideExpression(
   }
   const callee = calleeOf(call, call);
   const declared = declaredCallFor(callee, options);
-  return declared?.raises === true
+  if (declared === undefined) {
+    return raisedByProject(call, options);
+  }
+  return declared.raises === true
     ? {
         statement: call,
         thrownByCall: true,
         ...endingOf(call, callee, call, declared, options),
+      }
+    : null;
+}
+
+/** What a call of a project function that always raises ends with. Null for any other call, which is an ordinary step in the body. */
+function raisedByProject(
+  call: PyNode,
+  options: RaisedResponseOptions,
+): RaisedResponse | null {
+  const statement = callStatementOf(call);
+  return alwaysRaises(call, options.facts)
+    ? {
+        statement,
+        thrownByCall: true,
+        raisedAtCalls: true,
+        terminal: {
+          ...terminalOf(statement, call, null, undefined, options),
+          exceptionType: null,
+        },
       }
     : null;
 }
@@ -305,10 +315,8 @@ function raisedResponseOf(
   if (subclassed !== null) {
     return { statement, thrownByCall, ...subclassed };
   }
-  // A bare call ends the request only when the pack declares it does.
-  // Any other bare call is an ordinary step in the body.
   if (declared === undefined && thrownByCall) {
-    return null;
+    return raisedByProject(expression, options);
   }
 
   return {
@@ -701,14 +709,10 @@ function declaredCallFor(
   callee: PyNode,
   options: RaisedResponseOptions,
 ): PyStatusCall | undefined {
-  const origin = originOf(callee, options.module);
-  const imported =
-    origin === null
-      ? undefined
-      : options.calls.find(
-          (call) => call.callee === `${origin.module}.${origin.name}`,
-        );
-  return imported ?? declaredMethodFor(callee, options);
+  return (
+    importedStatusCall(callee, options.calls, options.module) ??
+    declaredMethodFor(callee, options)
+  );
 }
 
 function declaredMethodFor(

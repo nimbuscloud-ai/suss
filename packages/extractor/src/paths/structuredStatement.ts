@@ -163,6 +163,12 @@ export type StructuredStatement<Cond = unknown> =
       readonly finallyBody: StatementBlock<Cond> | null;
       /** The language's own node for the try, which a throw's `caughtIn` refers to it by. */
       readonly site?: unknown;
+      /**
+       * Set when the try body starts with a throw into one of its handlers
+       * and no other call runs before it. The handler then only gets the
+       * path of that throw, and none for an error suss doesn't know about.
+       */
+      readonly throwsFirst?: true;
     })
   | (LoweredStatementParts<Cond> & {
       /** Statements that a `leave` can jump out of. The path goes on with what comes after them. */

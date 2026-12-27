@@ -69,6 +69,7 @@ import type {
   UnfollowedCall,
   UnfollowedReason,
   UnreadWrapper,
+  ValueRef,
   WrapperIndex,
   WrapperReference,
 } from "@suss/behavioral-ir";
@@ -330,7 +331,7 @@ function settledUncaught(
     changed = true;
     const response = [uncaught.doubt, doubt, unread].reduce(withDoubt, {
       ...transition,
-      output: uncaughtResponse(uncaught.status),
+      output: uncaughtResponse(uncaught.statusCode),
     });
     return caught === "uncertain" || unread !== undefined
       ? [transition, response]
@@ -513,10 +514,10 @@ function unreadHandlerFor(
 }
 
 /** The response the framework sends for a throw nothing catches. */
-export function uncaughtResponse(status: number): Transition["output"] {
+export function uncaughtResponse(statusCode: ValueRef): Transition["output"] {
   return {
     type: "response",
-    statusCode: { type: "literal", value: status },
+    statusCode,
     body: null,
     headers: {},
   };
@@ -603,7 +604,11 @@ function respondedInstead(wrappers: readonly ResolvedWrapper[]): Transition[] {
 function withoutItsStatus(transition: Transition): Transition {
   const { output, raised } = transition;
   if (output.type === "throw") {
-    const { statusWhenUncaught: _never, ...thrown } = output;
+    const {
+      statusWhenUncaught: _never,
+      unreadStatus: _either,
+      ...thrown
+    } = output;
     return { ...transition, output: thrown };
   }
   return output.type === "response" && raised !== undefined

@@ -182,6 +182,16 @@ export {
   storageSystemOption,
 } from "./packOptions.js";
 export {
+  AlwaysThrows,
+  type MayThrow,
+  namesThatMayThrow,
+} from "./paths/alwaysThrows.js";
+export {
+  type CalledFunction,
+  type CallsOfLanguage,
+  CallsThatThrow,
+} from "./paths/callsThatThrow.js";
+export {
   enumerateOrDegrade,
   enumerateStructuredPaths,
   leavesOnEveryPath,
@@ -767,8 +777,10 @@ export interface RawBranch {
   caughtBy?: CaughtBy[][];
   /** On a path through an error handler, what it asks of the error it was handed. */
   handedError?: HandedError;
-  /** On a throw of what a catch caught, set when every call in the `try` leads to code the run reads. */
+  /** On a throw of what a catch caught, set when every call in the `try` leads to code the run reads. Also set beside `endedBy`. */
   raisedAtCalls?: true;
+  /** The call that ends this path because the function it runs always throws. The same object is in the `effects` of every branch the call is written on, and assembly takes it out of the ones that would have to go on past it. */
+  endedBy?: RawEffect;
   /** On a throw, set when the `catch` that catches it passes it to a function the caller passed in, `next(err)`, and throws nothing. */
   handedOn?: true;
   /** In a function that runs in front of many routes, the test of the request's path this branch depends on, as written. */
@@ -1151,22 +1163,37 @@ function unreadSentences(raw: RawCodeStructure): string[] {
   ];
 }
 
-/** A recognizer builds its own effects in IR form, so only the raw ones convert. */
 /**
  * Branches before a return list the same effect objects again, so one
- * summary keys each of them once, by the object it was converted from.
+ * summary keys each of them once, by the object it was converted from. The
+ * call a branch ends at is its own effect there. A recognizer builds its
+ * own effects in IR form, so only the raw ones convert.
  */
 function effectsOfBranch(
   branch: RawBranch,
   keysBySource: Map<object, string>,
+  neverPassed: ReadonlySet<RawEffect>,
 ): Effect[] {
-  const sources: object[] = [...branch.effects, ...(branch.extraEffects ?? [])];
+  const { endedBy } = branch;
+  const calls = branch.effects.filter(
+    (raw) => raw === endedBy || !neverPassed.has(raw),
+  );
+  if (endedBy !== undefined && !calls.includes(endedBy)) {
+    calls.push(endedBy);
+  }
+  const sources: object[] = [...calls, ...(branch.extraEffects ?? [])];
   const effects = [
-    ...branch.effects.map(effectToIR),
+    ...calls.map((raw) =>
+      raw === branch.endedBy ? neverReturning(raw) : effectToIR(raw),
+    ),
     ...(branch.extraEffects ?? []),
   ].map(withNormalizedCallee);
   return foldRepeatedEffects(effects, (effect, at) => {
     const source = sources[at] as object;
+    if (source === branch.endedBy) {
+      return effectKey(effect);
+    }
+
     const known = keysBySource.get(source);
     if (known !== undefined) {
       return known;
@@ -1175,6 +1202,22 @@ function effectsOfBranch(
     keysBySource.set(source, key);
     return key;
   });
+}
+
+/** The calls that some path ends at and no path goes on past. One under a handler may be passed, by way of the handler. */
+function callsNeverPassed(raw: RawCodeStructure): ReadonlySet<RawEffect> {
+  return new Set(
+    raw.branches
+      .flatMap(({ endedBy }) => endedBy ?? [])
+      .filter((one) => one.type !== "invocation" || !one.caughtBy?.length),
+  );
+}
+
+function neverReturning(raw: RawEffect): Effect {
+  const effect = effectToIR(raw);
+  return effect.type === "invocation"
+    ? { ...effect, neverReturns: true }
+    : effect;
 }
 
 /**
@@ -1271,6 +1314,7 @@ export function assembleSummary(
 ): BehavioralSummary {
   const raw = withoutPathOfParameters(unit);
   const keysBySource = new Map<object, string>();
+  const neverPassed = callsNeverPassed(raw);
   const transitions: Transition[] = raw.branches.flatMap((rawBranch) => {
     const leaves = raiseLeaves(rawBranch);
     if (leaves === "no") {
@@ -1281,7 +1325,7 @@ export function assembleSummary(
       rawConditionToPredicate,
     );
 
-    const effects = effectsOfBranch(branch, keysBySource);
+    const effects = effectsOfBranch(branch, keysBySource, neverPassed);
     const transition: Transition = {
       id: makeTransitionId(raw.identity.name, branch),
       conditions,
@@ -1833,6 +1877,7 @@ const terminalConverters: Record<
       };
     }
     const ancestry = t.exceptionAncestry;
+    const status = statusValueRef(t.statusCode);
     return {
       type: "throw",
       exceptionType: t.exceptionType,
@@ -1850,6 +1895,9 @@ const terminalConverters: Record<
       ...(t.statusWhenUncaught === undefined
         ? {}
         : { statusWhenUncaught: t.statusWhenUncaught }),
+      ...(status === null || status.type === "literal"
+        ? {}
+        : { unreadStatus: status }),
     };
   },
   render: (t) => ({

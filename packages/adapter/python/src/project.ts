@@ -106,9 +106,11 @@ import { importedDefinitionLookup } from "./importedDefinitions.js";
 import { bindJobQueues, jobConsumerUnits } from "./jobQueues.js";
 import { moduleExportUnits, settlePythonModules } from "./moduleSurface.js";
 import { parsePython } from "./parser.js";
+import { bindCallsThatRaise } from "./paths/callsThatRaise.js";
 import { moduleLoadInvocationEffects } from "./paths/effects.js";
 import { bindRequestObjects } from "./provenance.js";
 import { ReplayFailed, reachedFunctions } from "./reach/closure.js";
+import { functionCalledAt } from "./reach/resolveCallee.js";
 import {
   lookAgainIn,
   PackPositions,
@@ -408,12 +410,38 @@ export function factsForFile(options: FileFactsOptions): Database {
   );
   bindEnvFacts(db, [envFactsIn(options.file, options.root, options.module)]);
   bindExceptions(db, options.packs);
+  bindRaisingCalls(
+    db,
+    [{ ...options, displayPath: options.file }],
+    definitions,
+    roots,
+  );
   bindRequestObjects(
     db,
     options.packs.flatMap((pack) => pack.requestObjects ?? []),
   );
   addPackWords(db, packWordsOf(options.packs));
   return db;
+}
+
+/** The calls that always raise, found the way the walk finds what a call runs. */
+function bindRaisingCalls(
+  db: Database,
+  files: readonly BoundPythonFile[],
+  definitions: ReadonlyMap<string, PyNode>,
+  roots: string[],
+): void {
+  const ctx = {
+    filesByPath: new Map(files.map((one) => [one.file, one])),
+    roots,
+    facts: db,
+    definitions,
+  };
+  bindCallsThatRaise(db, {
+    files,
+    definitions,
+    calleeOf: (call, file) => functionCalledAt(call, file, ctx),
+  });
 }
 
 /** One file's module scope, waiting on the walk to say what it called. */
@@ -718,6 +746,7 @@ async function runPython(
     );
     bindEnvFacts(db, envFacts);
     bindExceptions(db, options.packs);
+    bindRaisingCalls(db, bound, definitions, roots);
     bindJobQueues(db, options.packs, roots);
     bindRequestObjects(
       db,
