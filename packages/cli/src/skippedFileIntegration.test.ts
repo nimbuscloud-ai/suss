@@ -95,6 +95,7 @@ vi.mock("@suss/adapter-ruby", async (importOriginal) => {
 });
 
 import {
+  checkReport,
   edit,
   exitCodeOf,
   fastapiAndLambda,
@@ -123,27 +124,31 @@ interface Service {
 const couldBeIn = (file: string): string =>
   `suss didn't read ${file}, because suss threw an error on it: cannot read this file, and what this finding says is missing could be in it`;
 
+/** Adds the Express file suss throws an error on, with one route on the orders router. */
+function addLegacyRoute(app: string, route: string): void {
+  fs.writeFileSync(
+    path.join(app, "src", "legacy.ts"),
+    [
+      'import "acme-legacy";',
+      'import type { Request, Response } from "express";',
+      "",
+      'import { ordersRouter } from "./orders";',
+      "",
+      `ordersRouter.get("${route}", (req: Request, res: Response) => {`,
+      "  res.json({ total: 42 });",
+      "});",
+      "",
+    ].join("\n"),
+  );
+}
+
 const EXPRESS: Service = {
   fixture: "missing-route-express",
-  addLegacy: (app) => {
-    fs.writeFileSync(
-      path.join(app, "src", "legacy.ts"),
-      [
-        'import "acme-legacy";',
-        'import type { Request, Response } from "express";',
-        "",
-        'import { ordersRouter } from "./orders";',
-        "",
-        'ordersRouter.get("/:id/summary", (req: Request, res: Response) => {',
-        "  res.json({ total: 42 });",
-        "});",
-        "",
-      ].join("\n"),
-    );
-  },
+  addLegacy: (app) => addLegacyRoute(app, "/:id/summary"),
   commands: () => [{ argv: typescript("express", "fetch") }],
   file: "src/legacy.ts",
-  reported: [couldBeIn("src/legacy.ts")],
+  // Following the router still finds the call that adds the route.
+  reported: [],
 };
 
 const FASTAPI: Service = {
@@ -237,6 +242,43 @@ describe.each(Object.entries(SERVICES))(
     }, 120_000);
   },
 );
+
+describe("a check of an Express service with a route in a file suss throws an error on", () => {
+  afterEach(() => {
+    bug.on = false;
+  });
+
+  it("lists the call beside the line that adds its route", async () => {
+    const app = copyOf(EXPRESS.fixture, "route-still-listed");
+    addLegacyRoute(app, "/:id/summary");
+    bug.on = true;
+
+    const { findings, unchecked } = await checkReport(
+      app,
+      EXPRESS.commands(app),
+    );
+
+    expect(findings).toEqual([]);
+    expect(unchecked.unreadRoutes).toMatchObject([
+      {
+        routes: [{ file: "src/legacy.ts", line: 6 }],
+        calls: [{ call: "GET /api/orders/{id}/summary" }],
+      },
+    ]);
+  }, 120_000);
+
+  it("isn't sure about a call when the only route in there has another path", async () => {
+    const app = copyOf(EXPRESS.fixture, "another-route");
+    addLegacyRoute(app, "/:id/receipt");
+    bug.on = true;
+
+    const { findings } = await missingRouteReport(app, EXPRESS.commands(app));
+
+    expect(findings.map(({ confidence }) => confidence)).toEqual([
+      { level: "low", reasons: [couldBeIn("src/legacy.ts")] },
+    ]);
+  }, 120_000);
+});
 
 describe("a check of a service with a function suss threw an error on", () => {
   afterEach(() => {
