@@ -47,6 +47,9 @@ export const TWO_WORD_ROOT_PREFIXES: ReadonlySet<string> = new Set([
   "signing",
 ]);
 
+/** `basic_auth("app", "...")` says that its last text is a secret, without the name of one. */
+const AUTH_CALL = "(?:basic|bearer|digest)[^a-z]?auth";
+
 const ROOT_ANYWHERE = anyRoot();
 
 /** Every key, header and URL that is a secret by its form has one of these in it. */
@@ -64,10 +67,10 @@ function anyRoot(): RegExp {
       !new RegExp(twoWords).test(root) &&
       !roots.some((other) => other !== root && root.includes(other)),
   );
-  return new RegExp([...shortest, twoWords].join("|"), "i");
+  return new RegExp([...shortest, twoWords, AUTH_CALL].join("|"), "i");
 }
 
-/** Whether the text can be the name of a secret, or have one in it. */
+/** Whether the text can be the name of a secret, or have one in it, or the name of a call that takes one. */
 export const mayHaveName = (text: string): boolean => ROOT_ANYWHERE.test(text);
 
 /** Whether the text can have something in it that is a secret by its form, whatever its name. */

@@ -575,6 +575,38 @@ describe("what suss writes about the TypeScript program alone", () => {
   });
 });
 
+describe("a Rust client that signs its requests", () => {
+  let workDir = "";
+
+  beforeAll(() => {
+    workDir = runDirectory(RUNS_DIR, "hidden-values-rust");
+    fs.cpSync(path.join(FIXTURES_DIR, "rust"), workDir, { recursive: true });
+  });
+
+  afterAll(() => {
+    removeRunDirectory(workDir);
+  });
+
+  it("has <hidden> in place of each token, also in the calls a condition quotes", () => {
+    const written = path.join(workDir, "summaries.json");
+    suss(workDir, [
+      ...["extract", "--dir", workDir, "--lang", "rust"],
+      ...["-f", "reqwest", "-o", written],
+    ]);
+    const summaries = fs.readFileSync(written, "utf8");
+    expect(summaries).toContain('.bearer_auth(\\"<hidden>\\")');
+    expect(summaries).toContain('.basic_auth(\\"app\\", Some(\\"<hidden>\\"))');
+    expect(summaries).toContain('(\\"api_key\\", \\"<hidden>\\")');
+    const surfaces = {
+      summaries: [summaries],
+      cache: filesUnder(path.join(workDir, ".suss")),
+      inspect: [suss(workDir, ["inspect", written])],
+    };
+    expect(surfaces.cache.join("\n")).toContain("<hidden>");
+    expect(markersIn(surfaces)).toEqual({});
+  });
+});
+
 describe("contracts with passwords, tokens and keys in them", () => {
   let outDir = "";
 

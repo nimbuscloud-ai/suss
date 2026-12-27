@@ -6,6 +6,7 @@ import { apiKey, currentToken } from "./tokens.js";
 declare const db: {
   connect(opts: { user: string; password: string }): void;
   login(key: string): void;
+  basicAuth(user: string, password: string): void;
   open(opts: Record<string, unknown>): void;
 };
 
@@ -124,7 +125,7 @@ app.get("/admin", (_req: Request, res: Response) => {
   return res.status(200).json({ role: "admin", current: ADMIN_PASSWORD });
 });
 
-app.post("/passed-on", (_req: Request, res: Response) => {
+app.post("/passed-on", (req: Request, res: Response) => {
   const password = "EXAMPLE_MARKER_LOCAL";
   db.login(password);
   signIn();
@@ -138,6 +139,14 @@ app.post("/passed-on", (_req: Request, res: Response) => {
   db.login("v1:" + JOINED_TOKEN);
   db.login(currentToken());
   db.login(apiKey());
+  let token = "EXAMPLE_MARKER_WRITTEN_FIRST";
+  if (req.query.again) {
+    token = "EXAMPLE_MARKER_WRITTEN_AGAIN";
+  }
+  db.login(token);
+  db.open({ ok: true, entries: [["api_key", "EXAMPLE_MARKER_PAIR_1"]] });
+  db.open({ auth: { username: "app", password: "EXAMPLE_MARKER_USER_AUTH" } });
+  db.basicAuth("app", "EXAMPLE_MARKER_BASIC_AUTH");
   return res.status(200).json({ ok: true });
 });
 

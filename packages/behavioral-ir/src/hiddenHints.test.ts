@@ -60,7 +60,16 @@ const KEYS = [
   "0",
 ];
 
-const CALLEES = ["headers.set", "ENV.fetch", "timingSafeEqual", "log", ""];
+const CALLEES = [
+  "headers.set",
+  "ENV.fetch",
+  "timingSafeEqual",
+  "request.basic_auth",
+  "setToken",
+  "Some",
+  "log",
+  "",
+];
 
 class NotPlain {
   constructor(fields: object) {
@@ -106,6 +115,12 @@ class Values {
       callee: pick(this.rng, CALLEES),
       args: this.list(depth - 1),
     }),
+    (depth) => ({
+      kind: "call",
+      callee: pick(this.rng, CALLEES),
+      args: this.list(depth - 1),
+    }),
+    (depth) => ({ kind: "array", items: this.list(depth - 1) }),
     (depth) => ({
       at: { name: this.text() },
       default: this.value(depth - 1),
@@ -236,6 +251,7 @@ describe("the search before the walk", () => {
       text: "x-api-key",
       quotes: '"x-api-key"',
       expression: "headers.token",
+      callee: "request.basic_auth",
     } satisfies Record<keyof typeof nameIn, string>;
     for (const text of Object.values(written)) {
       const beside = { beside: text };

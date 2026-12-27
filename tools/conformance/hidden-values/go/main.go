@@ -51,6 +51,7 @@ func items() (*http.Response, error) {
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer EXAMPLE_MARKER_HEADER")
+	req.SetBasicAuth("app", "EXAMPLE_MARKER_BASIC_AUTH")
 	return http.DefaultClient.Do(req)
 }
 
@@ -115,6 +116,11 @@ func passedOn(w http.ResponseWriter, r *http.Request) {
 	db.login("v1:" + joinedToken)
 	db.login(currentToken())
 	db.login(apiKey())
+	token := "EXAMPLE_MARKER_WRITTEN_FIRST"
+	if r.URL.Query().Get("again") != "" {
+		token = "EXAMPLE_MARKER_WRITTEN_AGAIN"
+	}
+	db.login(token)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 

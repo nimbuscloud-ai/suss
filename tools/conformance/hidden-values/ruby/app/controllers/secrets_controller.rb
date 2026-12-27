@@ -37,6 +37,11 @@ class SecretsController < ActionController::API
     db.login("v1:" + JOINED_TOKEN)
     db.login(Tokens.current_token)
     db.login(Tokens.api_key)
+    token = "EXAMPLE_MARKER_WRITTEN_FIRST"
+    token = "EXAMPLE_MARKER_WRITTEN_AGAIN" if params[:again]
+    db.login(token)
+    db.open({ ok: true, entries: [["api_key", "EXAMPLE_MARKER_PAIR_1"]] })
+    db.basic_auth("app", "EXAMPLE_MARKER_BASIC_AUTH")
     render json: { ok: true }, status: :ok
   end
 

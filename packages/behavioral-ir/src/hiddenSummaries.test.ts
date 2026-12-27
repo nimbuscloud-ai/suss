@@ -131,6 +131,74 @@ describe("arguments", () => {
     );
   });
 
+  const inside = (callee: string, ...args: unknown[]) => ({
+    kind: "call",
+    callee,
+    args,
+  });
+  const list = (...items: unknown[]) => ({ kind: "array", items });
+
+  it.each<[string, unknown[], unknown[]]>([
+    ["request.bearer_auth", [text(MADE_UP)], [HIDDEN_ARGUMENT]],
+    [
+      "request.basic_auth",
+      [text("app-1"), inside("Some", text(MADE_UP))],
+      [text("app-1"), inside("Some", HIDDEN_ARGUMENT)],
+    ],
+    [
+      "r.SetBasicAuth",
+      [text("app-1"), text(MADE_UP)],
+      [text("app-1"), HIDDEN_ARGUMENT],
+    ],
+    [
+      "api.setToken",
+      [text(MADE_UP), { kind: "object", fields: {} }],
+      [HIDDEN_ARGUMENT, { kind: "object", fields: {} }],
+    ],
+    [
+      "request.query",
+      [list(list(text("api_key"), text(MADE_UP)))],
+      [list(list(text("api_key"), HIDDEN_ARGUMENT))],
+    ],
+    [
+      "headers.set",
+      [text("x-api-key"), inside("new String", text(MADE_UP))],
+      [text("x-api-key"), inside("new String", HIDDEN_ARGUMENT)],
+    ],
+  ])("hides only the secret that %s is made with", (callee, args, hidden) => {
+    expect(hiddenArgs(callee, ...args)).toEqual(hidden);
+  });
+
+  it("keeps a user's name, and a list of two names", () => {
+    const user = [text("app-1"), { kind: "identifier", name: "None" }];
+    expect(hiddenArgs("request.basic_auth", ...user)).toEqual(user);
+    const names = [list(text("password1"), text("password2"))];
+    expect(hiddenArgs("form.fields", ...names)).toEqual(names);
+  });
+
+  it("hides the first text of a pair too when it's a secret itself", () => {
+    const value = text("Other-Value-1");
+    const first = withSecrets(text("api_token-1"), ["api_token-1"]);
+    const hidden = [list(HIDDEN_ARGUMENT, HIDDEN_ARGUMENT)];
+    expect(hiddenArgs("sign", list(first, value))).toEqual(hidden);
+    const tokens = list(text("api_token-1"), value);
+    expect(hiddenArgs("sign", { kind: "object", fields: { tokens } })).toEqual([
+      { kind: "object", fields: { tokens: hidden[0] } },
+    ]);
+  });
+
+  it("hides it in a call that's written as source text", () => {
+    const from = { type: "dependency", name: "client", accessChain: [] };
+    const signed = (...args: string[]) => ({
+      type: "derived",
+      from,
+      derivation: { type: "methodCall", method: "basic_auth", args },
+    });
+    expect(hideSecrets(signed('"app-1"', `Some("${MADE_UP}")`))).toEqual(
+      signed('"app-1"', 'Some("<hidden>")'),
+    );
+  });
+
   it.each(["body", "args", "matches"])(
     "hides it in the call that a field called %s is made with",
     (field) => {

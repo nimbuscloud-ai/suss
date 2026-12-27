@@ -9,23 +9,29 @@
  * a `NameRead`, and nothing else makes one.
  */
 
-import { hideSecretValue, nameAtEndOf } from "./hiddenText.js";
+import { hideSecretValue } from "./hiddenText.js";
 import { isSecretName } from "./hiddenValues.js";
 import { mayHaveSecret } from "./mayHaveSecret.js";
+import { BEFORE_QUOTE, nameAtEndOf, secretOfLast } from "./secretCalls.js";
 
 declare const read: unique symbol;
 
 /** A name that `nameIn` took from a key or a text of a summary. */
 export type NameRead = string & { readonly [read]: true };
 
-const QUOTED = /^(["'`])([\s\S]*)\1$/;
+const QUOTED = new RegExp(
+  `^(${BEFORE_QUOTE})(["'\`])([\\s\\S]*)(\\2\\s*\\)?)$`,
+);
 
-/** The quote and the text inside it, when the source is one quoted text. */
+/** What's before, inside and after the quotes, when the source is one quoted text or a call such as `Some("...")` around one. */
 export function quotedText(
   source: string,
-): { quote: string; inside: string } | null {
-  const [, quote, inside] = QUOTED.exec(source) ?? [];
-  return quote === undefined || inside === undefined ? null : { quote, inside };
+): { before: string; inside: string; after: string } | null {
+  const [, call = "", quote = "", inside, after = ""] =
+    QUOTED.exec(source) ?? [];
+  return inside === undefined
+    ? null
+    : { before: `${call}${quote}`, inside, after };
 }
 
 /** Each way to read a name from a key or a text. */
@@ -38,6 +44,9 @@ export const nameIn = {
   /** The end of an expression such as `headers.token`. One with a space, such as `typeof token`, isn't the value itself. */
   expression: (source: string) =>
     (/\s/.test(source) ? null : nameAtEndOf(source)) as NameRead | null,
+  /** The name of a call that takes a secret, as in `basic_auth("app", "...")`, given how many arguments are before the last. */
+  callee: (source: string, before = 1) =>
+    secretOfLast(source, before) as NameRead | null,
 };
 
 /** How many texts to remember before starting over, so a server that runs for days stays small. */

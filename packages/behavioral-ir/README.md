@@ -50,6 +50,8 @@ An adapter puts the value of a constant where the source has only its name, and 
 
 The list is about one literal. Beside `ADMIN_PASSWORD = "admin"`, a role `"admin"` and a route `/admin` stay as they are. A short secret or a plain word hides all of the text it's in, because the rest of the text would give it away.
 
+A call can say which of its arguments is a secret, and `secretCalls.ts` has the rules for that. In `basic_auth("app", "...")` and `SetBasicAuth` it's the last one after the user's name. In `bearer_auth("...")`, and in a call such as `setToken` or `set_password`, it's the last one. In `headers.set("x-api-key", "...")` and in a list such as `("api_key", "...")` the first text says what the second is. A list can also be two names, as `["password1", "password2"]` is, so there the second text stays when it has only words in it or is the name of a secret itself. A call that only passes a text on, such as `Some("...")` or `new String("...")`, makes no difference.
+
 Some maps have a name beside a text that isn't its value. `envVarSources` says that `DB_PASSWORD` comes from the `platform`, and `containerByConstruction` says which table a class in `src/token.py` has. `hiddenRules.ts` lists them as `unnamed`. Without that a reader would drop the whole map, because `<hidden>` isn't one of the words its schema allows. `hiddenSchemas.test.ts` fills every field of every schema and checks that it still fits after the hiding. It fails for a new map from names to texts until somebody has said which kind it is.
 
 `suss corroborate` runs a handler with the value that a condition asks for. It reads the project itself, so `beforeHiding` can give it the condition as it was. What it writes and prints goes through the hiding again.

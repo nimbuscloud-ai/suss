@@ -90,6 +90,15 @@ def handle_passed_on(login: Login, token: str = "EXAMPLE_MARKER_QUERY_DEFAULT"):
     db.login("v1:" + JOINED_TOKEN)
     db.login(current_token())
     db.login(api_key())
+    token = "EXAMPLE_MARKER_WRITTEN_FIRST"
+    if login.user:
+        token = "EXAMPLE_MARKER_WRITTEN_AGAIN"
+    db.login(token)
+    db.connect({"ok": True, "entries": [("api_key", "EXAMPLE_MARKER_PAIR_1")]})
+    requests.get(
+        "https://api.example.com/audit",
+        auth=requests.auth.HTTPBasicAuth("app", "EXAMPLE_MARKER_BASIC_AUTH"),
+    )
     return JSONResponse(status_code=200, content={"ok": True})
 
 
