@@ -29,6 +29,26 @@
         "caller": "bucket",
         "variable": "BUCKET"
       }
+    ],
+    "go": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "BUCKET"
+      }
+    ],
+    "rust": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "BUCKET"
+      }
     ]
   },
   "default-param": {
@@ -53,6 +73,26 @@
       }
     ],
     "ruby": [
+      {
+        "caller": "defaultRegion",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "BUCKET"
+      }
+    ],
+    "go": [
+      {
+        "caller": "defaultRegion",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "BUCKET"
+      }
+    ],
+    "rust": [
       {
         "caller": "defaultRegion",
         "variable": "REGION"
@@ -93,6 +133,26 @@
         "caller": "bucket",
         "variable": "BUCKET"
       }
+    ],
+    "go": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "BUCKET"
+      }
+    ],
+    "rust": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "BUCKET"
+      }
     ]
   },
   "class-method": {
@@ -117,6 +177,26 @@
       }
     ],
     "ruby": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "BUCKET"
+      }
+    ],
+    "go": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "BUCKET"
+      }
+    ],
+    "rust": [
       {
         "caller": "region",
         "variable": "REGION"
@@ -157,6 +237,26 @@
         "caller": "bucket",
         "variable": "APP_BUCKET"
       }
+    ],
+    "go": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "APP_BUCKET"
+      }
+    ],
+    "rust": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "APP_BUCKET"
+      }
     ]
   },
   "ctor-prefix": {
@@ -181,6 +281,26 @@
       }
     ],
     "ruby": [
+      {
+        "caller": "region",
+        "variable": "APP_REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "APP_BUCKET"
+      }
+    ],
+    "go": [
+      {
+        "caller": "region",
+        "variable": "APP_REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "APP_BUCKET"
+      }
+    ],
+    "rust": [
       {
         "caller": "region",
         "variable": "APP_REGION"
@@ -221,6 +341,26 @@
         "caller": "bucket",
         "variable": "APP_BUCKET"
       }
+    ],
+    "go": [
+      {
+        "caller": "region",
+        "variable": "APP_REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "APP_BUCKET"
+      }
+    ],
+    "rust": [
+      {
+        "caller": "region",
+        "variable": "APP_REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "APP_BUCKET"
+      }
     ]
   },
   "imported-helper": {
@@ -253,6 +393,26 @@
         "caller": "bucket",
         "variable": "BUCKET"
       }
+    ],
+    "go": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "BUCKET"
+      }
+    ],
+    "rust": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "BUCKET"
+      }
     ]
   },
   "two-params": {
@@ -277,6 +437,26 @@
       }
     ],
     "ruby": [
+      {
+        "caller": "ordersHost",
+        "variable": "ORDERS_HOST"
+      },
+      {
+        "caller": "usersPort",
+        "variable": "USERS_PORT"
+      }
+    ],
+    "go": [
+      {
+        "caller": "ordersHost",
+        "variable": "ORDERS_HOST"
+      },
+      {
+        "caller": "usersPort",
+        "variable": "USERS_PORT"
+      }
+    ],
+    "rust": [
       {
         "caller": "ordersHost",
         "variable": "ORDERS_HOST"
@@ -320,6 +500,28 @@
         "variable": "RUNTIME_KEY",
         "unknown": true
       }
+    ],
+    "go": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "dynamicSetting",
+        "variable": "RUNTIME_KEY",
+        "unknown": true
+      }
+    ],
+    "rust": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "dynamicSetting",
+        "variable": "RUNTIME_KEY",
+        "unknown": true
+      }
     ]
   },
   "reassigned-param": {
@@ -344,6 +546,26 @@
       }
     ],
     "ruby": [
+      {
+        "caller": "region",
+        "variable": "APP_REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "APP_BUCKET"
+      }
+    ],
+    "go": [
+      {
+        "caller": "region",
+        "variable": "APP_REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "APP_BUCKET"
+      }
+    ],
+    "rust": [
       {
         "caller": "region",
         "variable": "APP_REGION"
@@ -384,6 +606,26 @@
         "caller": "loadSetting",
         "variable": "REPLICA_URL"
       }
+    ],
+    "go": [
+      {
+        "caller": "loadSetting",
+        "variable": "PRIMARY_URL"
+      },
+      {
+        "caller": "loadSetting",
+        "variable": "REPLICA_URL"
+      }
+    ],
+    "rust": [
+      {
+        "caller": "loadSetting",
+        "variable": "PRIMARY_URL"
+      },
+      {
+        "caller": "loadSetting",
+        "variable": "REPLICA_URL"
+      }
     ]
   },
   "dict-caller": {
@@ -410,6 +652,28 @@
       }
     ],
     "ruby": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "BUCKET",
+        "mayBeUnread": true
+      }
+    ],
+    "go": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "BUCKET",
+        "mayBeUnread": true
+      }
+    ],
+    "rust": [
       {
         "caller": "region",
         "variable": "REGION"
@@ -454,6 +718,28 @@
         "variable": "BUCKET",
         "mayBeUnread": true
       }
+    ],
+    "go": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "BUCKET",
+        "mayBeUnread": true
+      }
+    ],
+    "rust": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "BUCKET",
+        "mayBeUnread": true
+      }
     ]
   },
   "spread-caller": {
@@ -480,6 +766,28 @@
       }
     ],
     "ruby": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "BUCKET",
+        "mayBeUnread": true
+      }
+    ],
+    "go": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "BUCKET",
+        "mayBeUnread": true
+      }
+    ],
+    "rust": [
       {
         "caller": "region",
         "variable": "REGION"
@@ -524,6 +832,28 @@
         "variable": "RUNTIME_KEY",
         "unknown": true
       }
+    ],
+    "go": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "setting",
+        "variable": "RUNTIME_KEY",
+        "unknown": true
+      }
+    ],
+    "rust": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "setting",
+        "variable": "RUNTIME_KEY",
+        "unknown": true
+      }
     ]
   },
   "function-as-a-default": {
@@ -548,6 +878,26 @@
       }
     ],
     "ruby": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "APP_BUCKET"
+      }
+    ],
+    "go": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "APP_BUCKET"
+      }
+    ],
+    "rust": [
       {
         "caller": "region",
         "variable": "REGION"
@@ -591,6 +941,28 @@
         "variable": "RUNTIME_KEY",
         "unknown": true
       }
+    ],
+    "go": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "region",
+        "variable": "RUNTIME_KEY",
+        "unknown": true
+      }
+    ],
+    "rust": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "region",
+        "variable": "RUNTIME_KEY",
+        "unknown": true
+      }
     ]
   },
   "address-starts-empty": {
@@ -607,6 +979,18 @@
       }
     ],
     "ruby": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      }
+    ],
+    "go": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      }
+    ],
+    "rust": [
       {
         "caller": "region",
         "variable": "REGION"

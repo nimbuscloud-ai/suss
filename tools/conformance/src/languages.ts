@@ -16,6 +16,8 @@ export interface LanguageRunner {
   readonly lang: string;
   /** The packs the copy is extracted with, as `-f` takes them. */
   readonly packs: readonly string[];
+  /** Set when suss may find nothing at all in a copy, so that the case reports what's missing and the extract doesn't fail. */
+  readonly allowEmpty?: true;
 }
 
 export const LANGUAGES: Record<Language, LanguageRunner> = {

@@ -11,7 +11,7 @@ import { payloadKeysOf } from "../project.js";
 import { sortedSet } from "../rows.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
-import type { LanguageRunner } from "../languages.js";
+import type { Language, LanguageRunner } from "../languages.js";
 import type { AskJson } from "../suss.js";
 
 export type HelperKind =
@@ -33,7 +33,11 @@ export const HELPER_KINDS: readonly HelperKind[] = [
   "topic",
 ];
 
-export type HelperLanguage = "typescript" | "python" | "ruby";
+/** The languages most kinds have programs in. `env` has them in Go and Rust too. */
+export type HelperLanguage = Extract<
+  Language,
+  "typescript" | "python" | "ruby"
+>;
 
 export const HELPER_LANGUAGES: readonly HelperLanguage[] = [
   "typescript",
@@ -51,6 +55,12 @@ export interface CallerInvocation {
   readonly caller: string;
   /** Arguments passed to the caller function when recording. */
   readonly args?: readonly (string | boolean | readonly string[])[];
+  /** Arguments in Go and Rust, where a caller can't leave one out. Without it, they get `args`. */
+  readonly everyArg?: readonly (string | boolean)[];
+  /** The one language whose program has this caller. */
+  readonly only?: Language;
+  /** True when the caller reads nothing, so any access that suss lists for it is wrong. */
+  readonly readsNothing?: true;
   /** True when the caller passes a runtime value static analysis cannot know. */
   readonly unknown?: true;
   /** True when suss may leave the caller unread as long as it records an unread entry. */
@@ -76,6 +86,8 @@ export interface HelperCaseSpec {
   readonly helpers: readonly string[];
   /** True when suss may miss a caller, so `what calls <helper>` needs a caveat if it leaves one out. */
   readonly otherCallers?: true;
+  /** True when the first of `helpers` is exported, which Go shows in its name. */
+  readonly exportsHelper?: true;
   /** Invocations the recorder executes to observe every access the case performs. */
   readonly invocations: readonly CallerInvocation[];
 }
@@ -84,7 +96,7 @@ export type Verdict = "right" | "in doubt" | "missing" | "silent" | "wrong";
 
 export interface HelperBugEntry {
   readonly case: string;
-  readonly language: HelperLanguage;
+  readonly language: Language;
   readonly verdict: Exclude<Verdict, "right">;
   readonly detail: string;
 }
@@ -124,20 +136,20 @@ export interface ExtractedAccess {
 export interface GradeResult {
   readonly kind: HelperKind;
   readonly caseName: string;
-  readonly language: HelperLanguage;
+  readonly language: Language;
   readonly verdict: Verdict;
   readonly detail: string;
 }
 
 export type RecordedFile<T> = Readonly<
-  Record<string, Readonly<Partial<Record<HelperLanguage, readonly T[]>>>>
+  Record<string, Readonly<Partial<Record<Language, readonly T[]>>>>
 >;
 
 /** Per-kind definition stored in the `HELPER_KIND_SPECS` record. */
 export interface HelperKindSpec<T = unknown> {
   readonly kind: HelperKind;
-  readonly languages: readonly HelperLanguage[];
-  readonly runners: Readonly<Partial<Record<HelperLanguage, LanguageRunner>>>;
+  readonly languages: readonly Language[];
+  readonly runners: Readonly<Partial<Record<Language, LanguageRunner>>>;
   readonly cases: readonly HelperCaseSpec[];
   /** True when a concrete observation must include a non-null verb (`http`, `table`, `graphql`, `bucket`). */
   readonly requiresVerb: boolean;
@@ -148,17 +160,22 @@ export interface HelperKindSpec<T = unknown> {
     summaries: readonly BehavioralSummary[],
   ) => ExtractedAccess[];
   readonly askQuestion?: (
-    language: HelperLanguage,
+    language: Language,
     verb: string | null,
     target: string,
   ) => string;
 }
 
-/** Converts snake_case or receiver-qualified names (`Client#create_order`, `App.region`, `main.ts::loadItem#GET /orders`) to camelCase. */
+/**
+ * Converts snake_case or receiver-qualified names (`Client#create_order`, `App.region`,
+ * `main.ts::loadItem#GET /orders`) and Go's exported ones (`helper.Setting`) to camelCase.
+ */
 export function normalizeUnitName(raw: string): string {
   const withoutRoute = raw.replace(/#[^#]*\s.*$/, "");
   const leaf = withoutRoute.split(/[.#:/]/).at(-1) ?? withoutRoute;
-  return leaf.replace(/_([a-z0-9])/g, (_, ch: string) => ch.toUpperCase());
+  return leaf
+    .replace(/_([a-z0-9])/g, (_, ch: string) => ch.toUpperCase())
+    .replace(/^[A-Z](?=[a-z])/, (ch) => ch.toLowerCase());
 }
 
 /** Converts camelCase (`createOrder`) to snake_case (`create_order`) for Python/Ruby invocation. */
@@ -256,7 +273,7 @@ export function extractMessageSends(
 export function askQuestionsForSpec(
   kindSpec: HelperKindSpec,
   expected: readonly ExpectedAccess[],
-  language: HelperLanguage,
+  language: Language,
 ): string[] {
   const buildQuestion = kindSpec.askQuestion;
   if (buildQuestion === undefined) {
@@ -280,7 +297,7 @@ export function askQuestionsNeededForSpec(
   kindSpec: HelperKindSpec,
   expected: readonly ExpectedAccess[],
   extracted: readonly ExtractedAccess[],
-  language: HelperLanguage,
+  language: Language,
 ): string[] {
   const matched = expected.filter(
     (item) =>
@@ -299,11 +316,24 @@ export function askQuestionsNeededForSpec(
 /** Asks who calls the case's helper, by the name the helper has in that language. */
 export function callerListQuestion(
   spec: HelperCaseSpec,
-  language: HelperLanguage,
+  language: Language,
 ): string {
-  const helper = spec.helpers[0];
-  return `what calls ${language === "typescript" ? helper : toSnakeCase(helper)}`;
+  return `what calls ${WRITTEN_NAMES[language](spec.helpers[0], spec.exportsHelper === true)}`;
 }
+
+/** How each language writes a function that the case tables have in camelCase. */
+const WRITTEN_NAMES: Record<
+  Language,
+  (name: string, exported: boolean) => string
+> = {
+  typescript: (name) => name,
+  python: toSnakeCase,
+  ruby: toSnakeCase,
+  rust: toSnakeCase,
+  // Go exports a name by writing its first letter as a capital.
+  go: (name, exported) =>
+    exported ? name.charAt(0).toUpperCase() + name.slice(1) : name,
+};
 
 const VERDICTS_FROM_BEST: readonly Verdict[] = [
   "right",
@@ -453,7 +483,7 @@ function gradeListProperty(
 export function gradeHelperCaseWithSpec(
   kindSpec: HelperKindSpec,
   spec: HelperCaseSpec,
-  language: HelperLanguage,
+  language: Language,
   expected: readonly ExpectedAccess[],
   extracted: readonly ExtractedAccess[],
   askResults: ReadonlyMap<string, AskJson> = new Map(),
@@ -813,7 +843,7 @@ export function kindDir(kind: HelperKind): string {
 export function caseDir(
   kind: HelperKind,
   caseName: string,
-  language: HelperLanguage,
+  language: Language,
 ): string {
   return path.join(kindDir(kind), caseName, language);
 }

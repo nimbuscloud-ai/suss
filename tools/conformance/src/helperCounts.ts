@@ -11,9 +11,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { HELPER_KINDS, HELPER_LANGUAGES } from "./helpers.js";
+import { HELPER_KINDS } from "./helpers.js";
+import { LANGUAGE_NAMES } from "./languages.js";
 
-import type { HelperBugEntry, HelperKind, HelperLanguage } from "./helpers.js";
+import type { HelperBugEntry, HelperKind } from "./helpers.js";
+import type { Language } from "./languages.js";
 
 export type CountedHelperKind = HelperKind | "response";
 
@@ -29,13 +31,13 @@ export interface PairCount {
 
 export interface KindCounts {
   readonly kind: CountedHelperKind;
-  readonly byLanguage: Readonly<Record<HelperLanguage, PairCount>>;
+  readonly byLanguage: Readonly<Record<Language, PairCount>>;
   readonly total: PairCount;
 }
 
 export interface HelperCountsSummary {
   readonly kinds: readonly KindCounts[];
-  readonly byLanguage: Readonly<Record<HelperLanguage, PairCount>>;
+  readonly byLanguage: Readonly<Record<Language, PairCount>>;
   readonly total: PairCount;
 }
 
@@ -56,10 +58,12 @@ export function countHelpers(
   helpersDir: string = DEFAULT_HELPERS_DIR,
   kinds: readonly CountedHelperKind[] = COUNTED_HELPER_KINDS,
 ): HelperCountsSummary {
-  const langTotals: Record<HelperLanguage, { right: number; total: number }> = {
+  const langTotals: Record<Language, { right: number; total: number }> = {
     typescript: { right: 0, total: 0 },
     python: { right: 0, total: 0 },
     ruby: { right: 0, total: 0 },
+    rust: { right: 0, total: 0 },
+    go: { right: 0, total: 0 },
   };
   let allRight = 0;
   let allTotal = 0;
@@ -68,18 +72,18 @@ export function countHelpers(
     const dir = path.join(helpersDir, kind);
     const recorded = JSON.parse(
       fs.readFileSync(path.join(dir, "recorded.json"), "utf8"),
-    ) as Record<string, Partial<Record<HelperLanguage, unknown>>>;
+    ) as Record<string, Partial<Record<Language, unknown>>>;
     const bugIds = new Set(
       readBugs(path.join(dir, "bugs.json")).map(
         (entry) => `${entry.case}/${entry.language}`,
       ),
     );
 
-    const byLanguage = {} as Record<HelperLanguage, PairCount>;
+    const byLanguage = {} as Record<Language, PairCount>;
     let kindRight = 0;
     let kindTotal = 0;
 
-    for (const language of HELPER_LANGUAGES) {
+    for (const language of LANGUAGE_NAMES) {
       let right = 0;
       let total = 0;
       for (const [caseName, perLanguage] of Object.entries(recorded)) {
@@ -120,16 +124,16 @@ function cell(count: PairCount): string {
 
 /** Formats helper counts as a compact aligned table. */
 export function formatHelperCounts(summary: HelperCountsSummary): string {
-  const headers = ["kind", ...HELPER_LANGUAGES, "total"];
+  const headers = ["kind", ...LANGUAGE_NAMES, "total"];
   const body = [
     ...summary.kinds.map((row) => [
       row.kind,
-      ...HELPER_LANGUAGES.map((lang) => cell(row.byLanguage[lang])),
+      ...LANGUAGE_NAMES.map((lang) => cell(row.byLanguage[lang])),
       cell(row.total),
     ]),
     [
       "total",
-      ...HELPER_LANGUAGES.map((lang) => cell(summary.byLanguage[lang])),
+      ...LANGUAGE_NAMES.map((lang) => cell(summary.byLanguage[lang])),
       cell(summary.total),
     ],
   ];

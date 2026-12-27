@@ -107,6 +107,7 @@ function extractArgs(
     "-o",
     file,
     "--no-cache",
+    ...(runner.allowEmpty === true ? ["--allow-empty"] : []),
   ];
 }
 

@@ -1,7 +1,8 @@
 /**
  * Runs helper conformance programs offline, records what each caller actually
- * touches, verifies all three languages agree for every case, and writes
- * `helpers/<kind>/recorded.json`.
+ * touches, verifies all the kind's languages agree for every case, and writes
+ * `helpers/<kind>/recorded.json`. The environment programs need `go` and
+ * `cargo` on the path.
  *
  * Usage:
  *   npm run -w @suss/conformance helpers:record
@@ -45,6 +46,8 @@ import {
   TOPIC_HELPER_CASES,
   toSnakeCase,
 } from "./helpers.js";
+import { LANGUAGE_NAMES } from "./languages.js";
+import { invokeEnvCompiled } from "./recordCompiledEnv.js";
 import { sortedSet } from "./rows.js";
 import { sqlAccesses } from "./sqlAccesses.js";
 
@@ -65,6 +68,7 @@ import type {
   RecordedTopicPublish,
   ResponseHelperCaseSpec,
 } from "./helpers.js";
+import type { Language } from "./languages.js";
 
 interface ObservedHttp {
   readonly method: string;
@@ -1137,31 +1141,40 @@ async function recordHttp(): Promise<void> {
   }
 }
 
+const INVOKE_ENV: Record<
+  Language,
+  (dir: string, invocation: CallerInvocation) => Promise<string[]>
+> = {
+  typescript: invokeEnvTypeScript,
+  python: invokeEnvPython,
+  ruby: invokeEnvRuby,
+  go: (dir, invocation) => invokeEnvCompiled("go", dir, invocation),
+  rust: (dir, invocation) => invokeEnvCompiled("rust", dir, invocation),
+};
+
 async function recordEnv(): Promise<void> {
-  const recorded: Record<
-    string,
-    Record<HelperLanguage, RecordedEnvRead[]>
-  > = {};
+  const recorded: Record<string, Record<Language, RecordedEnvRead[]>> = {};
 
   for (const spec of ENV_HELPER_CASES) {
-    const perLanguage: Record<HelperLanguage, RecordedEnvRead[]> = {
+    const perLanguage: Record<Language, RecordedEnvRead[]> = {
       typescript: [],
       python: [],
       ruby: [],
+      go: [],
+      rust: [],
     };
-    for (const language of HELPER_LANGUAGES) {
+    for (const language of LANGUAGE_NAMES) {
       const dir = caseDir("env", spec.name, language);
       const list: RecordedEnvRead[] = [];
       for (const invocation of spec.invocations) {
-        const observed =
-          language === "typescript"
-            ? await invokeEnvTypeScript(dir, invocation)
-            : language === "python"
-              ? await invokeEnvPython(dir, invocation)
-              : await invokeEnvRuby(dir, invocation);
-        if (observed.length === 0) {
+        if (invocation.only !== undefined && invocation.only !== language) {
+          continue;
+        }
+
+        const observed = await INVOKE_ENV[language](dir, invocation);
+        if ((observed.length === 0) !== (invocation.readsNothing === true)) {
           throw new Error(
-            `env/${spec.name} (${language}) caller ${invocation.caller} read no environment variables.`,
+            `env/${spec.name} (${language}) caller ${invocation.caller} read [${observed.join(", ")}].`,
           );
         }
         for (const variable of observed) {
@@ -1177,7 +1190,7 @@ async function recordEnv(): Promise<void> {
     }
 
     const tsKey = canonicalEnv(perLanguage.typescript);
-    for (const language of ["python", "ruby"] as const) {
+    for (const language of LANGUAGE_NAMES) {
       const otherKey = canonicalEnv(perLanguage[language]);
       if (otherKey !== tsKey) {
         throw new Error(
