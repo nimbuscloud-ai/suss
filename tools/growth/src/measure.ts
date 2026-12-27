@@ -103,6 +103,7 @@ function variablesRead({ transitions }: BehavioralSummary): string[] {
 export function countSummaries(
   summaries: readonly BehavioralSummary[],
 ): Required<ExpectedCounts> {
+  let handlers = 0;
   let routes = 0;
   let clients = 0;
   let clientsWithPath = 0;
@@ -111,14 +112,12 @@ export function countSummaries(
 
   for (const summary of summaries) {
     const semantics = summary.identity.boundaryBinding?.semantics;
-    if (
-      summary.kind === "handler" &&
-      semantics?.name === "rest" &&
-      semantics.path !== null &&
-      semantics.path !== ""
-    ) {
-      routes += 1;
-      handlerTransitions += summary.transitions.length;
+    if (summary.kind === "handler" && semantics?.name === "rest") {
+      handlers += 1;
+      if (semantics.path !== null && semantics.path !== "") {
+        routes += 1;
+        handlerTransitions += summary.transitions.length;
+      }
     }
     if (summary.kind === "client" && semantics?.name === "rest") {
       clients += 1;
@@ -132,6 +131,7 @@ export function countSummaries(
   }
 
   return {
+    handlers,
     routes,
     clients,
     clientsWithPath,
@@ -142,6 +142,7 @@ export function countSummaries(
 }
 
 const COUNT_KEYS: readonly (keyof ExpectedCounts)[] = [
+  "handlers",
   "routes",
   "clients",
   "clientsWithPath",
