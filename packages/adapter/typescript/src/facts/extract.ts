@@ -128,7 +128,11 @@ import {
   compilerResolvedPathOf,
   importEqualsSpecifierOf,
 } from "./moduleLoads.js";
-import { keepsItsEntries, restParameterBehind } from "./restParameters.js";
+import {
+  keepsItsEntries,
+  parameterReadByPosition,
+  restParameterBehind,
+} from "./restParameters.js";
 import { nameValuesIn, type Span } from "./rewrittenNames.js";
 import { specifierTargets } from "./specifierTargets.js";
 
@@ -2366,9 +2370,10 @@ function emitArguments(
 }
 
 /**
- * A read of one entry, `args[1]` or `url` in `const [method, url] = args`,
- * is a name for the parameter at that position, which the rules that
- * follow names need. For any other list the read says enough by itself.
+ * A read of one entry, `args[1]`, `arguments[1]` or `url` in
+ * `const [method, url] = args`, is a name for the parameter at that
+ * position, which the rules that follow names need. For any other list
+ * the read says enough by itself.
  */
 function emitRestEntryRead(
   db: Database,
@@ -2376,12 +2381,23 @@ function emitRestEntryRead(
   list: Expression,
   part: string,
 ): void {
-  const rest = restParameterBehind(list);
-  const entry =
-    rest === null ? undefined : restEntryKeys(nodeId(rest))[Number(part)];
+  const entry = passedParameterKey(list, Number(part));
   if (entry !== undefined) {
     fact(db, "binds", id, entry);
   }
+}
+
+function passedParameterKey(
+  list: Expression,
+  position: number,
+): string | undefined {
+  const rest = restParameterBehind(list);
+  if (rest !== null) {
+    return restEntryKeys(nodeId(rest))[position];
+  }
+
+  const parameter = parameterReadByPosition(list, position);
+  return parameter === null ? undefined : nodeId(parameter);
 }
 
 /**
