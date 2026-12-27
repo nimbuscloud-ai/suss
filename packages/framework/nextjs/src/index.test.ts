@@ -238,6 +238,8 @@ describe("a route handler that returns through a helper", () => {
 
 describe("an app-router handler that hands its route context on", () => {
   const ROUTE = "GET /api/teams/{id}";
+  /** The status of `return result.response`, which only the callback decides. */
+  const RETURNED = { type: "unresolved", sourceText: "result.response" };
 
   function routeFile(call: string): string {
     return `
@@ -279,7 +281,7 @@ describe("an app-router handler that hands its route context on", () => {
     });
 
     expect(statusCodesByRoute(summaries)).toEqual({
-      [ROUTE]: [literal(404), literal(403)],
+      [ROUTE]: [literal(404), literal(403), RETURNED],
     });
   });
 
@@ -305,7 +307,7 @@ describe("an app-router handler that hands its route context on", () => {
     });
 
     expect(statusCodesByRoute(summaries)).toEqual({
-      [ROUTE]: [literal(404), literal(403)],
+      [ROUTE]: [literal(404), literal(403), RETURNED],
     });
   });
 });

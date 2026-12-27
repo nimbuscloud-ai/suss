@@ -1202,6 +1202,12 @@ export interface WrapperFunctionShape {
    */
   throwParam?: number;
   /**
+   * The method of the error that gives the response the framework sends
+   * for it, `getResponse` in Hono. A path of an error handler that
+   * returns its result changes nothing about what's sent.
+   */
+  ownResponseMethod?: string;
+  /**
    * Parameter position that receives a value the framework worked out
    * before calling the wrapper, the outcome of validating the request
    * for a hook. The pack's terminals read one parameter further along
@@ -1721,6 +1727,8 @@ export type TerminalMatch =
        * terminals of an error handler.
        */
       errorParameterPosition?: number;
+      /** The handler's `ownResponseMethod`, which the adapter sets along with the position. */
+      errorResponseMethod?: string;
     } & ParameterAddress)
   | ({
       /**

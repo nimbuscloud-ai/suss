@@ -15,7 +15,11 @@
 
 import { BOUNDARY_ROLE } from "@suss/behavioral-ir";
 
-import type { BehavioralSummary, Effect } from "@suss/behavioral-ir";
+import type {
+  BehavioralSummary,
+  Effect,
+  Transition,
+} from "@suss/behavioral-ir";
 import type { InvocationRecognizer, PackDeclarations } from "./framework.js";
 
 /** One pack's path through the funnel. */
@@ -395,12 +399,29 @@ export function summaryCountsByPack(
     if (BOUNDARY_ROLE[summary.kind] === "provider") {
       entry.providers += 1;
     }
-    if (summary.transitions.length > 0) {
+    if (hasReadEnding(summary)) {
       entry.withBehavior += 1;
     }
     counts.set(recognition, entry);
   }
   return counts;
+}
+
+/**
+ * Whether suss read how at least one path ends. A return the pack has no
+ * pattern for still ends a path, and a pack that reads nothing else in a
+ * project doesn't match the project's code.
+ */
+function hasReadEnding({ gaps, transitions }: BehavioralSummary): boolean {
+  return gaps.some(({ type }) => type === "unreadOutcome")
+    ? transitions.some(isRead)
+    : transitions.length > 0;
+}
+
+function isRead({ output, confidence }: Transition): boolean {
+  const unreadStatus =
+    output.type === "response" && output.statusCode?.type === "unresolved";
+  return confidence?.level !== "low" && !unreadStatus;
 }
 
 /**

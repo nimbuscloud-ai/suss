@@ -23,6 +23,7 @@
   "param": "hono: request method returning one path parameter by name",
   "context": "suss: input role",
   "HTTPException": "hono/http-exception: the exception the framework sends as its status",
+  "getResponse": "hono/http-exception: HTTPException method returning the response the framework sends for it",
   "compress": "hono/compress: middleware that compresses responses",
   "contextStorage": "hono/context-storage: middleware that keeps the context for code called later",
   "cors": "hono/cors: middleware that sets CORS headers and responds to a preflight request",

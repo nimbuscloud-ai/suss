@@ -43,6 +43,7 @@ const HONO_WRAPPERS: ReadonlyArray<NonNullable<DiscoveryPattern["wraps"]>> = [
     method: "onError",
     targetPosition: 0,
     throwParam: 0,
+    ownResponseMethod: "getResponse",
     runs: "whereverWritten",
   },
 ];

@@ -981,6 +981,15 @@
     "gcs": {
       "object: a bound method": "no call"
     },
+    "aws-sqs": {
+      "object: a bound method": "no call"
+    },
+    "aws-sns": {
+      "object: a bound method": "no call"
+    },
+    "aws-eventbridge": {
+      "object: a bound method": "no call"
+    },
     "bullmq": {
       "object: a bound method": "no call"
     },

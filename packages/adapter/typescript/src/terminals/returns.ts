@@ -606,9 +606,9 @@ function statusSentFor(
   };
 }
 
-function buildReturnTerminal(
+export function buildReturnTerminal(
   locationNode: Node,
-  pattern: TerminalPattern,
+  pattern: Omit<TerminalPattern, "match">,
   body: RawTerminal["body"],
   statusCode = declaredStatusCode(pattern.extraction),
 ): FoundTerminal {

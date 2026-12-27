@@ -8,13 +8,7 @@
  * attached to the branch they fire on.
  */
 
-import {
-  type CallExpression,
-  type NewExpression,
-  Node,
-  type ReturnStatement,
-  SyntaxKind,
-} from "ts-morph";
+import { type CallExpression, type NewExpression, Node } from "ts-morph";
 
 import {
   carryRethrows,
@@ -79,18 +73,20 @@ import {
 import { isThrowingCall } from "./terminals/throwingCall.js";
 import { findUnreadSendSites } from "./terminals/unreadSendSites.js";
 import {
+  handingOnEnding,
+  handsOnLater,
+  isStillUnread,
+  sendsWhereWritten,
+  type UnreadReturn,
+  unreadEnding,
+  unreadReturnsOf,
+} from "./unreadReturns.js";
+import {
   lastUnfollowedText,
   pathsWithNothingSent,
   settlingMarks,
 } from "./unreadSends.js";
-import {
-  type DescentBarriers,
-  isDescentStop,
-  NO_BARRIERS,
-  OWN_SCOPE_KINDS,
-  startsItsOwnScope,
-} from "./walk/descent.js";
-import { forEachDescendantOfKinds } from "./walk/rawDescent.js";
+import { type DescentBarriers, NO_BARRIERS } from "./walk/descent.js";
 import { peelValue } from "./walk/unwrap.js";
 
 import type { Effect, HandedError } from "@suss/behavioral-ir";
@@ -205,6 +201,34 @@ function handedErrorPosition(
   return undefined;
 }
 
+/**
+ * Whether an error handler gives back the error's own response, as in
+ * `return err.getResponse()`. The framework would have sent the same one
+ * without the handler.
+ */
+function givesOwnResponse(
+  value: Node,
+  errorName: string | null,
+  patterns: readonly TerminalPattern[],
+): boolean {
+  if (errorName === null) {
+    return false;
+  }
+  const call = peelValue(value);
+  const callee = Node.isCallExpression(call) ? call.getExpression() : call;
+  if (callee === call || !Node.isPropertyAccessExpression(callee)) {
+    return false;
+  }
+  return (
+    peelValue(callee.getExpression()).getText() === errorName &&
+    patterns.some(
+      ({ match }) =>
+        match.type === "parameterMethodCall" &&
+        match.errorResponseMethod === callee.getName(),
+    )
+  );
+}
+
 /** The name an error handler gives the error the framework hands it. */
 function handedErrorName(
   func: FunctionRoot,
@@ -303,101 +327,6 @@ export function bodyContentOf(func: FunctionRoot): BodyContent {
 }
 
 /**
- * How many return statements no terminal pattern matched. A return
- * inside a nested scope belongs to that scope and is not counted here,
- * which is the same rule the terminal search follows.
- */
-export function countUnmatchedReturns(
-  func: FunctionRoot,
-  terminals: FoundTerminal[],
-  barriers: DescentBarriers = NO_BARRIERS,
-  handOffs: ReadonlySet<Node> = new Set(),
-  resolution?: ResolutionStore,
-): number {
-  const body = func.getBody?.();
-  if (body === undefined) {
-    return 0;
-  }
-  const matched = new Set(terminals.map(({ node }) => node));
-  // A returned call can be the terminal itself, as in `return notFound()`,
-  // and then no terminal has the return statement as its source.
-  const isRead = (value: Node): boolean =>
-    matched.has(value) ||
-    handOffs.has(value) ||
-    wasMatchedEarlier(value, matched, resolution);
-
-  const claimed = new Set<Node>();
-  for (const { source } of terminals) {
-    if (source !== undefined) {
-      claimed.add(source);
-    }
-  }
-
-  // A concise arrow has no return statement to look for, so the body
-  // expression itself is the one thing a terminal either matched or not.
-  if (Node.isArrowFunction(func) && Node.isExpression(body)) {
-    return claimed.has(body) || isRead(peelValue(body)) ? 0 : 1;
-  }
-
-  let unmatched = 0;
-  forEachDescendantOfKinds(body, RETURNS_AND_SCOPES, (node) => {
-    if (isDescentStop(node, func, barriers)) {
-      return true;
-    }
-    // A return in a nested scope is that scope's, and it gets its own
-    // summary if anything discovers it, so counting it here would
-    // report the same return twice.
-    if (startsItsOwnScope(node)) {
-      return true;
-    }
-    // A bare `return;` produces the same result as falling off the end
-    // of the function, so nothing was missed by not matching it.
-    const value = (node as ReturnStatement).getExpression();
-    if (value === undefined) {
-      return false;
-    }
-    if (!claimed.has(node) && !isRead(peelValue(value))) {
-      unmatched++;
-    }
-    return false;
-  });
-  return unmatched;
-}
-
-/**
- * Whether a name is returned that only ever gets a value some terminal
- * matched, as in
- *
- *   const response = NextResponse.json(body);
- *   response.cookies.set("seen", "1");
- *   return response;
- */
-function wasMatchedEarlier(
-  value: Node,
-  matched: ReadonlySet<Node>,
-  resolution: ResolutionStore | undefined,
-): boolean {
-  if (!Node.isIdentifier(value) || resolution === undefined) {
-    return false;
-  }
-  const sources =
-    resolution.sourcesOf([value], "wantedInputRead").get(value) ?? [];
-  return (
-    sources.length > 0 &&
-    sources.every(
-      ({ leaf, node }) =>
-        leaf.path.length === 0 && node !== null && matched.has(peelValue(node)),
-    )
-  );
-}
-
-/** Every function `isDescentStop` stops at also starts its own scope. */
-const RETURNS_AND_SCOPES: ReadonlySet<SyntaxKind> = new Set([
-  ...OWN_SCOPE_KINDS,
-  SyntaxKind.ReturnStatement,
-]);
-
-/**
  * Where one call the invocation walk visited ended up. `terminal` is a
  * call folded into a terminal's own shape (`res.json(body)`).
  * `invocation` is a call that fires as an effect on at least one
@@ -424,18 +353,16 @@ export interface CallAccountingEntry {
 
 /**
  * The branches a function produces, alongside the terminals they came
- * from. A caller that wants to know which returns went unclaimed needs
- * the terminals, and searching for them a second time costs about as
- * much as this whole pass. `callAccounting` is present only when a
- * caller asked for it: a test wanting to assert that every call the
- * walk visited landed somewhere, rather than a value every run pays for.
+ * from. `callAccounting` is present only when a caller asked for it: a
+ * test wanting to assert that every call the walk visited landed
+ * somewhere, rather than a value every run pays for.
  */
 export interface RawBranchResult {
   branches: RawBranch[];
   terminals: FoundTerminal[];
   callAccounting?: CallAccountingEntry[];
-  /** The calls that hand the response object to a helper whose sends were read. */
-  handOffs: Node[];
+  /** How many returns that a path gets to give a value no terminal pattern describes. */
+  unreadReturns: number;
   /** The calls that hand the response object to code suss can't follow. */
   unfollowed: Node[];
 }
@@ -809,10 +736,10 @@ export function extractRawBranches(
   // the response object to code suss can't follow.
   const settling = settlingMarks(terminals, invocations, continuations, func);
   const unfollowedAt = new Set(unfollowed);
-  const nothingSentOn = (unread: Node[]) =>
+  const nothingSentOn = (unread: Node[], settledBy = settling) =>
     pathsWithNothingSent(
       unread,
-      settling,
+      settledBy,
       unfollowed,
       (marks) =>
         computePathConditions(
@@ -875,6 +802,76 @@ export function extractRawBranches(
       }
     }
   }
+
+  const responseHandOffs = handOffs.flatMap(({ call, site }) =>
+    site.writesResponse === true ? [call] : [],
+  );
+  // A helper's unread returns are left out, since its caller has the call.
+  const unread =
+    within === undefined
+      ? unreadReturnsOf(func, terminals, {
+          barriers,
+          handOffs: new Set(responseHandOffs),
+          resolution,
+        }).filter(
+          ({ value }) => !givesOwnResponse(value, errorName, terminalPatterns),
+        )
+      : [];
+  const handingCalls = settlingMarks([], invocations, continuations, func);
+  const handsOn = ({ value }: UnreadReturn): boolean =>
+    handingCalls.has(peelValue(value));
+  const handingOn = unread
+    .filter(handsOn)
+    .map((one) => handingOnEnding(one, func, continuations));
+  const givingUnread = unread
+    .filter((one) => !handsOn(one))
+    .map((one) => unreadEnding(one, func, terminalPatterns));
+  // What a handler returns after it sent its response goes nowhere. A
+  // return that hands the request on would settle its own path, so only
+  // the sends count there.
+  const sent = sendsWhereWritten(terminalPatterns);
+  const sends = settlingMarks(terminals, [], [], func);
+  const pathsTo = (
+    found: readonly FoundTerminal[],
+    settledBy: typeof settling,
+  ): FoundTerminal[] => {
+    if (found.length === 0) {
+      return [];
+    }
+    const nodes = found.map(({ node }) => node);
+    const result = sent
+      ? nothingSentOn(nodes, settledBy)
+      : computePathConditions(
+          func,
+          nodes,
+          barriers,
+          endings,
+          keepsArms,
+          [],
+          done,
+        );
+    for (const { node } of found) {
+      byTerminal.set(node, result.byTerminal.get(node) ?? []);
+      caughtOn.set(node, result.caughtThrows?.get(node) ?? []);
+      const placed = result.placement.get(node);
+      if (placed !== undefined) {
+        placement.set(node, placed);
+      }
+    }
+    return found.filter(({ node }) => (byTerminal.get(node) ?? []).length > 0);
+  };
+  const reached = [
+    ...pathsTo(handingOn, sends),
+    ...pathsTo(givingUnread, settling),
+  ];
+  // Every way to one of these runs a callback that hands the request on,
+  // so no path was left on which the value is what the unit gives.
+  const handingOnLater = unread
+    .filter((one) => !handsOn(one) && handsOnLater(one.value, handingCalls))
+    .map((one) => handingOnEnding(one, func, continuations))
+    .filter(({ node }) => !reached.some((found) => found.node === node));
+  const unreadReached = [...reached, ...pathsTo(handingOnLater, sends)];
+  terminals.push(...unreadReached);
 
   const statusSetAt = new Map(writes.map((site) => [site.node, site]));
   // The write a path's status comes from, or none when the path set none
@@ -1097,9 +1094,12 @@ export function extractRawBranches(
 
   // A call the terminal reader itself matched, `res.json(body)`, is the
   // terminal and would otherwise count twice. So is a status write that
-  // passes nothing but the status, which the terminal sends.
+  // passes nothing but the status, which the terminal sends. A call in a
+  // return suss didn't read isn't one, and stays on its path.
   const terminalNodes = new Set([
-    ...terminals.filter(isWholeTerminal).map(({ node }) => node),
+    ...terminals
+      .filter((one) => isWholeTerminal(one) && !unreadReached.includes(one))
+      .map(({ node }) => node),
     ...writes.filter((site) => !site.passesMore).map(({ node }) => node),
   ]);
 
@@ -1136,9 +1136,7 @@ export function extractRawBranches(
       handOffs.map(({ site }) => site),
     ),
     terminals,
-    handOffs: handOffs.flatMap(({ call, site }) =>
-      site.writesResponse === true ? [call] : [],
-    ),
+    unreadReturns: unreadReached.filter(isStillUnread).length,
     unfollowed,
     ...(collectCallAccounting
       ? {
