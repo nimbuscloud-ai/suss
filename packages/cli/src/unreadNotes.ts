@@ -18,6 +18,7 @@ import path from "node:path";
 
 import {
   distinctUnreadSides,
+  hideSecrets,
   SUMMARY_SCHEMA_VERSION,
   unreadPartsOfNote,
 } from "@suss/behavioral-ir";
@@ -447,7 +448,9 @@ export function writeUnreadNote(
     unread: parts,
   };
   // Nobody gives this file's name, so a link that has it is replaced.
-  writeFileAtomically(file, [`${JSON.stringify(note, null, 2)}\n`]);
+  writeFileAtomically(file, [
+    `${JSON.stringify(hideSecrets(note), null, 2)}\n`,
+  ]);
 }
 
 /**

@@ -27,7 +27,7 @@ import {
   worthRecording,
 } from "@suss/behavioral-ir";
 import { Database, evaluate, lit, rule, variable as v } from "@suss/datalog";
-import { askedAhead, assembleSummary } from "@suss/extractor";
+import { askedAhead, assembleSummary, copyOfSummary } from "@suss/extractor";
 import {
   type Dependencies,
   type DependencyLedger,
@@ -417,7 +417,7 @@ export async function reachedFunctions(
     const kept = replay?.summaryOf(key);
     if (kept !== undefined) {
       beforeGaps.set(key, kept);
-      const summary = structuredClone(kept);
+      const summary = copyOfSummary(kept);
       summariesByKey.set(key, [summary]);
       summaries.push(summary);
       continue;
@@ -467,7 +467,7 @@ export async function reachedFunctions(
     }
 
     if (ledger !== undefined) {
-      beforeGaps.set(key, structuredClone(summary));
+      beforeGaps.set(key, copyOfSummary(summary));
     }
     summariesByKey.set(key, [summary]);
     summaries.push(summary);

@@ -47,6 +47,6 @@ Nothing else in `src` may import an adapter, `ts-morph` or a pack at the top of 
 
 - `observed`: every run that satisfied the conditions sent the status the summary claims.
 - `refuted`: at least one such run sent a different status. The verdict includes that input as a counterexample. The cause may be a bug in extraction or behavior in the handler that nobody expected, and the user needs to hear about either one.
-- `untested`: no run reached a verdict. Either sampling never found an input the conditions accepted, or every run failed. A run that fails with a bare `ReferenceError` has reached a dependency the sandbox cannot supply, and the reason says the path is dependency-gated.
+- `untested`: no run reached a verdict. Either sampling never found an input the conditions accepted, or every run failed, or the summary came from a file and has `<hidden>` in place of the text a condition asks for. A run that fails with a bare `ReferenceError` has reached a dependency the sandbox cannot supply, and the reason says the path is dependency-gated.
 
 The inputs come from rejection sampling, with no constraint solver. The sampler builds candidates from the input paths and string literals in the conditions, and the three-valued condition evaluator decides whether each one satisfies them.

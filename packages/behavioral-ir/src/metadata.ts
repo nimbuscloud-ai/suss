@@ -217,7 +217,7 @@ export function readMessageBusMetadata(
   return readNamespace(MessageBusMetadataSchema, summary.metadata?.messageBus);
 }
 
-const MountMetadataSchema = z.object({
+export const MountMetadataSchema = z.object({
   /**
    * How many mounts serve the declaration this boundary came from.
    * Every sibling records the same count, so a reader counting
@@ -357,7 +357,7 @@ const HelperTestsSchema = z.object({
 
 export type HelperTests = z.infer<typeof HelperTestsSchema>;
 
-const WrapperMetadataSchema = z.object({
+export const WrapperMetadataSchema = z.object({
   /** Every wrapper registered on the routable this unit was registered on. Set on a summary. */
   applied: z.array(WrapperReferenceSchema).optional(),
   /**
@@ -1420,7 +1420,7 @@ export function readUnsettledKeys(summary: BehavioralSummary): UnsettledKeys {
   return parsed.success ? parsed.data : [];
 }
 
-const LibraryEnvReadsSchema = z.object({
+export const LibraryEnvReadsSchema = z.object({
   /** Module-specifier prefix of the library that does the reading. */
   module: z.string(),
   prefixes: z.array(z.string()).optional(),
@@ -1584,7 +1584,7 @@ export function readModuleImports(
   return parsed.success ? parsed.data : undefined;
 }
 
-const StorageContractMetadataSchema = z.object({
+export const StorageContractMetadataSchema = z.object({
   /**
    * Whether the fields below are every field an item has.
    * `"exhaustive"` is a SQL schema, `"partial"` a store that declares
@@ -1729,7 +1729,7 @@ export const MetricAccumulationSchema = z.enum([
 
 export type MetricAccumulation = z.infer<typeof MetricAccumulationSchema>;
 
-const MetricContractMetadataSchema = z.object({
+export const MetricContractMetadataSchema = z.object({
   /** What one measurement is, when the declaring side says. */
   values: MetricValueShapeSchema.optional(),
   /** What one measurement covers, when the declaring side says. */
@@ -1750,7 +1750,7 @@ export function readMetricContractMetadata(
   );
 }
 
-const MetricReadingMetadataSchema = z.object({
+export const MetricReadingMetadataSchema = z.object({
   /** What the reading compares the series against, when it compares. */
   comparesTo: MetricValueShapeSchema.optional(),
   /** What the reading turns each window into first, when it states one. */
@@ -1781,7 +1781,7 @@ export function readMetricReadingMetadata(
   );
 }
 
-const CodeScopeMetadataSchema = z.object({
+export const CodeScopeMetadataSchema = z.object({
   kind: z.enum(["codeUri", "unknown"]),
   path: z.string().optional(),
   /** The file the runtime enters, without an extension. */
@@ -1840,7 +1840,7 @@ export function withCodeScopeWorkspace(
  * The unit's outputs stay `return`, so the summary still says what the
  * code says, and a check of an exit code reads this beside them.
  */
-const ProcessMetadataSchema = z.object({
+export const ProcessMetadataSchema = z.object({
   exitCodeFrom: z.literal("return").optional(),
 });
 
@@ -1853,7 +1853,7 @@ export function readProcessMetadata(
   return readNamespace(ProcessMetadataSchema, summary.metadata?.process);
 }
 
-const ReactMetadataSchema = z.object({
+export const ReactMetadataSchema = z.object({
   kind: z.string().optional(),
   deps: z.array(z.string()).nullable().optional(),
   /** The component whose body spawned this sub-unit. */
@@ -1916,7 +1916,7 @@ export function readTestMetadata(
   return readNamespace(TestMetadataSchema, summary.metadata?.test);
 }
 
-const StorybookMetadataSchema = z.object({
+export const StorybookMetadataSchema = z.object({
   story: z.string().optional(),
   component: z.string().optional(),
   /**

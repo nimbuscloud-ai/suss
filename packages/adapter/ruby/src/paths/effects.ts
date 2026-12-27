@@ -4,7 +4,11 @@
  * with preconditions as one that does not always run.
  */
 
-import { sharedGatingConditions, statementSites } from "@suss/extractor";
+import {
+  readFromConstant,
+  sharedGatingConditions,
+  statementSites,
+} from "@suss/extractor";
 import { classMemberName, hasMemberNamed } from "@suss/resolution";
 import { settledLiteralOf } from "@suss/values";
 
@@ -62,7 +66,7 @@ function literalArgOf(
   }
   const literal = settledLiteralOf(evaluatedValue(node, facts));
   if (typeof literal === "string") {
-    return { kind: "string", value: literal };
+    return readFromConstant({ kind: "string", value: literal }, node.text);
   }
   if (typeof literal === "number") {
     return { kind: "number", value: literal };

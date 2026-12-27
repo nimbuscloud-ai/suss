@@ -1,0 +1,15 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+
+Resources:
+  Orders:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./src/
+      Handler: index.handler
+      Runtime: nodejs20.x
+      Environment:
+        Variables:
+          DB_PASSWORD: "EXAMPLE_MARKER_DEPLOYED"
+          DATABASE_URL: "postgres://app:EXAMPLE_MARKER_DEPLOYED_URL@db.example/orders"
+          SESSION_TOKENS_TABLE: "readable-tokens-v1"

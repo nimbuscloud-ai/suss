@@ -17,7 +17,10 @@ import vm from "node:vm";
 
 import {
   type BehavioralSummary,
+  beforeHiding,
   evalConditions,
+  HIDDEN_VALUE,
+  hideSecrets,
   type Predicate,
   type Transition,
   type ValueRef,
@@ -103,6 +106,18 @@ function collectPredicateFacts(
   if (predicate.type === "negation") {
     collectPredicateFacts(predicate.operand, paths, literals);
   }
+}
+
+function factsOf(conditions: readonly Predicate[]): {
+  paths: InputPath[];
+  literals: ReadonlySet<string>;
+} {
+  const paths: InputPath[] = [];
+  const literals = new Set<string>();
+  for (const condition of conditions) {
+    collectPredicateFacts(condition, paths, literals);
+  }
+  return { paths, literals };
 }
 
 /** The mulberry32 generator, seeded so that two runs sample the same inputs. */
@@ -278,6 +293,40 @@ function claimedStatus(transition: Transition): number | null {
   return null;
 }
 
+function whyUntested(tried: {
+  asksForHidden: boolean;
+  dependencyGated: boolean;
+  satisfiedAny: boolean;
+}): string {
+  if (tried.asksForHidden) {
+    return "a condition asks for a hidden value";
+  }
+
+  if (tried.dependencyGated) {
+    return "dependency-gated path";
+  }
+
+  return tried.satisfiedAny
+    ? "no run produced a verdict"
+    : "no satisfying input found";
+}
+
+/** The sampled input with each text in it changed. */
+function withTexts(value: unknown, change: (text: string) => string): unknown {
+  if (typeof value === "string") {
+    return change(value);
+  }
+
+  return typeof value === "object" && value !== null
+    ? Object.fromEntries(
+        Object.entries(value).map(([key, inner]) => [
+          key,
+          withTexts(inner, change),
+        ]),
+      )
+    : value;
+}
+
 /**
  * Corroborates one summary in place, setting
  * `transition.confidence.corroboration` on every response transition
@@ -332,26 +381,24 @@ export async function corroborateSummary(
     if (status === null) {
       continue;
     }
-    const paths: InputPath[] = [];
-    const literals = new Set<string>(["", "a"]);
-    for (const condition of transition.conditions) {
-      collectPredicateFacts(condition, paths, literals);
-    }
-    const pool = [...literals];
+    const conditions = transition.conditions.map(beforeHiding);
+    const { paths, literals } = factsOf(conditions);
+    const readable = factsOf(transition.conditions).literals;
+    const pool = [...new Set(["", "a", ...literals])];
     const random = mulberry32(0x5eed + summary.transitions.indexOf(transition));
+    // A summary from a file doesn't say what the code compares with.
+    const asksForHidden = JSON.stringify(conditions).includes(HIDDEN_VALUE);
+    const tries = asksForHidden ? 0 : attempts;
 
     let verdictRuns = 0;
     let dependencyGated = 0;
     let counterexample: unknown = null;
     let satisfiedAny = false;
 
-    for (let i = 0; i < attempts && verdictRuns < runsTarget; i++) {
+    for (let i = 0; i < tries && verdictRuns < runsTarget; i++) {
       const candidate = buildCandidate(paths, pool, random);
       const reqValue = candidate[requestName] ?? {};
-      if (
-        evalConditions(transition.conditions, { [requestName]: reqValue }) !==
-        "true"
-      ) {
+      if (evalConditions(conditions, { [requestName]: reqValue }) !== "true") {
         continue;
       }
       satisfiedAny = true;
@@ -365,11 +412,15 @@ export async function corroborateSummary(
       }
       verdictRuns += 1;
       if (run.observed.status !== status && counterexample === null) {
-        counterexample = {
-          request: reqValue,
+        // A sample can have the value that a password is compared with in any of its fields.
+        const request = withTexts(reqValue, (text) =>
+          literals.has(text) && !readable.has(text) ? HIDDEN_VALUE : text,
+        );
+        counterexample = hideSecrets({
+          request,
           observedStatus: run.observed.status,
           claimedStatus: status,
-        };
+        });
       }
     }
 
@@ -381,12 +432,11 @@ export async function corroborateSummary(
           : {
               outcome: "untested" as const,
               runs: 0,
-              reason:
-                dependencyGated > 0
-                  ? "dependency-gated path"
-                  : satisfiedAny
-                    ? "no run produced a verdict"
-                    : "no satisfying input found",
+              reason: whyUntested({
+                asksForHidden,
+                dependencyGated: dependencyGated > 0,
+                satisfiedAny,
+              }),
             };
     transition.confidence = {
       ...(transition.confidence ?? {

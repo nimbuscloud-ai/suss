@@ -1,0 +1,10 @@
+{
+  "name": "hidden-values-ts",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@acme/ledger": "1.0.0",
+    "express": "5.1.0",
+    "pg": "8.13.1"
+  }
+}

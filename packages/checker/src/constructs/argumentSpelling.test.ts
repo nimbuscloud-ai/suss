@@ -75,6 +75,18 @@ describe("spellArgument", () => {
     }
   });
 
+  it("spells every hidden value the same, and apart from a computed one", () => {
+    const hidden = { kind: "identifier" as const, name: "<hidden>" };
+    expect(spellArgument(hidden, "src/a.ts")).toEqual({
+      spelled: "<hidden>",
+      blanked: "<hidden>",
+    });
+    expect(
+      spellArgument({ kind: "object", fields: { password: hidden } }, "a.ts")
+        .blanked,
+    ).toBe("{password: <hidden>}");
+  });
+
   it("spells a null the caller wrote the way the caller's language does", () => {
     expect(spellArgument({ kind: "null" }, "app/a.rb").spelled).toBe("nil");
     expect(spellArgument({ kind: "null" }, "app/a.py").spelled).toBe("None");

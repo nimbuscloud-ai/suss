@@ -9,6 +9,7 @@ import {
   storageBinding,
   summaryIdentifier,
 } from "@suss/behavioral-ir";
+import { writeSummaryFile } from "@suss/behavioral-ir/files";
 
 import { answerQuestion, parseQuestion } from "./ask.js";
 
@@ -255,6 +256,30 @@ describe("how is <unit> used", () => {
         outcomes: [{ kind: "throws", type: "KeyError" }],
       }),
     );
+  });
+
+  it("puts the calls that pass a hidden value in one group that says so", () => {
+    const reset = (line: number, key: string) => ({
+      ...calling("RESET_TOKEN", line),
+      args: [{ kind: "string", value: key, constant: "RESET_TOKEN" }],
+    });
+    const file = "script/reset.rb";
+    const passing = unit("Reset.run", file, 1, {
+      transitions: [
+        path1([reset(2, "Example-1"), reset(3, "Example-2")] as Effect[], 1),
+      ],
+    });
+    writeSummaryFile(path.join(dir, "code.json"), [lookup, passing]);
+
+    const { json, text } = asked("how is Settings.lookup used");
+    const items = (json?.items ?? []) as Array<Record<string, unknown>>;
+    expect(items.filter((item) => item.kind === "group")).toEqual([
+      expect.objectContaining({
+        calls: 2,
+        values: [expect.objectContaining({ value: "<hidden>" })],
+      }),
+    ]);
+    expect(text).not.toContain("Example-");
   });
 
   it("answers about the table when the boundary is spelled", () => {

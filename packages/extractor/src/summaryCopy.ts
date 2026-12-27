@@ -1,3 +1,5 @@
+import { markCopy } from "@suss/behavioral-ir";
+
 import type { BehavioralSummary } from "@suss/behavioral-ir";
 
 /**
@@ -8,5 +10,5 @@ import type { BehavioralSummary } from "@suss/behavioral-ir";
  */
 export function copyOfSummary(summary: BehavioralSummary): BehavioralSummary {
   const { definitions: _, ...changing } = summary;
-  return { ...summary, ...structuredClone(changing) };
+  return markCopy({ ...summary, ...structuredClone(changing) }, summary);
 }

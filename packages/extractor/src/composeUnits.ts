@@ -1,4 +1,8 @@
-import { withWrapperMetadata } from "@suss/behavioral-ir";
+import {
+  alreadyHidden,
+  hideSecrets,
+  withWrapperMetadata,
+} from "@suss/behavioral-ir";
 
 import { withoutClassLibraries } from "./caughtOnTheWay.js";
 import { composeCalleeThrows } from "./composeCalleeThrows.js";
@@ -18,14 +22,20 @@ import type { ComposeOptions } from "./composeWrappers.js";
  * throws of the helpers it calls, then the code registered around it,
  * which settles those throws against the unit's error handlers. What
  * only those two steps read comes off at the end.
+ *
+ * Passwords, tokens and keys are hidden first. A cache has these summaries
+ * from before they were composed, with the values already hidden, and
+ * composing them has to give what the first run gave.
  */
 export function composeUnits(
   summaries: readonly BehavioralSummary[],
   options: ComposeOptions = {},
 ): BehavioralSummary[] {
-  return composeWrappers(composeCalleeThrows(summaries, options), options).map(
-    withoutWorkingFields,
-  );
+  const composed = composeWrappers(
+    composeCalleeThrows(hideSecrets(summaries), options),
+    options,
+  ).map(withoutWorkingFields);
+  return alreadyHidden(composed);
 }
 
 /** The summary without the fields only composition reads, or the same one when it has none of them. */

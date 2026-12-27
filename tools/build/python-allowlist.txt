@@ -17,4 +17,5 @@ tools/conformance/apps/
 tools/conformance/client-helpers/
 tools/conformance/frameworks/
 tools/conformance/helpers/
+tools/conformance/hidden-values/
 tools/differential/fixtures/
