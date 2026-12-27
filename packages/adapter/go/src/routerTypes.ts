@@ -79,6 +79,13 @@ const VARIADIC = "variadic_parameter_declaration";
 /** How many names, fields and calls one type is followed through. */
 const DEPTH = 12;
 
+/** The types written as a name, which the project may declare. The text of any other can be a whole struct, too long to look anything up by. */
+const TYPE_NAMES: ReadonlySet<string> = new Set([
+  "type_identifier",
+  "qualified_type",
+  "generic_type",
+]);
+
 /** What each type name in a file is declared as, by the file and the name. A program writes the same few names over and over. */
 const declaredTypes = new WeakMap<Database, Map<string, GoNode | null>>();
 
@@ -87,6 +94,10 @@ function declaredFor(
   resolveType: (type: GoNode) => GoNode | null,
   db: Database,
 ): GoNode | null {
+  if (!TYPE_NAMES.has(type.type)) {
+    return null;
+  }
+
   // Two functions in one file may each declare a type of the same name.
   if (localDeclarationOf(type) !== null) {
     return resolveType(type);
