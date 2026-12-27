@@ -119,6 +119,50 @@ describe("honoFramework: extraction", () => {
   });
 });
 
+describe("honoFramework, a response a package's function builds", () => {
+  it("keeps the path to it, with its calls, and leaves its status unread", async () => {
+    const project = createTestProject();
+    project.createSourceFile(
+      "/app.ts",
+      `
+        import { Hono } from "hono";
+        import { render } from "a-renderer";
+        const app = new Hono();
+        app.get("/orders", async (c) => {
+          const found = await fetch("https://orders.example.com/all");
+          if (!found.ok) {
+            return c.json({ error: "orders" }, 502);
+          }
+          const listed = await fetch("https://prices.example.com/all");
+          return render(listed);
+        });
+      `,
+    );
+    const summaries = await createTypeScriptAdapter({
+      project,
+      frameworks: [honoFramework()],
+      cacheDir: null,
+    }).extractAll();
+    const route = summaries.find((s) => s.kind === "handler");
+
+    expect(
+      route?.transitions.map(({ output, effects }) => ({
+        status: output.type === "response" ? output.statusCode : null,
+        calls: effects.flatMap((one) =>
+          one.type === "invocation" ? [one.callee] : [],
+        ),
+      })),
+    ).toEqual([
+      { status: { type: "literal", value: 502 }, calls: ["fetch"] },
+      {
+        status: { type: "unresolved", sourceText: "render(listed)" },
+        calls: ["fetch", "fetch", "render"],
+      },
+    ]);
+    expect(route?.gaps.map(({ type }) => type)).toContain("unreadOutcome");
+  });
+});
+
 describe("honoFramework \u2014 zod-openapi registration", () => {
   const dir = path.resolve(
     path.dirname(fileURLToPath(import.meta.url)),
@@ -517,6 +561,60 @@ describe("honoFramework, app.use", () => {
       ),
     ).toEqual([401, 200]);
   });
+});
+
+describe("honoFramework, app.onError", () => {
+  /** What `GET /archive` sends, without the throw that the handler caught. */
+  async function statusesWith(handled: string) {
+    const project = createTestProject();
+    project.createSourceFile(
+      "/app.ts",
+      `
+        import { Hono } from "hono";
+        import { HTTPException } from "hono/http-exception";
+        import { render } from "a-renderer";
+        const app = new Hono();
+        app.get("/archive", () => {
+          throw new HTTPException(410, { message: "gone" });
+        });
+        app.onError((err, c) => {
+          if (err instanceof HTTPException) {
+            return ${handled};
+          }
+          return c.json({ error: "something went wrong" }, 500);
+        });
+      `,
+    );
+    const summaries = await createTypeScriptAdapter({
+      project,
+      frameworks: [honoFramework()],
+      cacheDir: null,
+    }).extractAll();
+    const route = summaries.find(({ kind }) => kind === "handler");
+    return route?.transitions
+      .filter((one) => readWrapperMetadata(one)?.caught !== true)
+      .map(({ output }) =>
+        output.type === "response" ? output.statusCode : output.type,
+      );
+  }
+
+  it.each(["err.getResponse()", "(err as HTTPException).getResponse()"])(
+    "keeps the status of the error where the handler returns %s",
+    async (own) => {
+      expect(await statusesWith(own)).toEqual([
+        { type: "literal", value: 410 },
+      ]);
+    },
+  );
+
+  it.each(["render(err)", "c.getResponse()"])(
+    "doesn't keep it where the handler returns %s",
+    async (other) => {
+      expect(await statusesWith(other)).toEqual([
+        { type: "unresolved", sourceText: other },
+      ]);
+    },
+  );
 });
 
 describe("honoFramework, defaultHook", () => {

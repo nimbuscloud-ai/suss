@@ -876,6 +876,8 @@ A gap is something the summary couldn't account for. The run keeps going, and th
 }
 ```
 
+The path to that return is still a transition, with the calls, reads and writes on it. In an HTTP handler its status is `unresolved`, and `sourceText` is the returned expression. In any other unit the transition has low confidence.
+
 The handler may well be responding correctly, in a form the pack has no pattern for yet. The checker reports `lowConfidence` at info severity. Add that terminal shape to the pack and the gap goes away.
 
 #### `unfollowedCall`

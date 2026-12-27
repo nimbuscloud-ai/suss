@@ -310,6 +310,46 @@ describe("summaryCountsByPack", () => {
     });
   });
 
+  it("doesn't count a summary whose every ending is a return suss didn't read", () => {
+    const read = summaryFrom("fastapi");
+    const unread: BehavioralSummary = {
+      ...read,
+      gaps: [
+        {
+          type: "unreadOutcome",
+          conditions: [],
+          consequence: "unknown",
+          description: "One return in this function doesn't match any shape",
+        },
+      ],
+      transitions: read.transitions.map((transition) => ({
+        ...transition,
+        confidence: { source: "inferred_static", level: "low" },
+      })),
+    };
+    const unreadStatus: BehavioralSummary = {
+      ...unread,
+      transitions: read.transitions.map((transition) => ({
+        ...transition,
+        output: {
+          type: "response",
+          statusCode: { type: "unresolved", sourceText: "made()" },
+          body: null,
+          headers: {},
+        },
+      })),
+    };
+    const partly = {
+      ...unread,
+      transitions: [...unread.transitions, ...read.transitions],
+    };
+
+    expect(
+      summaryCountsByPack([unread, unreadStatus, partly]).get("fastapi")
+        ?.withBehavior,
+    ).toBe(1);
+  });
+
   it("skips a summary whose boundary binding names no pack", () => {
     const unbound: BehavioralSummary = {
       ...summaryFrom("fastapi"),

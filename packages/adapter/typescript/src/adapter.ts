@@ -120,11 +120,7 @@ import {
   type Value,
 } from "@suss/values";
 
-import {
-  bodyContentOf,
-  countUnmatchedReturns,
-  extractRawBranches,
-} from "./assembly.js";
+import { bodyContentOf, extractRawBranches } from "./assembly.js";
 import { noteRecognizerPack } from "./bodyWalks.js";
 import { pinAutomaticTypes } from "./bootstrap/automaticTypes.js";
 import {
@@ -1094,14 +1090,20 @@ function addressPastFrameworkValue<A extends ParameterAddress>(
  */
 function readingHandedError(
   terminals: TerminalPattern[],
-  at: number | undefined,
+  wraps: WrapperFunctionShape | undefined,
 ): TerminalPattern[] {
-  if (at === undefined) {
+  if (wraps?.throwParam === undefined) {
     return terminals;
   }
+  const error = {
+    errorParameterPosition: wraps.throwParam,
+    ...(wraps.ownResponseMethod === undefined
+      ? {}
+      : { errorResponseMethod: wraps.ownResponseMethod }),
+  };
   return terminals.map((pattern) =>
     pattern.match.type === "parameterMethodCall"
-      ? { ...pattern, match: { ...pattern.match, errorParameterPosition: at } }
+      ? { ...pattern, match: { ...pattern.match, ...error } }
       : pattern,
   );
 }
@@ -1245,7 +1247,7 @@ function terminalsFor(
               ),
             parameters.roles,
           ),
-          wrapsOf(unit)?.throwParam,
+          wrapsOf(unit),
         ).filter((pattern) => pattern.inEveryUnit !== true),
         parameters.responseTakenBy,
       ),
@@ -1414,13 +1416,7 @@ function readCodeStructure(
           resolution,
           resolveCallee,
         });
-  const unmatchedReturns = countUnmatchedReturns(
-    func,
-    extracted.terminals,
-    barriers,
-    new Set(extracted.handOffs),
-    resolution,
-  );
+  const unmatchedReturns = extracted.unreadReturns;
   const depCalls = extractDependencyCalls(func, barriers);
   const parameterNames = params.map((one) => one.name);
   const paramReads = [

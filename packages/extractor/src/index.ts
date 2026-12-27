@@ -661,8 +661,9 @@ export interface RawTerminal {
   /**
    * On a response, or a throw that becomes one, why its status may be
    * another one. Code suss didn't read was handed the response first and
-   * may set it, or the framework's config decides it. The transition
-   * comes out at low confidence with this reason.
+   * may set it, or the framework's config decides it. On a return, why
+   * its value wasn't read. The transition comes out at low confidence
+   * with this reason.
    */
   statusDoubt?: string;
   component: string | null;

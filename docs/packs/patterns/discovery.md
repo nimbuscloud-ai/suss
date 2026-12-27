@@ -122,6 +122,7 @@ Three parameter positions, `continuationParam`, `throwParam` and `resultParam`, 
 | `arity` | Matches only a function declared with exactly this many parameters. | unset |
 | `continuationParam` | The parameter the wrapper calls to hand control on. | unset, for a wrapper that always responds |
 | `throwParam` | The parameter that receives what the wrapped unit threw. A wrapper that declares one runs only on the throwing path. | unset |
+| `ownResponseMethod` | The method of the error that gives the response the framework would send for it anyway, `getResponse` in Hono. A route keeps the status of the error where the handler returns its result. | unset |
 | `resultParam` | The parameter that receives a value the framework worked out first, such as the outcome of validating a request. | unset |
 | `variadic` | The method takes an optional path and then any number of functions, as `use(path?, ...fns)` does in Express and Hono. Each function is a wrapper, and a path written first narrows them. `pathCovers` is `"everythingBelow"` when `/orders` covers `/orders/{id}` too, as in Express, and `"whatItMatches"` when it doesn't, as in Hono. | unset |
 | `runs` | `"inOrder"` when the framework runs wrappers and routes in the order they were registered, and `"whereverWritten"` when a wrapper covers every route on the routable. Set it on every wrapper with a `method`, because a wrong order gives routes the wrong statuses. See below. | `"whereverWritten"` |
