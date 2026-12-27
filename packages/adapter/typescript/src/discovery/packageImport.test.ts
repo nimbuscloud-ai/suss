@@ -17,7 +17,7 @@ function callsIntoNotes(source: string): string[] {
   );
   project.createSourceFile(
     "/node_modules/notes/index.d.ts",
-    "export declare class Notes { walk(): number }\nexport declare class Drafts { walk(): number }",
+    "export declare class Notes { walk(): number }\nexport declare class Drafts { walk(): number }\nexport declare function open(): number;",
   );
   const file = project.createSourceFile(
     "/consumer.ts",
@@ -80,6 +80,37 @@ describe("a call on a field that contains one of a package's classes", () => {
     ["a value suss can't read", "on ? new Notes() : globalThis.notes"],
   ])("isn't counted for a field that may be %s", (_how, written) => {
     expect(callsIntoNotes(inClass(written, "", "this.notes"))).toEqual([]);
+  });
+});
+
+describe("a call on a package that a function loads while the program runs", () => {
+  it.each([
+    ["in place", "", '(await import("notes")).open()'],
+    [
+      "by a function",
+      'const load = () => import("notes");',
+      "(await load()).open()",
+    ],
+    [
+      "by a function of a table",
+      'const LOADERS = { notes: () => import("notes") };',
+      "(await LOADERS.notes()).open()",
+    ],
+  ])(
+    "is a call of the package's export when it's loaded %s",
+    (_how, loads, read) => {
+      expect(
+        callsIntoNotes(`${loads}\nasync function run() { return ${read}; }`),
+      ).toEqual(["run: open"]);
+    },
+  );
+
+  it("is found through a name for what the function loaded", () => {
+    expect(
+      callsIntoNotes(`
+        const load = () => import("notes");
+        async function run() { const notes = await load(); return notes.open(); }`),
+    ).toEqual(["run: open"]);
   });
 });
 
