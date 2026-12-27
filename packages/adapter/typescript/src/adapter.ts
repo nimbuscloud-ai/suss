@@ -236,6 +236,7 @@ import {
   type SinkReading,
   type WrapperCaller,
 } from "./discovery/restWrapper.js";
+import { type RouteCall, routeCallsByCall } from "./discovery/routeCalls.js";
 import {
   type WrapperAnswer,
   wrapperAnswerFor,
@@ -3366,6 +3367,8 @@ interface TsCacheMeta {
   handedIn: HandedInTo[];
   /** What the walk was told about the middleware around each unit. */
   wrapperAnswers: WrapperAnswer[];
+  /** The calls the walk read routes from. */
+  routeCalls: RouteCall[];
   /** See `importsPassedOn`. */
   passedOn: string;
 }
@@ -4220,6 +4223,7 @@ function readWalkedFiles(reading: FileReading): FilesRead {
   const ownersBySummary = new Map<BehavioralSummary, Set<string>>();
   const skipped = new SkippedFiles(reading.skipFailedFiles);
   const callsFound: CallsFound = new Map();
+  const routeCalls: RouteCall[] = [];
   timer.time("extract per-file", () => {
     for (const sourceFile of sourceFiles) {
       const rootPath = sourceFile.getFilePath();
@@ -4229,6 +4233,7 @@ function readWalkedFiles(reading: FileReading): FilesRead {
         const record = plan?.roots.get(rootPath);
         outdatedByHandedIn ||= isOutdatedByHandedIn(record);
         stateHandedInAgain(record?.meta.handedIn ?? []);
+        routeCalls.push(...(record?.meta.routeCalls ?? []));
         continue;
       }
 
@@ -4278,6 +4283,7 @@ function readWalkedFiles(reading: FileReading): FilesRead {
           ownersBySummary.set(summary, new Set([rootPath]));
         }
         summaries.push(...walked);
+        routeCalls.push(...sink.routeCalls);
       } catch (error) {
         if (error instanceof RangeError) {
           noteUnreadableExports(sourceFile);
@@ -4458,10 +4464,8 @@ function readWalkedFiles(reading: FileReading): FilesRead {
     store: resolution,
     root: reading.runRoot,
     sourceFiles,
-    mounts: mountPrefixes.servedBeside ?? new Map(),
-    servers: mountPrefixes.servers ?? new Map(),
-    listedMounts: mountPrefixes.listedMounts ?? new Set(),
-    pluginsFollowed: mountPrefixes.pluginsFollowed ?? new Set(),
+    mountIndex: mountPrefixes,
+    routeCalls: routeCallsByCall(routeCalls),
     helpers: projectHelpers,
     fileMiddleware,
   };
@@ -5193,6 +5197,7 @@ function buildCacheAttribution(args: {
         helpers: sink.helpers,
         handedIn: sink.handedIn,
         wrapperAnswers: sink.wrapperAnswers,
+        routeCalls: sink.routeCalls,
         passedOn: passedOnNow(args.project, rootPath),
       },
       packs: packNamesByPath.get(rootPath) ?? [],

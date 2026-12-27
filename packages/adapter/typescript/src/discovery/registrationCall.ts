@@ -45,6 +45,8 @@ import {
 import {
   type BesideMounts,
   besideInChangedList,
+  besideNotMounted,
+  type MiddlewareMounted,
   type MountBeside,
   type MountReading,
   middlewareInPlace,
@@ -71,6 +73,7 @@ import {
   stringValueOf,
   writtenNodeOf,
 } from "./resolveValue.js";
+import { noteRouteCall } from "./routeCalls.js";
 import {
   type OptionsRoute,
   type ReadRouteOptions,
@@ -78,7 +81,7 @@ import {
   statesRoute,
 } from "./routeOptions.js";
 import { callsBehind, type RouterCalls } from "./routerCalls.js";
-import { findEnclosingFunction, namesAParameter } from "./shared.js";
+import { namesAParameter } from "./shared.js";
 import { factoryNameOf } from "./wrapperFactory.js";
 import { type WrapperName, wrapperNameOf } from "./wrapperName.js";
 import { referenceFor, type WrapperRole } from "./wrapperReference.js";
@@ -98,6 +101,7 @@ import type { FunctionRoot } from "../conditions.js";
 import type { LocalDeclaration } from "../facts/assignments.js";
 import type { ResolutionStore } from "../facts/store.js";
 import type { GlobalPrefix } from "./globalPrefix.js";
+import type { ProjectHelperIndex } from "./helperIndex.js";
 import type { WrapperRegistrations } from "./registeredWrappers.js";
 import type { AppVersioning } from "./routeVersioning.js";
 import type { DiscoveredUnit } from "./shared.js";
@@ -142,6 +146,15 @@ export interface MountPrefixIndex {
   wrapperRegistrations?: ReadonlyMap<string, WrapperRegistrations>;
   /** By pack, the mount calls that serve requests beside the routes suss read. */
   servedBeside?: ReadonlyMap<string, readonly MountBeside[]>;
+  /** By pack, the project's own functions that its mount calls run. */
+  middleware?: ReadonlyMap<string, readonly MiddlewareMounted[]>;
+  /** What a mount call on this app or router serves, or null when the index found its app and has it already. */
+  mountNotRead?(
+    pack: string,
+    call: CallExpression,
+    method: string,
+    on: string,
+  ): MountNotRead | null;
   /** By pack that states what it serves beside its routes, the creation site of every app and router it builds. */
   servers?: ReadonlyMap<string, ReadonlySet<string>>;
   /** The calls that register a plugin suss followed, or one of a package that adds no route, by node id. */
@@ -150,6 +163,11 @@ export interface MountPrefixIndex {
   mountCalls?: ReadonlyMap<string, readonly MountCall[]>;
   /** By mount call, where among its arguments the routers it mounts are. */
   mountedRouters?: ReadonlyMap<Node, ReadonlySet<number>>;
+}
+
+export interface MountNotRead {
+  beside: readonly MountBeside[];
+  middleware: readonly MiddlewareMounted[];
 }
 
 /** A call that mounts a router, whether or not the path it mounts it under reads. */
@@ -233,7 +251,9 @@ export function discoverRegistrationCalls(
       return;
     }
 
-    if (expandedAtCallSites(node, methodName, expandedElsewhere)) {
+    // The call sites have the path and the handler, which the body doesn't.
+    const expandedBy = expandedElsewhere?.expandedBy(node) ?? null;
+    if (expandedBy !== null) {
       return;
     }
 
@@ -284,6 +304,8 @@ export function discoverRegistrationCalls(
         resolution,
       )
     ) {
+      // No request reaches such an app, so nothing of it is missing.
+      noteRouteCall(node);
       return;
     }
 
@@ -402,7 +424,7 @@ export function discoverRegistrationCalls(
 }
 
 /** Whether a call has an argument after its path. `app.get(name)`, which reads a setting in Express, doesn't. */
-function passesMoreThanAPath(
+export function passesMoreThanAPath(
   args: readonly Node[],
   binding: BindingExtraction | undefined,
 ): boolean {
@@ -654,26 +676,7 @@ function hookChainOf(
  * What the project helper index says it has already expanded, which the
  * walk consults so one registration does not become two summaries.
  */
-export interface ExpandedRegistrations {
-  expandedAtCallSites(helper: Node, method: string): boolean;
-}
-
-/**
- * Whether this registration is one the index reads out of its helper and
- * fills in at each call site instead. The call sites have the path and
- * the handler the caller supplied, which the body does not.
- */
-export function expandedAtCallSites(
-  call: Node,
-  method: string,
-  expanded: ExpandedRegistrations | undefined,
-): boolean {
-  if (expanded === undefined) {
-    return false;
-  }
-  const helper = findEnclosingFunction(call);
-  return helper !== null && expanded.expandedAtCallSites(helper, method);
-}
+export type ExpandedRegistrations = Pick<ProjectHelperIndex, "expandedBy">;
 
 /**
  * The handlers a registration hands over in an object rather than as its
@@ -1556,6 +1559,7 @@ export function discoverMountCalls(
       return;
     }
 
+    allBeside?.read(nodeId(node));
     const { readers, asWritten, listedIn, changedAt } = mountReadersOf(
       node,
       resolution,
@@ -1583,11 +1587,7 @@ export function discoverMountCalls(
     }
 
     if (allBeside !== undefined) {
-      const on = nodeId(subjectNode);
-      const beside: BesideMounts = {
-        ...allBeside,
-        found: (one) => allBeside.found({ ...one, on }),
-      };
+      const beside = besideOn(nodeId(subjectNode), allBeside);
       for (const one of placed) {
         noteBeside(node, one, mount, beside, reading);
         if (one.routersChangedAt !== undefined) {
@@ -1657,6 +1657,60 @@ export function discoverMountCalls(
   });
 
   return edges;
+}
+
+/** The same, with each thing found noted as being on one app or router. */
+export function besideOn(on: string, beside: BesideMounts): BesideMounts {
+  return {
+    ...beside,
+    found: (one) => beside.found({ ...one, on }),
+    middleware: ({ func, at }) =>
+      beside.middleware({ func, at: { ...at, on } }),
+  };
+}
+
+/** How a pack reads one of its mount calls. */
+export interface MountCallPattern {
+  match: Extract<DiscoveryPattern["match"], { type: "registrationCall" }>;
+  mount: NonNullable<DiscoveryPattern["mount"]>;
+  /** Whether the pack also registers middleware with this call, where the path goes. */
+  takesMiddleware: boolean;
+}
+
+/**
+ * What a mount call serves when suss couldn't tell which app it's on, as
+ * for `target` in `const target = inner ? inner : app`. No router in it
+ * was mounted, so their routes may be anywhere under its prefix.
+ */
+export function noteMountNotRead(
+  call: CallExpression,
+  { match, mount, takesMiddleware }: MountCallPattern,
+  knownSubjectIds: ReadonlySet<string>,
+  beside: BesideMounts,
+  reading: MountReading,
+): void {
+  const { readers, asWritten, changedAt } = mountReadersOf(
+    call,
+    reading.resolution,
+  );
+  for (const reader of changedAt === undefined
+    ? readers
+    : [...readers, asWritten]) {
+    const placed = placedMountOf(
+      call,
+      reader,
+      mount,
+      takesMiddleware ? match.importModule : null,
+      knownSubjectIds,
+      reading,
+    );
+    if (placed.targets.length > 0) {
+      for (const prefix of placed.prefixes) {
+        beside.found(besideNotMounted(call, prefix));
+      }
+    }
+    noteBeside(call, placed, mount, beside, reading);
+  }
 }
 
 /** What one run of a mount call mounts, and where. */
@@ -1786,7 +1840,7 @@ interface WrittenPaths {
 }
 
 /** The path an argument writes, or each path of a list of them, as `app.use(["/a", "/b"], router)` takes. */
-function pathsWrittenIn(
+export function pathsWrittenIn(
   argument: Node,
   reader: ArgumentReader,
   resolution: ResolutionStore | undefined,
@@ -1847,7 +1901,7 @@ function noteBeside(
  * builds and then drops, so no request reaches what is registered on it.
  * The app may still serve when a method outside `ownMethods` runs on it.
  */
-function appStaysInItsFunction(
+export function appStaysInItsFunction(
   receiver: Node,
   construction: Node,
   ownMethods: ReadonlySet<string>,
@@ -1968,7 +2022,7 @@ function routerBehind(
  * since the call registers no route by itself then. A method or a path
  * suss can't read is null in the route, which is still a route.
  */
-function extractRouteInfoFromBinding(
+export function extractRouteInfoFromBinding(
   call: CallExpression,
   methodName: string,
   binding: BindingExtraction,

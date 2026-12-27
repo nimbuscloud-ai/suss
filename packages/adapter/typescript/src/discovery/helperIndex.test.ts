@@ -1,18 +1,20 @@
+import { SyntaxKind } from "ts-morph";
 import { describe, expect, it } from "vitest";
 
 import { routeHelperIndex } from "@suss/extractor";
 import { createTestProject } from "@suss/test-project";
 
+import { nodeId } from "../facts/extract.js";
 import { ResolutionStore } from "../facts/store.js";
 import { buildProjectHelperIndex } from "./helperIndex.js";
-import { parameterNames, readHelperSinks } from "./helperReading.js";
+import { parameterNames, readHelperCalls } from "./helperReading.js";
 
 import type {
   DiscoveryPattern,
   PatternPack,
   ProjectHelper,
 } from "@suss/extractor";
-import type { Project, SourceFile } from "ts-morph";
+import type { Node, Project, SourceFile } from "ts-morph";
 
 const RUN = { root: "/" };
 
@@ -129,10 +131,10 @@ describe("standing down where the call sites expand", () => {
     registerCrud(app, "users", { list() {} });
   `;
 
-  function indexOver() {
+  function indexOver(crud = CRUD) {
     const { sourceFiles } = projectWith({
       "/app.ts": CALLS_BOTH,
-      "/crud.ts": CRUD,
+      "/crud.ts": crud,
       "/health.ts": HEALTH,
     });
     const pack = packAsking((helpers) =>
@@ -169,37 +171,42 @@ describe("standing down where the call sites expand", () => {
     throw new Error(`no function called ${name}`);
   }
 
+  function callsIn(helper: Node) {
+    return helper.getDescendantsOfKind(SyntaxKind.CallExpression);
+  }
+
   it("takes over the registration whose path the call site fills in", () => {
     const { index, sourceFiles } = indexOver();
+    const helper = helperNamed(sourceFiles, "registerCrud");
 
-    expect(
-      index.expandedAtCallSites(
-        helperNamed(sourceFiles, "registerCrud"),
-        "get",
-      ),
-    ).toBe(true);
+    expect(callsIn(helper).map(index.expandedBy)).toEqual([nodeId(helper)]);
+    expect(index.templatesOf(helper)).toEqual([
+      { method: "GET", pathTemplate: "/{1}", handlerArg: "{2}.list" },
+    ]);
   });
 
   it("leaves a route the helper writes out in full to the body", () => {
     const { index, sourceFiles } = indexOver();
+    const helper = helperNamed(sourceFiles, "registerHealth");
 
-    expect(
-      index.expandedAtCallSites(
-        helperNamed(sourceFiles, "registerHealth"),
-        "get",
-      ),
-    ).toBe(false);
+    expect(callsIn(helper).map(index.expandedBy)).toEqual([null]);
+    expect(index.templatesOf(helper)).toEqual([]);
   });
 
-  it("leaves a method it made no template for to the body", () => {
-    const { index, sourceFiles } = indexOver();
+  it("leaves a route to the body when another one beside it goes to the call sites", () => {
+    const { index, sourceFiles } = indexOver(`
+      interface Sink { get(path: string, handler: unknown): void }
+      export function registerCrud(sink: Sink, name: string, handlers: { list(): void }) {
+        sink.get(\`/\${name}\`, handlers.list);
+        sink.get("/health", () => {});
+      }
+    `);
+    const helper = helperNamed(sourceFiles, "registerCrud");
 
-    expect(
-      index.expandedAtCallSites(
-        helperNamed(sourceFiles, "registerCrud"),
-        "post",
-      ),
-    ).toBe(false);
+    expect(callsIn(helper).map(index.expandedBy)).toEqual([
+      nodeId(helper),
+      null,
+    ]);
   });
 });
 
@@ -340,7 +347,7 @@ describe("reading one body", () => {
     }
     return {
       parameters: parameterNames(declaration),
-      sinks: readHelperSinks(declaration),
+      sinks: readHelperCalls(declaration).map(({ sink }) => sink),
     };
   }
 

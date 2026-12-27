@@ -15,6 +15,7 @@
 import { Reads } from "./reads.js";
 
 import type { HandedInParameter } from "@suss/extractor";
+import type { RouteCall } from "./discovery/routeCalls.js";
 import type { WrapperAnswer } from "./discovery/wrapperAnswers.js";
 
 /** A function by its offset key, and which of its parameters the platform fills. */
@@ -40,6 +41,8 @@ export interface DependencySink {
   wrapperAnswers: WrapperAnswer[];
   /** Registration helpers this walk matched a call to, for a partial run to replay. */
   helpers: { pack: string; helper: string }[];
+  /** The calls this walk read routes from. */
+  routeCalls: RouteCall[];
 }
 
 export function createDependencySink(): DependencySink {
@@ -56,6 +59,7 @@ export function createDependencySink(): DependencySink {
     handedIn: [],
     wrapperAnswers: [],
     helpers: [],
+    routeCalls: [],
   };
 }
 
@@ -197,6 +201,10 @@ export function recordWrapperAnswer(answer: WrapperAnswer): void {
 
 export function recordHelperMatch(pack: string, helper: string): void {
   activeSink?.helpers.push({ pack, helper });
+}
+
+export function recordRouteCall(call: RouteCall): void {
+  activeSink?.routeCalls.push(call);
 }
 
 export function recordHookThrow(): void {

@@ -471,6 +471,7 @@ const expressLike: PatternPack = {
       },
     ],
     inert: ["listen"],
+    packages: { cors: "nothing" },
   },
 };
 

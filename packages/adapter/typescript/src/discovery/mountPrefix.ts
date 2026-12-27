@@ -49,10 +49,14 @@ import {
   wrapperRegistrationsKey,
 } from "./registeredWrappers.js";
 import {
+  besideOn,
   discoverMountCalls,
   type MountCall,
+  type MountCallPattern,
+  type MountNotRead,
   type MountPrefixIndex,
   methodsRegisteredOn,
+  noteMountNotRead,
   type RouterMounts,
   registrationSubjectIdsOf,
 } from "./registrationCall.js";
@@ -79,10 +83,15 @@ import type {
   PatternPack,
   RouteVersioning,
 } from "@suss/extractor";
-import type { SourceFile } from "ts-morph";
+import type { CallExpression, SourceFile } from "ts-morph";
 import type { ResolutionStore } from "../facts/store.js";
 import type { WrapperReading } from "./listedWrappers.js";
-import type { KnownPackages, MountBeside } from "./mountBeside.js";
+import type {
+  BesideMounts,
+  KnownPackages,
+  MiddlewareMounted,
+  MountBeside,
+} from "./mountBeside.js";
 import type { PackageOf } from "./packageValues.js";
 
 export type { MountBeside } from "./mountBeside.js";
@@ -139,12 +148,8 @@ interface MountPattern {
   mount: NonNullable<DiscoveryPattern["mount"]>;
 }
 
-interface PackMountWork {
+interface PackMountWork extends MountCallPattern {
   sourceFile: SourceFile;
-  match: RegistrationMatch;
-  mount: NonNullable<DiscoveryPattern["mount"]>;
-  /** Whether the pack also registers middleware with this call, where the path goes. */
-  takesMiddleware: boolean;
 }
 
 function middlewareGoesInPlace(
@@ -290,6 +295,8 @@ export function buildMountPrefixIndex(
   // pack.
   const callsByChild = new Map<string, MountCall[]>();
   const servedBeside = new Map<string, MountBeside[]>();
+  const middleware = new Map<string, MiddlewareMounted[]>();
+  const callsRead = new Set<string>();
   const listedMounts = new Set<string>();
   /** By router that serves only once mounted, why a mount that wasn't followed may add a prefix to it. */
   const mayBeMounted = new Map<string, string>();
@@ -310,20 +317,23 @@ export function buildMountPrefixIndex(
     const packagesKnown = packagesKnownTo.get(packName);
     const onlyMounted = onlyMountedByPack.get(packName) ?? new Set<string>();
     const found: MountBeside[] = [];
+    const functions: MiddlewareMounted[] = [];
     const routersUnread: MountBeside[] = [];
     for (const { sourceFile, match, mount, takesMiddleware } of work) {
-      const beside =
+      const beside: BesideMounts | undefined =
         packagesKnown === undefined
           ? undefined
           : {
               known: packagesKnown,
-              found: (one: MountBeside) => {
+              read: (call) => callsRead.add(call),
+              middleware: (one) => functions.push(one),
+              found: (one) => {
                 found.push(one);
                 if (one.routerUnread === true && inProduction(sourceFile)) {
                   routersUnread.push(one);
                 }
               },
-              listed: (literals: readonly string[]) => {
+              listed: (literals) => {
                 for (const id of literals) {
                   listedMounts.add(id);
                 }
@@ -348,6 +358,9 @@ export function buildMountPrefixIndex(
     }
     if (found.length > 0) {
       servedBeside.set(packName, found);
+    }
+    if (functions.length > 0) {
+      middleware.set(packName, functions);
     }
     if (routersUnread.length > 0) {
       const why = mayAddPrefix(routersUnread, root);
@@ -438,6 +451,44 @@ export function buildMountPrefixIndex(
 
   const manifestsReadFor = (file: string): ReadonlySet<string> =>
     manifestsByFile.get(file) ?? new Set();
+
+  /** What a call the scan above passed over serves, since it asks about a receiver and this about each place an app goes. */
+  const mountNotRead = (
+    packName: string,
+    call: CallExpression,
+    method: string,
+    on: string,
+  ): MountNotRead | null => {
+    const known = packagesKnownTo.get(packName);
+    const pattern = mountWorkByPack
+      .get(packName)
+      ?.find(({ mount }) => mount.method === method);
+    if (
+      known === undefined ||
+      pattern === undefined ||
+      callsRead.has(nodeId(call))
+    ) {
+      return null;
+    }
+
+    const found: MountBeside[] = [];
+    const functions: MiddlewareMounted[] = [];
+    const beside: BesideMounts = {
+      known,
+      found: (one) => found.push(one),
+      middleware: (one) => functions.push(one),
+      read: () => undefined,
+      listed: () => undefined,
+    };
+    noteMountNotRead(
+      call,
+      pattern,
+      subjectIdsByPack.get(packName) ?? new Set(),
+      besideOn(on, beside),
+      { resolution, packageOf: packageIn(call.getSourceFile()) },
+    );
+    return { beside: found, middleware: functions };
+  };
   if (
     callsByChild.size === 0 &&
     mayBeMounted.size === 0 &&
@@ -455,7 +506,14 @@ export function buildMountPrefixIndex(
     };
     return servedBeside.size === 0 && servers.size === 0
       ? none
-      : { ...none, servedBeside, servers, pluginsFollowed };
+      : {
+          ...none,
+          servedBeside,
+          middleware,
+          mountNotRead,
+          servers,
+          pluginsFollowed,
+        };
   }
 
   const onlyMountedIds = new Set(
@@ -474,6 +532,15 @@ export function buildMountPrefixIndex(
     mountsById.set(childId, found);
     return found;
   };
+  const atItsMounts = (one: MountBeside): MountBeside[] =>
+    one.on === undefined || !mountCalls.has(one.on)
+      ? [one]
+      : underItsRouter(one, byId(routerKey(one.on, null)));
+  const runAtItsMounts = ({
+    func,
+    at,
+  }: MiddlewareMounted): MiddlewareMounted[] =>
+    atItsMounts(at).map((one) => ({ func, at: one }));
   return {
     mountsOf(routerNode: Node, calls: RouterCalls | null = []): RouterMounts {
       const childId = routerKey(nodeId(routerNode), calls);
@@ -490,13 +557,24 @@ export function buildMountPrefixIndex(
     servedBeside: new Map(
       [...servedBeside].map(([packName, found]) => [
         packName,
-        found.flatMap((one) =>
-          one.on === undefined || !mountCalls.has(one.on)
-            ? [one]
-            : underItsRouter(one, byId(routerKey(one.on, null))),
-        ),
+        found.flatMap(atItsMounts),
       ]),
     ),
+    middleware: new Map(
+      [...middleware].map(([packName, functions]) => [
+        packName,
+        functions.flatMap(runAtItsMounts),
+      ]),
+    ),
+    mountNotRead: (packName, call, method, on) => {
+      const notRead = mountNotRead(packName, call, method, on);
+      return notRead === null
+        ? null
+        : {
+            beside: notRead.beside.flatMap(atItsMounts),
+            middleware: notRead.middleware.flatMap(runAtItsMounts),
+          };
+    },
     servers,
     pluginsFollowed,
     mountCalls,

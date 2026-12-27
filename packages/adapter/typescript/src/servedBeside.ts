@@ -23,6 +23,7 @@ import {
   type RunReads,
   type ServesInFront,
   servesInFront,
+  servesItself,
   stampServedBeside,
   staticDirectoryEntries,
 } from "@suss/extractor";
@@ -38,14 +39,7 @@ import {
   routingDirectoryOf,
 } from "./discovery/filenameRoute.js";
 import { fromPackage } from "./discovery/registeredFunctions.js";
-import {
-  type ExpandedRegistrations,
-  expandedAtCallSites,
-  looksForRegistrations,
-  methodsRegisteredOn,
-  registrationMethodsOf,
-  registrationSubjectsOf,
-} from "./discovery/registrationCall.js";
+import { methodsRegisteredOn } from "./discovery/registrationCall.js";
 import { ResolutionStore } from "./facts/store.js";
 import { opsOverFacts } from "./resolve/opsOverFacts.js";
 import { runReadsOf } from "./runReads.js";
@@ -57,6 +51,10 @@ import {
   patternEntry,
   type Syntax,
 } from "./servedPatterns.js";
+import {
+  type RegistrationsRead,
+  unreadRegistrationsOf,
+} from "./unreadRegistrations.js";
 
 import type { BehavioralSummary, ServedBesideEntry } from "@suss/behavioral-ir";
 import type {
@@ -71,27 +69,17 @@ import type {
   WrapperMethodRegistration,
 } from "@suss/extractor";
 import type { CallExpression, Project, SourceFile } from "ts-morph";
+import type { MiddlewareMounted } from "./discovery/mountBeside.js";
 import type { MountBeside } from "./discovery/mountPrefix.js";
 import type { FileMiddlewareReader } from "./fileMiddleware.js";
 import type { OpenedFile } from "./servedConfigChain.js";
 
-export interface ServedBesideRun {
+export interface ServedBesideRun extends RegistrationsRead {
   frameworks: readonly PatternPack[];
   project: Project;
-  store: ResolutionStore;
   /** The project's root, which the pack's files and directories are read from. */
   root: string | undefined;
   sourceFiles: readonly SourceFile[];
-  /** What each pack's mount calls serve beside its routes, by pack. */
-  mounts: ReadonlyMap<string, readonly MountBeside[]>;
-  /** By pack, the creation site of every app and router it builds. */
-  servers: ReadonlyMap<string, ReadonlySet<string>>;
-  /** The literals of each list whose every router a loop mounted, so storing a router there hides no route. */
-  listedMounts: ReadonlySet<string>;
-  /** The calls that register a plugin suss followed, or one of a package that adds no route, by node id. */
-  pluginsFollowed: ReadonlySet<string>;
-  /** The registrations inside project helpers that their call sites fill in. */
-  helpers: ExpandedRegistrations;
   fileMiddleware: Pick<FileMiddlewareReader, "functionsOf">;
 }
 
@@ -161,8 +149,8 @@ function stampFrom(
             read,
             syntax,
           )),
-      ...mountEntries(run.mounts.get(pack.name) ?? []),
-      ...heldEntries(pack, declared, run),
+      ...mountEntries(run.mountIndex.servedBeside?.get(pack.name) ?? []),
+      ...heldEntries(pack, declared, summaries, run),
     ];
     stampServedBeside(summaries, pack.name, entries, declared.otherMethods);
   }
@@ -172,10 +160,7 @@ function stampFrom(
  * Each call on an app a pack builds that the pack says it doesn't read. An app with no route suss read has no summary to say this on.
  */
 export function registrationsUnreadIn(
-  run: Pick<
-    ServedBesideRun,
-    "frameworks" | "servers" | "store" | "pluginsFollowed"
-  >,
+  run: Pick<ServedBesideRun, "frameworks" | "mountIndex" | "store">,
 ): RegistrationUnread[] {
   return run.frameworks.flatMap((pack) => {
     const methods = new Set(pack.registersUnread ?? []);
@@ -186,7 +171,7 @@ export function registrationsUnreadIn(
           : [],
       ),
     );
-    const servers = run.servers.get(pack.name);
+    const servers = run.mountIndex.servers?.get(pack.name);
     if (servers === undefined || methods.size + hooks.size === 0) {
       return [];
     }
@@ -198,7 +183,7 @@ export function registrationsUnreadIn(
         if (
           node === undefined ||
           !Node.isCallExpression(node) ||
-          run.pluginsFollowed.has(call)
+          run.mountIndex.pluginsFollowed?.has(call) === true
         ) {
           return [];
         }
@@ -254,18 +239,22 @@ function writtenWhenUnread(
  * read: a method the pack neither registers with nor lists as inert, a
  * library call it is handed to that is not a runner, an object it is
  * stored on, or a member of it put to either use. Each may serve any
- * path. A call into the project's own code is followed, not counted.
+ * path. A call into the project's own code is followed, not counted,
+ * and what a call in there registers without giving a route is added.
  */
 function heldEntries(
   pack: PatternPack,
   declared: ServedBesideDeclaration,
+  summaries: readonly BehavioralSummary[],
   run: ServedBesideRun,
 ): ServedBesideEntry[] {
-  const servers = run.servers.get(pack.name);
+  const { servers: byPack, listedMounts } = run.mountIndex;
+  const servers = byPack?.get(pack.name);
   if (servers === undefined || servers.size === 0) {
     return [];
   }
-  const uses = [...run.store.heldUsesOf([...servers]).values()];
+  const held = run.store.heldUsesOf([...servers]);
+  const uses = [...held.values()];
   const inert = new Set(declared.inert ?? []);
   const known = new Set([
     ...methodsRegisteredOn(pack.discovery),
@@ -280,7 +269,6 @@ function heldEntries(
   );
   const runs = runnerTest(declared, run.store);
   const at = unreadEntryAt(run.store);
-  const routeCalls = uses.flatMap((one) => one.calls);
   const entries = uses.flatMap((one) => {
     const runnerReads = new Set(
       one.partArguments.filter((p) => runs(p.call)).map((p) => p.read),
@@ -296,7 +284,8 @@ function heldEntries(
       ),
       ...[
         ...one.calls.filter((c) => !known.has(c.method)).map((c) => c.call),
-        ...one.stored.filter((object) => !run.listedMounts.has(object)),
+        // Storing a router in a list hides no route when a loop mounts them all.
+        ...one.stored.filter((object) => listedMounts?.has(object) !== true),
         ...one.partCalls.filter((p) => !inert.has(p.member)).map((p) => p.call),
         ...one.partsPassed
           .filter((p) => !inert.has(p.member) && !runnerReads.has(p.read))
@@ -304,76 +293,61 @@ function heldEntries(
       ].flatMap(at),
     ];
   });
+  const unread = unreadRegistrationsOf(pack, held, known, run);
+  const functions = [
+    ...(run.mountIndex.middleware?.get(pack.name) ?? []),
+    ...unread.middleware,
+  ];
   return [
     ...new Map(
       [
         ...entries,
-        ...routesNotRead(pack, routeCalls, run.store, run.helpers),
+        ...unread.routes,
+        ...mountEntries(unread.mounts),
+        ...servingMiddleware(pack, functions, summaries),
       ].map((one) => [JSON.stringify(one), one]),
     ).values(),
   ];
 }
 
-/**
- * Routes in files discovery doesn't read, such as one outside the walked
- * directory. A route that a helper's call sites fill in isn't included.
- */
-function routesNotRead(
+/** The paths where one of the project's own functions serves requests from in front of the routes, as `app.use("/status", (req, res) => res.send("ok"))` does. */
+function servingMiddleware(
   pack: PatternPack,
-  calls: readonly { call: string; method: string }[],
-  store: ResolutionStore,
-  helpers: ExpandedRegistrations,
+  functions: readonly MiddlewareMounted[],
+  summaries: readonly BehavioralSummary[],
 ): ServedBesideEntry[] {
-  const patterns = pack.discovery.flatMap((pattern) =>
-    pattern.match.type === "registrationCall" ? [pattern.match] : [],
+  if (functions.length === 0) {
+    return [];
+  }
+
+  // An error handler only runs for a request that another function already failed.
+  const errorHandlers = new Set(
+    pack.discovery.flatMap(({ wraps }) =>
+      wraps?.throwParam === undefined || !("arity" in wraps)
+        ? []
+        : [wraps.arity],
+    ),
   );
-  const verbs = new Set(patterns.flatMap(registrationMethodsOf));
-  const readIn = new Map<SourceFile, boolean>();
-  const looked = (file: SourceFile): boolean => {
-    const known = readIn.get(file);
-    if (known !== undefined) {
-      return known;
-    }
-    const reads = patterns.some((match) =>
-      looksForRegistrations(
-        file,
-        match,
-        registrationSubjectsOf(
-          file,
-          match.importModule,
-          match.importName,
-          store,
-        ),
-        store,
-      ),
-    );
-    readIn.set(file, reads);
-    return reads;
-  };
-  return calls.flatMap(({ call, method }) => {
-    const node = verbs.has(method)
-      ? store.factAccess().nodeOf(call)
-      : undefined;
-    // `app.get("env")` with no handler reads a setting.
-    if (
-      node === undefined ||
-      !Node.isCallExpression(node) ||
-      node.getArguments().length < 2 ||
-      looked(node.getSourceFile()) ||
-      expandedAtCallSites(node, method, helpers)
-    ) {
-      return [];
-    }
-    return [
-      {
-        by: "unread" as const,
-        ...(method === "all" ? {} : { methods: [method.toUpperCase()] }),
-        file: node.getSourceFile().getFilePath(),
-        line: node.getStartLineNumber(),
-        written: node.getExpression().getText(),
-      },
-    ];
-  });
+  const byPlace = new Map<string, BehavioralSummary[]>();
+  for (const summary of summaries) {
+    const { file, range } = summary.location;
+    const place = `${file}:${range.start}-${range.end}`;
+    byPlace.set(place, [...(byPlace.get(place) ?? []), summary]);
+  }
+  return mountEntries(
+    functions
+      .filter(({ func }) => {
+        const file = func.getSourceFile().getFilePath();
+        const place = `${file}:${func.getStartLineNumber()}-${func.getEndLineNumber()}`;
+        const read = byPlace.get(place) ?? [];
+        return (
+          !errorHandlers.has(func.getParameters().length) &&
+          read.length > 0 &&
+          read.every(servesItself)
+        );
+      })
+      .map(({ at }) => at),
+  );
 }
 
 /** Whether the call at a key is one of the pack's runners, which serve an app as it is. */
