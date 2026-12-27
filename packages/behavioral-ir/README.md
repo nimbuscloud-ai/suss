@@ -46,13 +46,17 @@ Summaries from the cache are marked as hidden with `alreadyHidden`. That stays r
 
 A summary that has a secret under one name can have the same text under another, such as the default of `API_KEY` returned as `fallback`. So when a name gives a text away, the summary's other copies of it are hidden too. A plain word such as `development` isn't, because it can be a password in one place and a mode in another.
 
-An adapter puts the value of a constant where the source has only its name. For a constant named like a secret, `readFromConstant` in `@suss/extractor` leaves the name on the argument, and `hideSecrets` takes it off again.
+An adapter puts the value of a constant where the source has only its name, and it writes `"v1:" + API_TOKEN` as one text. That text doesn't say where it's from. So when the evaluator in `@suss/values` reads a text under the name of a secret, it remembers that for the value and for every text computed from it. Whoever writes such a text into a summary calls `withSecrets`, which puts a list called `secrets` on the literal. `hideSecrets` replaces the texts on the list and takes the list off. A text is only on it when suss would hide it beside that name, so the value of `API_KEY_HEADER` isn't.
+
+The list is about one literal. Beside `ADMIN_PASSWORD = "admin"`, a role `"admin"` and a route `/admin` stay as they are. A short secret or a plain word hides all of the text it's in, because the rest of the text would give it away.
+
+A call can say which of its arguments is a secret, and `secretCalls.ts` has the rules for that. In `basic_auth("app", "...")` and `SetBasicAuth` it's the last one after the user's name. In `bearer_auth("...")`, and in a call such as `setToken` or `set_password`, it's the last one. In `headers.set("x-api-key", "...")` and in a list such as `("api_key", "...")` the first text says what the second is. A list can also be two names, as `["password1", "password2"]` is, so there the second text stays when it has only words in it or is the name of a secret itself. A call that only passes a text on, such as `Some("...")` or `new String("...")`, makes no difference.
 
 Some maps have a name beside a text that isn't its value. `envVarSources` says that `DB_PASSWORD` comes from the `platform`, and `containerByConstruction` says which table a class in `src/token.py` has. `hiddenRules.ts` lists them as `unnamed`. Without that a reader would drop the whole map, because `<hidden>` isn't one of the words its schema allows. `hiddenSchemas.test.ts` fills every field of every schema and checks that it still fits after the hiding. It fails for a new map from names to texts until somebody has said which kind it is.
 
 `suss corroborate` runs a handler with the value that a condition asks for. It reads the project itself, so `beforeHiding` can give it the condition as it was. What it writes and prints goes through the hiding again.
 
-suss follows the original texts while it reads code, so hiding them doesn't change a table's name or a pair. The path of a Slack or Discord webhook or of a Telegram bot has a token in it. Only the token is replaced, and the ids before it stay. So the path has as many parts as before, both sides of a pair get the same one, and two webhooks are still two.
+suss follows the original texts while it reads code, so hiding them doesn't change a table's name or a pair. The path of a Slack or Discord webhook or of a Telegram bot has a token in it. Only the token is replaced, and the ids before it stay. So the path has as many parts as before, both sides of a pair get the same one, and two webhooks are still two. Any other path that has a secret in it keeps it on both sides. Otherwise a client that reads it from `HOOK_TOKEN` would lose its pair with a server that has it written out.
 
 These texts stay readable although the name beside them has the word for a secret in it:
 
@@ -62,6 +66,7 @@ These texts stay readable although the name beside them has the word for a secre
 | `next_page_token`, `pageToken`, `continuation-token` | Up to 32 characters | It says which page comes next. An access token in `PAGE_TOKEN` is longer. |
 | `max_tokens`, `tokens_per_minute` | A number of up to seven digits | It says how many tokens there are. |
 | `TOKENS_TABLE`, `tokenType`, `TOKEN_TTL` | Any | The last word says it's about a secret. `NON_SECRET_SUFFIXES` lists these words. |
+| `AuthorizationError`, `authorizationSurface` | Any | It's about permissions. The header has the word at the end of its name, and `authorizationCode` is a secret too. |
 | `token` | `string`, `base64`, `${token}`, `arn:...` | It's a type, an encoding, a place for a value or the address of a secret. |
 
 A text with a known form, such as `Bearer` and a credential, is hidden under all of these names too. A phrase with a common word in it stays readable, and a label in another language can be hidden.

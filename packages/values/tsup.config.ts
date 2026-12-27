@@ -5,5 +5,5 @@ export default defineConfig({
   format: ["cjs", "esm"],
   dts: true,
   clean: true,
-  external: ["@suss/ir-core"],
+  external: ["@suss/behavioral-ir", "@suss/ir-core"],
 });

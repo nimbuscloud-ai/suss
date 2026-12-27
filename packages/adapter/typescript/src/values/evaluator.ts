@@ -4,7 +4,7 @@ import {
   type Expression,
   type ForksMet,
   force,
-  settledLiteralOf,
+  settledRefOf,
   type Value,
 } from "@suss/values";
 
@@ -113,7 +113,7 @@ export function parameterDefaults(
   for (const parameter of declaredParameters(fn)) {
     const written = parameter.default;
     if (written !== null) {
-      const literal = settledLiteralOf(evaluatedValue(written, resolution));
+      const literal = settledRefOf(evaluatedValue(written, resolution));
       found.set(parameter.name, writtenValueRef(literal, written.getText()));
     }
   }

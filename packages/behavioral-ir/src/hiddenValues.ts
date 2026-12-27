@@ -35,6 +35,12 @@ const ONE_PIECE_ALLOWED_TAILS = new Set([
   "values",
 ]);
 
+/** `authorizationCode` is a secret too, one that works once. */
+const AFTER_AUTHORIZATION: ReadonlySet<string> = new Set([
+  ...ONE_PIECE_ALLOWED_TAILS,
+  "code",
+]);
+
 const STORAGE_KEY_PREDECESSORS = new Set([
   "credential",
   "credentials",
@@ -169,6 +175,8 @@ const NON_SECRET_SUFFIXES = new Set([
   "present",
   "prompt",
   "provider",
+  "purpose",
+  "purposes",
   "query",
   "queue",
   "regex",
@@ -358,7 +366,7 @@ const PORT_NUMBER_PATTERN = /^\d{1,5}$/;
 /** A generated file can have a word of a megabyte. Reading that as a name would take minutes. */
 const LONGEST_NAME = 200;
 
-function splitWords(name: string): string[] {
+export function splitWords(name: string): string[] {
   const spaced = name
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
     .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2");
@@ -438,6 +446,12 @@ function isStorageKeyName(words: readonly string[]): boolean {
   return false;
 }
 
+/** `Authorization` is a header with a credential, and `AuthorizationError` or `authorizationSurface` is about who may do what. */
+const isAboutPermissions = (word: string, next: string | undefined): boolean =>
+  next !== undefined &&
+  word.endsWith("authorization") &&
+  !AFTER_AUTHORIZATION.has(next);
+
 /**
  * Whether a field, parameter, header, constant or query-parameter name
  * names a secret value, comparing without case, `_` or `-`.
@@ -459,11 +473,11 @@ export function isSecretName(name: string): boolean {
 
   for (let i = 0; i < words.length; i += 1) {
     const current = words[i] ?? "";
-    if (wordMatchesSecretRoot(current)) {
+    const next = words[i + 1];
+    if (wordMatchesSecretRoot(current) && !isAboutPermissions(current, next)) {
       return true;
     }
 
-    const next = words[i + 1];
     if (next !== undefined) {
       const a = stripTrailingDigits(current);
       const b = singularize(stripTrailingDigits(next));
@@ -799,6 +813,13 @@ function isPageOrCount(text: string, words: readonly string[]): boolean {
     text.length <= LONGEST_PAGE_TOKEN;
   return isPage || (words.includes("tokens") && COUNT_PATTERN.test(text));
 }
+
+/**
+ * Whether a secret's text gives it away wherever it is. A plain word such
+ * as `development` can be a password in one place and a mode in another.
+ */
+export const isTelling = (secret: string): boolean =>
+  secret.length >= 8 && /[^a-z]/.test(secret) && !isSecretName(secret);
 
 /**
  * Whether `text` looks like a secret, either by its own form or by the

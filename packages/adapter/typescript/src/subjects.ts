@@ -15,6 +15,7 @@ import {
   thenLikeCall,
   thenParameterLink,
 } from "./promiseThen.js";
+import { readUnderName } from "./readUnderName.js";
 import { mayBeWrittenIn } from "./resolve/runWrites.js";
 import {
   bindingPathOf,
@@ -244,7 +245,7 @@ function subjectAt(expr: Expression, place: Place): ValueRef {
     if (!declaresALocal(decl)) {
       return { type: "unresolved", sourceText };
     }
-    const resolved = resolveLocal(expr, decl, place);
+    const resolved = readUnderName(expr, resolveLocal(expr, decl, place));
     if (isCaptured(decl, place.unit)) {
       return capturedValue(expr, decl, resolved, place);
     }

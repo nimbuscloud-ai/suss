@@ -13,7 +13,8 @@
  * expression, and a clause of a type switch tests the value's type.
  */
 
-import { constantOf, literalOf } from "@suss/values";
+import { withSecrets } from "@suss/behavioral-ir";
+import { constantOf, literalOf, secretsIn } from "@suss/values";
 
 import { evaluatedValue } from "../values/evaluator.js";
 
@@ -56,7 +57,7 @@ function valueRefOf(node: GoNode, reading: Reading): ValueRef {
   }
   const literal = literalOf(value);
   if (literal !== null) {
-    return { type: "literal", value: literal };
+    return withSecrets({ type: "literal", value: literal }, secretsIn(value));
   }
   const input = reading.inputs?.get(inner.id);
   if (input !== undefined) {

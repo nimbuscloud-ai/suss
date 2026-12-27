@@ -8,6 +8,7 @@ import {
   hideSecrets,
   markCopy,
 } from "./hiddenSummaries.js";
+import { secretsUnder, withSecrets } from "./secretsRead.js";
 
 const MADE_UP = "Example-Value-1";
 const HIDDEN_ARGUMENT = { kind: "identifier", name: "<hidden>" };
@@ -130,6 +131,80 @@ describe("arguments", () => {
     );
   });
 
+  const inside = (callee: string, ...args: unknown[]) => ({
+    kind: "call",
+    callee,
+    args,
+  });
+  const list = (...items: unknown[]) => ({ kind: "array", items });
+
+  it.each<[string, unknown[], unknown[]]>([
+    ["request.bearer_auth", [text(MADE_UP)], [HIDDEN_ARGUMENT]],
+    [
+      "request.basic_auth",
+      [text("app-1"), inside("Some", text(MADE_UP))],
+      [text("app-1"), inside("Some", HIDDEN_ARGUMENT)],
+    ],
+    [
+      "r.SetBasicAuth",
+      [text("app-1"), text(MADE_UP)],
+      [text("app-1"), HIDDEN_ARGUMENT],
+    ],
+    [
+      "api.setToken",
+      [text(MADE_UP), { kind: "object", fields: {} }],
+      [HIDDEN_ARGUMENT, { kind: "object", fields: {} }],
+    ],
+    [
+      "request.query",
+      [list(list(text("api_key"), text(MADE_UP)))],
+      [list(list(text("api_key"), HIDDEN_ARGUMENT))],
+    ],
+    [
+      "headers.set",
+      [text("x-api-key"), inside("new String", text(MADE_UP))],
+      [text("x-api-key"), inside("new String", HIDDEN_ARGUMENT)],
+    ],
+  ])("hides only the secret that %s is made with", (callee, args, hidden) => {
+    expect(hiddenArgs(callee, ...args)).toEqual(hidden);
+  });
+
+  it("keeps a user's name", () => {
+    const user = [text("app-1"), { kind: "identifier", name: "None" }];
+    expect(hiddenArgs("request.basic_auth", ...user)).toEqual(user);
+  });
+
+  it.each([
+    ["password1", "password2"],
+    ["/token", "/update-user"],
+  ])("keeps a list of two names or paths, %s and %s", (first, second) => {
+    const names = [list(text(first), text(second))];
+    expect(hiddenArgs("form.fields", ...names)).toEqual(names);
+  });
+
+  it("hides the first text of a pair too when it's a secret itself", () => {
+    const value = text("Other-Value-1");
+    const first = withSecrets(text("api_token-1"), ["api_token-1"]);
+    const hidden = [list(HIDDEN_ARGUMENT, HIDDEN_ARGUMENT)];
+    expect(hiddenArgs("sign", list(first, value))).toEqual(hidden);
+    const tokens = list(text("api_token-1"), value);
+    expect(hiddenArgs("sign", { kind: "object", fields: { tokens } })).toEqual([
+      { kind: "object", fields: { tokens: hidden[0] } },
+    ]);
+  });
+
+  it("hides it in a call that's written as source text", () => {
+    const from = { type: "dependency", name: "client", accessChain: [] };
+    const signed = (...args: string[]) => ({
+      type: "derived",
+      from,
+      derivation: { type: "methodCall", method: "basic_auth", args },
+    });
+    expect(hideSecrets(signed('"app-1"', `Some("${MADE_UP}")`))).toEqual(
+      signed('"app-1"', 'Some("<hidden>")'),
+    );
+  });
+
   it.each(["body", "args", "matches"])(
     "hides it in the call that a field called %s is made with",
     (field) => {
@@ -149,14 +224,60 @@ describe("arguments", () => {
     },
   );
 
-  it("hides a constant by its name, and never writes the name on its own", () => {
-    const constant = (value: string) => ({
-      ...text(value),
-      constant: "API_TOKEN",
-    });
-    expect(hiddenArgs("login", constant(MADE_UP))).toEqual([HIDDEN_ARGUMENT]);
-    expect(hiddenArgs("login", constant("two words"))).toEqual([
+  it("hides what was read under the name of a secret, and never writes the list of it", () => {
+    const read = (value: string, name: string, ...secrets: string[]) =>
+      withSecrets(text(value), secretsUnder(name, secrets));
+    expect(
+      hiddenArgs(
+        "login",
+        read(MADE_UP, "API_TOKEN", MADE_UP),
+        read(`v1:${MADE_UP}`, "API_TOKEN", MADE_UP),
+        read("user:admin", "PASSWORD", "admin"),
+        read("two words", "API_TOKEN", "two words"),
+        read("bearer", "TOKEN_TYPE", "bearer"),
+        read("x-api-key", "API_KEY_HEADER", "x-api-key"),
+      ),
+    ).toEqual([
+      HIDDEN_ARGUMENT,
+      text("v1:<hidden>"),
+      HIDDEN_ARGUMENT,
       text("two words"),
+      text("bearer"),
+      text("x-api-key"),
+    ]);
+  });
+
+  it("hides such a text in a condition and in a body too", () => {
+    const literal = { type: "literal", value: MADE_UP };
+    const secret = withSecrets(literal, [MADE_UP]);
+    const caller = { type: "dependency", name: "headers", accessChain: ["x"] };
+    const comparison = (right: object) => ({
+      type: "comparison",
+      left: caller,
+      op: "eq",
+      right,
+    });
+    const body = (current: object) => ({
+      type: "record",
+      properties: { current },
+    });
+    expect(
+      hideSecrets([{ conditions: [comparison(secret)], body: body(secret) }]),
+    ).toEqual([
+      {
+        conditions: [
+          comparison({ type: "unresolved", sourceText: "<hidden>" }),
+        ],
+        body: body({ type: "text" }),
+      },
+    ]);
+  });
+
+  it("keeps a route and a value that only have the same text as a short secret", () => {
+    const read = { binding: { path: "/admin" }, role: text("admin") };
+    const login = withSecrets(text("admin"), ["admin"]);
+    expect(hideSecrets([{ ...read, login }])).toEqual([
+      { ...read, login: HIDDEN_ARGUMENT },
     ]);
   });
 

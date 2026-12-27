@@ -401,7 +401,7 @@ describe("the Rust fact source", () => {
     expect(
       argumentKeys(at, "login").map((key) => at.source.argOf(key)),
     ).toEqual([
-      { kind: "string", value: "made-up-value", constant: "API_TOKEN" },
+      { kind: "string", value: "made-up-value", secrets: ["made-up-value"] },
       { kind: "string", value: "orders" },
       { kind: "string", value: "made-up-value" },
     ]);

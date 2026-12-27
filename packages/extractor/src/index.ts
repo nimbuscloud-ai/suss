@@ -41,6 +41,7 @@ import {
   withoutPathOfParameters,
 } from "./doubtedPath.js";
 import { type InputRead, inputReadsOf, mergeInputReads } from "./inputReads.js";
+import { returnedBy } from "./returnedSecret.js";
 import { unreachableOf } from "./settledConditions.js";
 
 export type { UncertainPath, UnreadPath } from "./doubtedPath.js";
@@ -682,8 +683,8 @@ export interface RawTerminal {
  * caller that wrote `null` gets `{ kind: "null" }` instead.
  */
 export type EffectArg =
-  /** `constant` is there when the source writes a constant named like a secret, until its value is hidden. */
-  | { kind: "string"; value: string; constant?: string }
+  /** `secrets` has the parts of the text that suss read under the name of a secret, until they're hidden. */
+  | { kind: "string"; value: string; secrets?: readonly string[] }
   | { kind: "number"; value: number }
   | { kind: "boolean"; value: boolean }
   /** A literal `null`, Python's `None` or Ruby's `nil`, which a caller passed on purpose. */
@@ -1330,7 +1331,7 @@ export function assembleSummary(
     const transition: Transition = {
       id: makeTransitionId(raw.identity.name, branch),
       conditions,
-      output: terminalToOutput(branch.terminal),
+      output: returnedBy(raw.identity.name, terminalToOutput(branch.terminal)),
       effects,
       location: branch.location,
       isDefault: branch.isDefault,

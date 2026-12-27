@@ -342,7 +342,7 @@ func login() {
     expect(
       [0, 1, 2].map((position) => at.source.argOf?.(value(position))),
     ).toEqual([
-      { kind: "string", value: "made-up-value", constant: "apiToken" },
+      { kind: "string", value: "made-up-value", secrets: ["made-up-value"] },
       { kind: "string", value: "orders" },
       { kind: "string", value: "made-up-value" },
     ]);

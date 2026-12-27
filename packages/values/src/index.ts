@@ -198,9 +198,11 @@ export {
   replaceable,
   SET_CAP,
   scalarOf,
+  secretsIn,
   sequence,
   settledConstantOf,
   settledLiteralOf,
+  settledRefOf,
   string,
   takenOverUnread,
   text,
@@ -208,8 +210,10 @@ export {
   truthOf,
   unbounded,
   type Value,
+  withSecretsOf,
   withSlashesEscaped,
   writtenLiteralOf,
+  writtenRefOf,
 } from "./value.js";
 
 export type { Kept, ReadCounter } from "./reads.js";

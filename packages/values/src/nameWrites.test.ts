@@ -188,6 +188,15 @@ describe("a read with several writes that may be behind it", () => {
     expect(textsOf(url)).toBeNull();
   });
 
+  it("doesn't ask the rules about a field of a secret it may have missed a write to", () => {
+    const token = name("token", lit("Example-Value-1"));
+    token.behind = { writes: [second], parameter: null };
+    const url = member(token, "url");
+    url.writtenTo = lit("/a");
+    module([assign(name("token"), lit("Example-Value-2")), expr(url)]);
+    expect(textsOf(url)).toBeNull();
+  });
+
   it("doesn't know what's in one that a function around it has under the name", () => {
     const parts = name("parts", array(lit("a")));
     parts.behind = { writes: [name("parts")], parameter: null };

@@ -227,6 +227,21 @@ ignores it. A join keeps it when either side has it. A join of two
 records whose fields differ drops the list of fields the record is open
 to, which leaves it open to any field.
 
+## Reading a text under a secret's name
+
+A summary must not say what `API_TOKEN` is, and the text alone doesn't
+say that it's a token. So the engine marks each text it reads under such
+a name: a variable, a field, a key, or the function that returned it. An
+item of a list called `API_TOKENS` is marked too. `secretsIn` gives the
+marked texts that are in a value.
+
+The mark is kept apart from the value like the two above, and evaluation
+goes on with the whole text. It moves on to what's computed from the
+value, such as a template or a trimmed text, as long as the secret is
+still in there. A row doesn't have to do anything for that. A reader that
+writes a literal into a summary passes the texts on with `withSecrets`
+from `@suss/behavioral-ir`, which hides them later.
+
 ## Spelling a route path
 
 `pathOf` in `routePath.ts` turns a string value into the path a

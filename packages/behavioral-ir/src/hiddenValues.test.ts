@@ -269,6 +269,21 @@ describe("isSecretName", () => {
     expect(isSecretName("passport")).toBe(false);
   });
 
+  it.each([
+    ["Authorization", true],
+    ["PROXY_AUTHORIZATION", true],
+    ["authorizationValue", true],
+    ["authorization_code", true],
+    ["authorizationToken", true],
+    ["AuthorizationError", false],
+    ["getAuthorizationSurface", false],
+    ["reauthorization_reason", false],
+    ["EMAIL_CHANGE_TOKEN_PURPOSE", false],
+    ["TOKEN_PURPOSES", false],
+  ])("says of %s that it's a secret: %s", (name, expected) => {
+    expect(isSecretName(name)).toBe(expected);
+  });
+
   it.each(["access", "api", "encryption", "license", "private", "signing"])(
     "finds a key after %s, with anything but a letter between the two",
     (first) => {

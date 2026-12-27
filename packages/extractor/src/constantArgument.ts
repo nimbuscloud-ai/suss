@@ -1,4 +1,4 @@
-import { isSecretName, nameAtEndOf } from "@suss/behavioral-ir";
+import { nameAtEndOf, secretsUnder, withSecrets } from "@suss/behavioral-ir";
 
 import type { EffectArg } from "./index.js";
 
@@ -6,10 +6,9 @@ import type { EffectArg } from "./index.js";
 const NAME_IN_SOURCE = /^[\w$@][\w$.:@]*$/;
 
 /**
- * The argument, with the constant's name beside the text it was read from
- * when that's the name of a secret. An adapter puts the constant's value
- * where the source has only its name, and the value alone doesn't say that
- * it's a password.
+ * The argument that suss took from a constant, which `source` is the name
+ * of. When that's the name of a secret, the argument says that its text is
+ * one. A value the evaluator read under its name says so already.
  */
 export function readFromConstant(
   argument: EffectArg,
@@ -20,7 +19,7 @@ export function readFromConstant(
   }
 
   const constant = nameAtEndOf(source);
-  return constant !== null && isSecretName(constant)
-    ? { ...argument, constant }
-    : argument;
+  return constant === null
+    ? argument
+    : withSecrets(argument, secretsUnder(constant, [argument.value]));
 }

@@ -225,7 +225,7 @@ export {
   hideSecrets,
   markCopy,
 } from "./hiddenSummaries.js";
-export { hideSecretsInText, nameAtEndOf } from "./hiddenText.js";
+export { hideSecretsInText } from "./hiddenText.js";
 export {
   HIDDEN_VALUE,
   hideConnectionSecrets,
@@ -359,6 +359,13 @@ export {
   type RoutingMatchRecord,
   rootDocumentLabel,
 } from "./routing.js";
+export { nameAtEndOf } from "./secretCalls.js";
+export {
+  namesSecret,
+  returnsSecret,
+  secretsUnder,
+  withSecrets,
+} from "./secretsRead.js";
 export {
   DEFAULT_BODY_ACCESSORS,
   DEFAULT_STATUS_ACCESSORS,

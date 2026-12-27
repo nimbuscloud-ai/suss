@@ -30,6 +30,9 @@ type MarkerLang = "typescript" | "python" | "ruby" | "go";
 /** The words after `EXAMPLE_MARKER_`, which say where in the program the value is. The key of a route has them in small letters. */
 const MARKER = /EXAMPLE_?MARKER_?[A-Z_]+/gi;
 
+/** The secrets that a literal lists until `hideSecrets` takes the list off. The MCP server escapes the quotes. */
+const LIST_OF_SECRETS = /\\*"secrets\\*":\s*\[/;
+
 interface Program {
   packs: readonly string[];
   /** The file with the markers in it, which the partial run edits. */
@@ -204,14 +207,18 @@ function removeFinishedFiles(cacheDir: string): number {
   return kept.length;
 }
 
-/** Each marker that shows up, with the surfaces it shows up in. */
+/** Each marker that shows up, and a literal's list of secrets, with the surfaces it shows up in. */
 function markersIn(
   surfaces: Record<string, readonly string[]>,
 ): Record<string, string[]> {
   const found: Record<string, string[]> = {};
   for (const surface of Object.keys(surfaces).sort()) {
+    const texts = surfaces[surface] ?? [];
     const markers = new Set(
-      (surfaces[surface] ?? []).flatMap((text) => text.match(MARKER) ?? []),
+      texts.flatMap((text) => [
+        ...(text.match(MARKER) ?? []),
+        ...(LIST_OF_SECRETS.test(text) ? ["a list of secrets"] : []),
+      ]),
     );
     for (const marker of new Set([...markers].map((m) => m.toUpperCase()))) {
       found[marker] = [...(found[marker] ?? []), surface];
@@ -279,6 +286,16 @@ describe.each(["typescript", "python", "ruby", "go"] as const)(
       suss(workDir, extractArgs(file, ...flags));
       return read(file);
     };
+    /** The summary of the code that serves a path. */
+    const route = (served: string): BehavioralSummary => {
+      const summary = readSummaryFile(path.join(outDir, "summaries.json")).find(
+        (one) => one.kind === "handler" && routeOf(one) === served,
+      );
+      if (summary === undefined) {
+        throw new Error(`The summaries have no route ${served}.`);
+      }
+      return summary;
+    };
     /** The page about the program, which quotes the source its cards are about. */
     const mapPage = () => {
       const page = path.join(outDir, "map.html");
@@ -331,6 +348,11 @@ describe.each(["typescript", "python", "ruby", "go"] as const)(
       // The markers in the SQL statements only count when the pack read them as queries.
       expect(read("summaries.json")).toMatch(/"container": ?"accounts"/);
       expect(read("summaries.json")).toContain("/services/T0/B0/<hidden>");
+      // The TypeScript adapter doesn't write a value for an argument that's joined with a plus.
+      const writesJoined = lang !== "typescript";
+      expect(read("summaries.json").includes('"v1:<hidden>"')).toBe(
+        writesJoined,
+      );
     });
 
     it("hides them in what a strict run prints and in what the library returns", async () => {
@@ -443,14 +465,30 @@ describe.each(["typescript", "python", "ruby", "go"] as const)(
       ).toEqual({});
     });
 
-    it("keeps messages, kinds and empty values readable", () => {
-      const summary = readSummaryFile(path.join(outDir, "summaries.json")).find(
-        (one) => routeOf(one) === "/readable",
-      );
-      if (summary === undefined) {
-        throw new Error("The summaries have no POST /readable.");
-      }
+    it("leaves a route and a role with the same text as a password", () => {
+      const summary = route("/admin");
+      expect(literalsOf(responseProperty(summary, 200, "role"))).toEqual([
+        "admin",
+      ]);
+      // suss doesn't read a constant in a Python or a Go body, so the type is unknown there.
+      expect(responseProperty(summary, 200, "current")).toEqual({
+        type: lang === "typescript" || lang === "ruby" ? "text" : "unknown",
+      });
+    });
 
+    it("gives both sides the same path when only one read a part of it as a token", () => {
+      const callers = suss(workDir, [
+        "ask",
+        "what calls POST /hooks/Readable-Path-Part-1",
+        "--dir",
+        outDir,
+      ]);
+      expect(route("/hooks/Readable-Path-Part-1")).toBeDefined();
+      expect(callers).toMatch(/call_?hook/i);
+    });
+
+    it("keeps messages, kinds and empty values readable", () => {
+      const summary = route("/readable");
       const literals = (status: number, field: string) =>
         literalsOf(responseProperty(summary, status, field));
       expect(literals(400, "password")).toContain("Password is required");
@@ -539,6 +577,38 @@ describe("what suss writes about the TypeScript program alone", () => {
       expect(text).toContain("<hidden>");
     }
     expect(markersIn({ printed: [printed], mcp })).toEqual({});
+  });
+});
+
+describe("a Rust client that signs its requests", () => {
+  let workDir = "";
+
+  beforeAll(() => {
+    workDir = runDirectory(RUNS_DIR, "hidden-values-rust");
+    fs.cpSync(path.join(FIXTURES_DIR, "rust"), workDir, { recursive: true });
+  });
+
+  afterAll(() => {
+    removeRunDirectory(workDir);
+  });
+
+  it("has <hidden> in place of each token, also in the calls a condition quotes", () => {
+    const written = path.join(workDir, "summaries.json");
+    suss(workDir, [
+      ...["extract", "--dir", workDir, "--lang", "rust"],
+      ...["-f", "reqwest", "-o", written],
+    ]);
+    const summaries = fs.readFileSync(written, "utf8");
+    expect(summaries).toContain('.bearer_auth(\\"<hidden>\\")');
+    expect(summaries).toContain('.basic_auth(\\"app\\", Some(\\"<hidden>\\"))');
+    expect(summaries).toContain('(\\"api_key\\", \\"<hidden>\\")');
+    const surfaces = {
+      summaries: [summaries],
+      cache: filesUnder(path.join(workDir, ".suss")),
+      inspect: [suss(workDir, ["inspect", written])],
+    };
+    expect(surfaces.cache.join("\n")).toContain("<hidden>");
+    expect(markersIn(surfaces)).toEqual({});
   });
 });
 

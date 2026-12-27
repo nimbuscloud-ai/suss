@@ -10,7 +10,9 @@
  * `unknown`, so the checker treats it as unread rather than empty.
  */
 
-import { force, literalsOf, takenOverUnread } from "./value.js";
+import { withSecrets } from "@suss/behavioral-ir";
+
+import { force, literalsOf, secretsIn, takenOverUnread } from "./value.js";
 
 import type { TypeShape } from "@suss/ir-core";
 import type { Constant, Item, Value } from "./value.js";
@@ -54,8 +56,14 @@ function stringShape(value: Value): TypeShape {
   if (literals === null) {
     return { type: "text" };
   }
+  const secrets = secretsIn(value);
   return unionOf(
-    literals.map((literal) => ({ type: "literal", value: literal })),
+    literals.map((literal) =>
+      withSecrets<TypeShape>(
+        { type: "literal", value: literal },
+        secrets.filter((secret) => literal.includes(secret)),
+      ),
+    ),
   );
 }
 

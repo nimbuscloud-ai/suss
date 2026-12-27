@@ -5,9 +5,12 @@ import (
 	"net/http"
 )
 
+const queryToken = "EXAMPLE_MARKER_IN_QUERY"
+
 var store *sql.DB
 
 func findAccounts(table string) (*sql.Rows, error) {
+	store.Query("SELECT id FROM " + table + " WHERE handle = '" + queryToken + "'")
 	store.Exec("INSERT INTO accounts (email, password) VALUES ('app@example.com', 'EXAMPLE_MARKER_INSERT')")
 	return store.Query("SELECT id FROM " + table + " WHERE api_token = 'EXAMPLE_MARKER_QUERY'")
 }

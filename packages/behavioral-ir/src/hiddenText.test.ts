@@ -69,6 +69,51 @@ describe("hideSecretsInText", () => {
       `login("app", "token" => "${MADE_UP}", "next" => "/")`,
       'login("app", "token" => "<hidden>", "next" => "/")',
     ],
+    [
+      "a chain of calls that sign a request",
+      `client.post(url).bearer_auth("${MADE_UP}").basic_auth("app-1", Some("${MADE_UP}")).send()`,
+      'client.post(url).bearer_auth("<hidden>").basic_auth("app-1", Some("<hidden>")).send()',
+    ],
+    [
+      "a call with the user in a variable",
+      `req.SetBasicAuth(cfg.user(), "${MADE_UP}")`,
+      'req.SetBasicAuth(cfg.user(), "<hidden>")',
+    ],
+    [
+      "a call without parentheses",
+      `request.basic_auth "app-1", "${MADE_UP}"\nrun`,
+      'request.basic_auth "app-1", "<hidden>"\nrun',
+    ],
+    [
+      "a class",
+      `get(url, auth=HTTPBasicAuth("app-1", "${MADE_UP}"))`,
+      'get(url, auth=HTTPBasicAuth("app-1", "<hidden>"))',
+    ],
+    [
+      "a call that sets one",
+      `api.setAccessToken("${MADE_UP}", { expires: 7 })`,
+      'api.setAccessToken("<hidden>", { expires: 7 })',
+    ],
+    [
+      "a list of pairs",
+      `query(&[("page", "2-3"), ("api_key", "${MADE_UP}")])`,
+      'query(&[("page", "2-3"), ("api_key", "<hidden>")])',
+    ],
+    [
+      "a list of lists",
+      `new Headers([["x-api-key", \`${MADE_UP}\`]])`,
+      'new Headers([["x-api-key", `<hidden>`]])',
+    ],
+    [
+      "calls that only pass a text on",
+      `f({ token: new String("${MADE_UP}"), auth: ("api_key", Some("${MADE_UP}")), password: b"${MADE_UP}" })`,
+      'f({ token: new String("<hidden>"), auth: ("api_key", Some("<hidden>")), password: b"<hidden>" })',
+    ],
+    [
+      "an object with the user beside it",
+      `axios.get(url, { auth: { username: "app-1", password: "${MADE_UP}" } })`,
+      'axios.get(url, { auth: { username: "app-1", password: "<hidden>" } })',
+    ],
   ])("hides the value in %s", (_what, source, hidden) => {
     expect(hideSecretsInText(source)).toBe(hidden);
   });
@@ -96,6 +141,15 @@ describe("hideSecretsInText", () => {
     "/api/items/{id}?page=2&sort=name",
     "/users/:token/confirm",
     "SELECT * FROM tokens WHERE token = $1",
+    'request.basic_auth("app-1", None)',
+    'request.basic_auth("app-1", password)',
+    'request.bearer_auth(env::var("API_TOKEN_2"))',
+    'vault.set_secret("orders-db-1", value)',
+    'session.set_token_type("jwt-2")',
+    '["password1", "password2"]',
+    'disabledPaths: ["/token", "/update-user"]',
+    'if name in ("token", "id-2")',
+    'params["token", "id-2"]',
   ])("keeps %s", (source) => {
     expect(hideSecretsInText(source)).toBe(source);
   });
@@ -141,6 +195,11 @@ describe("a whole source file", () => {
     ["a key with spaces", `a=1;token${repeated(" ")}b;`],
     ["a key that never ends", repeated("-----BEGIN PRIVATE KEY-----")],
     ["webhooks", repeated("hooks.slack.com/services/T0/B0/")],
+    ["calls that never end", repeated("basic_auth(")],
+    ["calls with an open quote", repeated("basic_auth('a', \"")],
+    ["words that could be calls", repeated("basic_auth a b ")],
+    ["pairs that never end", repeated('[("token",')],
+    ["a call with spaces", `basic_auth(${repeated(" ")}a, "b`],
   ])("reads a megabyte of %s in a moment", (_what, source) => {
     const started = performance.now();
     const hidden = hideSecretsInText(`const password = "${MADE_UP}";${source}`);

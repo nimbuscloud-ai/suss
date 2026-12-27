@@ -19,6 +19,13 @@ import {
   looksLikeSecret,
 } from "./hiddenValues.js";
 import { mayHaveForm, mayHaveName, mayHaveSecret } from "./mayHaveSecret.js";
+import {
+  BEFORE_QUOTE,
+  canBeValue,
+  givesValue,
+  hideLastArguments,
+  nameAtEndOf,
+} from "./secretCalls.js";
 import { hideInsertedLiterals, hideRolePasswords } from "./sqlText.js";
 
 const QUOTE = /["'`]/;
@@ -56,28 +63,24 @@ const FILLED_IN = /[{}:%$]/;
 const PARAMETER_ANYWHERE = /(?<!&)([?&])([\w.%[\]-]+)=(?!=)([^&#\s"'`<>]+)/g;
 
 /** A name, what's between it and the literal, and the literal in its quotes. */
-const NAMED_LITERAL =
-  /(?<![\w$-])([\w$-]+)(["'`\])?!]*\s*(?:[=!]==?|=>|:=|[:=,]|\?\?|\|\||\bor\b)\s*)(["'`])((?:\\.|(?!\3)[^\\])*)\3/g;
+const NAMED_LITERAL = new RegExp(
+  `(?<![\\w$-])([\\w$-]+)(["'\`\\])?!]*\\s*(?:[=!]==?|=>|:=|[:=,]|\\?\\?|\\|\\||\\bor\\b)\\s*${BEFORE_QUOTE})(["'\`])((?:\\\\.|(?!\\3)[^\\\\])*)\\3`,
+  "g",
+);
 
 const LITERAL_COMPARED =
   /(["'`])((?:\\.|(?!\1)[^\\])*)\1(\s*[=!]==?\s*)([\w$.@[\]"'`():?!-]+)/g;
 
-const OF_A_WORD = /[\w$-]/;
-
 const CALLEE_AT_END = /([\w$.:]+)\(\s*["'`]$/;
+
+/** The start of a list or a pair. After a word it's an index, or the names in `x in ("token", "id-2")`. */
+const LIST_AT_END = /(?:^|[^\w$)\]\s]|\breturn)\s*[[(]\s*["'`]$/;
+
+const END_OF_LIST = /^(?:\s*\.\w+\(\))*\s*\)?\s*,?\s*[)\]]/;
 
 const CHOICE_AT_END = /\?\s*["'`]$/;
 
-const ONLY_COMMA = /^["'`]\s*,\s*$/;
-
-/** Calls that take a name and its value, or a name and its default. */
-const READS_OR_SETS =
-  /(?:^|[.:_])(?:fetch|get|getenv|pop|put|store|write|append|header|default|env|(?:set|add)\w*)$|config|setting|cookie/i;
-
-/** A chain of calls can be a whole file long, and only its end says what the last one does. */
-const LONGEST_CALLEE = 200;
-
-const ONLY_WORDS = /^[A-Za-z]+(?:[_-][A-Za-z]+)*$/;
+const ONLY_COMMA = new RegExp(`^["'\`]\\s*,\\s*${BEFORE_QUOTE}$`);
 
 /** A page that quotes source by line number needs the lines after a key to stay where they are. */
 function hiddenLines(text: string): string {
@@ -107,27 +110,31 @@ function hideForms(text: string): string {
     );
 }
 
-/**
- * Whether the second argument of a call is the value of the first, as in
- * `ENV.fetch("API_KEY", "...")`. In `params.permit("token", "locale")` both
- * are names, so another call has to pass a text that isn't only words.
- */
-export function givesValue(callee: string, second: string | null): boolean {
+/** Whether the second of two texts with a comma between them is the value of the first. */
+function isValueOfFirst(
+  before: string,
+  literal: string,
+  after: string,
+): boolean {
+  const callee = CALLEE_AT_END.exec(before)?.[1];
+  if (callee !== undefined) {
+    return givesValue(callee, literal);
+  }
+
   return (
-    READS_OR_SETS.test(callee.slice(-LONGEST_CALLEE)) ||
-    (second !== null && !ONLY_WORDS.test(second))
+    LIST_AT_END.test(before) && END_OF_LIST.test(after) && canBeValue(literal)
   );
 }
 
 /** Whether a literal belongs to the name before it, given the source around them. */
-function belongsTo(before: string, between: string, literal: string): boolean {
+function belongsTo(
+  before: string,
+  between: string,
+  literal: string,
+  after: string,
+): boolean {
   if (between.includes(",")) {
-    const callee = CALLEE_AT_END.exec(before)?.[1];
-    return (
-      callee !== undefined &&
-      ONLY_COMMA.test(between) &&
-      givesValue(callee, literal)
-    );
+    return ONLY_COMMA.test(between) && isValueOfFirst(before, literal, after);
   }
 
   // In `passed ? "PASS" : "FAIL"` the first text isn't the name of the second.
@@ -141,8 +148,9 @@ function hideNamedLiterals(text: string): string {
   for (let found = pattern.exec(text); found; found = pattern.exec(text)) {
     const [, name = "", between = "", quote = "", literal = ""] = found;
     const before = text.slice(Math.max(0, found.index - 60), found.index);
+    const after = text.slice(pattern.lastIndex, pattern.lastIndex + 60);
     const hides =
-      belongsTo(before, between, literal) &&
+      belongsTo(before, between, literal, after) &&
       !hasHole(literal) &&
       looksLikeSecret(literal, name);
     if (!hides) {
@@ -167,20 +175,6 @@ function hideComparedLiterals(text: string): string {
   );
 }
 
-/** The last name in an expression, `x-token` for `headers["x-token"]`. */
-export function nameAtEndOf(expression: string): string | null {
-  let end = expression.length;
-  while (end > 0 && !OF_A_WORD.test(expression.charAt(end - 1))) {
-    end -= 1;
-  }
-
-  let start = end;
-  while (start > 0 && OF_A_WORD.test(expression.charAt(start - 1))) {
-    start -= 1;
-  }
-  return start === end ? null : expression.slice(start, end);
-}
-
 /** The text with every secret suss finds in it replaced, or the same text. */
 export function hideSecretsInText(text: string): string {
   if (!mayHaveSecret(text)) {
@@ -194,7 +188,9 @@ export function hideSecretsInText(text: string): string {
 
   const roleless = hideRolePasswords(formless);
   return mayHaveName(roleless)
-    ? hideComparedLiterals(hideNamedLiterals(hideInsertedLiterals(roleless)))
+    ? hideComparedLiterals(
+        hideNamedLiterals(hideLastArguments(hideInsertedLiterals(roleless))),
+      )
     : roleless;
 }
 

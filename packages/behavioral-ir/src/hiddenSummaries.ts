@@ -15,7 +15,6 @@ import { type BoundaryBinding, boundaryKey } from "@suss/ir-core";
 
 import { canHaveText, hintsIn, type Marks, marksFor } from "./hiddenHints.js";
 import {
-  CONSTANT_KEY,
   hiddenInText,
   isSecret,
   isTypeUnder,
@@ -24,9 +23,12 @@ import {
   type Part,
   quotedText,
   ruleOf,
+  SECRETS_KEY,
 } from "./hiddenRules.js";
-import { givesValue, hideSecretValue } from "./hiddenText.js";
-import { HIDDEN_VALUE, isSecretName } from "./hiddenValues.js";
+import { hideSecretValue } from "./hiddenText.js";
+import { HIDDEN_VALUE, isTelling } from "./hiddenValues.js";
+import { canBeValue, givesValue, isWrapping } from "./secretCalls.js";
+import { withoutSecrets } from "./secretsRead.js";
 
 type Node = Record<string, unknown>;
 
@@ -66,12 +68,14 @@ function literalText(value: unknown): string | null {
   return literal && typeof value.value === "string" ? value.value : null;
 }
 
-/**
- * A text that is hidden wherever else its summary has it. A plain word such
- * as `development` can be a password in one place and a mode in another.
- */
-const isTelling = (text: string): boolean =>
-  text.length >= 8 && /[^a-z]/.test(text) && !isSecretName(text);
+/** The text an argument passes, also with a call such as `Some("...")` around it. */
+function passedText(argument: unknown): string | null {
+  const wrapped =
+    isNode(argument) &&
+    isWrapping(argument.callee) &&
+    Array.isArray(argument.args);
+  return literalText(wrapped ? (argument.args as unknown[])[0] : argument);
+}
 
 /** One run over a set of summaries, or over the records of one cache entry. */
 class Hiding {
@@ -197,6 +201,18 @@ class Hiding {
       return this.derived(node, name);
     }
 
+    if (kind === "call" && name !== null && isWrapping(node.callee)) {
+      return withField(node, "args", this.value(node.args, name, false));
+    }
+
+    const ofPair = kind === "array" ? nameInPair(node.items) : null;
+    if (ofPair !== null && Array.isArray(node.items)) {
+      const items = changedItems(node.items, (item, at) =>
+        this.value(item, at === 1 ? ofPair : name, false),
+      );
+      return withField(node, "items", items);
+    }
+
     if (isSummary(node)) {
       return this.repeated === NONE ? this.one(node) : node;
     }
@@ -212,15 +228,9 @@ class Hiding {
     return name === null ? hiddenInText(value) : this.named(value, name);
   }
 
-  /** An argument, with the constant it was read from taken off. */
   private argument(node: Node, value: string, name: Name): Node {
-    const { [CONSTANT_KEY]: constant, ...rest } = node;
-    const hidden = this.literalValue(value, name ?? nameOf(constant));
-    if (hidden === HIDDEN_VALUE) {
-      return { kind: "identifier", name: HIDDEN_VALUE };
-    }
-
-    return withValue(constant === undefined ? node : rest, hidden);
+    const hidden = this.withTextHidden(node, value, name);
+    return hidden ?? { kind: "identifier", name: HIDDEN_VALUE };
   }
 
   private literal(
@@ -229,14 +239,33 @@ class Hiding {
     name: Name,
     inType: boolean,
   ): Node {
-    const hidden = this.literalValue(value, name);
-    if (hidden !== HIDDEN_VALUE) {
-      return withValue(node, hidden);
+    const hidden = this.withTextHidden(node, value, name);
+    if (hidden !== null) {
+      return hidden;
     }
 
     return inType
       ? { type: "text" }
       : { type: "unresolved", sourceText: HIDDEN_VALUE };
+  }
+
+  /** The literal with the secrets in its text replaced and its list of them taken off, or null when all of the text is hidden. */
+  private withTextHidden(node: Node, value: string, name: Name): Node | null {
+    const { [SECRETS_KEY]: read, ...rest } = node;
+    const left = Array.isArray(read) ? this.withoutRead(value, read) : value;
+    const hidden = left === HIDDEN_VALUE ? left : this.literalValue(left, name);
+    if (hidden === HIDDEN_VALUE) {
+      return null;
+    }
+
+    return withValue(read === undefined ? node : rest, hidden);
+  }
+
+  private withoutRead(text: string, secrets: readonly string[]): string {
+    for (const secret of secrets.filter(isTelling)) {
+      this.hiddenByName.add(secret);
+    }
+    return withoutSecrets(text, secrets);
   }
 
   private fields(node: Node, name: Name, inType: boolean): Node {
@@ -411,22 +440,25 @@ class Hiding {
     const compared = COMPARING_CALL.test(String(derivation.method))
       ? secretAmong(namesOf(node.from))
       : null;
-    const first = nameOfSecond(
+    const secret = secretOfCall(
       derivation.method,
-      unquoted(written[0]),
-      unquoted(written[1]),
+      written.map(unquoted),
+      written.length - 1,
     );
     const args = changedItems(written, (argument, at) =>
-      this.writtenValue(String(argument), at === 1 ? first : compared),
+      this.writtenValue(
+        String(argument),
+        at === secret?.at ? secret.name : compared,
+      ),
     );
     const own = this.fields(withField(derivation, "args", args), null, false);
     return this.fields(withField(node, "derivation", own), null, false);
   }
 
   /**
-   * A call's arguments. The first one can say what the second one is, as in
-   * `headers.set("X-Api-Key", "...")`, and a call that compares two values
-   * gives each the name of the other. A story's `args` are source text.
+   * A call's arguments. The first one or the call itself can say that one is
+   * a secret, and a call that compares two values gives each the name of the
+   * other. A story's `args` are source text.
    */
   private arguments(args: object, call: Node): unknown {
     if (!Array.isArray(args)) {
@@ -436,13 +468,13 @@ class Hiding {
     const compared = COMPARING_CALL.test(String(call.callee ?? ""))
       ? secretAmong(args.flatMap(namesOf))
       : null;
-    const second = nameOfSecond(
+    const secret = secretOfCall(
       call.callee,
-      literalText(args[0]),
-      literalText(args[1]),
+      args.map(passedText),
+      args.filter((argument) => !isOptions(argument)).length - 1,
     );
     return changedItems(args, (argument, at) =>
-      this.value(argument, at === 1 ? (second ?? compared) : compared, false),
+      this.value(argument, at === secret?.at ? secret.name : compared, false),
     );
   }
 
@@ -471,7 +503,7 @@ class Hiding {
     const quoted = name === null ? null : quotedText(source);
     return name === null || quoted === null
       ? hiddenInText(source)
-      : `${quoted.quote}${this.named(quoted.inside, name)}${quoted.quote}`;
+      : `${quoted.before}${this.named(quoted.inside, name)}${quoted.after}`;
   }
 }
 
@@ -513,14 +545,38 @@ function entryName(node: Node): Name {
   );
 }
 
-/** The first argument of a call when it's the name of a secret and the second one is its value. */
-function nameOfSecond(
-  callee: unknown,
-  first: string | null,
-  second: string | null,
-): Name {
-  const name = first !== null && BARE_NAME.test(first) ? nameOf(first) : null;
-  return givesValue(String(callee ?? ""), second) ? secretAmong([name]) : null;
+/** The first text of a list such as `["x-api-key", "..."]`, when it's the name of a secret and the second one its value. */
+function nameInPair(items: unknown): Name {
+  const texts = Array.isArray(items) ? items.map(passedText) : [];
+  const [first = null, second = null] = texts;
+  const isPair = texts.length === 2 && second !== null && canBeValue(second);
+  return isPair ? nameInFirst(first) : null;
+}
+
+/** The name of a secret that the text before a value is, and null for a URL's path such as `/token`. */
+const nameInFirst = (first: string | null): Name =>
+  first !== null && BARE_NAME.test(first) ? secretAmong([nameOf(first)]) : null;
+
+/** An object with options, or Python's and Ruby's named arguments, after the values of a call. */
+const isOptions = (argument: unknown): boolean =>
+  isNode(argument) &&
+  (argument.kind === "object" || argument.kind === "keywords");
+
+/** Which argument of a call is a secret, and its name. The call's own name can say it, or the first argument. */
+function secretOfCall(
+  called: unknown,
+  texts: ReadonlyArray<string | null>,
+  last: number,
+): { at: number; name: NameRead } | null {
+  const callee = String(called ?? "");
+  const own = last < 0 ? null : secretAmong([nameIn.callee(callee, last)]);
+  if (own !== null) {
+    return { at: last, name: own };
+  }
+
+  const [first = null, second = null] = texts;
+  const name = nameInFirst(first);
+  return name !== null && givesValue(callee, second) ? { at: 1, name } : null;
 }
 
 const unquoted = (source: unknown): Name => nameIn.quotes(String(source));

@@ -13,6 +13,8 @@
  * what it gives up to keep to that.
  */
 
+import { namesSecret, returnsSecret } from "@suss/behavioral-ir";
+
 import { fieldValueOf } from "./fieldReading.js";
 import {
   type CallExpression,
@@ -64,6 +66,7 @@ import { COUNTS_NOTHING, type Kept, type ReadCounter } from "./reads.js";
 import {
   askedOfEnvironment,
   askingBoth,
+  computedFrom,
   concat,
   constant,
   deferred,
@@ -79,7 +82,7 @@ import {
   namesOpenTo,
   openOnlyTo,
   overUnread,
-  overUnreadFrom,
+  readAsSecret,
   readOffHole,
   setEntry,
   text,
@@ -2401,7 +2404,10 @@ export class Evaluator<N extends object> {
       );
     }
     if (shape.kind === "name") {
-      return this.nameRead(node, shape.text, shape.variable, state);
+      return this.readUnder(
+        shape.text,
+        this.nameRead(node, shape.text, shape.variable, state),
+      );
     }
     if (this.sound && (shape.kind === "member" || shape.kind === "element")) {
       // A getter, a prototype or a write through another name can each
@@ -2414,13 +2420,19 @@ export class Evaluator<N extends object> {
       return this.unwritten(node);
     }
     if (shape.kind === "member") {
-      return this.member(node, shape.object, shape, state, depth);
+      return this.readUnder(
+        shape.name,
+        this.member(node, shape.object, shape, state, depth),
+      );
     }
     if (shape.kind === "element") {
       const key = this.keyOf(shape.index, state, depth);
       return key === null
         ? this.unwritten(node)
-        : this.member(node, shape.object, key, state, depth);
+        : this.readUnder(
+            key.name,
+            this.member(node, shape.object, key, state, depth),
+          );
     }
     if (shape.kind === "array") {
       return this.allocate(this.arrayOf(shape.items, state, depth), state);
@@ -2429,7 +2441,11 @@ export class Evaluator<N extends object> {
       return this.allocate(this.recordOf(shape.fields, state, depth), state);
     }
     if (shape.kind === "call") {
-      return this.call(node, shape, state, depth);
+      const { name } = shape.callee;
+      return this.readUnder(
+        name !== null && returnsSecret(name) ? name : null,
+        this.call(node, shape, state, depth),
+      );
     }
     if (shape.kind === "operator") {
       return this.operator(
@@ -2472,6 +2488,21 @@ export class Evaluator<N extends object> {
       this.escapeFreeNames(node, state);
     }
     return this.unwritten(node);
+  }
+
+  /** A value read under a name. When it's the name of a secret, the value says so from here on. */
+  private readUnder(name: string | null, value: Value): Value {
+    if (name === null || !namesSecret(name)) {
+      return value;
+    }
+    const read = (): Value => {
+      const under = readAsSecret(value, name);
+      if (this.missedWrites.has(force(value))) {
+        this.missedWrites.add(under);
+      }
+      return under;
+    };
+    return value.kind === "deferred" ? this.deferred(read, name) : read();
   }
 
   private allocate(content: Value, state: State): Value {
@@ -3313,7 +3344,7 @@ export class Evaluator<N extends object> {
         }
         return output.result === "receiver"
           ? receiver
-          : overUnreadFrom(output.result, [content, ...args]);
+          : computedFrom(output.result, [content, ...args]);
       }
     }
     const candidates = (this.calleeRows.get(callee.name) ?? []).filter(
@@ -3342,7 +3373,7 @@ export class Evaluator<N extends object> {
     if (output.result === "receiver") {
       return receiver ?? hole("value");
     }
-    const result = overUnreadFrom(output.result, [content, ...args]);
+    const result = computedFrom(output.result, [content, ...args]);
     // A construction makes a new object, so a field written on it later lands on it.
     return constructs && result.kind === "record"
       ? this.allocate(result, state)

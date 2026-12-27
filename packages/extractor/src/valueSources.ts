@@ -103,12 +103,10 @@ function refOf<L extends WalkEnd>(
  * literal it settles to, or else a hole quoting what was written.
  */
 export function writtenValueRef(
-  literal: string | number | boolean | null | undefined,
+  literal: ValueRef | null,
   text: string,
 ): ValueRef {
-  return literal === undefined
-    ? { type: "unresolved", sourceText: quoted(text, text) }
-    : { type: "literal", value: literal };
+  return literal ?? { type: "unresolved", sourceText: quoted(text, text) };
 }
 
 /** Whether one of the references comes from an input, directly or through a derivation. */
