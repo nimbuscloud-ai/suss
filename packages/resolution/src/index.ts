@@ -38,7 +38,11 @@ export {
   classBodyCalls,
   readClassBodyCalls,
 } from "./classBody.js";
-export { classMemberName, classMemberOf } from "./classMember.js";
+export {
+  classMemberName,
+  classMemberOf,
+  memberNameFacts,
+} from "./classMember.js";
 export { checkFactContract, FACT_CONTRACT_CASES } from "./contract.js";
 export { declaredTypesOf } from "./declaredType.js";
 export {
@@ -73,6 +77,7 @@ export {
   type StoredWalkRecord,
   walkRecordsByFile,
 } from "./entryReuse.js";
+export { type EnvironmentKey, environmentKeys } from "./environmentKeys.js";
 export { environmentsReaching } from "./environmentReach.js";
 export { exitCodeFunctions } from "./exitCode.js";
 export { explainResolutionProof, renderExplanation } from "./explain.js";
@@ -83,8 +88,6 @@ export {
   stateHandedIn,
 } from "./handedIn.js";
 export {
-  FURTHER_HOLDERS_QUESTION,
-  type HeldQuestion,
   type HeldUses,
   HOLDERS_QUESTION,
   heldUsesOf,
@@ -258,6 +261,7 @@ export {
   answersFor,
   earlierBuildsOf,
   givenBackFunction,
+  isTakenFromCaller,
   resolvedFunctions,
   settledFunction,
   writtenAnswersFor,
@@ -1805,32 +1809,6 @@ const STATED_RULES = [
       lit("readsKeyed", v("site"), v("o"), v("x")),
     ],
   ),
-  rule(
-    "readsEnvNamed",
-    [v("site"), v("x")],
-    [lit("environmentRead", v("w"), v("site"), v("x"))],
-  ),
-
-  // A parameter whose value is an environment variable's name: a read
-  // site takes its name from it, or it is handed on to a parameter that
-  // does. Asked from the site, so the recursion runs callee to caller.
-  rule(
-    "paramNamesEnv",
-    [v("p"), v("site")],
-    [
-      lit("readsEnvNamed", v("site"), v("x")),
-      lit("refersToParam", v("x"), v("p")),
-    ],
-  ),
-  rule(
-    "paramNamesEnv",
-    [v("p"), v("site")],
-    [
-      lit("refersToParam", v("a"), v("p")),
-      lit("passesArgument", v("r"), v("q"), v("a")),
-      lit("paramNamesEnv", v("q"), v("site")),
-    ],
-  ),
 
   // The class some declaration says a value is one of: its own, or that of
   // anything the value steps to, a caller's argument included. Two callers
@@ -2963,12 +2941,11 @@ export const RESOLUTION_QUESTIONS = [
   // per project. The reads cannot be the seed: one written through a
   // parameter is nowhere a scan of the source looks.
   rule(
-    "wantedParamNamesEnv",
-    [v("p"), v("site")],
+    "wantedEnvKey",
+    [v("site"), v("x")],
     [
       lit("wantedEnvObject", v("w")),
       lit("environmentRead", v("w"), v("site"), v("x")),
-      lit("paramNamesEnv", v("p"), v("site")),
     ],
   ),
   // The parameters the environment object is handed to, from the same

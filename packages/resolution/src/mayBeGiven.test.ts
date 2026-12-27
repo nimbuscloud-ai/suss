@@ -9,7 +9,11 @@ import { Database, evaluate } from "@suss/datalog";
 import { stateCallsOutsideTests } from "./handWrittenFacts.js";
 import { RESOLUTION_QUESTIONS, RESOLUTION_RULES } from "./index.js";
 import { askResolution } from "./program.js";
-import { eachWrittenAnswerFor, writtenAnswersFor } from "./singleAnswer.js";
+import {
+  eachWrittenAnswerFor,
+  isTakenFromCaller,
+  writtenAnswersFor,
+} from "./singleAnswer.js";
 
 // Pinned so a run repeats. The nightly fuzz job sets SUSS_FUZZ_SEED.
 const PROPERTY_SEED = Number(process.env.SUSS_FUZZ_SEED) || 20261226;
@@ -363,6 +367,31 @@ describe("what a value may have been given on its way", () => {
     expect(
       readOfParameter([{ runs: "f", passes: "200" }, unreadable, unreadable]),
     ).toEqual([]);
+  });
+
+  it("knows which answers a caller passed", () => {
+    // `x` is the parameter, `y` a value of its own, and `path` a name with
+    // two writes. `g` is never called, so nobody passes what `z` is.
+    const db = factsOf({
+      returns: { f: [], g: [] },
+      names: [
+        ["x", "f#n"],
+        ["y", "404"],
+        ["z", "g#n"],
+      ],
+      writes: [
+        ["path", "200"],
+        ["path", "404"],
+      ],
+      calls: [{ runs: "f", passes: "200" }],
+    });
+    db.add("paramDefault", ["g#n", "404"]);
+    const asked = ["x", "f#n", "call0", "y", "z", "path"];
+    askResolution(db, asked, "wantedWritten");
+    expect(asked.filter((key) => isTakenFromCaller(db, key))).toEqual([
+      "x",
+      "f#n",
+    ]);
   });
 
   it("checks a parameter as a write where a call passes it on as well", () => {

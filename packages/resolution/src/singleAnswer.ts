@@ -195,6 +195,28 @@ function mayBeGivenUnread(db: Database, key: string): boolean {
   });
 }
 
+/**
+ * Whether what a value is written as came through a parameter, so that it
+ * is what some call passed. For a reader that fills parameters from the
+ * calls itself, one call at a time.
+ */
+export function isTakenFromCaller(db: Database, key: string): boolean {
+  return db
+    .lookup(PLACES_ANSWER, 0, key)
+    .some(
+      ([, at, , needs]) =>
+        needs === KNOWN.read &&
+        isParameter(db, String(at)) &&
+        db.lookup(GIVEN_ANSWER, 0, String(at)).length > 0,
+    );
+}
+
+function isParameter(db: Database, key: string): boolean {
+  return ["paramOf", "paramNamed"].some(
+    (relation) => db.lookup(relation, 2, key).length > 0,
+  );
+}
+
 /** Every answer policy, applied to one key's answers. */
 function settle(
   db: Database,

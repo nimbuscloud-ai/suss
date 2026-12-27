@@ -14,6 +14,7 @@
 
 import { constant, lit, rule, variable as v } from "@suss/datalog";
 
+import { SELF_AS_CLASS, SELF_AS_INSTANCE } from "./receiverSelf.js";
 import { VALUE_ENTRY } from "./valuePositions.js";
 
 import type { Literal, Rule, Term } from "@suss/datalog";
@@ -193,6 +194,19 @@ export function mayRunRules(asking: string, valueStep: Term): Rule[] {
       [lit("mayBe", y), lit("extends", x, y)],
       "a subclass that inherits the constructor",
     ),
+    // `Config["PORT"]` runs `Config`'s own `[]`, so only a subscript on
+    // that class can. Following the class costs less than looking at what
+    // each subscript in the project is on.
+    rule(
+      "mayBe",
+      [o],
+      [
+        lit("mayBe", y),
+        lit("holdsProperty", o, n, y),
+        lit("runsForSubscript", n, SELF_AS_CLASS),
+      ],
+      "the class it is the subscript method of",
+    ),
     rule("nameToFind", [n], [lit("mayBe", y), lit("storedAs", y, n)]),
     ...stepsBackRules("mayBe", "nameToFind", valueStep),
     rule("factoryName", [n], [lit("mayGive", y), lit("storedAs", y, n)]),
@@ -219,10 +233,18 @@ export function mayRunRules(asking: string, valueStep: Term): Rule[] {
       [c],
       [
         lit("nameToFind", n),
-        lit("runsForSubscript", n, k),
+        lit("runsForSubscript", n, SELF_AS_INSTANCE),
         lit("subscript", c, o, x),
       ],
-      "a subscript",
+      "a subscript, which may be on an instance",
+    ),
+    ...["mayBe", "worthFollowing"].map((object) =>
+      rule(
+        "mayRun",
+        [c],
+        [lit(object, o), lit("subscript", c, o, x)],
+        "a subscript on the class",
+      ),
     ),
     // `Order.new` makes one of its class, and `send.call(...)` runs what
     // it is read off.

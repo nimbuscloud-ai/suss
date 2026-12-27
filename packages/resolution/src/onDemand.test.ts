@@ -379,6 +379,26 @@ function rowsDerivedIn(db: Database): string[] {
 }
 
 /**
+ * What a group may give for these questions, where `needed` is what it has
+ * to. The rows that look for a function's callers don't say which function
+ * they are for, so two of those questions together may find more.
+ */
+const rowsAllowed = (needed: string[], asked: readonly string[]): string[] =>
+  asked.includes(CALLERS_QUESTION) ? expect.arrayContaining(needed) : needed;
+
+/** Expects a question of the open group to lead to every row it derives alone. */
+function expectAllRowsBehind(
+  shared: Database,
+  asking: string,
+  question: Tuple,
+  alone: Database,
+): void {
+  expect(rowsBehind(shared, asking, question)).toEqual(
+    rowsAllowed(rowsDerivedIn(alone), [asking]),
+  );
+}
+
+/**
  * Every answer a caller can read when it asks these questions in turn and
  * the group closes once it has `limit` rows. An answer that another rule
  * reads goes with the group, so each question's are read before that.
@@ -731,7 +751,7 @@ describe("deriving the resolution rules on demand", () => {
           const alone = fill(facts);
           keepNotes(alone);
           ask(alone, asking, row);
-          expect(rowsBehind(shared, asking, row)).toEqual(rowsDerivedIn(alone));
+          expectAllRowsBehind(shared, asking, row, alone);
         }
       }),
       { numRuns: 150, seed: PROPERTY_SEED },
@@ -758,7 +778,7 @@ describe("deriving the resolution rules on demand", () => {
           const alone = fill(facts);
           keepNotes(alone);
           ask(alone, asking, row);
-          expect(rowsBehind(shared, asking, row)).toEqual(rowsDerivedIn(alone));
+          expectAllRowsBehind(shared, asking, row, alone);
         }
       }),
       { numRuns: 150, seed: PROPERTY_SEED },
@@ -774,7 +794,7 @@ describe("deriving the resolution rules on demand", () => {
         arbQuestions,
         fc.integer({ min: 2, max: 200 }),
         (facts, questions, some) => {
-          const [never, sometimes, everyTime] = [
+          const [never = [], sometimes = [], everyTime = []] = [
             Number.POSITIVE_INFINITY,
             some,
             1,
@@ -785,9 +805,10 @@ describe("deriving the resolution rules on demand", () => {
             closings.add(run.profile.groups.closings);
             return run.result;
           });
-          expect(sometimes).toEqual(never);
-          expect(everyTime).toEqual(never);
-          answered += never?.length ?? 0;
+          const asked = questions.map(([asking]) => asking);
+          expect(sometimes).toEqual(rowsAllowed(everyTime, asked));
+          expect(never).toEqual(rowsAllowed(sometimes, asked));
+          answered += never.length;
         },
       ),
       { numRuns: 100, seed: PROPERTY_SEED },
@@ -872,6 +893,7 @@ describe("deriving the resolution rules on demand", () => {
         "choosesNamedEntry(key, key, name)",
         "classCallback(key, key, name, key, key)",
         "classGivesBackOne(key, name)",
+        "classSpelling(name, name)",
         "declaresAssociation(key, name, key)",
         "declaresDefault(key, name, key)",
         "declaresName(key, name)",

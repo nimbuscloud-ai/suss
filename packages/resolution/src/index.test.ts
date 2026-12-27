@@ -13,6 +13,7 @@ import { stateCallsOutsideTests } from "./handWrittenFacts.js";
 import {
   askResolution,
   askResolutionUnder,
+  environmentKeys,
   isWrittenAsUnder,
   RESOLUTION_RULES,
   resolutionProgram,
@@ -584,12 +585,9 @@ describe("an argument reaching a parameter", () => {
   });
 });
 
-describe("a parameter that is an environment variable's name", () => {
-  /**
-   * Every parameter-and-site pair the rules derive, from one question
-   * over the environment objects, the way an adapter asks it.
-   */
-  function namersFromObjects(
+describe("a read of the environment whose key is worked out", () => {
+  /** Every site with its key, from one question over the environment objects, the way an adapter asks it. */
+  function keysRead(
     facts: Array<[string, ...string[]]>,
   ): Array<[string, string]> {
     const db = new Database();
@@ -597,219 +595,18 @@ describe("a parameter that is an environment variable's name", () => {
       db.add(name, tuple);
     }
     stateCallsOutsideTests(db);
-    const objects = facts
-      .filter(([name]) => name === "environmentObject")
-      .map((row) => row[1] as string);
-    askResolution(db, objects, "wantedEnvObject", resolutionProgram());
-    return db
-      .facts("wantedParamNamesEnv")
-      .map((row): [string, string] => [String(row[0]), String(row[1])])
-      .sort();
+    return environmentKeys(db).map(({ site, key }): [string, string] => [
+      site,
+      key,
+    ]);
   }
 
-  /** The parameters whose value ends up naming one site. */
-  function namersOf(
-    facts: Array<[string, ...string[]]>,
-    site: string,
-  ): string[] {
-    return namersFromObjects(facts)
-      .filter(([, named]) => named === site)
-      .map(([parameter]) => parameter)
-      .sort();
-  }
-
-  /** The sites this parameter's value ends up naming. */
-  function sitesNamedBy(
-    facts: Array<[string, ...string[]]>,
-    parameter: string,
-  ): string[] {
-    return namersFromObjects(facts)
-      .filter(([named]) => named === parameter)
-      .map(([, site]) => site)
-      .sort();
-  }
-
-  // def env(key): return os.environ[key], with the read keyed as the parameter
-  const helper: Array<[string, ...string[]]> = [
-    ["func", "env"],
-    ["paramOf", "env", "0", "env#key"],
-    ["environmentObject", "environ"],
-    ["readsKeyed", "envGet", "environ", "env#key"],
-  ];
-
-  it("lands on the site whose name is the parameter itself", () => {
-    expect(sitesNamedBy(helper, "env#key")).toEqual(["envGet"]);
-  });
-
-  it("gives every parameter that names the site from one question about it", () => {
-    // def setting(name): return env(name); def env(key): return os.environ.get(key)
-    expect(
-      namersOf(
-        [
-          ...helper,
-          ["func", "setting"],
-          ["paramOf", "setting", "0", "setting#name"],
-          ["binds", "envRef", "env"],
-          ["call", "inner", "envRef"],
-          ["callArg", "inner", "0", "setting#name"],
-        ],
-        "envGet",
-      ),
-    ).toEqual(["env#key", "setting#name"]);
-  });
-
-  it("answers nothing when asked from the parameter instead of the object", () => {
+  it("answers nothing when asked from the key instead of the object", () => {
     const db = new Database();
-    for (const [name, ...tuple] of helper) {
-      db.add(name, tuple);
-    }
-    stateCallsOutsideTests(db);
+    db.add("environmentObject", ["environ"]);
+    db.add("readsKeyed", ["envGet", "environ", "env#key"]);
     askResolution(db, ["env#key"], "wanted", resolutionProgram());
-    expect(db.facts("wantedParamNamesEnv")).toEqual([]);
-  });
-
-  it("lands on the site through a name declared as the parameter", () => {
-    // function env(key) { const name = key; return process.env[name]; }
-    expect(
-      sitesNamedBy(
-        [
-          ["func", "env"],
-          ["paramOf", "env", "0", "env#key"],
-          ["binds", "keyRef", "env#key"],
-          ["binds", "name", "keyRef"],
-          ["binds", "nameRef", "name"],
-          ["environmentObject", "environ"],
-          ["readsKeyed", "envIndex", "environ", "nameRef"],
-        ],
-        "env#key",
-      ),
-    ).toEqual(["envIndex"]);
-  });
-
-  it("follows a parameter handed on to the helper's parameter", () => {
-    // def setting(name): return env(name)
-    expect(
-      sitesNamedBy(
-        [
-          ...helper,
-          ["func", "setting"],
-          ["paramOf", "setting", "0", "setting#name"],
-          ["binds", "envRef", "env"],
-          ["call", "inner", "envRef"],
-          ["callArg", "inner", "0", "setting#name"],
-        ],
-        "setting#name",
-      ),
-    ).toEqual(["envGet"]);
-  });
-
-  it("follows a keyword argument by the name the caller wrote", () => {
-    // def setting(name): return env(key=name)
-    expect(
-      sitesNamedBy(
-        [
-          ...helper,
-          ["paramNamed", "env", "key", "env#key"],
-          ["func", "setting"],
-          ["paramOf", "setting", "0", "setting#name"],
-          ["binds", "envRef", "env"],
-          ["call", "inner", "envRef"],
-          ["callKeywordArg", "inner", "key", "setting#name"],
-        ],
-        "setting#name",
-      ),
-    ).toEqual(["envGet"]);
-  });
-
-  it("says nothing for a parameter the helper never reads the environment through", () => {
-    expect(
-      sitesNamedBy(
-        [
-          ...helper,
-          ["paramOf", "env", "1", "env#default"],
-          ["func", "log"],
-          ["paramOf", "log", "0", "log#message"],
-        ],
-        "log#message",
-      ),
-    ).toEqual([]);
-    expect(sitesNamedBy(helper, "env#default")).toEqual([]);
-  });
-
-  // function makeReader(env) { return (name) => env[name]; }
-  // const requireEnv = makeReader(process.env);
-  const returned: Array<[string, ...string[]]> = [
-    ["func", "makeReader"],
-    ["func", "reader"],
-    ["paramOf", "reader", "0", "reader#name"],
-    ["returnsValue", "makeReader", "reader"],
-    ["environmentObject", "processEnv"],
-    ["readsKeyed", "readerIndex", "processEnv", "reader#name"],
-    ["binds", "makeReaderRef", "makeReader"],
-    ["call", "built", "makeReaderRef"],
-    ["binds", "requireEnv", "built"],
-  ];
-
-  it("lands on the site inside a function a factory returned", () => {
-    expect(sitesNamedBy(returned, "reader#name")).toEqual(["readerIndex"]);
-  });
-
-  it("follows a parameter handed to a function a factory returned", () => {
-    // function setting(key) { return requireEnv(key); }
-    expect(
-      sitesNamedBy(
-        [
-          ...returned,
-          ["func", "setting"],
-          ["paramOf", "setting", "0", "setting#key"],
-          ["binds", "requireEnvRef", "requireEnv"],
-          ["call", "inner", "requireEnvRef"],
-          ["callArg", "inner", "0", "setting#key"],
-        ],
-        "setting#key",
-      ),
-    ).toEqual(["readerIndex"]);
-  });
-
-  it("says nothing when the function a factory returned never reads the environment", () => {
-    // function makeLogger(out) { return (message) => out(message); }
-    expect(
-      sitesNamedBy(
-        [
-          ...helper,
-          ["func", "makeLogger"],
-          ["func", "logger"],
-          ["paramOf", "logger", "0", "logger#message"],
-          ["returnsValue", "makeLogger", "logger"],
-          ["binds", "makeLoggerRef", "makeLogger"],
-          ["call", "builtLogger", "makeLoggerRef"],
-          ["binds", "log", "builtLogger"],
-          ["binds", "logRef", "log"],
-          ["call", "logged", "logRef"],
-          ["callArg", "logged", "0", "greeting"],
-        ],
-        "logger#message",
-      ),
-    ).toEqual([]);
-  });
-
-  it("ends at a pair of helpers that hand the name to each other", () => {
-    expect(
-      sitesNamedBy(
-        [
-          ...helper,
-          ["func", "again"],
-          ["paramOf", "again", "0", "again#k"],
-          ["binds", "envRef", "env"],
-          ["binds", "againRef", "again"],
-          ["call", "toEnv", "envRef"],
-          ["callArg", "toEnv", "0", "again#k"],
-          ["call", "toAgain", "againRef"],
-          ["callArg", "toAgain", "0", "env#key"],
-        ],
-        "again#k",
-      ),
-    ).toEqual(["envGet"]);
+    expect(db.facts("wantedEnvKey")).toEqual([]);
   });
 
   // function makeReader(env) { return (name) => env[name]; }
@@ -830,62 +627,67 @@ describe("a parameter that is an environment variable's name", () => {
   ];
 
   it("reads off a parameter the factory was handed the environment in", () => {
-    expect(sitesNamedBy(handedEnv, "reader#name")).toEqual(["readerIndex"]);
-  });
-
-  it("gives one pair back for the whole project from that one question", () => {
-    expect(namersFromObjects(handedEnv)).toEqual([
-      ["reader#name", "readerIndex"],
-    ]);
+    expect(keysRead(handedEnv)).toEqual([["readerIndex", "reader#name"]]);
   });
 
   it("reads off a name declared as the environment object", () => {
     // const env = process.env; function get(key) { return env[key]; }
     expect(
-      sitesNamedBy(
-        [
-          ["environmentObject", "processEnv"],
-          ["binds", "envDecl", "processEnv"],
-          ["binds", "envRef", "envDecl"],
-          ["func", "get"],
-          ["paramOf", "get", "0", "get#key"],
-          ["readsKeyed", "envIndex", "envRef", "get#key"],
-        ],
-        "get#key",
-      ),
-    ).toEqual(["envIndex"]);
+      keysRead([
+        ["environmentObject", "processEnv"],
+        ["binds", "envDecl", "processEnv"],
+        ["binds", "envRef", "envDecl"],
+        ["func", "get"],
+        ["paramOf", "get", "0", "get#key"],
+        ["readsKeyed", "envIndex", "envRef", "get#key"],
+      ]),
+    ).toEqual([["envIndex", "get#key"]]);
   });
 
   it("follows the environment object through two calls", () => {
     // outer(process.env) hands it to makeReader(e), which closes over it
     expect(
-      sitesNamedBy(
-        [
-          ...handedEnv.filter(([name]) => name !== "callArg"),
-          ["func", "outer"],
-          ["paramOf", "outer", "0", "outer#e"],
-          ["binds", "outerRef", "outer"],
-          ["call", "toOuter", "outerRef"],
-          ["callArg", "toOuter", "0", "processEnv"],
-          ["binds", "eRef", "outer#e"],
-          ["callArg", "built", "0", "eRef"],
-        ],
-        "reader#name",
-      ),
-    ).toEqual(["readerIndex"]);
+      keysRead([
+        ...handedEnv.filter(([name]) => name !== "callArg"),
+        ["func", "outer"],
+        ["paramOf", "outer", "0", "outer#e"],
+        ["binds", "outerRef", "outer"],
+        ["call", "toOuter", "outerRef"],
+        ["callArg", "toOuter", "0", "processEnv"],
+        ["binds", "eRef", "outer#e"],
+        ["callArg", "built", "0", "eRef"],
+      ]),
+    ).toEqual([["readerIndex", "reader#name"]]);
   });
 
   it("says nothing when the factory is handed a plain object instead", () => {
     expect(
-      sitesNamedBy(
-        [
-          ...handedEnv.filter(([name]) => name !== "callArg"),
-          ["objectValue", "settings"],
-          ["callArg", "built", "0", "settings"],
-        ],
-        "reader#name",
-      ),
+      keysRead([
+        ...handedEnv.filter(([name]) => name !== "callArg"),
+        ["objectValue", "settings"],
+        ["callArg", "built", "0", "settings"],
+      ]),
     ).toEqual([]);
+  });
+
+  it("lists the reads in the order of the source, without a site that writes the entry", () => {
+    // os.environ[first]; os.environ[second]; os.environ[third] = "yes"
+    expect(
+      keysRead([
+        ["environmentObject", "environ"],
+        ["readsKeyed", "app.py:200-218", "environ", "second"],
+        ["readsKeyed", "app.py:90-107", "environ", "first"],
+        ["readsKeyed", "app.py:300-317", "environ", "third"],
+        ["assigns", "app.py:300-317", "yes"],
+      ]),
+    ).toEqual([
+      ["app.py:90-107", "first"],
+      ["app.py:200-218", "second"],
+    ]);
+  });
+
+  it("lists nothing in a program that never mentions the environment", () => {
+    expect(keysRead([["readsKeyed", "read", "settings", "key"]])).toEqual([]);
   });
 });
 
