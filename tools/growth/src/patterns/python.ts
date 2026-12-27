@@ -94,6 +94,49 @@ export const PYTHON_PATTERNS: readonly Pattern[] = [
     },
   },
   {
+    id: "common-method-name/python",
+    family: "common-method-name",
+    language: "python",
+    description:
+      "A method `get` that reads the environment, called from N routes, and N other classes whose `get` methods call each other in a chain. The last one passes a name that suss can't read.",
+    packs: ["fastapi"],
+    baseN: 50,
+    expects: (n) => ({ routes: n, variables: n }),
+    generate: (n) => {
+      const lines = [
+        "import os",
+        "from fastapi import FastAPI",
+        "from tenants import current_tenant",
+        "",
+        "app = FastAPI()",
+        "",
+        "class Settings:",
+        "    def get(self, key):",
+        "        return os.environ[key]",
+        "",
+      ];
+      for (const i of range(n)) {
+        // The tenant doesn't depend on `row`, so nobody further up the chain can say more about it.
+        lines.push(
+          `class Store${i}:`,
+          "    def get(self, row):",
+          '        if row.get("closed") or row.get("hidden"):',
+          "            return None",
+          i === 0
+            ? "        Settings().get(current_tenant())"
+            : `        Store${i - 1}().get(row)`,
+          "",
+          `@app.get("/r/${i}")`,
+          `def route_${i}(row):`,
+          `    Store${i}().get(row)`,
+          `    return Settings().get("KEY_${i}")`,
+          "",
+        );
+      }
+      return { "main.py": `${lines.join("\n")}\n` };
+    },
+  },
+  {
     id: "return-chain/python",
     family: "return-chain",
     language: "python",

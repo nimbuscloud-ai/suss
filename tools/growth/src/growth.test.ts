@@ -130,6 +130,7 @@ describe("growth measurement math", () => {
         clientsWithPath: 2,
         middleware: 0,
         handlerTransitions: 0,
+        variables: 0,
       },
     );
     expect(mismatch).toBe("routes: expected 5, got 0");

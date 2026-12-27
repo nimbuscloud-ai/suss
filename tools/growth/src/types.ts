@@ -16,6 +16,8 @@ export interface ExpectedCounts {
   readonly middleware?: number;
   /** Total transitions across REST route handlers. */
   readonly handlerTransitions?: number;
+  /** Different environment variables that some summary reads. */
+  readonly variables?: number;
 }
 
 /** One repeatable code pattern whose extraction cost should grow with N. */
