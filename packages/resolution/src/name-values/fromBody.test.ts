@@ -22,7 +22,7 @@ import {
   type KnownCalls,
   statementsOfBody,
 } from "./fromBody.js";
-import { pointsOf, writesBehind } from "./points.js";
+import { pointsOf, writesBehindRead } from "./points.js";
 
 import type { Block, Expression, Step, Test, Variable } from "../body/body.js";
 import type { Contents, MadeBody } from "../body/madeBody.js";
@@ -32,7 +32,7 @@ function writesAt(
   steps: (x: Variable, body: MadeBody) => Step[],
   known: Partial<KnownCalls> = {},
   asked: Partial<AskedNames> = {},
-): string[] {
+): readonly string[] {
   let x: Variable | null = null;
   const body = bodyIn("a.py", { kind: "file" }, (made) =>
     steps(x as Variable, made),
@@ -46,7 +46,7 @@ function behind(
   x: Variable,
   known: Partial<KnownCalls> = {},
   asked: Partial<AskedNames> = {},
-): string[] {
+): readonly string[] {
   const statements = statementsOfBody(
     body,
     {
@@ -56,7 +56,7 @@ function behind(
     },
     known,
   );
-  const writes = writesBehind(pointsOf(statements, "join"), "r");
+  const writes = writesBehindRead(pointsOf(statements, "join"), "r");
   if (writes === null) {
     throw new Error("no path gets to the read");
   }
@@ -687,21 +687,221 @@ describe("a function in a body", () => {
     expect(writesAt(steps, { usesUpArguments: () => true })).toEqual(["a"]);
   });
 
-  it("can write at any time through a reference", () => {
-    expect(
-      writesAt((x) => [
+  it("can write at any later call through a reference", () => {
+    const steps = (x: Variable, ...between: Step[]): Step[] => [
+      write(x, "a"),
+      run(
+        call(text("fill"), {
+          kind: "reference",
+          ...place(),
+          to: read(x, "behind"),
+        }),
+      ),
+      write(x, "b"),
+      ...between,
+      run(read(x)),
+    ];
+    expect(writesAt((x) => steps(x))).toEqual(["b"]);
+    expect(writesAt((x) => steps(x, run(call(text("f")))))).toEqual([
+      "b",
+      "behind",
+    ]);
+  });
+
+  /** The writes a read has after `b`, when a stored function writes `inside` and these steps come in between. */
+  const seenAfter = (
+    between: (body: MadeBody) => Step[],
+    known?: Partial<KnownCalls>,
+  ): readonly string[] =>
+    writesAt(
+      (x, body) => [
         write(x, "a"),
         run(
-          call(text("fill"), {
-            kind: "reference",
-            ...place(),
-            to: read(x, "behind"),
-          }),
+          call(
+            text("keep"),
+            functionIn(body, { writes: [x] }, () => [write(x, "inside")]),
+          ),
         ),
         write(x, "b"),
+        ...between(body),
         run(read(x)),
-      ]),
-    ).toEqual(["b", "behind"]);
+      ],
+      known,
+    );
+  const spread = (value: Expression) => ({
+    kind: "spread" as const,
+    ...place(),
+    value,
+  });
+
+  it.each<[string, (body: MadeBody) => Expression]>([
+    ["a text", () => text("t")],
+    ["a name", (body) => read(body.declare("other"), "other")],
+    [
+      "a list",
+      () => ({ kind: "list", ...place(), is: "list", items: [text("t")] }),
+    ],
+    [
+      "a record",
+      () => ({
+        kind: "record",
+        ...place(),
+        fields: ["id", text("id")].map((key) => ({
+          kind: "field",
+          ...place(),
+          key,
+          value: text("t"),
+        })),
+      }),
+    ],
+    [
+      "a function",
+      (body) => functionIn(body, {}, () => [run(call(text("f")))]),
+    ],
+  ])("can't run while a body makes %s", (_, value) => {
+    expect(seenAfter((body) => [run(value(body))])).toEqual(["b"]);
+  });
+
+  it.each<[string, Expression]>([
+    ["calls something", call(text("f"))],
+    ["waits", { kind: "wait", ...place(), for: text("t") }],
+    [
+      "reads a member",
+      { kind: "member", ...place(), object: text("t"), name: "id" },
+    ],
+    [
+      "uses an operator",
+      {
+        kind: "operator",
+        ...place(),
+        operator: "+",
+        operands: [text("t"), text("u")],
+      },
+    ],
+    [
+      "puts another list into a list",
+      { kind: "list", ...place(), is: "list", items: [spread(text("t"))] },
+    ],
+    [
+      "puts another record into a record",
+      { kind: "record", ...place(), fields: [spread(text("t"))] },
+    ],
+    ["does what nobody knows", { kind: "unknown", ...place(), parts: [] }],
+  ])("may run where a body %s", (_, value) => {
+    expect(seenAfter(() => [run(value)])).toEqual(["b", "inside"]);
+  });
+
+  it.each([
+    { readsMethodFirst: true, expected: ["b", "inside"] },
+    { readsMethodFirst: false, expected: ["b"] },
+  ])(
+    "may run before an argument only when the method is read first ($readsMethodFirst)",
+    ({ readsMethodFirst, expected }) => {
+      const save: Expression = {
+        kind: "member",
+        ...place(),
+        object: text("t"),
+        name: "save",
+      };
+      const steps = (x: Variable, body: MadeBody): Step[] => [
+        run(
+          call(
+            text("keep"),
+            functionIn(body, { writes: [x] }, () => [write(x, "inside")]),
+          ),
+        ),
+        write(x, "b"),
+        run(call(save, read(x))),
+      ];
+      expect(writesAt(steps, { readsMethodFirst })).toEqual(expected);
+    },
+  );
+
+  it("may run where a body makes a class with a name", () => {
+    const order = (body: MadeBody): Step =>
+      write(body.declare("Order"), "Order", {
+        kind: "class",
+        ...place(),
+        bases: [],
+        opens: null,
+        body: bodyIn(body, { kind: "class" }, () => []),
+        reads: [],
+        writes: [],
+      });
+    expect(seenAfter((body) => [order(body)])).toEqual(["b", "inside"]);
+  });
+
+  it("may run in any part of a step that does nothing else", () => {
+    const f = (): Step => run(call(text("f")));
+    const inTry = (parts: { steps?: Step[]; cleanup?: Step[] }): Step => ({
+      kind: "try",
+      ...step(),
+      steps: [],
+      handlers: [],
+      otherwise: [],
+      cleanup: [],
+      ...parts,
+    });
+    const arm = (...steps: Step[]) => ({
+      ...place(),
+      before: [],
+      test: null,
+      takes: [],
+      guard: null,
+      steps,
+      falls: false,
+    });
+    const steps: Step[] = [
+      sometimes(f()),
+      loop(f()),
+      inTry({ steps: [f()] }),
+      inTry({ cleanup: [f()] }),
+      { kind: "switch", ...step(), arms: [arm(f())] },
+      { kind: "unknown", ...step(), steps: [f()] },
+    ];
+    for (const one of steps) {
+      expect(
+        seenAfter(() => [one]),
+        one.kind,
+      ).toEqual(["b", "inside"]);
+    }
+  });
+
+  it("may run between the rounds of a block that a call runs", () => {
+    expect(
+      seenAfter(
+        (body) => {
+          const block = functionIn(body, {}, () => []);
+          const each = call(text("each"));
+          return [
+            run({
+              ...each,
+              args: [{ kind: "block", ...place(), name: null, value: block }],
+            }),
+          ];
+        },
+        { runsItsBlock: () => true },
+      ),
+    ).toEqual(["b", "inside"]);
+  });
+
+  it("still exists at the end when the last step before that ends the run", () => {
+    const f = (body: MadeBody): Variable => body.declare("f");
+    expect(
+      writesAt(
+        (x, body) => [
+          write(x, "a"),
+          write(
+            f(body),
+            "f",
+            functionIn(body, { reads: [x] }, () => [run(read(x))]),
+          ),
+          write(x, "b"),
+          run(call(text("exit"))),
+        ],
+        { endsTheRun: () => true },
+      ),
+    ).toEqual(["b"]);
   });
 });
 

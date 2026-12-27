@@ -16,8 +16,10 @@ import {
 import { placeAtMention } from "./placing.js";
 import {
   hasLines,
+  isIdle,
   type Line,
   leavesPast,
+  letsOthersRun,
   type Statement,
 } from "./statements.js";
 
@@ -95,6 +97,8 @@ export interface KnownCalls {
   readonly patternsWriteFirst: boolean;
   /** Whether an empty list counts as false in a test, as in Python. */
   readonly emptyIsFalse: boolean;
+  /** Whether `row.save(x)` reads `row.save` before `x`, so that a getter can run in between. In Ruby it's one step after `x`. */
+  readonly readsMethodFirst: boolean;
 }
 
 const NOTHING_KNOWN: KnownCalls = {
@@ -104,6 +108,7 @@ const NOTHING_KNOWN: KnownCalls = {
   endsTheRun: () => false,
   patternsWriteFirst: false,
   emptyIsFalse: false,
+  readsMethodFirst: true,
 };
 
 /**
@@ -170,8 +175,12 @@ class BodyStatements implements Visitor {
   private readonly temporaries = new Map<Variable, Expression>();
   /** The generators that a call uses up before anything else runs. */
   private readonly usedUp = new Set<Expression>();
+  /** The methods that a call finds once it has its arguments. */
+  private readonly lookedUpLater = new Set<Expression>();
   /** The parameter whose default is being read. */
   private leftOut: Variable | null = null;
+  /** Whether a step that leaves may run a cleanup that `withoutTries` took out of its `try`. */
+  private runsAtLeave = false;
 
   constructor(
     private readonly body: Body,
@@ -249,9 +258,11 @@ class BodyStatements implements Visitor {
     }
     return steps.flatMap((step) => {
       this.keepTemporary(step);
-      return step.kind === "try" && this.onlyRunsItsSteps(step)
-        ? this.withoutTries(step.steps)
-        : [step];
+      if (step.kind !== "try" || !this.onlyRunsItsSteps(step)) {
+        return [step];
+      }
+      this.runsAtLeave ||= step.cleanup.length > 0;
+      return this.withoutTries([...step.steps, ...step.cleanup]);
     });
   }
 
@@ -259,7 +270,7 @@ class BodyStatements implements Visitor {
     return (
       otherwise.length === 0 &&
       !handlers.some((handler) => this.mayTake(handler)) &&
-      this.nested(cleanup).length === 0
+      isIdle(this.nested(cleanup))
     );
   }
 
@@ -434,7 +445,11 @@ class BodyStatements implements Visitor {
     run: (step) => visitStep(step, this),
 
     // What was there before counts as still there, which is too much and never wrong.
-    unset: (step) => visitStep(step, this),
+    // Python runs `__del__` here.
+    unset: (step) => {
+      visitStep(step, this);
+      this.others();
+    },
 
     declare: ({ variable }) => {
       const name = this.nameOf(variable);
@@ -490,12 +505,18 @@ class BodyStatements implements Visitor {
 
     // One that leaves a block outside of this function ends the function.
     leave: ({ block }) => {
+      if (this.runsAtLeave) {
+        this.others();
+      }
       const label = this.inside.blocks.get(block);
       this.into.push(label === undefined ? RETURN : this.leaves(label));
     },
 
     return: (step) => {
       visitStep(step, this);
+      if (this.runsAtLeave) {
+        this.others();
+      }
       const label = this.inside.returns.get(step.from);
       this.into.push(label === undefined ? RETURN : this.leaves(label));
     },
@@ -509,13 +530,16 @@ class BodyStatements implements Visitor {
 
     giveOut: (step) => {
       visitStep(step, this);
+      this.others();
       if (step.into !== null) {
         this.name("write", step.into, step);
       }
     },
 
-    unknown: ({ steps }) =>
-      this.anyOf(steps.map((step) => this.nested([step]))),
+    unknown: ({ steps }) => {
+      this.anyOf(steps.map((step) => this.nested([step])));
+      this.others();
+    },
   };
 
   private valueWritten(value: Expression, step: Step): void {
@@ -525,6 +549,8 @@ class BodyStatements implements Visitor {
     }
     if (value.kind === "class") {
       this.classMade(value, this.mentionFor(step));
+      // The base class can run a method for each class made from it.
+      this.others();
       return;
     }
 
@@ -557,15 +583,18 @@ class BodyStatements implements Visitor {
       });
     const after = this.nested(otherwise);
     const last = this.nested(cleanup);
-    if ([body, after, last, ...caught].some((part) => part.length > 0)) {
-      this.into.push({
-        kind: "try",
-        body,
-        handlers: caught,
-        after,
-        cleanup: last.length === 0 ? null : last,
-      });
+    const parts = [body, after, last, ...caught];
+    if (parts.every(isIdle)) {
+      this.othersIn(parts);
+      return;
     }
+    this.into.push({
+      kind: "try",
+      body,
+      handlers: caught,
+      after,
+      cleanup: last.length === 0 ? null : last,
+    });
   }
 
   /** Each test can leave for its arm, and the arms come after all the tests. */
@@ -612,7 +641,9 @@ class BodyStatements implements Visitor {
     }
     if (hasLines(whole) || leavesPast(whole, [done, ...entries])) {
       this.add(this.labelled(done, whole));
+      return;
     }
+    this.othersIn([whole]);
   }
 
   private loop({
@@ -633,6 +664,10 @@ class BodyStatements implements Visitor {
       const end = (): void => {
         this.into.push(this.leaves(done));
       };
+      // Getting the next element can run a generator of this file.
+      if (over !== null) {
+        this.others();
+      }
       if (test !== null) {
         this.whenItIs(false, test, end);
         return;
@@ -651,13 +686,16 @@ class BodyStatements implements Visitor {
           { kind: "loop", body, startsNew: (name) => startsNew.has(name) },
         ]),
       );
+      return;
     }
+    this.othersIn([body]);
   }
 
   /** Any of these, any number of times. */
   private anyOf(parts: readonly Statement[][]): void {
     const some = parts.filter((part) => part.length > 0);
-    if (some.length === 0) {
+    if (some.every(isIdle)) {
+      this.othersIn(some);
       return;
     }
     const done = this.newLabel();
@@ -685,6 +723,10 @@ class BodyStatements implements Visitor {
       visitExpression(expression, this);
     } else {
       read(expression);
+    }
+
+    if (!runsNoFunction(expression) && !this.lookedUpLater.has(expression)) {
+      this.others();
     }
     this.linesAround("after", expression);
   }
@@ -720,6 +762,9 @@ class BodyStatements implements Visitor {
 
   private call(call: Call): void {
     const { callee, args, runs } = call;
+    if (callee.kind === "member" && !this.known.readsMethodFirst) {
+      this.lookedUpLater.add(callee);
+    }
     if (this.known.endsTheRun(call)) {
       visitExpression(call, this);
       this.into.push(RETURN);
@@ -753,14 +798,23 @@ class BodyStatements implements Visitor {
         this.expression(value);
       }
     }
+    // Between two rounds the method that runs the block can call anything.
+    this.others();
     if (this.matters(block)) {
-      this.anyOf([this.apart(() => this.runHere(block))]);
+      const round = this.apart(() => {
+        this.runHere(block);
+        this.others();
+      });
+      this.anyOf([round]);
     }
   }
 
   /** The object and the key of what's written run, and the variable itself isn't read. */
   target(target: Target): void {
     visitTarget(target, this);
+    if (target.kind !== "read") {
+      this.others();
+    }
   }
 
   test(test: Test): void {
@@ -769,6 +823,9 @@ class BodyStatements implements Visitor {
       return;
     }
     visitTest(test, this);
+    if (test.kind !== "isLeftOut") {
+      this.others();
+    }
   }
 
   /** `a && b` and `a || b` run each part only when the ones before it left the result open. */
@@ -802,6 +859,20 @@ class BodyStatements implements Visitor {
 
   private line(line: Line): void {
     this.into.push(lineOf(line));
+  }
+
+  /** Any function that exists by now may run here. */
+  private others(): void {
+    if (this.into.at(-1) !== OTHERS) {
+      this.into.push(OTHERS);
+    }
+  }
+
+  /** What's left of parts that do nothing themselves. */
+  private othersIn(parts: readonly Statement[][]): void {
+    if (parts.some(letsOthersRun)) {
+      this.others();
+    }
   }
 
   private name(kind: "read" | "write", variable: Variable, place: Place): void {
@@ -846,9 +917,11 @@ class BodyStatements implements Visitor {
   }
 
   private either(left: Statement[], right: Statement[]): void {
-    if (left.length + right.length > 0) {
-      this.into.push({ kind: "either", arms: [left, right] });
+    if (isIdle(left) && isIdle(right)) {
+      this.othersIn([left, right]);
+      return;
     }
+    this.into.push({ kind: "either", arms: [left, right] });
   }
 
   private sometimes(work: () => void): void {
@@ -896,8 +969,31 @@ const isAboutNoValue = (test: Test): boolean =>
 const isRead = (value: Expression | Variable): value is Read =>
   "kind" in value && value.kind === "read";
 
+/**
+ * Whether nothing of the program can run while this gets its value, apart
+ * from its parts. Anything else may, since a getter, an operator, a text
+ * made from an object and taking a value apart can all call a function.
+ */
+function runsNoFunction(expression: Expression): boolean {
+  if (expression.kind === "read") {
+    return expression.variable.declaredBy !== "unknown";
+  }
+  if (expression.kind === "list") {
+    return expression.items.every(({ kind }) => kind !== "spread");
+  }
+  if (expression.kind === "record") {
+    return expression.fields.every(
+      (field) =>
+        field.kind === "field" &&
+        (typeof field.key === "string" || field.key.kind === "literal"),
+    );
+  }
+  return ["literal", "function", "caught", "item"].includes(expression.kind);
+}
+
 const THROW: Statement = { kind: "throw" };
 const RETURN: Statement = { kind: "return" };
+const OTHERS: Statement = { kind: "line", line: { kind: "others" } };
 
 /** A function and an unknown step start no variable of the body asked about. */
 const NOTHING_NEW = (): boolean => false;

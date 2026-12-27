@@ -989,29 +989,180 @@ describe("functions", () => {
   });
 });
 
+/** What the one call to `send` is given. */
+function givenToSend(source: string): readonly string[] | null {
+  const file = createTestProject().createSourceFile(
+    "/repo.ts",
+    `declare const flag: boolean;
+     declare const rows: any;
+     declare function send(url: unknown): void;
+     ${source}`,
+  );
+  const [url] = file
+    .getDescendantsOfKind(SyntaxKind.CallExpression)
+    .filter((call) => call.getExpression().getText() === "send")
+    .flatMap((call) => call.getArguments());
+  if (url === undefined) {
+    throw new Error("the source sends nothing");
+  }
+  return literalsOf(evaluatedValue(url, new ResolutionStore()), 16);
+}
+
+describe("a variable written more than once", () => {
+  /** What `send` is given in a function nobody calls. */
+  const sent = (body: string): readonly string[] | null =>
+    givenToSend(`function go() { ${body} }`);
+
+  it.each([
+    [
+      'let path = ""; if (flag) { path = "/a"; } else { path = "/b"; } send(path);',
+      ["/a", "/b"],
+    ],
+    ['let path = "/a"; if (false) { path = rows[0]; } send(path);', ["/a"]],
+    ['let path = "/a"; path += "/b"; send(path);', ["/a/b"]],
+    [
+      'let parts = ["a"]; parts = ["b"]; parts.push("c"); send(parts.join("/"));',
+      ["b/c"],
+    ],
+    [
+      'let found: any = {}; found = {}; found.path = "/a"; send(found.path);',
+      ["/a"],
+    ],
+    ['let path = "/a"; send(path); path = rows[0];', ["/a"]],
+  ])("reads what %s sends", (body, paths) => {
+    expect(sent(body)).toEqual(paths);
+  });
+
+  it.each([
+    'let path = "/a"; for (path of rows) { send(path); }',
+    'let path = "/a"; for (path in rows) { send(path); }',
+    'let path = "/a"; for (path = rows.next(); path; ) { send(path); }',
+    'let path = "/a"; [path] = rows; send(path);',
+    'let path = "/a"; ({ path } = rows); send(path);',
+    'let path = "/a"; const reset = () => { path = rows[0]; }; reset(); send(path);',
+    'let path = "/a"; flag && (path = rows[0]); send(path);',
+    "let at = 0; at++; send(`/${at}`);",
+  ])("isn't sure what %s sends", (body) => {
+    expect(sent(body)).toBeNull();
+  });
+
+  it.each([
+    "for (path of rows) {} send(path);",
+    "for (const path of rows) { send(path); }",
+    "for (const [one, path] of rows) { send(path); }",
+    "for (const path in rows) { send(path); }",
+    "for (let path = rows.next(); ; path = rows.next()) { send(path); }",
+    "for (; ; path = rows.next()) { send(path); }",
+    "if ((path = rows.next())) { send(path); }",
+    "while ((path = rows.next())) { send(path); }",
+    "rows.push((path = rows.next())); send(path);",
+    "one = path = rows.next(); send(path);",
+    "[one, path] = rows; send(path);",
+    "{ const path = rows.next(); send(path); }",
+    "{ const { path } = rows; send(path); }",
+    "try { rows.next(); } catch (path) { send(path); }",
+    "rows.map((path: any) => send(path));",
+    "{ class path {} send(path); }",
+    "path++; send(path);",
+    "out: { path = rows.next(); } send(path);",
+  ])("doesn't take the value from above after %s", (form) => {
+    expect(sent(`let one: any; let path: any = "/a"; ${form}`)).toBeNull();
+    expect(
+      givenToSend(
+        `let one: any; let path: any = "/a"; function go() { ${form} }`,
+      ),
+    ).toBeNull();
+  });
+
+  it.each([
+    "for (const path of rows) {} send(path);",
+    "{ const path = rows.next(); } send(path);",
+    "path ??= rows.next(); send(path);",
+  ])("still has the value from above after %s", (form) => {
+    expect(sent(`let path: any = "/a"; ${form}`)).toEqual(["/a"]);
+  });
+});
+
+describe("a field of a name that may have several objects", () => {
+  const read =
+    'let conf: any = { url: "/a" }; const go = () => send(conf.url);';
+
+  it.each([
+    `${read} const load = () => ({ url: "/b" }); function start() { conf = load(); }`,
+    `${read} function start() { conf = rows[0]; }`,
+    `${read} function start(given: any) { conf = given; }`,
+    'function go(conf: any) { send(conf.url); } go({ url: "/a" }); go(rows[0]);',
+  ])("isn't settled in %s", (source) => {
+    expect(givenToSend(source)).toBeNull();
+  });
+
+  it("is read when the only other value of the name is null", () => {
+    const source = `let conf: any = null;
+      function start() { conf = { url: "/a" }; }
+      function go() { send(conf.url); }`;
+    expect(givenToSend(source)).toEqual(["/a"]);
+  });
+});
+
+describe("a variable of an inner block with the text of another", () => {
+  it.each([
+    ['const path = "/a"; if (flag) { const path = "/b"; send(path); }', ["/b"]],
+    [
+      'const path = "/a"; if (flag) { const path = "/b"; rows.add(path); } send(path);',
+      ["/a"],
+    ],
+    [
+      'const path = "/a"; { const path = "/b"; { const path = "/c"; } send(path); }',
+      ["/b"],
+    ],
+    [
+      'const path = "/a"; if (flag) { const path = "/b"; rows.forEach(() => send(path)); }',
+      ["/b"],
+    ],
+    [
+      'const path = "/a"; if (flag) { const path = "/b"; rows.add(path); } rows.forEach(() => send(path));',
+      ["/a"],
+    ],
+    [
+      'const path = "/a"; if (flag) { const path = "/b"; rows.forEach(() => { const path = "/c"; send(path); }); }',
+      ["/c"],
+    ],
+    [
+      'const path = "/a"; if (flag) { const path = "/b"; rows.forEach(() => { { var path = "/c"; } send(path); }); }',
+      ["/c"],
+    ],
+  ])("reads what %s sends", (body, paths) => {
+    expect(givenToSend(`function go() { ${body} }`)).toEqual(paths);
+  });
+
+  it.each([
+    'const path = "/a"; for (const path of rows) { send(path); }',
+    'const path = "/a"; try { rows.load(); } catch (path) { send(path); }',
+    'const path = "/a"; if (flag) { const { path } = rows; send(path); }',
+    'const path = "/a"; rows.forEach(() => { for (const path of rows) { send(path); } });',
+    'const path = "/a"; for (const path of rows) { rows.forEach(() => send(path)); }',
+    'const path = "/a"; if (flag) { const path = "/b"; rows.forEach((path: any) => send(path)); }',
+  ])("doesn't read %s as the outer one", (body) => {
+    expect(givenToSend(`function go() { ${body} }`)).toBeNull();
+  });
+
+  it("sees what a callback does to a list an inner block declares", () => {
+    const body = `if (flag) {
+      const parts = ["a"];
+      rows.forEach(() => { parts.push(rows[0]); });
+      send(parts.join("/"));
+    }`;
+    expect(givenToSend(`function go() { ${body} }`)).toBeNull();
+  });
+});
+
 describe("a parameter its own function writes again", () => {
   /** What `send` is given, in a function its one caller passes "/orders". */
-  function sent(
+  const sent = (
     body: string,
     caller = 'fetchFrom("/orders");',
-  ): readonly string[] | null {
-    const file = createTestProject().createSourceFile(
-      "/repo.ts",
-      `declare const flag: boolean;
-       declare const rows: any;
-       declare function send(url: string): void;
-       function fetchFrom(url: any) { ${body} }
-       ${caller}`,
-    );
-    const [url] = file
-      .getDescendantsOfKind(SyntaxKind.CallExpression)
-      .filter((call) => call.getExpression().getText() === "send")
-      .flatMap((call) => call.getArguments());
-    if (url === undefined) {
-      throw new Error("the source sends nothing");
-    }
-    return literalsOf(evaluatedValue(url, new ResolutionStore()), 16);
-  }
+  ): readonly string[] | null =>
+    givenToSend(`function fetchFrom(url: any) { ${body} } ${caller}`);
 
   it.each([
     ['send(url); url = "/carts";', ["/orders"]],
@@ -1025,6 +1176,7 @@ describe("a parameter its own function writes again", () => {
       ["/orders"],
     ],
     ['url = "/carts"; rows.forEach(() => { send(url); });', ["/carts"]],
+    ['url = "/carts"; const nobodyCalls = () => { send(url); };', ["/carts"]],
   ])("reads what %s sends", (body, paths) => {
     expect(sent(body)).toEqual(paths);
   });

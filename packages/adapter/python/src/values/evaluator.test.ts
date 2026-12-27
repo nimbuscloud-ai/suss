@@ -1214,27 +1214,289 @@ describe("a parameter annotated as a few strings", () => {
   });
 });
 
+/** What the one call to `send` in a file is given. */
+async function givenToSend(
+  lines: readonly string[],
+): Promise<readonly string[] | null> {
+  const { db, parsed } = await projectValues({
+    "app.py": [...lines, ""].join("\n"),
+  });
+  const [send] = (parsed[0]?.root as PyNode)
+    .descendantsOfType("call")
+    .filter((call) => field(call, "function")?.text === "send");
+  const [url] = children(field(send as PyNode, "arguments"));
+  return literalsOf(evaluatedValue(url as PyNode, db), 16);
+}
+
+describe("a name written more than once", () => {
+  /** What `send` is given in a function nobody calls. */
+  const sent = (body: readonly string[]): Promise<readonly string[] | null> =>
+    givenToSend([
+      'BASE = "/base"',
+      "def go(rows, flag, opened):",
+      ...body.map((line) => `    ${line}`),
+    ]);
+
+  it.each([
+    [
+      "in both arms of a test",
+      ["if flag:", '    path = "/a"', "else:", '    path = "/b"', "send(path)"],
+      ["/a", "/b"],
+    ],
+    [
+      "in an arm that never runs",
+      ['path = "/a"', "if False:", "    path = rows[0]", "send(path)"],
+      ["/a"],
+    ],
+    [
+      "by adding to it",
+      ['path = "/a"', 'path += "/b"', "send(path)"],
+      ["/a/b"],
+    ],
+    [
+      "and then appended to",
+      [
+        'parts = ["a"]',
+        'parts = ["b"]',
+        'parts.append("c")',
+        'send("/".join(parts))',
+      ],
+      ["b/c"],
+    ],
+    [
+      "with an entry set after that",
+      [
+        "found = {}",
+        "found = {}",
+        'found["path"] = "/a"',
+        'send(found["path"])',
+      ],
+      ["/a"],
+    ],
+    [
+      "in a comprehension, which has a variable of its own",
+      ['path = "/a"', "every = [path for path in rows]", "send(path)"],
+      ["/a"],
+    ],
+    ["after the read", ['path = "/a"', "send(path)", "path = rows[0]"], ["/a"]],
+  ])(
+    "has what the run came to when it's written %s",
+    async (_how, body, paths) => {
+      expect(await sent(body)).toEqual(paths);
+    },
+  );
+
+  it.each([
+    ["by a loop", ['path = "/a"', "for path in rows:", "    send(path)"]],
+    [
+      "by a loop before the read",
+      ['path = "/a"', "for path in rows:", "    pass", "send(path)"],
+    ],
+    [
+      "by a loop over pairs",
+      ['path = "/a"', "for _, path in rows:", "    send(path)"],
+    ],
+    [
+      "by a loop, with the text of a constant",
+      ["for BASE in rows:", "    send(BASE)"],
+    ],
+    ["by a with", ['path = "/a"', "with opened as path:", "    send(path)"]],
+    [
+      "inside a condition",
+      ['path = "/a"', "if (path := rows[0]):", "    send(path)"],
+    ],
+    [
+      "by an except",
+      [
+        'path = "/a"',
+        "try:",
+        "    rows.load()",
+        "except KeyError as path:",
+        "    send(path)",
+      ],
+    ],
+    [
+      "by a comprehension around the read",
+      ['path = "/a"', "every = [send(path) for path in rows]"],
+    ],
+    [
+      "by a comprehension in a class around the read",
+      [
+        'path = "/a"',
+        "class Page:",
+        "    every = [send(path) for path in rows]",
+      ],
+    ],
+    [
+      "by a class around the read",
+      [
+        'path = "/a"',
+        "class Page:",
+        "    path = rows[0]",
+        "    send(path)",
+        "path = rows[1]",
+      ],
+    ],
+    [
+      "by a function inside",
+      [
+        'path = "/a"',
+        "def reset():",
+        "    nonlocal path",
+        "    path = rows[0]",
+        "reset()",
+        "send(path)",
+      ],
+    ],
+    ["with another name", ['path = "/a"', "path, one = rows", "send(path)"]],
+  ])("isn't sure when it's written %s", async (_how, body) => {
+    expect(await sent(body)).toBeNull();
+  });
+
+  it.each([
+    "for path in rows: send(path)",
+    "for path in rows: pass\nsend(path)",
+    "for [one, path] in rows: send(path)",
+    "for one, *path in rows: send(path)",
+    "async for path in rows: send(path)",
+    "with rows as path: pass\nsend(path)",
+    "with rows as (one, path): send(path)",
+    "try: rows()\nexcept E as path: send(path)",
+    "while (path := rows[0]): send(path)",
+    "rows((path := rows[0]))\nsend(path)",
+    "[path := one for one in rows]\nsend(path)",
+    "[one, path] = rows\nsend(path)",
+    "(one, (two, path)) = rows\nsend(path)",
+    "one, *path = rows\nsend(path)",
+    "one = path = rows[0]\nsend(path)",
+    "path: str = rows[0]\nsend(path)",
+    "def path(): pass\nsend(path)",
+    "class path: pass\nsend(path)",
+    "match rows:\n    case path: send(path)",
+    "match rows:\n    case [one, path]: send(path)",
+    "match rows:\n    case E(x=path): send(path)",
+    "match rows:\n    case E() as path: send(path)",
+  ])("doesn't take the value from above after `%s`", async (form) => {
+    const body = form.split("\n");
+    expect(await sent(['path = "/a"', ...body])).toBeNull();
+
+    const below = body.map((line) => `    ${line}`);
+    expect(
+      await givenToSend(['path = "/a"', "def go(rows):", ...below]),
+    ).toBeNull();
+  });
+
+  it.each([
+    "import path",
+    "import rows.one as path",
+    "from rows import path",
+    "from rows import one as path",
+  ])(
+    "doesn't take the module's value where a function has `%s`",
+    async (line) => {
+      const go = ["def go():", `    ${line}`, "    send(path)"];
+      expect(await givenToSend(['path = "/a"', ...go])).toBeNull();
+    },
+  );
+
+  it.each([
+    ["from os import path", "def go():", '    path = "/a"', "    send(path)"],
+    [
+      "def go():",
+      "    try:",
+      "        from rows import path",
+      "    except ImportError:",
+      '        path = "/a"',
+      "    send(path)",
+    ],
+  ])(
+    "still has the value that a function gives a name in\n%s\n%s\n%s\n%s",
+    async (...lines) => {
+      expect(await givenToSend(lines)).toEqual(["/a"]);
+    },
+  );
+
+  it.each([
+    [
+      "in the rest of the body",
+      ["class Client:", '    URL = "/b"', '    send(URL + "/x")'],
+      "/b/x",
+    ],
+    [
+      "in a field that a method reads",
+      [
+        "class Client:",
+        '    URL = "/b"',
+        '    API = URL + "/x"',
+        "    def get(self):",
+        "        send(self.API)",
+      ],
+      "/b/x",
+    ],
+    [
+      "in a function that has the name too",
+      [
+        "def go():",
+        '    URL = "/c"',
+        "    class Client:",
+        '        URL = "/b"',
+        '        send(URL + "/x")',
+      ],
+      "/b/x",
+    ],
+    [
+      "only after it has worked out the module's",
+      ["class Client:", '    URL = URL + "/x"', "    send(URL)"],
+      "/a/x",
+    ],
+    [
+      "but not in a comprehension, which reads the module's",
+      [
+        "class Client:",
+        '    URL = "/b"',
+        "    sent = [send(URL) for _ in rows]",
+      ],
+      "/a",
+    ],
+  ])("has what a class body gives it %s", async (_where, body, expected) => {
+    expect(await givenToSend(['URL = "/a"', ...body])).toEqual([expected]);
+  });
+
+  it.each([
+    ["an object suss can't read", ["def start(given):"], "given"],
+    [
+      "what another function returns",
+      ["def load():", '    return {"url": "/b"}', "def start():"],
+      "load()",
+    ],
+  ])(
+    "isn't sure of a field when a function gives the name %s",
+    async (_what, before, given) => {
+      const lines = [
+        'conf = {"url": "/a"}',
+        ...before,
+        "    global conf",
+        `    conf = ${given}`,
+        "def go():",
+        '    send(conf["url"])',
+      ];
+      expect(await givenToSend(lines)).toBeNull();
+    },
+  );
+});
+
 describe("a parameter its own function writes again", () => {
   /** What `send` is given, in a function its one caller passes "/orders". */
-  async function sent(
+  const sent = (
     body: readonly string[],
     caller = 'fetch_from("/orders")',
-  ): Promise<readonly string[] | null> {
-    const { db, parsed } = await projectValues({
-      "app.py": [
-        "def fetch_from(url=None):",
-        ...body.map((line) => `    ${line}`),
-        "",
-        caller,
-        "",
-      ].join("\n"),
-    });
-    const [send] = (parsed[0]?.root as PyNode)
-      .descendantsOfType("call")
-      .filter((call) => field(call, "function")?.text === "send");
-    const [url] = children(field(send as PyNode, "arguments"));
-    return literalsOf(evaluatedValue(url as PyNode, db), 16);
-  }
+  ): Promise<readonly string[] | null> =>
+    givenToSend([
+      "def fetch_from(url=None):",
+      ...body.map((line) => `    ${line}`),
+      "",
+      caller,
+    ]);
 
   const DEFAULTED = ["if url is None:", '    url = "/carts"'];
   const IN_A_FUNCTION = ["def go():", "    send(url)"];
@@ -1251,11 +1513,16 @@ describe("a parameter its own function writes again", () => {
     ["after adding to it", ['url += "/1"', "send(url)"], ["/orders/1"]],
     [
       "in a function after a default",
-      [...DEFAULTED, ...IN_A_FUNCTION],
+      [...DEFAULTED, ...IN_A_FUNCTION, "go()"],
       ["/orders"],
     ],
     [
       "in a function after a write",
+      ['url = "/carts"', ...IN_A_FUNCTION, "go()"],
+      ["/carts"],
+    ],
+    [
+      "in a function that nothing calls, after a write",
       ['url = "/carts"', ...IN_A_FUNCTION],
       ["/carts"],
     ],
@@ -1285,7 +1552,7 @@ describe("a parameter its own function writes again", () => {
 
   it.each([
     ["", [...DEFAULTED, "send(url)"]],
-    [" in a function", [...DEFAULTED, ...IN_A_FUNCTION]],
+    [" in a function", [...DEFAULTED, ...IN_A_FUNCTION, "go()"]],
   ])(
     "isn't taken for the default%s when nobody calls it",
     async (_where, body) => {

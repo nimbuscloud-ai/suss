@@ -1,7 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
-import { pointsOf, writesBehind, writesWithTests } from "./points.js";
+import { pointsOf, writesBehindRead, writesWithTests } from "./points.js";
 import { programs, type Seen, shown, writesSeen } from "./randomPrograms.js";
 import { reachingWrites } from "./reachingWrites.js";
 
@@ -33,6 +33,7 @@ const block = (label: string, ...body: Statement[]): Statement => ({
   body,
 });
 const leave = (label: string): Statement => ({ kind: "leave", label });
+const others: Statement = { kind: "line", line: { kind: "others" } };
 const loop = (own: readonly string[], ...body: Statement[]): Statement => ({
   kind: "loop",
   startsNew: (name) => own.includes(name),
@@ -50,8 +51,8 @@ const functionOf = (
   },
 });
 
-const answer = (statements: Statement[], key = "r"): string[] | null =>
-  writesBehind(pointsOf(statements, "join"), key);
+const answer = (statements: Statement[], key = "r"): readonly string[] | null =>
+  writesBehindRead(pointsOf(statements, "join"), key);
 
 describe("pointsOf", () => {
   it("gives a read the last write before it", () => {
@@ -79,7 +80,7 @@ describe("pointsOf", () => {
   });
 
   it("points two reads of one meeting place at the same join", () => {
-    const { reads, joins } = pointsOf(
+    const points = pointsOf(
       [
         either([write("a")], [write("b")]),
         read("one"),
@@ -88,8 +89,11 @@ describe("pointsOf", () => {
       ],
       "join",
     );
-    expect(reads.get("one")).toBe(reads.get("other"));
-    expect(joins.size).toBe(1);
+    expect(points.reads.get("one")).toBe(points.reads.get("other"));
+    expect(points.joins.size).toBe(1);
+    expect(writesBehindRead(points, "one")).toBe(
+      writesBehindRead(points, "other"),
+    );
   });
 
   it("gives a place that reads a name twice what both reads get", () => {
@@ -166,10 +170,47 @@ describe("pointsOf", () => {
     ).toEqual(["a", "b"]);
   });
 
-  it("gives a read after a function what the function writes too", () => {
-    expect(
-      answer([write("a"), functionOf([], write("b")), write("c"), read("r")]),
-    ).toEqual(["b", "c"]);
+  it("gives a read what a function writes too once other functions may have run", () => {
+    const made = functionOf([], write("b"));
+    expect(answer([write("a"), made, write("c"), read("r")])).toEqual(["c"]);
+    expect(answer([write("a"), made, write("c"), others, read("r")])).toEqual([
+      "b",
+      "c",
+    ]);
+    expect(answer([write("a"), made, others, write("c"), read("r")])).toEqual([
+      "c",
+    ]);
+  });
+
+  it("counts what a function writes on every way through a cleanup that lets it run", () => {
+    const around = (...cleanup: Statement[]): Statement[] => [
+      write("a"),
+      functionOf([], write("b")),
+      { kind: "try", body: [write("c")], handlers: [], after: [], cleanup },
+    ];
+    expect(answer([...around(write("other", "y")), read("r")])).toEqual(["c"]);
+    expect(answer([...around(write("other", "y")), others, read("r")])).toEqual(
+      ["b", "c"],
+    );
+    expect(answer([...around(others), read("r")])).toEqual(["b", "c"]);
+  });
+
+  it("counts what a function writes that a cleanup makes and lets run", () => {
+    const early: Statement = {
+      kind: "try",
+      body: [
+        either([leave("L")]),
+        functionOf([], write("b")),
+        others,
+        { kind: "return" },
+      ],
+      handlers: [],
+      after: [],
+      cleanup: [functionOf([], write("last")), others],
+    };
+    expect(answer([write("a"), block("L", early), read("r")])).toContain(
+      "last",
+    );
   });
 
   it("keeps a function's own names to itself", () => {
@@ -274,12 +315,35 @@ describe("writesWithTests", () => {
     expect(testsAt(write("a"), functionOf([], passed("t"), read("r")))).toEqual(
       { a: [] },
     );
-    expect(
-      testsAt(write("a"), functionOf([], write("b")), passed("t"), read("r")),
-    ).toEqual({ a: ["t"], b: [] });
+    const made = functionOf([], write("b"));
+    expect(testsAt(write("a"), made, passed("t"), read("r"))).toEqual({
+      a: ["t"],
+    });
+    expect(testsAt(write("a"), made, passed("t"), others, read("r"))).toEqual({
+      a: ["t"],
+      b: [],
+    });
+    // The test may have run the function after it read the name.
+    expect(testsAt(write("a"), made, others, passed("t"), read("r"))).toEqual({
+      a: ["t"],
+      b: [],
+    });
+    expect(testsAt(made, others, passed("t"), read("r"))).toEqual({ b: [] });
     expect(
       testsAt(functionOf(["x"], write("a"), passed("t"), read("r"))),
     ).toEqual({ a: ["t"] });
+  });
+});
+
+describe("reachingWrites", () => {
+  it("gives a function what the round after it writes on the way out", () => {
+    const statements = [
+      block(
+        "L",
+        loop([], either([write("a"), leave("L")], [functionOf([], read("r"))])),
+      ),
+    ];
+    expect([...(reachingWrites(statements).get("r") ?? [])]).toEqual(["a"]);
   });
 });
 
@@ -308,7 +372,7 @@ describe("random programs", () => {
         const reaching = reachingWrites(statements);
         const text = shown(statements);
         expect(
-          missed(ran, (key) => writesBehind(points, key)),
+          missed(ran, (key) => writesBehindRead(points, key)),
           text,
         ).toEqual([]);
         expect(
@@ -351,7 +415,7 @@ describe("random programs", () => {
           [...reaching.keys()].sort(),
         );
         for (const [key, writes] of reaching) {
-          expect(writesBehind(points, key), `${key} in\n${text}`).toEqual(
+          expect(writesBehindRead(points, key), `${key} in\n${text}`).toEqual(
             [...writes].sort(),
           );
         }

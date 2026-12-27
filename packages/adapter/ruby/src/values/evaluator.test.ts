@@ -2194,29 +2194,174 @@ describe("reading a value under one construction", () => {
   });
 });
 
+/** What the one call to `transmit` is given, in a method of `Client` and with `after` below the module. */
+async function givenToTransmit(
+  signature: string,
+  body: readonly string[],
+  after: string,
+): Promise<readonly string[] | null> {
+  const { db, parsed } = await projectValues({
+    "app/client.rb": [
+      "module Client",
+      `  def self.${signature}`,
+      ...body.map((line) => `    ${line}`),
+      "  end",
+      "end",
+      "",
+      after,
+    ].join("\n"),
+  });
+  const [transmit] = (parsed[0] as EvaluatedFile).root
+    .descendantsOfType("call")
+    .filter((call) => field(call, "method")?.text === "transmit");
+  const [url] = children(field(transmit as RbNode, "arguments"));
+  return literalsOf(evaluatedValue(url as RbNode, db), 16);
+}
+
+describe("a local written more than once", () => {
+  /** What `transmit` is given in a method nobody calls. */
+  const sent = (body: readonly string[]): Promise<readonly string[] | null> =>
+    givenToTransmit("go(rows, flag)", body, "");
+
+  it.each([
+    [
+      "in both arms of a test",
+      [
+        "if flag",
+        '  path = "/a"',
+        "else",
+        '  path = "/b"',
+        "end",
+        "transmit(path)",
+      ],
+      ["/a", "/b"],
+    ],
+    [
+      "in an arm that never runs",
+      ['path = "/a"', "path = rows.first if false", "transmit(path)"],
+      ["/a"],
+    ],
+    [
+      "by adding to it",
+      ['path = "/a"', 'path += "/b"', "transmit(path)"],
+      ["/a/b"],
+    ],
+    [
+      "and then appended to",
+      ['path = "/a"', 'path = "/b"', 'path << "/c"', "transmit(path)"],
+      ["/b/c"],
+    ],
+    [
+      "as a list that gets another item",
+      [
+        'parts = ["a"]',
+        'parts = ["b"]',
+        'parts << "c"',
+        'transmit(parts.join("/"))',
+      ],
+      ["b/c"],
+    ],
+    [
+      "with an entry set after that",
+      [
+        "found = {}",
+        "found = {}",
+        'found[:path] = "/a"',
+        "transmit(found[:path])",
+      ],
+      ["/a"],
+    ],
+    [
+      "after the read",
+      ['path = "/a"', "transmit(path)", "path = rows.first"],
+      ["/a"],
+    ],
+  ])(
+    "has what the run came to when it's written %s",
+    async (_how, body, paths) => {
+      expect(await sent(body)).toEqual(paths);
+    },
+  );
+
+  it.each([
+    [
+      "by a loop",
+      ['path = "/a"', "for path in rows do", "  transmit(path)", "end"],
+    ],
+    [
+      "by a loop before the read",
+      ['path = "/a"', "for path in rows do", "  flag", "end", "transmit(path)"],
+    ],
+    [
+      "by a block",
+      ['path = "/a"', "rows.each { |row| path = row }", "transmit(path)"],
+    ],
+    [
+      "by a rescue",
+      [
+        'path = "/a"',
+        "begin",
+        "  rows.load",
+        "rescue KeyError => path",
+        "  transmit(path)",
+        "end",
+      ],
+    ],
+    [
+      "with another name",
+      ['path = "/a"', "path, one = rows", "transmit(path)"],
+    ],
+    [
+      "once, and a block has a parameter with its text",
+      ['path = "/a"', "rows.each { |path| transmit(path) }"],
+    ],
+  ])("isn't sure when it's written %s", async (_how, body) => {
+    expect(await sent(body)).toBeNull();
+  });
+
+  it.each([
+    "for path in rows do transmit(path) end",
+    "for path in rows do flag end\ntransmit(path)",
+    "for one, path in rows do transmit(path) end",
+    "rows.each { |one, path| transmit(path) }",
+    "rows.each { |(one, path), two| transmit(path) }",
+    "rows.each { |*path| transmit(path) }",
+    "rows.each { |one; path| transmit(path) }",
+    "begin\n  rows.load\nrescue => path\n  transmit(path)\nend",
+    "one, (two, path) = rows\ntransmit(path)",
+    "one, *path = rows\ntransmit(path)",
+    "one = path = rows.first\ntransmit(path)",
+    "path &&= rows.first\ntransmit(path)",
+    "if (path = rows.first) then transmit(path) end",
+    "while path = rows.shift do transmit(path) end",
+    "rows.push(path = rows.first)\ntransmit(path)",
+    "case rows\nin path then transmit(path)\nend",
+    "case rows\nin [one, path] then transmit(path)\nend",
+    "case rows\nin {one: path} then transmit(path)\nend",
+    "case rows\nin {path:} then transmit(path)\nend",
+    "rows => path\ntransmit(path)",
+    "rows => {path:}\ntransmit(path)",
+    "rows in path\ntransmit(path)",
+    "/(?<path>.)/ =~ rows.first\ntransmit(path)",
+  ])("doesn't take the value from above after `%s`", async (form) => {
+    expect(await sent(['path = "/a"', ...form.split("\n")])).toBeNull();
+  });
+
+  it.each([
+    "path ||= rows.first\ntransmit(path)",
+    "rows.each { |path| flag }\ntransmit(path)",
+  ])("still has the value from above after `%s`", async (form) => {
+    expect(await sent(['path = "/a"', ...form.split("\n")])).toEqual(["/a"]);
+  });
+});
+
 describe("a parameter its own method writes again", () => {
   /** What `transmit` is given, in a method its one caller passes "/orders". */
-  async function sent(
+  const sent = (
     body: readonly string[],
     caller = 'Client.fetch_from("/orders")',
-  ): Promise<readonly string[] | null> {
-    const { db, parsed } = await projectValues({
-      "app/client.rb": [
-        "module Client",
-        "  def self.fetch_from(url = nil)",
-        ...body.map((line) => `    ${line}`),
-        "  end",
-        "end",
-        "",
-        caller,
-      ].join("\n"),
-    });
-    const [transmit] = (parsed[0] as EvaluatedFile).root
-      .descendantsOfType("call")
-      .filter((call) => field(call, "method")?.text === "transmit");
-    const [url] = children(field(transmit as RbNode, "arguments"));
-    return literalsOf(evaluatedValue(url as RbNode, db), 16);
-  }
+  ): Promise<readonly string[] | null> =>
+    givenToTransmit("fetch_from(url = nil)", body, caller);
 
   const DEFAULTED = 'url = "/carts" unless url';
   const IN_A_BLOCK = "rows.each { |row| transmit(url) }";
@@ -2233,6 +2378,16 @@ describe("a parameter its own method writes again", () => {
     ["after adding to it", ['url += "/1"', "transmit(url)"], ["/orders/1"]],
     ["in a block after a default", [DEFAULTED, IN_A_BLOCK], ["/orders"]],
     ["in a block after a write", ['url = "/carts"', IN_A_BLOCK], ["/carts"]],
+    [
+      "in a lambda that nothing calls",
+      ['url = "/carts"', "go = -> { transmit(url) }"],
+      ["/carts"],
+    ],
+    [
+      "after a block whose own parameter has its text",
+      ['rows.each { |url| url = "/carts" }', "transmit(url)"],
+      ["/orders"],
+    ],
   ])(
     "is what the caller passed or the write gave: %s",
     async (_when, body, paths) => {
@@ -2249,6 +2404,14 @@ describe("a parameter its own method writes again", () => {
     [
       "after the lambda that reads it",
       ["go = -> { transmit(url) }", "url = rows", "go.call"],
+    ],
+    [
+      "by a block, which has a parameter with its text",
+      ["rows.each { |url| transmit(url) }"],
+    ],
+    [
+      "by a block, which may write its parameter again",
+      ['rows.each { |url| url = "/carts" if flag; transmit(url) }'],
     ],
   ])(
     "isn't taken for what the caller passed when it's written %s",

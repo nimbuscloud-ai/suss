@@ -18,7 +18,7 @@ import {
   visitTest,
 } from "../body/visit.js";
 import { statementsOfBody } from "./fromBody.js";
-import { pointsOf, writesBehind } from "./points.js";
+import { pointsOf, writesBehindRead } from "./points.js";
 import { partsOf } from "./statements.js";
 
 import type {
@@ -643,8 +643,8 @@ function nothingRunsBetween(
   const points = pointsOf(round, "join ");
   const isFirst = (write: string): boolean => firsts.has(write);
   const comesAfterFirst = (change: string): boolean =>
-    writesBehind(points, change)?.some(isFirst) ?? false;
-  const before = [...seconds].map((key) => writesBehind(points, key) ?? []);
+    writesBehindRead(points, change)?.some(isFirst) ?? false;
+  const before = [...seconds].map((key) => writesBehindRead(points, key) ?? []);
   return (
     before.some((writes) => writes.some(isFirst)) &&
     before.flat().every((write) => isFirst(write) || !comesAfterFirst(write))

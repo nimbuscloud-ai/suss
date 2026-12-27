@@ -14,7 +14,6 @@
 import { Node, SyntaxKind } from "ts-morph";
 
 import { recordFileDependency } from "../depTracking.js";
-import { keepsWhatCallersPass, writeTargetsOf } from "../facts/assignments.js";
 import { globalNameOf, referencedSymbol } from "../facts/extract.js";
 import {
   ARRAY_RECEIVER_WRITES,
@@ -34,6 +33,7 @@ import { leavesArgumentsAlone } from "./argumentsLeftAlone.js";
 import { javascriptConstantText } from "./constantText.js";
 import { declaredValueOf, fieldsSpreadMaySet } from "./declaredType.js";
 import { failsAt } from "./failing.js";
+import { innerVariableOf } from "./innerVariables.js";
 import { javascriptTruthiness } from "./truthiness.js";
 
 import type {
@@ -48,7 +48,6 @@ import type {
   Origin,
   Parameter,
   PatternDefault,
-  RewrittenParameter,
   Row,
   Site,
   Statement,
@@ -60,6 +59,7 @@ import type {
   DefaultClause,
   FunctionExpression,
   FunctionLikeDeclaration,
+  Identifier,
   ObjectBindingPattern,
   ParameterDeclaration,
   SwitchStatement,
@@ -141,11 +141,15 @@ export function typescriptLowering(options: LoweringOptions): Lowering<Node> {
       if (site !== undefined) {
         return resolution.resolveEvaluatedValueUnder(read, site);
       }
-      return (
-        resolution.resolveEvaluatedValue(read) ?? resolution.resolveObject(read)
-      );
+      const written = resolution.resolveEvaluatedValue(read);
+      // Where the read may have one of several values, the one object among
+      // them that the store knows isn't the answer.
+      return written !== null || resolution.resolveEachWritten(read).length > 0
+        ? written
+        : resolution.resolveObject(read);
     },
-    parameterWrittenAgain,
+    writesBehind: (read) => resolution?.writesBehind(peelValue(read)) ?? null,
+    ownerOf,
     isTakenFromCaller: (node) =>
       resolution?.isTakenFromCaller(peelValue(node)) === true,
     defaultBehind: (node) => defaultBehind(peelValue(node)),
@@ -302,20 +306,16 @@ function noteDeclaringFiles(declarations: readonly Node[]): void {
   }
 }
 
-/** A parameter whose writes only fill in what a caller left out has facts of its own, so it isn't one of these. */
-function parameterWrittenAgain(read: Node): RewrittenParameter<Node> | null {
+/** The function or file a name is declared in, or null for one with no declaration. */
+function ownerOf(read: Node): Node | null {
   const name = peelValue(read);
   const [declared] = Node.isIdentifier(name)
     ? (referencedSymbol(name)?.getDeclarations() ?? [])
     : [];
-  return !Node.isParameterDeclaration(declared) ||
-    keepsWhatCallersPass(declared)
-    ? null
-    : {
-        root: declared.getParent(),
-        parameter: declared,
-        writes: writeTargetsOf(declared),
-      };
+  return (
+    declared?.getAncestors().find(isRoot) ??
+    (Node.isSourceFile(declared) ? declared : null)
+  );
 }
 
 /** The statement a write is, or null for one inside an expression or a pattern, which a run doesn't read. */
@@ -416,7 +416,7 @@ function expressionOf(
     return { kind: "literal", value: enumMember.value };
   }
   if (Node.isIdentifier(node)) {
-    return { kind: "name", text: node.getText() };
+    return { kind: "name", text: node.getText(), ...variableOf(node) };
   }
   // A name, so a member read off it goes to the facts when the engine
   // has no object to index, which is where a field the constructor set
@@ -710,6 +710,15 @@ function armOf(statement: Node): readonly Node[] {
   return Node.isBlock(statement) ? statement.getStatements() : [statement];
 }
 
+/** One name a statement declares, and what it's given there. */
+export function declarationOf(
+  name: Identifier,
+  value: Node | null,
+): Declaration<Node> {
+  const declaration = { name: name.getText(), ...variableOf(name), value };
+  return value === null ? declaration : { ...declaration, at: name };
+}
+
 /**
  * The names of a declaration. One with a default, or taken by a key the
  * source works out, has no value here. `takenFrom` is only for a name the
@@ -722,7 +731,7 @@ function declarationsOf(
   takenFrom: Node | null = null,
 ): Declaration<Node>[] {
   if (Node.isIdentifier(nameNode)) {
-    return [{ name: nameNode.getText(), value, takes, takenFrom }];
+    return [{ ...declarationOf(nameNode, value), takes, takenFrom }];
   }
   if (
     !Node.isObjectBindingPattern(nameNode) &&
@@ -743,6 +752,11 @@ function declarationsOf(
       takes.length === 0 ? value : null,
     );
   });
+}
+
+function variableOf(name: Identifier): Pick<Declaration<Node>, "variable"> {
+  const variable = innerVariableOf(name);
+  return variable === undefined ? {} : { variable };
 }
 
 function isRoot(node: Node): boolean {
@@ -844,7 +858,7 @@ function parametersOf(
 ): Parameter<Node>[] {
   const nameNode = parameter.getNameNode();
   if (parameter.isRestParameter()) {
-    return restNames(nameNode, position);
+    return restNames(nameNode, position, parameter);
   }
   if (Node.isIdentifier(nameNode)) {
     return [
@@ -852,6 +866,7 @@ function parametersOf(
         name: nameNode.getText(),
         default: parameter.getInitializer() ?? null,
         position,
+        at: parameter,
       },
     ];
   }
@@ -867,10 +882,14 @@ function parametersOf(
 }
 
 /** What `...args` binds. Each name in `...[url, method]` is one argument of its own. */
-function restNames(nameNode: Node, position: number): Parameter<Node>[] {
+function restNames(
+  nameNode: Node,
+  position: number,
+  at: Node = nameNode,
+): Parameter<Node>[] {
   if (Node.isIdentifier(nameNode)) {
     const name = nameNode.getText();
-    return [{ name, default: null, position, rest: "byPosition" }];
+    return [{ name, default: null, position, rest: "byPosition", at }];
   }
   if (!Node.isArrayBindingPattern(nameNode)) {
     return [];
@@ -889,6 +908,7 @@ function restNames(nameNode: Node, position: number): Parameter<Node>[] {
             name: inside.getText(),
             default: element.getInitializer() ?? null,
             position: position + index,
+            at: inside,
           },
         ]
       : [];
@@ -914,6 +934,7 @@ function destructuredNames(
           default: element.getInitializer() ?? null,
           position,
           path,
+          at: nameNode,
         },
       ];
     }

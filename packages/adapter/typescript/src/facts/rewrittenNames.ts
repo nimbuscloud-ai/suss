@@ -67,18 +67,36 @@ interface RewrittenLocal {
   readonly writes: Map<Node, Write>;
 }
 
+/** What a file's rewritten locals have at each read. */
+export interface RewrittenReads {
+  /** States it as facts. */
+  readonly values: NameValues;
+  readonly points: NamePoints;
+  /** The name in the source at each write, by the write's key. */
+  readonly targets: ReadonlyMap<string, Node>;
+}
+
 /** What each read of the file's rewritten locals has, or null for a file without any. */
-export function nameValuesIn(
+export function rewrittenReadsIn(
   file: SourceFile,
   states: StatesValues,
-): NameValues | null {
+): RewrittenReads | null {
   const rewritten = rewrittenNamesIn(file, states);
-  return rewritten === null
-    ? null
-    : new NameValues(
-        rewritten.points,
-        writtenPointsOf(file, rewritten.locals, states),
-      );
+  if (rewritten === null) {
+    return null;
+  }
+  const { points, locals } = rewritten;
+  const targets = locals
+    .flatMap(({ declarations, writes }) => [
+      ...declarations.map((declaration) => declaration.getNameNode()),
+      ...writes.keys(),
+    ])
+    .map((name) => [states.keyAt(spanOf(name), file), name] as const);
+  return {
+    values: new NameValues(points, writtenPointsOf(file, locals, states)),
+    points,
+    targets: new Map(targets),
+  };
 }
 
 /** The locals a file writes more than once, and where each read of one got its value. */
@@ -121,7 +139,10 @@ export function rewrittenNamesIn(
       known,
     );
     if (body === bodies.file.body) {
-      statements.push(...readsByOtherModules(own.values(), bodies, file, keys));
+      statements.push(
+        { kind: "line", line: { kind: "others" } },
+        ...readsByOtherModules(own.values(), bodies, file, keys),
+      );
     }
     const points = pointsOf(statements, `${file.getFilePath()}:join${index}.`);
     points.reads.forEach((point, read) => reads.set(read, point));

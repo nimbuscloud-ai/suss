@@ -41,12 +41,23 @@ import {
   folderRows,
   LOADED_FROM,
 } from "./folderRows.js";
-import { functionShapeOf, siteUnder, typescriptLowering } from "./lowering.js";
+import {
+  declarationOf,
+  functionShapeOf,
+  siteUnder,
+  typescriptLowering,
+} from "./lowering.js";
 import { ITEM_AT, regexLiteral } from "./nameRows.js";
 import { typescriptRows } from "./rows.js";
 
 import type { FolderEntry } from "@suss/extractor";
-import type { GivenValues, Lowering, Origin, Statement } from "@suss/values";
+import type {
+  Declaration,
+  GivenValues,
+  Lowering,
+  Origin,
+  Statement,
+} from "@suss/values";
 import type {
   BindingElement,
   CallExpression,
@@ -203,6 +214,7 @@ function loweringWith(
   return resolution === undefined
     ? {
         ...withStore,
+        ownerOf: () => null,
         fieldsSpreadMaySet: () => null,
         declaredValueOf: () => null,
       }
@@ -609,13 +621,18 @@ function takingApart(node: Node): Statement<Node> | null {
     ? null
     : {
         kind: "declare",
-        bindings: declarations.flatMap(namesUnder).map((one) => ({
-          name: nameOf(one) ?? "",
-          value: Node.isVariableDeclaration(one)
-            ? (one.getInitializer() ?? null)
-            : one,
-        })),
+        bindings: declarations.flatMap(namesUnder).flatMap(givenBy),
       };
+}
+
+function givenBy(declaration: Node): Declaration<Node>[] {
+  const isPart = Node.isBindingElement(declaration);
+  if (!isPart && !Node.isVariableDeclaration(declaration)) {
+    return [];
+  }
+  const name = declaration.getNameNode();
+  const value = isPart ? declaration : (declaration.getInitializer() ?? null);
+  return Node.isIdentifier(name) ? [declarationOf(name, value)] : [];
 }
 
 function partOfPattern(element: BindingElement): Expression<Node> {

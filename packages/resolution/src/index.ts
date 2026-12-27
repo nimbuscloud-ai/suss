@@ -123,7 +123,11 @@ export {
   type KnownCalls,
   statementsOfBody,
 } from "./name-values/fromBody.js";
-export { type NamePoints, pointsOf } from "./name-values/points.js";
+export {
+  type NamePoints,
+  pointsOf,
+  writesBehindRead,
+} from "./name-values/points.js";
 export {
   type AskedInBodies,
   type AskedVariable,

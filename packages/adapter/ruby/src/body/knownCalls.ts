@@ -11,4 +11,5 @@ export const KNOWN_CALLS: Partial<KnownCalls> = {
 
   // `in { id:, status: 200 }` has given `id` its value when `status` doesn't fit.
   patternsWriteFirst: true,
+  readsMethodFirst: false,
 };

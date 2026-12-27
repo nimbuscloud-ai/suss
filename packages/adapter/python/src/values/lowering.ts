@@ -21,7 +21,7 @@ import {
   stringLiteralValue,
 } from "../ast.js";
 import { BUILTINS_LEAVING_ARGUMENTS_ALONE } from "../facts/languageWords.js";
-import { parametersWithRest } from "../facts/values.js";
+import { ownerOfName, parametersWithRest } from "../facts/values.js";
 import {
   bodyOf,
   exceptClausesOf,
@@ -46,12 +46,12 @@ import type {
   Handler,
   Lowering,
   Origin,
-  RewrittenParameter,
   Row,
   Site,
   Statement,
   TemplatePart,
   Value,
+  WritesBehind,
 } from "@suss/values";
 import type { PyNode } from "../parser.js";
 
@@ -64,8 +64,8 @@ export interface EvaluationContext {
    * to when its receiver is the instance built at that site.
    */
   evaluatedAs(node: PyNode, site?: string): PyNode | null;
-  /** The parameter a name reads, for one its function writes again, as `Lowering.parameterWrittenAgain` asks. */
-  parameterWrittenAgain(read: PyNode): RewrittenParameter<PyNode> | null;
+  /** Where a read of a name may have got its value, as `Lowering.writesBehind` asks. */
+  writesBehind(read: PyNode): WritesBehind<PyNode> | null;
   /** Whether `evaluatedAs` without a site gives what some call passes to a parameter. */
   isTakenFromCaller(node: PyNode): boolean;
   /** The function definition a call's callee resolves to, or null. */
@@ -205,8 +205,12 @@ export function pythonLowering(options: LoweringOptions): Lowering<PyNode> {
     functionOf,
     writtenTo: (node, site) =>
       context === null ? null : context.evaluatedAs(node, site),
-    parameterWrittenAgain: (read) =>
-      context === null ? null : context.parameterWrittenAgain(peelValue(read)),
+    writesBehind: (read) =>
+      context === null ? null : context.writesBehind(peelValue(read)),
+    ownerOf: (read) => {
+      const name = peelValue(read);
+      return name.type === "identifier" ? ownerOfName(name) : null;
+    },
     isTakenFromCaller: (node) => context?.isTakenFromCaller(node) === true,
     callable: (node) => {
       if (context === null || dictionariesSpreadBy(node).length > 0) {
@@ -674,7 +678,14 @@ function namesTakenOut(
     const from = isCounted ? value : null;
     const takes = [...before, String(position)];
     return part.type === "identifier"
-      ? [{ name: part.text, value: from, takes }]
+      ? [
+          {
+            name: part.text,
+            value: from,
+            takes,
+            ...(from === null ? {} : { at: part }),
+          },
+        ]
       : namesTakenOut(part, from, takes);
   });
 }

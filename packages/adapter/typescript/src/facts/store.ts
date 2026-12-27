@@ -147,6 +147,7 @@ import {
   spelledStreamPath,
   stateRewrittenReadsIn,
   streamObjectsIn,
+  writesBehind,
 } from "./extract.js";
 import { folderLoadsIn } from "./folderLoads.js";
 import {
@@ -190,6 +191,7 @@ import type {
   TransparentWrapper,
 } from "@suss/extractor";
 import type { Blank, FoundByCallers } from "@suss/recognize";
+import type { WritesBehind } from "@suss/values";
 import type {
   ClassDeclaration,
   Project,
@@ -1052,6 +1054,13 @@ export class ResolutionStore {
    */
   resolveEvaluatedValue(value: Node): Node | null {
     return this.writtenAnswers([value], "evaluated").get(value) ?? null;
+  }
+
+  /** Where a read may have got its value, for a local written more than once, as `Lowering.writesBehind` asks. */
+  writesBehind(read: Node): WritesBehind<Node> | null {
+    return Node.isIdentifier(read)
+      ? writesBehind(this.db, this.table, read)
+      : null;
   }
 
   /** Whether `resolveEvaluatedValue` gives what some call passes to a parameter. */

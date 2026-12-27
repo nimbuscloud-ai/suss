@@ -87,7 +87,15 @@ export type Expression<N> =
       readonly kind: "template";
       readonly parts: readonly TemplatePart<N>[];
     }
-  | { readonly kind: "name"; readonly text: string }
+  | {
+      readonly kind: "name";
+      readonly text: string;
+      /**
+       * What tells the variable from another one with the same text in
+       * one function, as an inner `const path` needs. Unset, it's the text.
+       */
+      readonly variable?: string;
+    }
   | { readonly kind: "member"; readonly object: N; readonly name: string }
   | { readonly kind: "element"; readonly object: N; readonly index: N }
   | { readonly kind: "array"; readonly items: readonly Element<N>[] }
@@ -121,6 +129,10 @@ export interface Declaration<N> {
    * `value` is null then.
    */
   readonly takenFrom?: N | null;
+  /** The name in the source, which `writesBehind` lists the write by. Left out when `value` is null, and then a read asks what the write gave. */
+  readonly at?: N;
+  /** As for a name that's read. */
+  readonly variable?: string;
 }
 
 export type Statement<N> =
@@ -133,6 +145,8 @@ export type Statement<N> =
       readonly value: N;
       /** The function gives back what is assigned, as Ruby does for a last line `@url ||= read_url`. */
       readonly isResult?: boolean;
+      /** The value changes where it is, as Ruby's `path << "/a"` does, so `writesBehind` never lists this. */
+      readonly inPlace?: true;
     }
   | { readonly kind: "expression"; readonly value: N }
   | {
@@ -178,6 +192,17 @@ export function listsOfTry<N>(shape: Try<N>): readonly (readonly N[])[] {
   ];
 }
 
+/** Every list of statements directly inside a statement. */
+export function listsIn<N>(shape: Statement<N>): readonly (readonly N[])[] {
+  if (shape.kind === "branch") {
+    return shape.arms;
+  }
+  if (shape.kind === "try") {
+    return listsOfTry(shape);
+  }
+  return shape.kind === "loop" || shape.kind === "block" ? [shape.body] : [];
+}
+
 /** Which errors a handler takes. */
 export type Takes<N> =
   | { readonly kind: "every" }
@@ -210,6 +235,8 @@ export const BY_NAME_ONLY = Number.NaN;
 export interface Parameter<N> {
   readonly name: string;
   readonly default: N | null;
+  /** The node `writesBehind` lists the parameter by. Without it, a read that may have what a caller passed is never one the run knows. */
+  readonly at?: N;
   /**
    * The position of the argument that fills the name. Counting list
    * entries gives the wrong position for two reasons: every name a
@@ -281,14 +308,12 @@ export function siteOfItsCalls<N>(
   return last === undefined ? site : { root: site.root, path: [last] };
 }
 
-/** A parameter that its own function writes again. */
-export interface RewrittenParameter<N> {
-  /** The function that declares it. */
-  readonly root: N;
-  /** Where the function declares it. `writtenTo` gives this what the callers pass. */
-  readonly parameter: N;
-  /** The name at each place that writes it, a nested function's included. */
+/** Where a read of a name may have got its value. */
+export interface WritesBehind<N> {
+  /** The name at each write that may be the last one before the read, a nested function's included. */
   readonly writes: readonly N[];
+  /** Where a function declares the name, when a read may also have what a caller passed. `writtenTo` gives this what the callers pass. */
+  readonly parameter: N | null;
 }
 
 /** A name that a pattern gives a default, as `TENANT` in `const { TENANT = "sales" } = process.env`. */
@@ -313,12 +338,18 @@ export interface Lowering<N> {
    */
   writtenTo(node: N, site?: string): N | null;
   /**
-   * The parameter a name reads, for one its own function also writes.
-   * `writtenTo` gives such a read what the caller passed and the later
-   * writes together. A run that hasn't met any of the writes knows it is
-   * the first, and asks about the parameter. Null for any other name.
+   * The writes a read may have its value from, for a name written more
+   * than once. The run takes the value it has for the name when it went
+   * through each of these, and asks `writtenTo` otherwise. Null for a
+   * name with one write, and for one nothing is known about.
    */
-  parameterWrittenAgain?(read: N): RewrittenParameter<N> | null;
+  writesBehind?(read: N): WritesBehind<N> | null;
+  /**
+   * The function or module a name belongs to, or null when that isn't
+   * known. Without it, a run takes the nearest scope around the read
+   * that has a value for a name with this text.
+   */
+  ownerOf?(read: N): N | null;
   /** Whether `writtenTo` without a site went through a parameter, so that it gives what some call passed. */
   isTakenFromCaller?(node: N): boolean;
   /**

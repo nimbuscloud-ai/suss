@@ -41,6 +41,7 @@ import type {
   BindingElement,
   ElementAccessExpression,
   Expression,
+  Identifier,
   MethodDeclaration,
   ParameterDeclaration,
   PropertyAccessExpression,
@@ -507,9 +508,20 @@ export function localsWrittenAgainIn(
   );
 }
 
-/** Where each write after a local's declaration writes it. */
-export function writeTargetsOf(declaration: LocalDeclaration): Node[] {
-  return assignmentsTo(declaration).map((write) => write.target);
+const textsWrittenAgain = new WeakMap<SourceFile, ReadonlySet<string>>();
+
+/** Whether a file writes a local with this text after its declaration, to rule most names out without a walk. */
+export function mayBeWrittenAgain(name: Identifier): boolean {
+  const file = name.getSourceFile();
+  const texts =
+    textsWrittenAgain.get(file) ??
+    new Set(
+      localsWrittenAgainIn(file).map(({ local }) =>
+        local.getNameNode().getText(),
+      ),
+    );
+  textsWrittenAgain.set(file, texts);
+  return texts.has(name.getText());
 }
 
 /** The expression or statement that makes each write after a local's declaration. */

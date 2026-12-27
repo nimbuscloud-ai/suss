@@ -49,6 +49,7 @@ import {
   valueLeftByWrites,
   WHOLE_EXPORT_NAME,
   type WrittenEntry,
+  writesBehindRead,
 } from "@suss/resolution";
 
 import { declaresGlobals } from "../bootstrap/moduleScope.js";
@@ -93,6 +94,7 @@ import {
   keepsWhatCallersPass,
   type LocalDeclaration,
   type MemberWritten,
+  mayBeWrittenAgain,
   namedStoresOf,
   notePropertyWrite,
   readsMayDiffer,
@@ -134,10 +136,14 @@ import {
   parameterReadByPosition,
   restParameterBehind,
 } from "./restParameters.js";
-import { nameValuesIn, type Span } from "./rewrittenNames.js";
+import {
+  type RewrittenReads,
+  rewrittenReadsIn,
+  type Span,
+} from "./rewrittenNames.js";
 import { specifierTargets } from "./specifierTargets.js";
 
-import type { NameValues } from "@suss/resolution";
+import type { WritesBehind } from "@suss/values";
 import type {
   BinaryExpression,
   CallExpression,
@@ -195,7 +201,7 @@ export interface NodeTable {
   /** Whether a call of `emitReferenceFacts` is stating the ones that wait. */
   statesReferences: boolean;
   /** What the locals a file writes more than once have at each read, or null for a file without any. */
-  rewritten: WeakMap<ts.SourceFile, NameValues | null>;
+  rewritten: WeakMap<ts.SourceFile, RewrittenReads | null>;
   /**
    * Dotted paths the packs call the process environment. Nothing in
    * this adapter knows which object that is; a pack says so.
@@ -2226,26 +2232,55 @@ function stateKnownRead(
   if (!readsMayDiffer(declaration)) {
     return false;
   }
-  const values = rewrittenValuesIn(db, table, read.getSourceFile());
+  const reads = rewrittenReadsOf(db, table, read.getSourceFile());
   const id = nodeId(read);
-  if (values === null || !values.isKnown(id)) {
+  if (reads === null || !reads.values.isKnown(id)) {
     return false;
   }
-  values.stateRead(db, id, id);
+  reads.values.stateRead(db, id, id);
   return true;
 }
 
+/** Where a read may have got its value, for a local written more than once, as `Lowering.writesBehind` asks. */
+export function writesBehind(
+  db: Database,
+  table: NodeTable,
+  read: Identifier,
+): WritesBehind<Node> | null {
+  const reads = mayBeWrittenAgain(read)
+    ? rewrittenReadsOf(db, table, read.getSourceFile())
+    : null;
+  const points =
+    reads === null ? null : writesBehindRead(reads.points, nodeId(read));
+  if (reads === null || points === null || points.length === 0) {
+    return null;
+  }
+
+  const behind = points.map((point) => {
+    const target = reads.targets.get(point);
+    const declared = target?.getParent();
+    return Node.isParameterDeclaration(declared)
+      ? { write: null, parameter: declared }
+      : // A write that isn't known is listed as the read, which no run goes through as a write.
+        { write: target ?? read, parameter: null };
+  });
+  return {
+    writes: behind.flatMap(({ write }) => write ?? []),
+    parameter: behind.find((one) => one.parameter !== null)?.parameter ?? null,
+  };
+}
+
 /** What each read of a file's rewritten locals has, worked out the first time the file is asked about. */
-function rewrittenValuesIn(
+function rewrittenReadsOf(
   db: Database,
   table: NodeTable,
   file: SourceFile,
-): NameValues | null {
+): RewrittenReads | null {
   const known = table.rewritten.get(file.compilerNode);
   if (known !== undefined) {
     return known;
   }
-  const values = nameValuesIn(file, {
+  const reads = rewrittenReadsIn(file, {
     exitCalls: table.exitCalls,
     keyAt: nodeIdAt,
     stateValue: (value) => emitValue(db, table, value),
@@ -2255,8 +2290,8 @@ function rewrittenValuesIn(
       return id;
     },
   });
-  table.rewritten.set(file.compilerNode, values);
-  return values;
+  table.rewritten.set(file.compilerNode, reads);
+  return reads;
 }
 
 /**
@@ -2270,9 +2305,9 @@ export function stateRewrittenReadsIn(
   table: NodeTable,
   file: SourceFile,
 ): boolean {
-  const values = rewrittenValuesIn(db, table, file);
-  values?.stateReads(db);
-  return values !== null;
+  const reads = rewrittenReadsOf(db, table, file);
+  reads?.values.stateReads(db);
+  return reads !== null;
 }
 
 /**

@@ -65,7 +65,6 @@ export {
   type Parameter,
   type PatternDefault,
   parameter,
-  type RewrittenParameter,
   type Row,
   readingMethods,
   type Site,
@@ -75,6 +74,7 @@ export {
   type Takes,
   type TemplatePart,
   type Try,
+  type WritesBehind,
 } from "./language.js";
 export {
   join,

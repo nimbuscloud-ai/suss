@@ -293,6 +293,50 @@ describe("a read of a local written more than once", () => {
     expect(await seenIn(...source)).toEqual(expected);
   });
 
+  /** `see(x)` after a write of 3, with a stored block that writes 2 to `x`. */
+  const withBetween = (...between: readonly string[]): string[] => [
+    "def run(a, b, row, rows)",
+    "  x = 1",
+    "  keep { x = 2 }",
+    "  x = 3",
+    ...between.map((line) => `  ${line}`),
+    "  see(x)",
+    "end",
+  ];
+
+  it.each([
+    "",
+    "one = 1",
+    "one = a",
+    "one = [1, a]",
+    "one = { a: 1 }",
+    "one = -> { row.id }",
+  ])("has the write alone when only `%s` comes in between", async (between) => {
+    expect(await seenIn(...withBetween(between))).toEqual(["3"]);
+  });
+
+  it.each([
+    "other()",
+    "other",
+    "Other.new",
+    "yield a",
+    "row.id",
+    "row.id = 1",
+    "rows[a]",
+    "one = a + b",
+    "one = a <=> b",
+    "one = a == b",
+    'one = "#{a}"',
+    "one = [*rows]",
+    "one, two = rows",
+    "rows.each { |one| one }",
+    "for one in rows do end",
+    "class << row; end",
+    "begin; b = 1; ensure; other; end",
+  ])("has what the block writes too after `%s`", async (between) => {
+    expect(await seenIn(...withBetween(between))).toEqual(["2", "3"]);
+  });
+
   it("says that the last branch builds what an earlier one built", async () => {
     const { db, root } = await factsOf(
       "if a\n  x = make(1)\nelse\n  x = make(1)\nend\nsee(x)\n",

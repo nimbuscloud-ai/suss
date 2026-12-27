@@ -29,10 +29,11 @@ import {
   writtenValuesOf,
 } from "../facts/resolve.js";
 import {
+  isImportOverVariable,
   localWithValue,
   parameterShapes,
-  parameterWrittenAgain,
   readKey,
+  writesBehind,
 } from "../facts/values.js";
 import { bindModule } from "../scope.js";
 import { HTTP_STATUS } from "../stdlib/httpStatus.js";
@@ -631,7 +632,7 @@ function projectOver(
     node: PyNode,
     read: (key: string) => string | null,
   ): PyNode | null => {
-    const key = keyOf(node);
+    const key = isImportOverVariable(node) ? null : keyOf(node);
     const answer = key === null ? null : read(key);
     if (answer === null) {
       return null;
@@ -665,9 +666,9 @@ function projectOver(
           ? evaluatedAsOf(db, key)
           : evaluatedAsUnder(db, key, site),
       ),
-    parameterWrittenAgain: (read) => {
+    writesBehind: (read) => {
       const file = read.type === "identifier" ? fileOf(read) : null;
-      return file === null ? null : parameterWrittenAgain(file, read);
+      return file === null ? null : writesBehind(file, read);
     },
     isTakenFromCaller: (node) => {
       const key = keyOf(node);

@@ -17,13 +17,13 @@ import {
   listsOfTry,
   type Parameter,
   parameter,
-  type RewrittenParameter,
   type Row,
   type Site,
   type Statement,
   statementsOf,
   type TemplatePart,
   type Try,
+  type WritesBehind,
 } from "./language.js";
 import {
   appended,
@@ -83,8 +83,10 @@ export interface TestNode {
   moduleBody?: TestNode[];
   /** Set on a name node to say what it resolves to elsewhere. */
   writtenTo?: TestNode;
-  /** Set on a name that reads a parameter its function writes again. */
-  rewritten?: RewrittenParameter<TestNode>;
+  /** Set on a read of a name written more than once, the way an adapter would. */
+  behind?: WritesBehind<TestNode>;
+  /** Set on a read to say which function or module the name belongs to. */
+  owner?: TestNode;
   /** Set on a call node to say which function it calls. */
   calls?: TestNode;
   /** Set on a call node the engine can't follow that only reads what it is given. */
@@ -581,7 +583,8 @@ export const testLowering: Lowering<TestNode> = {
     return null;
   },
   writtenTo: (n) => n.writtenTo ?? null,
-  parameterWrittenAgain: (n) => n.rewritten ?? null,
+  writesBehind: (n) => n.behind ?? null,
+  ownerOf: (n) => n.owner ?? null,
   callable: (n) => n.calls ?? null,
   mutatedInNestedFunction: (root, text) =>
     root.mutatedNames?.includes(text) ?? false,
