@@ -324,6 +324,30 @@ func record(count int) {
     ]);
   });
 
+  it("says which constant an argument's text came from when that has the name of a secret", async () => {
+    const at = await packProject({
+      "main.go": `package main
+
+const apiToken = "made-up-value"
+const queue = "orders"
+
+func login() {
+	use(apiToken, queue, "made-up-value")
+}
+`,
+    });
+    const value = (position: number) =>
+      at.call("main.go", "use(").valueAt(position)?.site?.() ?? "";
+
+    expect(
+      [0, 1, 2].map((position) => at.source.argOf?.(value(position))),
+    ).toEqual([
+      { kind: "string", value: "made-up-value", constant: "apiToken" },
+      { kind: "string", value: "orders" },
+      { kind: "string", value: "made-up-value" },
+    ]);
+  });
+
   it("says nil writes nothing, lists a list literal's items, and gives the text around each part of a string it can't settle", async () => {
     const at = await packProject({
       "main.go": `package main

@@ -23,6 +23,24 @@ export const REQUEST_METHODS: Record<number, string> = {
   7: "HEAD",
 };
 
+/** What each decorator on a handler's parameter fills it with. */
+export const NEST_PARAMETER_ROLES: Record<string, string> = {
+  Body: "requestBody",
+  Param: "pathParams",
+  Query: "queryParams",
+  Headers: "headers",
+  Req: "request",
+  Request: "request",
+  Res: "response",
+  Response: "response",
+  Next: "next",
+  Session: "session",
+  Ip: "ip",
+  HostParam: "host",
+  UploadedFile: "file",
+  UploadedFiles: "files",
+};
+
 const VALIDATION: ClassCheck = {
   name: "ValidationPipe",
   on: ["Body", "Query", "Param"],
@@ -104,6 +122,7 @@ export const NEST_ROUTE_WRAPPERS: RouteWrapperForms = {
           "Ip",
           "HostParam",
         ],
+        roles: NEST_PARAMETER_ROLES,
         checksClass: VALIDATION,
       },
     },

@@ -9,7 +9,11 @@
  * its own.
  */
 
-import { sharedGatingConditions, sitesOfNodes } from "@suss/extractor";
+import {
+  readFromConstant,
+  sharedGatingConditions,
+  sitesOfNodes,
+} from "@suss/extractor";
 import { settledLiteralOf } from "@suss/values";
 
 import {
@@ -53,7 +57,7 @@ function literalArgOf(
   }
   const literal = settledLiteralOf(evaluatedValue(node, facts));
   if (typeof literal === "string") {
-    return { kind: "string", value: literal };
+    return readFromConstant({ kind: "string", value: literal }, node.text);
   }
   if (typeof literal === "number") {
     return { kind: "number", value: literal };

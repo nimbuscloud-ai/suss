@@ -12,7 +12,7 @@
  * that no variant has a field.
  */
 
-import { emptyValuesMatched } from "@suss/behavioral-ir";
+import { emptyValuesMatched, HIDDEN_VALUE } from "@suss/behavioral-ir";
 import {
   type DispatchTable,
   dispatchByType,
@@ -428,9 +428,50 @@ function admits(at: Narrowing, pred: Predicate, negated: boolean): boolean {
   return dispatchByType(ADMITS, pred)(at, negated);
 }
 
+const isHidden = (ref: ValueRef): boolean =>
+  ref.type === "unresolved" && ref.sourceText === HIDDEN_VALUE;
+
+/**
+ * Whether a guard compares something at or under `basePath` in the body
+ * with a value that was hidden. The source says which variants pass it,
+ * and the summary doesn't any more.
+ */
+function comparesHidden(
+  pred: Predicate,
+  accessors: ReadonlySet<string>,
+  basePath: readonly string[],
+): boolean {
+  if (pred.type === "negation") {
+    return comparesHidden(pred.operand, accessors, basePath);
+  }
+
+  if (pred.type === "compound") {
+    return pred.operands.some((op) => comparesHidden(op, accessors, basePath));
+  }
+
+  if (pred.type !== "comparison") {
+    return false;
+  }
+
+  const { left, right } = pred;
+  return [
+    [left, right],
+    [right, left],
+  ].some(([subject, value]) => {
+    if (subject === undefined || value === undefined || !isHidden(value)) {
+      return false;
+    }
+
+    const path = bodyPathOf(subject, accessors);
+    return path !== null && relativePath(path, basePath) !== null;
+  });
+}
+
 /**
  * The shape narrowed by `conditions`: drops union variants at the root or
- * inside nested records that the branch's guards exclude.
+ * inside nested records that the branch's guards exclude. A union that a
+ * guard compares with a hidden value could be any of its variants, so it
+ * comes back as unknown.
  */
 export function narrowShape(
   shape: TypeShape,
@@ -443,6 +484,10 @@ export function narrowShape(
   }
 
   if (shape.type === "union") {
+    if (conditions.some((pred) => comparesHidden(pred, accessors, basePath))) {
+      return { type: "unknown" };
+    }
+
     const kept = flatVariants(shape).filter((variant) =>
       conditions.every((pred) =>
         admits({ variant, basePath, accessors }, pred, false),

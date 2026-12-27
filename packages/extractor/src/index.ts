@@ -19,6 +19,7 @@ import {
   foldRepeatedEffects,
   isUnsettledJob,
   normalizeCalleeText,
+  refusedFor,
   stableJson,
   unfollowedCallGap,
   withGraphqlMetadata,
@@ -104,6 +105,7 @@ export { clientResponseOf } from "./clientResponse.js";
 export { composeCalleeThrows } from "./composeCalleeThrows.js";
 export { composeUnits } from "./composeUnits.js";
 export { composeWrappers, sendsResponses } from "./composeWrappers.js";
+export { readFromConstant } from "./constantArgument.js";
 export {
   type DeclaredModule,
   MODULE_SURFACE_RECOGNITION,
@@ -669,7 +671,8 @@ export interface RawTerminal {
  * caller that wrote `null` gets `{ kind: "null" }` instead.
  */
 export type EffectArg =
-  | { kind: "string"; value: string }
+  /** `constant` is there when the source writes a constant named like a secret, until its value is hidden. */
+  | { kind: "string"; value: string; constant?: string }
   | { kind: "number"; value: number }
   | { kind: "boolean"; value: boolean }
   /** A literal `null`, Python's `None` or Ruby's `nil`, which a caller passed on purpose. */
@@ -770,6 +773,12 @@ export interface RawBranch {
   handedOn?: true;
   /** In a function that runs in front of many routes, the test of the request's path this branch depends on, as written. */
   testsRequestPath?: string;
+  /**
+   * On a branch where the framework refuses the request, the parts of it
+   * that can cause that, by the role an input has, with `unread` for
+   * anything suss couldn't read that may cause it too.
+   */
+  refusedInputs?: readonly string[];
   isDefault: boolean;
   /** The fields a consumer reads off a response inside this branch. */
   expectedInput?: TypeShape | null;
@@ -1328,7 +1337,7 @@ export function assembleSummary(
     if (why !== undefined) {
       transition.confidence = lowConfidence(why);
     }
-    return [transition];
+    return [refusedFor(transition, branch.refusedInputs)];
   });
 
   const gaps = detectGaps(raw, transitions, options);
@@ -2060,6 +2069,7 @@ export {
   withoutFailedFiles,
 } from "./skippedFiles.js";
 export { isSkippedDirectory, SKIP_DIRECTORIES } from "./skippedFolders.js";
+export { sourceExcerpt } from "./sourceExcerpt.js";
 export { copyOfSummary } from "./summaryCopy.js";
 export { isGone, isRefusal, machineRanOut } from "./systemErrors.js";
 export { createTimer, noopTimer } from "./timing.js";

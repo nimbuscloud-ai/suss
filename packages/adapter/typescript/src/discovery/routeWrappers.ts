@@ -13,7 +13,12 @@
 
 import { type ClassDeclaration, Node, type SourceFile } from "ts-morph";
 
-import { routePathAdmits, routePathsMeet } from "@suss/behavioral-ir";
+import {
+  eitherInputs,
+  routePathAdmits,
+  routePathsMeet,
+  UNREAD_INPUT,
+} from "@suss/behavioral-ir";
 import { doubtedOutcomes } from "@suss/extractor";
 
 import { classNamed } from "../resolve/exceptionClasses.js";
@@ -23,6 +28,7 @@ import { ClassRules, type TypedClass } from "./classRules.js";
 import { segmentsListed } from "./globalPrefix.js";
 import {
   entriesOf,
+  isSure,
   type ListedWrapper,
   type RouteDecorators,
   type WrapperReading,
@@ -143,7 +149,7 @@ function wrapping(found: readonly ListedWrapper[]): RouteWrapping {
   const distinct = new Map<string, WrapperReference>();
   for (const { reference } of found) {
     const key = sameWrapper(reference);
-    distinct.set(key, distinct.get(key) ?? reference);
+    distinct.set(key, forBoth(distinct.get(key) ?? reference, reference));
   }
   return distinct.size === 0 ? {} : { routeWrappers: [...distinct.values()] };
 }
@@ -153,8 +159,23 @@ function wrapping(found: readonly ListedWrapper[]): RouteWrapping {
  * listed twice may send another status each time. Two guards may share
  * the method of the class they extend, which runs the same for both.
  */
-function sameWrapper({ unread, ...reference }: WrapperReference): string {
+function sameWrapper({
+  unread,
+  checkedInputs: _parts,
+  ...reference
+}: WrapperReference): string {
   return JSON.stringify([reference, unread?.because]);
+}
+
+/** One reference for two to the same wrapper. A pipe on a path parameter and on a query one checks both parts. */
+function forBoth(
+  { checkedInputs: parts, ...reference }: WrapperReference,
+  { checkedInputs: others }: WrapperReference,
+): WrapperReference {
+  const checkedInputs = eitherInputs(parts, others);
+  return checkedInputs === undefined
+    ? reference
+    : { ...reference, checkedInputs };
 }
 
 /** The wrappers decorators list, read once per class. */
@@ -274,17 +295,31 @@ class WrapperDecorators {
       return [];
     }
 
+    const roles = form.onParameters?.roles;
     if (wrapper.classCheck === undefined || check === undefined) {
-      return [wrapper];
+      return [
+        checkingInputs(
+          wrapper,
+          roles && parameters.flatMap((one) => rolesOf(one, roles)),
+        ),
+      ];
     }
     this.classRules ??= new ClassRules(check, this.reading.resolution);
     const rules = this.classRules;
-    const classes = parameters
+    const typed = parameters
       .filter(({ applied }) =>
         applied.some(({ name }) => name !== null && check.on.includes(name)),
       )
-      .flatMap(({ node }) => rules.typedBy(node) ?? []);
-    return checkingClasses(wrapper, wrapper.classCheck, classes);
+      .flatMap((parameter) => {
+        const cls = rules.typedBy(parameter.node);
+        return cls === null ? [] : [{ parameter, cls }];
+      });
+    const checked = roles && partsWithRules(typed, wrapper.classCheck, roles);
+    return checkingClasses(
+      wrapper,
+      wrapper.classCheck,
+      typed.map(({ cls }) => cls),
+    ).map((one) => checkingInputs(one, checked));
   }
 
   private wrappersIn(
@@ -362,10 +397,50 @@ interface DecoratedParameter {
   applied: readonly ParameterDecorator[];
 }
 
+type ParameterRoles = Readonly<Record<string, string>>;
+type ClassChecking = NonNullable<ListedWrapper["classCheck"]>;
+
+/** The parts of the request a parameter's decorators fill it from. suss doesn't know what a project's own decorator reads. */
+function rolesOf(
+  { applied }: DecoratedParameter,
+  roles: ParameterRoles,
+): string[] {
+  return applied.map(({ name }) => roles[name ?? ""] ?? UNREAD_INPUT);
+}
+
+/** The parts of the request a class check may turn a value away from. */
+function partsWithRules(
+  typed: readonly { parameter: DecoratedParameter; cls: TypedClass }[],
+  { withoutRules, checksMoreWith }: ClassChecking,
+  roles: ParameterRoles,
+): string[] {
+  const checksAny = withoutRules !== null && isSure(withoutRules);
+  const surely = ({ rules, unlessNullChecks }: TypedClass) =>
+    unlessNullChecks !== true && (rules === "some" || checksAny);
+  const parts = typed
+    .filter(({ cls }) => cls.rules !== "none" || withoutRules !== null)
+    .flatMap(({ parameter, cls }) =>
+      surely(cls) ? rolesOf(parameter, roles) : [UNREAD_INPUT],
+    );
+  return checksMoreWith === undefined ? parts : [...parts, UNREAD_INPUT];
+}
+
+/** The wrapper with the parts of the request it checks, each once. Only a library's says what it sends. */
+function checkingInputs(
+  wrapper: ListedWrapper,
+  parts: readonly string[] | undefined,
+): ListedWrapper {
+  if (parts === undefined || wrapper.reference.library === undefined) {
+    return wrapper;
+  }
+  const checkedInputs = [...new Set(parts)];
+  return { ...wrapper, reference: { ...wrapper.reference, checkedInputs } };
+}
+
 /** A class check, for the classes of the parameters it runs on. It sends nothing for one without rules, unless an option says so. */
 function checkingClasses(
   wrapper: ListedWrapper,
-  { withoutRules, checksMoreWith }: NonNullable<ListedWrapper["classCheck"]>,
+  { withoutRules, checksMoreWith }: ClassChecking,
   classes: readonly TypedClass[],
 ): ListedWrapper[] {
   const sends = (library: LibraryOutcomes): ListedWrapper[] => [

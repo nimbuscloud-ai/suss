@@ -93,6 +93,7 @@ export const ACME_FORMS: RouteWrapperForms = {
       onParameters: {
         on: ["Body", "Param"],
         notOn: ["Req"],
+        roles: { Body: "requestBody", Param: "pathParams" },
         checksClass: ACME_SHAPES,
       },
     },

@@ -1,0 +1,29 @@
+openapi: "3.0.3"
+info:
+  title: Accounts
+  version: "1"
+paths:
+  /accounts:
+    post:
+      parameters:
+        - name: x-api-key
+          in: header
+          required: true
+          schema:
+            type: string
+            enum: ["EXAMPLE_MARKER_PARAMETER"]
+      responses:
+        "200":
+          description: The new account
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, kind]
+                properties:
+                  token:
+                    type: string
+                    enum: ["EXAMPLE_MARKER_CONTRACT_BODY"]
+                  kind:
+                    type: string
+                    enum: ["readable-kind"]

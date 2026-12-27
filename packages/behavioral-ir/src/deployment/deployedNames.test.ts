@@ -88,6 +88,20 @@ const parameter = (name: string, role: string | null): Input => ({
 const bare = (root: string) => ({ root, fields: [] });
 
 describe("deploymentOf", () => {
+  it("doesn't know what a variable with a hidden value is set to", () => {
+    const handler = code("src/secrets/index.ts");
+    const deployment = deploymentOf([
+      handler,
+      runtime({
+        name: "SecretsRotator",
+        scope: "src/secrets",
+        values: { STORE: "<hidden>" },
+      }),
+    ]);
+
+    expect(deployment(handler).setTo(bare("STORE"))).toBeNull();
+  });
+
   it("gives back what the deployment sets a variable to", () => {
     const handler = code("src/secrets/index.ts");
     const deployment = deploymentOf([

@@ -15,6 +15,7 @@ import path from "node:path";
 
 import { readTestFilesFrom } from "@suss/behavioral-ir/files";
 import { Database } from "@suss/datalog";
+import { sourceExcerpt } from "@suss/extractor";
 import { explainResolvedKey, RESOLUTION_RULES } from "@suss/resolution";
 
 import { children, enclosingDefinition, field } from "../ast.js";
@@ -125,8 +126,7 @@ function displayNameOf(node: RbNode): string {
   if (node.type === "class" || node.type === "module") {
     return field(node, "name")?.text ?? node.text;
   }
-  const text = node.text.split("\n")[0].trim();
-  return text.length > 40 ? `${text.slice(0, 40)}...` : text;
+  return sourceExcerpt(node.text);
 }
 
 function width(node: RbNode): number {

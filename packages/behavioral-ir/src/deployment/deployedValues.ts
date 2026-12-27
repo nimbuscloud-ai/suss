@@ -13,6 +13,7 @@
 
 import { ownValue } from "@suss/ir-core";
 
+import { HIDDEN_VALUE } from "../hiddenValues.js";
 import { readRuntimeContractMetadata } from "../metadata.js";
 import { type DeploymentScope, deploymentScope } from "./deploymentScope.js";
 import { runsIn } from "./unitScope.js";
@@ -50,7 +51,8 @@ export function deployedValues(
     const found: DeployedValue[] = [];
     for (const { scope, source, set } of runtimes) {
       const value = ownValue(set, variable);
-      if (value !== undefined && runsIn(summary, scope, byFile)) {
+      const known = value !== undefined && value !== HIDDEN_VALUE;
+      if (known && runsIn(summary, scope, byFile)) {
         found.push({ value, source });
       }
     }

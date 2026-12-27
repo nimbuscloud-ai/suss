@@ -215,6 +215,20 @@ export {
   stableJson,
 } from "./effectIdentity.js";
 export { helperTesting, ownConditions } from "./helperTests.js";
+export {
+  alreadyHidden,
+  beforeHiding,
+  hideSecrets,
+  markCopy,
+} from "./hiddenSummaries.js";
+export { hideSecretsInText, nameAtEndOf } from "./hiddenText.js";
+export {
+  HIDDEN_VALUE,
+  hideConnectionSecrets,
+  hideUrlSecrets,
+  isSecretName,
+  looksLikeSecret,
+} from "./hiddenValues.js";
 export { normalizeLegacySummary, SUMMARY_SCHEMA_VERSION } from "./legacy.js";
 export {
   type CodeScopeMetadata,
@@ -316,6 +330,12 @@ export {
   optionalShape,
   shapeWhereSent,
 } from "./neededReads.js";
+export {
+  eitherInputs,
+  readRefusedInputs,
+  refusedFor,
+  UNREAD_INPUT,
+} from "./refusedInputs.js";
 export {
   goesThroughRelation,
   type Interaction,

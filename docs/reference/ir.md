@@ -111,6 +111,10 @@ The unit then lists the function's parameters under `inputs`. [Summary format](/
 
 Keys are namespaced by boundary semantics: HTTP-scoped entries go under `metadata.http.*`, GraphQL under `metadata.graphql.*`. Semantics-neutral keys such as `metadata.derivedFromWrapper` stay at the top level. A tool that doesn't need any of it can ignore the field.
 
+#### `metadata.refusedInputs`
+
+On a transition for a request the framework refuses before the handler runs, `metadata.refusedInputs` lists the parts of the request that can cause it: `pathParams`, `queryParams`, `requestBody` or another role an [input](#input) can have. An `unread` entry means that something suss couldn't read may cause it too. The [summary format](/reference/summary-format#refused-requests) has an example.
+
 #### `metadata.wrappers`
 
 `metadata.wrappers.applied` lists the middleware, filters and error handlers around a route, outermost first. Each entry has the `file` and `name` of the wrapper's own summary.

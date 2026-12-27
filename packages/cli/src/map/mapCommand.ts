@@ -13,6 +13,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
+import { hideSecretsInText } from "@suss/behavioral-ir";
 import { writeFileAtomically } from "@suss/behavioral-ir/files";
 import { mapFolderFor } from "@suss/extractor";
 
@@ -391,7 +392,7 @@ function sourceReader(
 
 function readLines(file: string): string[] {
   try {
-    return fs.readFileSync(file, "utf8").split("\n");
+    return hideSecretsInText(fs.readFileSync(file, "utf8")).split("\n");
   } catch {
     return [];
   }

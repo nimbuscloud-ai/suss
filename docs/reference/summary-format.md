@@ -82,7 +82,7 @@ On a 6,000-file frontend this took the file from 653 MB to 52 MB.
 | `definitions` | record, optional | Types a `ref` shape points at, keyed by definition. |
 | `inputReads` | array, optional | What the unit read out of the values it was given, once each. |
 | `receiverClass` | object, optional | The subclass an inherited method runs on, for a summary of the method on that subclass. |
-| `metadata` | record, optional | Framework-specific data, namespaced by boundary semantics. [`wrappers.applied`](/reference/ir#metadata) lists the filters and middleware around a route, with the `conditions` each one runs under. On a transition, `wrappers.tested` lists the conditions that a function the unit calls tests, and which function that is. [`servedBeside`](/reference/ir#metadata) lists what else serves requests in the route's service, with `routerUnread` on an entry where the app goes into code that suss couldn't follow. |
+| `metadata` | record, optional | Framework-specific data, namespaced by boundary semantics. [`wrappers.applied`](/reference/ir#metadata) lists the filters and middleware around a route, with the `conditions` each one runs under. On a transition, `wrappers.tested` lists the conditions that a function the unit calls tests, and which function that is, and [`refusedInputs`](#refused-requests) lists the parts of the request a framework may refuse it for. [`servedBeside`](/reference/ir#metadata) lists what else serves requests in the route's service, with `routerUnread` on an entry where the app goes into code that suss couldn't follow. |
 
 `location.inTests` is true when the unit is test code and the file's path doesn't show it, because the file's project starts below the directory the path is measured from, as `packages/api/test/app.js` does in an extract of the whole repository.
 
@@ -216,6 +216,27 @@ Conditions are structured when the reader could take the expression apart, and o
 
 The `id` is content-addressed: `${functionName}:${terminalKind}:${statusKey}:${hash7}`, where the hash is over the ordered condition chain's source text. Reordering branches keeps the ids. Changing a status, a condition or a terminal kind gives you a new one.
 
+### Refused requests
+
+A framework can send a response before the handler runs, because a value in the request doesn't fit the type the code declares. FastAPI sends 422 for `GET /orders/abc` and for `GET /orders/1?limit=x` when the route takes `order_id: int` and `limit: int = 20`:
+
+```json
+{
+  "conditions": [
+    { "type": "opaque", "sourceText": "request input fails validation", "reason": "complexExpression" }
+  ],
+  "output": {
+    "type": "response",
+    "statusCode": { "type": "literal", "value": 422 },
+    "body": null,
+    "headers": {}
+  },
+  "metadata": { "refusedInputs": ["pathParams", "queryParams"] }
+}
+```
+
+`refusedInputs` lists every part of the request that can cause the response, by the role an [input](/reference/ir#input) has. An `unread` entry means that something suss couldn't read may cause it too, such as a dependency from a package it has no source for. A transition without the field doesn't say anything about the request. A reader that doesn't know the field sees the same 422 as before.
+
 ### Unreachable branches {#a-branch-that-can-never-run}
 
 A transition whose conditions can never all be true keeps its place, and says why under `unreachable`. This route tests what `loadOrder` found. `loadOrder` returns `toOrder(row)` when a row came back and `{}` when it didn't find one:
@@ -320,6 +341,68 @@ Every `interaction` includes the `BoundaryBinding` of the resource it reaches. T
 The nine classes are `storage-access`, `service-call`, `message-send`, `message-receive`, `unit-invoke`, `config-read`, `metadata-read`, `schedule` and `stream-write`. [IR types](/reference/ir#effect) has each one's fields.
 
 A read in a method that many objects share, which reads the table its constructor stored, has `"container": null` and lists the table for each construction in `containerByConstruction`. The calls that run it list where their receiver was made in `receiverConstructions`. [IR types](/reference/ir#effect) says how a reader puts the two together.
+
+## Hidden values
+
+suss writes `<hidden>` in place of a text that looks like a password, a token or a key. This handler has two of them:
+
+```ts
+if (req.headers["x-admin-token"] === "made-up-value") {
+  db.connect({ user: "app", password: "another-made-up-value" });
+}
+```
+
+The summary has the header, the call and the field names, without the two values:
+
+```json
+{
+  "type": "invocation",
+  "callee": "db.connect",
+  "args": [
+    {
+      "kind": "object",
+      "fields": {
+        "user": { "kind": "string", "value": "app" },
+        "password": { "kind": "identifier", "name": "<hidden>" }
+      }
+    }
+  ],
+  "async": false
+}
+```
+
+suss hides a text for one of two reasons:
+
+| Reason | Examples |
+|---|---|
+| Its name | A field, a header, a setting, a constant or a column in an SQL statement called `password`, `apiKey`, `x-auth-token` or `DB_PASSWORD`, or a text compared with one |
+| Its form | A key with a prefix that a known service gives its keys, a JSON web token, a private key, the credential after `Bearer` or `Basic`, or the token in the path of a Slack or Discord webhook or a Telegram bot |
+
+What a hidden value turns into depends on where it was:
+
+| Place | What the summary has |
+|---|---|
+| An argument of a call | `{ "kind": "identifier", "name": "<hidden>" }` |
+| A condition or a header | `{ "type": "unresolved", "sourceText": "<hidden>" }` |
+| A field of a body | `{ "type": "text" }`, a string without a known value |
+| A URL or a connection string | The same text with only the secret part replaced, as in `postgres://app:<hidden>@db.example/app` or `https://hooks.slack.com/services/T0EXAMPLE/B0EXAMPLE/<hidden>` |
+| A setting's default, or the value a deployment template gives it | `"<hidden>"` |
+
+The checks treat a hidden value as one suss couldn't read. Two of them never count as the same value or as different ones. [`suss ask "how is <unit> used"`](/reference/cli/ask#helper-usage) puts the calls that pass one in a group called `<hidden>`.
+
+The page that `suss map` writes and the answer to a `why` question quote lines of your source. suss hides the same values there.
+
+Some texts stay readable even with such a name:
+
+- A message such as `"Password is required"`. A password of three words or more is hidden, unless one of its words is common in labels and messages.
+- `tokenType: "Bearer"`, which says what kind of token it is.
+- The value of `TOKENS_TABLE`, which is the name of a table.
+- `next_page_token: "page-2"` and `max_tokens: "4096"`.
+- Numbers that aren't in quotes.
+
+suss can miss a value. It doesn't recognize a password under a name that doesn't say so, a password of two words, or a key in the path of a URL that isn't one of those above. A password that a call passes by position is missed too, unless a constant with a telling name has it. Read a summary file before you share it outside your team.
+
+Files that suss 0.42 and older wrote still have the values in them. Run `suss extract` again to replace one.
 
 ## Provenance
 

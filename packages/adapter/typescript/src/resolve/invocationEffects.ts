@@ -28,6 +28,7 @@ import {
 import {
   numberRepeatedCallSites,
   rawConditionToPredicate,
+  readFromConstant,
   recordPackFailure,
 } from "@suss/extractor";
 
@@ -1018,7 +1019,7 @@ function extractArg(node: Node, depth: number): EffectArg {
   if (Node.isIdentifier(node)) {
     const inlined = inlineModuleBinding(node, depth);
     if (inlined !== null) {
-      return inlined;
+      return readFromConstant(inlined, node.getText());
     }
     return { kind: "identifier", name: node.getText() };
   }

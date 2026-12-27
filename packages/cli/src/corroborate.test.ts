@@ -98,6 +98,39 @@ describe("corroborateSummary", () => {
     });
   });
 
+  it("sends the value that a header is compared with, and never writes it", async () => {
+    const { summary, project } = await extractHandler();
+    const refused = summary.transitions.find(
+      ({ output }) =>
+        output.type === "response" &&
+        output.statusCode?.type === "literal" &&
+        output.statusCode.value === 403,
+    );
+    if (refused?.output.type !== "response") {
+      throw new Error("The summary has no 403.");
+    }
+    refused.output.statusCode = { type: "literal", value: 401 };
+
+    await corroborateSummary(summary, project, { runs: 10 });
+    expect(corroborationOf(summary, 401)?.counterexample).toMatchObject({
+      request: { headers: { authorization: "<hidden>" } },
+      observedStatus: 403,
+    });
+    expect(JSON.stringify(summary)).not.toContain('"admin"');
+  });
+
+  it("says that it can't try a claim when the summary comes from a file", async () => {
+    const { summary, project } = await extractHandler();
+    const written: BehavioralSummary = JSON.parse(JSON.stringify(summary));
+    await corroborateSummary(written, project, { runs: 10 });
+    expect(corroborationOf(written, 400)?.outcome).toBe("observed");
+    expect(corroborationOf(written, 403)).toEqual({
+      outcome: "untested",
+      runs: 0,
+      reason: "a condition asks for a hidden value",
+    });
+  });
+
   it("skips summaries outside the supported scope", async () => {
     const { summary, project } = await extractHandler();
     const outOfScope = {

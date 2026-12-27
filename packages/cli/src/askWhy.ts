@@ -13,7 +13,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { summaryIdentifier } from "@suss/behavioral-ir";
+import { hideSecrets, summaryIdentifier } from "@suss/behavioral-ir";
 import {
   boundariesTouchedBy,
   compareChains,
@@ -170,15 +170,17 @@ export const WHY_SHAPES: ReadonlyArray<{
   },
 ];
 
+/** These answers quote the source, which still has the values a summary hides. */
 export function askWhy(
   question: ParsedQuestion,
   options: AskOptions,
   loadSummaries: () => LoadedSummaries,
 ): Answer {
-  if (question.shape === "whyResolves") {
-    return answerWhyResolves(question, options);
-  }
-  return answerWhyReaches(question, options, loadSummaries());
+  return hideSecrets(
+    question.shape === "whyResolves"
+      ? answerWhyResolves(question, options)
+      : answerWhyReaches(question, options, loadSummaries()),
+  );
 }
 
 function miss(

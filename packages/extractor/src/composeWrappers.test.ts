@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  readRefusedInputs,
   readWrapperMetadata,
+  refusedFor,
   withHttpMetadata,
   withWrapperMetadata,
 } from "@suss/behavioral-ir";
@@ -452,6 +454,42 @@ describe("composeWrappers", () => {
       { type: "literal", value: 200 },
       { type: "literal", value: 404 },
     ]);
+  });
+
+  it.each([
+    {
+      what: "one part of the request",
+      thrownFor: [["pathParams"]],
+      inputs: ["pathParams"],
+    },
+    {
+      what: "every part a throw it catches is for",
+      thrownFor: [["pathParams"], ["queryParams", "unread"]],
+      inputs: ["pathParams", "queryParams", "unread"],
+    },
+    {
+      what: "none once the handler's own code throws into it too",
+      thrownFor: [["pathParams"], undefined],
+      inputs: undefined,
+    },
+  ])("gives an error handler's response $what", ({ thrownFor, inputs }) => {
+    const onError: WrapperReference = {
+      file: "src/app.ts",
+      name: "onError",
+      onThrow: true,
+    };
+    const refusals = thrownFor.map((parts, at) =>
+      refusedFor(throws(`refused-${at}`, [guard("invalid")]), parts),
+    );
+    const [composed] = composeWrappers([
+      unit("route", "src/app.ts", refusals, { wrappers: [onError] }),
+      unit("onError", "src/app.ts", [responds("problem", 422)]),
+    ]);
+    const added = composed.transitions.filter(
+      (one) => fromOf(one) === "onError",
+    );
+
+    expect(added.map(readRefusedInputs)).toEqual([inputs]);
   });
 
   it("leaves a route that never throws alone, error handler or not", () => {

@@ -14,6 +14,7 @@ import path from "node:path";
 
 import { Node, type Project, SyntaxKind } from "ts-morph";
 
+import { sourceExcerpt } from "@suss/extractor";
 import { explainResolutionProof, renderExplanation } from "@suss/resolution";
 
 import { shareLibraryFiles } from "../bootstrap/libraryFiles.js";
@@ -202,6 +203,5 @@ function displayNameOf(node: Node): string {
       return parent.getName();
     }
   }
-  const text = node.getText().split("\n")[0].trim();
-  return text.length > 40 ? `${text.slice(0, 40)}...` : text;
+  return sourceExcerpt(node.getText());
 }

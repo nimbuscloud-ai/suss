@@ -228,7 +228,8 @@ function classCheckBy(
   };
 }
 
-function isSure({ refuses }: LibraryOutcomes): boolean {
+/** Whether the library surely sends these, with every argument that decides it read. */
+export function isSure({ refuses }: LibraryOutcomes): boolean {
   return refuses.every(({ doubt }) => doubt === undefined);
 }
 

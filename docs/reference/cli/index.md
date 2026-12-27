@@ -101,6 +101,8 @@ After you install, update or remove a package that a TypeScript project imports,
 
 To read everything once, pass `--no-cache` to `suss extract`, or delete `.suss/cache`.
 
+The cache has `<hidden>` in place of passwords, tokens and keys, the same as the summaries. [Hidden values](/reference/summary-format#hidden-values) says which ones suss recognizes. After an update that changes how the cache is written, the first run deletes what the older suss kept there. A summary file that suss 0.42 wrote with `-o` still has the values in it, until you run `suss extract` again.
+
 ### Moving the cache
 
 In a checkout you may only read, that write fails or dirties the tree. Point the cache somewhere else with `--cache-dir`, or with `SUSS_CACHE_DIR` for every command in a shell:

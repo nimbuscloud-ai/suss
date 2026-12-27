@@ -16,6 +16,7 @@ import path from "node:path";
 
 import { readTestFilesFrom } from "@suss/behavioral-ir/files";
 import { Database } from "@suss/datalog";
+import { sourceExcerpt } from "@suss/extractor";
 import {
   addPackWords,
   explainResolvedKey,
@@ -161,8 +162,7 @@ function displayNameOf(node: PyNode): string {
   if (node.type === "function_definition" || node.type === "class_definition") {
     return field(node, "name")?.text ?? node.text;
   }
-  const text = node.text.split("\n")[0].trim();
-  return text.length > 40 ? `${text.slice(0, 40)}...` : text;
+  return sourceExcerpt(node.text);
 }
 
 function width(node: PyNode): number {

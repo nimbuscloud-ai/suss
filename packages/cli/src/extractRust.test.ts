@@ -99,11 +99,19 @@ describe("extract over a Rust workspace", () => {
           `${kind} ${provider.summary} ${consumer.summary} ${description} ${confidence?.level ?? "high"}`,
       ),
     ).toEqual(
-      [400, 404].map(
-        (status) =>
-          `unhandledProviderCase api/src/orders.rs::show worker/src/main.rs::total_of Provider produces status ${status} but no consumer branch handles it high`,
+      [
+        ["400", "low"],
+        ["404", "high"],
+      ].map(
+        ([status, level]) =>
+          `unhandledProviderCase api/src/orders.rs::show worker/src/main.rs::total_of Provider produces status ${status} but no consumer branch handles it ${level}`,
       ),
     );
+    expect(findings[0]?.confidence?.reasons).toEqual([
+      expect.stringContaining(
+        "suss doesn't know which values the client puts there",
+      ),
+    ]);
   });
 
   it("writes paths relative to the project", async () => {

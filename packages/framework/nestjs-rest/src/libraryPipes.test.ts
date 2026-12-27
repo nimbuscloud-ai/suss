@@ -8,7 +8,7 @@ import { InMemoryFileSystemHost, Project } from "ts-morph";
 import { describe, expect, it } from "vitest";
 
 import { createTypeScriptAdapter } from "@suss/adapter-typescript";
-import { readWrapperMetadata } from "@suss/behavioral-ir";
+import { readRefusedInputs, readWrapperMetadata } from "@suss/behavioral-ir";
 import { createTestProject } from "@suss/test-project";
 
 import { nestjsRestFramework } from "./index.js";
@@ -467,6 +467,93 @@ describe("NestJS's ValidationPipe", () => {
       expect(
         await sentBy("@Post() go(@Body() cat: PlainCat) {}", { files }),
       ).toEqual([]);
+    },
+  );
+});
+
+describe("the parts of the request a pipe's status is for", () => {
+  /** For each status a pipe sends on the route. */
+  async function refusedFor(members: string) {
+    const route = await routeOf(members);
+    return (route?.transitions ?? [])
+      .filter((one) => readWrapperMetadata(one)?.from !== undefined)
+      .map(readRefusedInputs);
+  }
+
+  it.each([
+    [
+      "a path parameter",
+      '@Param("id", ParseIntPipe) id: number',
+      ["pathParams"],
+    ],
+    ["a query", '@Query("page", ParseIntPipe) page: number', ["queryParams"]],
+    ["one a project's decorator lists", "@CatId() id: number", ["pathParams"]],
+    [
+      "a class for the whole path",
+      "@Param(new ValidationPipe()) cat: CreateCat",
+      ["pathParams"],
+    ],
+    [
+      "the same one on two parts",
+      '@Param("id", ParseIntPipe) id: number, @Query("page", ParseIntPipe) page: number',
+      ["pathParams", "queryParams"],
+    ],
+    [
+      "a project's own kind of parameter",
+      "@Cat(ParseIntPipe) id: number",
+      ["unread"],
+    ],
+  ])("are there for %s", async (_, parameters, parts) => {
+    expect(await refusedFor(`@Get(":id") go(${parameters}) {}`)).toEqual([
+      parts,
+    ]);
+  });
+
+  it.each([
+    [
+      "a class with rules",
+      "@Param() id: PlainCat, @Body() cat: CreateCat",
+      "",
+      ["requestBody"],
+    ],
+    [
+      "two of them",
+      "@Query() q: CreateKitten, @Body() cat: CreateCat",
+      "",
+      ["queryParams", "requestBody"],
+    ],
+    [
+      "one suss couldn't read beside it",
+      "@Param() id: CreateCat, @Body() cat: Outside",
+      "",
+      ["pathParams", "unread"],
+    ],
+    [
+      "one without rules, when an option refuses it too",
+      "@Param() id: CreateCat, @Body() cat: PlainCat",
+      "{ forbidUnknownValues: true }",
+      ["pathParams", "requestBody"],
+    ],
+    [
+      "one without rules, when suss couldn't read that option",
+      "@Param() id: CreateCat, @Body() cat: PlainCat",
+      "{ forbidUnknownValues: given }",
+      ["pathParams", "unread"],
+    ],
+    [
+      "an option that checks other values",
+      "@Param() id: CreateCat",
+      "{ validateCustomDecorators: true }",
+      ["pathParams", "unread"],
+    ],
+  ])(
+    "are there for a pipe on the whole route and %s",
+    async (_, parameters, options, parts) => {
+      expect(
+        await refusedFor(
+          `@Post(":id") @UsePipes(new ValidationPipe(${options})) go(${parameters}) {}`,
+        ),
+      ).toEqual([parts]);
     },
   );
 });

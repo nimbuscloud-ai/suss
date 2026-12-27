@@ -16,6 +16,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { findNearestTsconfig } from "@suss/adapter-typescript/project-files";
+import { hideSecrets } from "@suss/behavioral-ir";
 
 import { resolveSource } from "./extract.js";
 import { LANGUAGE_LABEL, languageOfProject } from "./language.js";
@@ -76,7 +77,9 @@ function statementLines(one: StubCallEvidence): string[] {
   const lines = [
     `  # ${name}: ${count} ${count === 1 ? "call" : "calls"}`,
     ...one.calls.slice(0, SITES_SHOWN).map((call) => {
-      const args = call.args.map(renderArg).join(", ");
+      // `set("password", "...")` passes a password, which only the callee can say.
+      const shown = hideSecrets({ callee: name, args: call.args });
+      const args = shown.args.map(renderArg).join(", ");
       return `  #   ${call.file}:${call.line}  (${args})`;
     }),
     "  - kind: performs-call",

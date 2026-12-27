@@ -186,6 +186,8 @@ Read the boundary from there. The summary id only spells it out when two summari
 
 The answer lists every call into it, grouped by what each call passes into the boundary. Then it lists the callers by class or module, with the routes and jobs that reach each one, the condition each call runs under, how the helper can fail, and the calls around it suss couldn't follow.
 
+Calls that pass a password, a token or a key are in a group called `<hidden>`, because the summaries don't have the value. Two calls in that group can pass different ones. [Hidden values](/reference/summary-format#hidden-values) says what suss hides.
+
 When a class and a table have the same name, `how is Setting used` asks about the class. Spell the table, `postgresql:settings`, to ask about the table.
 
 ```

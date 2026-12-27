@@ -11,6 +11,7 @@
  * inputs did not change, through the records in `reuse.ts`.
  */
 
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -36,6 +37,7 @@ import {
   askedAhead,
   assembleSummary,
   composeUnits,
+  copyOfSummary,
   createCacheLayer,
   createTimer,
   extractionCacheDirFor,
@@ -180,7 +182,11 @@ import {
 } from "./values/evaluator.js";
 import { adapterStamp } from "./version.js";
 
-import type { BehavioralSummary, Effect } from "@suss/behavioral-ir";
+import type {
+  BehavioralSummary,
+  BoundaryBinding,
+  Effect,
+} from "@suss/behavioral-ir";
 import type {
   CacheAttribution,
   CacheDiagnostic,
@@ -617,16 +623,23 @@ function moduleInitUnit(options: {
  * body can be several units: an action two controllers inherit, or a
  * client call that reaches a different route under each construction of
  * its class.
+ *
+ * The cache stores this, so the boundary is a hash. With its text, a token
+ * in a route would be hidden in the stored one only, and no longer match.
  */
 function discoveredAs(raw: RawCodeStructure): string {
   const reported = raw.identity.exportPath?.join(".") ?? raw.identity.name;
-  // A request with no path has no key, and its label still keeps a GET
-  // and a POST one method sends apart.
   const boundary =
-    raw.boundaryBinding === null
-      ? ""
-      : (boundaryKey(raw.boundaryBinding) ?? displayLabel(raw.boundaryBinding));
+    raw.boundaryBinding === null ? "" : hashOfBoundary(raw.boundaryBinding);
   return `${raw.identity.file}::${reported}::${raw.identity.range.start}::${boundary}`;
+}
+
+/** A request with no path has no key, and its label still keeps a GET and a POST one method sends apart. */
+function hashOfBoundary(binding: BoundaryBinding): string {
+  return createHash("sha256")
+    .update(boundaryKey(binding) ?? displayLabel(binding))
+    .digest("hex")
+    .slice(0, 16);
 }
 
 /**
@@ -1330,7 +1343,7 @@ async function runRuby(
       if (entry.replayed === null) {
         throw new ReplayFailed(seedKey ?? "");
       }
-      const summary = structuredClone(entry.replayed);
+      const summary = copyOfSummary(entry.replayed);
       summariesReused += 1;
       summaries.push(summary);
       if (seedKey !== null) {
@@ -1411,7 +1424,7 @@ async function runRuby(
   }
   if (ledger !== null) {
     for (const { summary, draft } of toStore) {
-      draft.summary = structuredClone(summary);
+      draft.summary = copyOfSummary(summary);
     }
   }
   if (gapHandling !== "silent") {

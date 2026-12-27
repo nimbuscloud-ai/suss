@@ -1,16 +1,14 @@
 /**
  * Keeping a cache directory under a size budget.
  *
- * A cache directory has an entry per key, and an entry has a folder per
- * checkout that wrote to it. After each write, every checkout in the
- * directory is taken from the most recently used, and each counts its own
- * folder and the stored files it lists that a more recent checkout of its
- * entry did not. The first checkout that would go past the budget is
- * removed with every older one, and so is a checkout whose worktree is
- * gone. The writing checkout always stays. An entry that lost a checkout
- * drops the stored files nobody left lists, and an entry with no checkout
- * left is removed. An entry with a linked folder is left as it is, and so
- * is one suss can't look into.
+ * An entry has a folder per checkout that wrote to it. After each write,
+ * checkouts are taken from the most recently used, and each counts its own
+ * folder and the stored files that no more recent one of its entry lists.
+ * The first one past the budget is removed with every older one. So is a
+ * checkout whose worktree is gone, and every one in an older layout, which
+ * this suss can't read. The writing checkout always stays. Then the stored
+ * files nobody lists go, and the entries with no checkout left. An entry
+ * with a linked folder, or one suss can't look into, is left as it is.
  */
 
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -31,8 +29,17 @@ export const STORED = "stored.json";
 /** The checkout's root, as it is, so a later write can tell it was removed. */
 export const ROOT = "root.txt";
 
-export const ENTRY_PREFIX = "key-";
-const ENTRY_DIR_NAME = new RegExp(`^${ENTRY_PREFIX}[0-9a-f]{16}$`);
+const ENTRY_DIR_NAME = /^key-(?:(\d+)-)?[0-9a-f]{16}$/;
+
+/** The folder of an entry, with the version of what's written in it. */
+export function entryDirName(schemaVersion: number, hash: string): string {
+  return `key-${schemaVersion}-${hash}`;
+}
+
+/** The version in an entry's name, or 0 for one from before names had it. */
+function schemaVersionOf(entryDir: string): number {
+  return Number(ENTRY_DIR_NAME.exec(path.basename(entryDir))?.[1] ?? 0);
+}
 
 /**
  * How long a shard nothing lists yet stays, while another checkout shares
@@ -81,6 +88,8 @@ export async function keepWithinBudget(
       Number(b.checkoutDir === own) - Number(a.checkoutDir === own) ||
       b.usedAt - a.usedAt,
   );
+  const ownEntry = path.dirname(path.dirname(own));
+  const current = schemaVersionOf(ownEntry);
   const sizes = new StoredSizes();
   const kept: Holder[] = [];
   const dropped: Holder[] = [];
@@ -88,7 +97,8 @@ export async function keepWithinBudget(
   let full = false;
   for (const holder of holders) {
     const mine = holder.checkoutDir === own;
-    if (!mine && (full || !stillThere(holder))) {
+    const outdated = schemaVersionOf(holder.entryDir) < current;
+    if (!mine && (full || outdated || !stillThere(holder))) {
       dropped.push(holder);
       continue;
     }
@@ -109,7 +119,6 @@ export async function keepWithinBudget(
       }),
     ),
   );
-  const ownEntry = path.dirname(path.dirname(own));
   const touched = new Set([
     ...(mayHaveLinkedFolder(ownEntry) ? [] : [ownEntry]),
     ...dropped.flatMap((holder) =>
