@@ -32,7 +32,7 @@ function writesAt(
   steps: (x: Variable, body: MadeBody) => Step[],
   known: Partial<KnownCalls> = {},
   asked: Partial<AskedNames> = {},
-): string[] {
+): readonly string[] {
   let x: Variable | null = null;
   const body = bodyIn("a.py", { kind: "file" }, (made) =>
     steps(x as Variable, made),
@@ -712,7 +712,7 @@ describe("a function in a body", () => {
   const seenAfter = (
     between: (body: MadeBody) => Step[],
     known?: Partial<KnownCalls>,
-  ): string[] =>
+  ): readonly string[] =>
     writesAt(
       (x, body) => [
         write(x, "a"),

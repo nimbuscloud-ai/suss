@@ -403,13 +403,15 @@ describe("a read in a function that the run is calling", () => {
     expect(texts()).toEqual(["/a/x"]);
   });
 
-  it("may have what a round of the loop before this one gave it", () => {
+  it("doesn't know the name when a loop around the call sets it, since a loop only runs once here", () => {
+    const direct = readAfter([first, second]);
     module([
       assign(first, lit("/a")),
       expr(pathOf),
-      loop([expr(asked), assign(second, lit("/b"))]),
+      loop([expr(asked), expr(direct), assign(second, lit("/b"))]),
     ]);
-    expect(texts()).toEqual(["/a/x", "/b/x"]);
+    expect(textsOf(direct)).toBeNull();
+    expect(texts()).toBeNull();
   });
 
   it("asks the rules when nothing says how the loop does the write", () => {
