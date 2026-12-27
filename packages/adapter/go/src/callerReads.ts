@@ -82,7 +82,7 @@ export function goCallerReads(
 }
 
 /** The function a node runs in, past each literal around it that is handed to a call in place. */
-function functionRunning(node: GoNode): GoNode | null {
+export function functionRunning(node: GoNode): GoNode | null {
   let fn = enclosingFunction(node);
   while (fn?.type === "func_literal" && fn.parent?.type === "argument_list") {
     fn = enclosingFunction(fn);

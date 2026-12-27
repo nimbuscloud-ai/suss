@@ -203,8 +203,16 @@ export function evaluatedValue(
   return spelled(force(evaluator.evaluate(node, taking)));
 }
 
-/** Every value `node` can have when the program runs, or a hole where the sound evaluator can't cover every run. */
-export function soundValueOf(node: GoNode, db?: Database): Value {
+/**
+ * Every value `node` can have when the program runs, or a hole where the
+ * sound evaluator can't cover every run. `known` has the value of some
+ * expressions, as of each read of a parameter for one call.
+ */
+export function soundValueOf(
+  node: GoNode,
+  db?: Database,
+  known?: ReadonlyMap<GoNode, Value>,
+): Value {
   const evaluator = evaluatorFor(
     node,
     db,
@@ -212,7 +220,9 @@ export function soundValueOf(node: GoNode, db?: Database): Value {
     soundWithoutFacts,
     soundEvaluatorOver,
   );
-  return spelled(evaluator.evaluate(node));
+  return spelled(
+    evaluator.evaluate(node, known === undefined ? {} : { given: known }),
+  );
 }
 
 /** The one string `node` evaluates to, or null when it doesn't settle on one. */

@@ -212,6 +212,46 @@ describe("TimesRun", () => {
     ).toEqual([constant(true), hole("flag")]);
   });
 
+  it("leaves out a time in which every condition on the way to a return holds", () => {
+    const flag = (name: string, value?: Value): Place =>
+      place(name, null, value === undefined ? {} : { value });
+    const [yes, no, unread] = [
+      flag("yes", constant(true)),
+      flag("no", constant(false)),
+      flag("unread"),
+    ];
+    const fn = place("fn");
+    const runsAfter = (...when: readonly Place[]): boolean => {
+      const notAll = when.map((condition) => ({ condition, comesOut: true }));
+      const times = run({ ...scopes, conditionsBefore: () => [{ notAll }] });
+      return times.of(place("at", fn)).length > 0;
+    };
+    expect(runsAfter(yes, yes)).toBe(false);
+    expect(runsAfter(yes, no)).toBe(true);
+    expect(runsAfter(yes, unread)).toBe(true);
+  });
+
+  it("leaves a field unread when only some paths wrote it", () => {
+    const option = place("option");
+    const callback = place("callback", null, {
+      gives: {
+        kind: "value",
+        name: place("options", null, { parts: { writable: option } }),
+        value: place("passed", null, {
+          value: {
+            kind: "record",
+            open: false,
+            fields: new Map([
+              ["writable", { value: constant(true), presence: "optional" }],
+            ]),
+          },
+        }),
+      },
+    });
+    const [given] = run().of(place("at", callback));
+    expect(given?.get(option)).toEqual(hole("value"));
+  });
+
   describe("in a function", () => {
     const folder = place("folder");
 

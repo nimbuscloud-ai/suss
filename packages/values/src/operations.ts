@@ -285,6 +285,33 @@ export function fallbackRow(
   };
 }
 
+/**
+ * `&&` or `||` in a language where both sides are always booleans, by the
+ * side that settles it: false for `&&` and true for `||`. Either side is
+ * enough, so `open && false` is false whatever `open` is.
+ */
+export function booleanRow(
+  operator: string,
+  truthiness: Truthiness,
+  settling: boolean,
+): Row {
+  return {
+    kind: "operator",
+    operator,
+    arity: 2,
+    apply: ([a, b], contentOf) => {
+      const left = truthiness(contentOf(operand(a)));
+      if (left === settling) {
+        return constant(settling);
+      }
+      const right = truthiness(contentOf(operand(b)));
+      return right === settling || (left !== null && right !== null)
+        ? constant(right)
+        : hole("value");
+    },
+  };
+}
+
 /** `a ?? b`, `a || b` and `a && b`, with the choice folded when the left side settles it. */
 export function fallback(
   a: Value,

@@ -328,11 +328,14 @@ function lostAt({ at, layer }: PlaceStep): AroundHandler {
 }
 
 function registeredMount(route: RegisteredRoute, read: HandlerRead): Mount {
-  const { own, router: on, registered, inTests } = route;
+  const { own, router: on, registered, inTests, outcome } = route;
   const isUntraced = "unread" in own && own.unread === "untraced";
   const path = "path" in own ? own.path : null;
+  const { entry } = outcome;
+  const mount = entry.form === "call" ? entry.call.site?.() : undefined;
   return {
     step: {
+      ...(mount === undefined ? {} : { mount }),
       at: {
         path,
         method: own.method ?? null,
@@ -381,6 +384,7 @@ function mountFrom(
   const written = mount.call.calleeText();
   const under = path === null ? null : `${path.replace(/\/+$/, "")}/*`;
   const step: PlaceStep = {
+    mount: site,
     at: {
       path: isOwn ? null : under,
       method: null,

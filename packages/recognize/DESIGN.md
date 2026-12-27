@@ -1483,6 +1483,47 @@ What these do not read yet:
 - Ruby's `protect.call` isn't followed to the lambda `protect` is set
   to, so entries inside it come after the ones around it.
 
+### Routes only some callers get
+
+```go
+func resource(r chi.Router, path string, writable bool) {
+    r.Get(path, list)
+    if writable {
+        r.Post(path, create)
+    }
+}
+
+resource(r, "/tags", false) // no POST /tags
+```
+
+The table gives one outcome for each way to `r.Post`, and `through` lists
+the calls on that way. `RoutesRun` in `routesRun.ts` leaves out the ones
+that never run. Its `isLeftOutAt` answers the same for a router that a
+function builds, at the place that mounts it.
+
+Both ask `TimesRun` in `@suss/values`, which also reads the loops over a
+folder's files. For each function it gets one call, the one before it in
+`through`. When that call passes a router that another call builds, as
+`r.Mount("/tags", resource(false))` does, the language finds the call to
+`resource` in its arguments.
+
+Each route gets its own `TimesRun`, and so its own limits. What the routes
+share is the values: a condition is evaluated once for all the routes and
+callers that come to it with the same values in its names.
+
+A language takes part with a `RouteFunctions`: which function a call is
+in, what a call passes, which conditions come first, and a value that is
+right in every run. Go has one. These don't yet:
+
+- Python. FastAPI's `r.post` in such a function is listed for every
+  caller.
+- Rust, which has no evaluator whose values are right in every run. A
+  function that returns an axum `Router` gives all its routes to every
+  caller.
+- TypeScript, which reads Express's routes without this table. It lists
+  the route for a function with one caller, and gives it no path when
+  there are two.
+
 ### A handler picked last, and a method in the path
 
 - `{ last: true }` picks the last positional argument. A serves role's
