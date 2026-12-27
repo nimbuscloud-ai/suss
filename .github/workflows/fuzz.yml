@@ -61,7 +61,7 @@ jobs:
           ALL_REWRITES: "1"
 
       # Generates small projects at N and 4N for repeatable code patterns in
-      # TypeScript, Python, and Ruby and fails when processor time grows past 8x.
+      # TypeScript, Python, Ruby, and Go and fails when processor time grows past 8x.
       - name: Growth of extraction time with pattern size
         if: ${{ !cancelled() }}
         run: npm run check:growth

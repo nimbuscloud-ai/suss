@@ -24,6 +24,7 @@ import {
   localDeclarationOf,
   nodeKey,
 } from "./facts/names.js";
+import { fieldReads } from "./fieldReads.js";
 import { parametersWritten, SERVE_HTTP } from "./handlerTypes.js";
 import { resultNamed } from "./namedResults.js";
 import {
@@ -55,6 +56,7 @@ import type {
   RouteTableDeclaration,
 } from "@suss/extractor";
 import type { GoParsedFile } from "./facts/modules.js";
+import type { FieldReads } from "./fieldReads.js";
 import type { StructFields } from "./fieldSets.js";
 import type { HandlerRead } from "./handlerReads.js";
 import type { GoMounts, MountWritten } from "./mountReads.js";
@@ -102,6 +104,7 @@ const KEEPS_NOTHING: ReadonlySet<string> = new Set([
 /** What the readers of one run's routers share. */
 interface FlowSources extends LostSources {
   readonly table: RouteTableDeclaration;
+  readonly reads: FieldReads;
   readonly mayRunUnseen: (site: string) => boolean;
 }
 
@@ -140,16 +143,21 @@ export function goRouterFlow(
   const files = run.map(({ parsed }) => parsed);
   const byPath = new Map(files.map((file) => [file.path, file]));
   const unseen = new Map<string, boolean>();
+  const types = goRouterTypes(files, db, table, pattern.handlerType, variables);
   const sources: FlowSources = {
     db,
     table,
     fields,
     variables,
+    types,
+    reads: fieldReads(uses, types, [
+      ...Object.keys(table.roles),
+      ...buildsLinkNames(table),
+    ]),
     isLibrarys: (call) =>
       (roleOf(call.node, table) !== undefined ||
         buildsLinkOf(call.node, table) !== undefined) &&
       isOnRouter(call, sources),
-    types: goRouterTypes(files, db, table, pattern.handlerType, variables),
     get uses() {
       return uses();
     },
@@ -798,22 +806,17 @@ class Following {
 
   /** Every read of a field of another library's struct, as `Handler` is of `http.Server`. No struct of the project's has it, unless it embeds the library's. */
   private readsOfLibrarysField(field: string): void {
-    const { uses, types } = this.sources;
-    for (const one of uses.members.get(field) ?? []) {
-      const operand = one.node.childForFieldName("operand");
-      const type =
-        operand === null ? null : types.typeOf(operand, one.file.path);
-      const struct = type === null ? null : types.structOf(type);
+    for (const { struct, node, file } of this.sources.reads.of(field)) {
       const own = struct === null ? [] : fieldsOf(struct);
       if (!own.some(({ name }) => name === field)) {
-        this.pending.push({ ...one, result: 0 });
+        this.pending.push({ node, file, result: 0 });
       }
     }
   }
 
   /** Every read of a struct's field, and every router call on a struct that embeds it. A null struct is one whose type isn't known. */
   private readsOfField(struct: GoNode | null, field: string): void {
-    const { uses, types, table } = this.sources;
+    const { reads } = this.sources;
     const key = `${struct === null ? "" : idOf(struct)}.${field}`;
     if (this.fields.has(key)) {
       return;
@@ -824,27 +827,14 @@ class Following {
       type === null ||
       idOf(type) === idOf(struct) ||
       fieldsOf(type).some((inner) => inner.embedded);
-    const structAt = (operand: GoNode | null, file: string): GoNode | null => {
-      const type = operand === null ? null : types.typeOf(operand, file);
-      return type === null ? null : types.structOf(type);
-    };
-    for (const one of uses.members.get(field) ?? []) {
-      const operand = one.node.childForFieldName("operand");
-      if (isSame(structAt(operand, one.file.path))) {
-        this.pending.push({ ...one, result: 0 });
+    for (const { struct: on, node, file } of reads.of(field)) {
+      if (isSame(on)) {
+        this.pending.push({ node, file, result: 0 });
       }
     }
-    for (const role of new Set([
-      ...Object.keys(table.roles),
-      ...buildsLinkNames(table),
-    ])) {
-      for (const { node, file } of uses.calls.get(role) ?? []) {
-        const operand = operandOf(node);
-        const on = structAt(operand, file.path);
-        if (on !== null && types.routersEmbedded(on).includes(field)) {
-          this.at.add(nodeKey(file.path, peelParens(operand ?? node)));
-        }
-      }
+
+    for (const receiver of reads.onEmbedded(field)) {
+      this.at.add(receiver);
     }
   }
 }

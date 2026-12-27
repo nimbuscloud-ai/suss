@@ -1,6 +1,6 @@
 /**
  * Checks that `suss extract` processor time grows near-linearly across
- * repeatable code patterns in TypeScript, Python, and Ruby.
+ * repeatable code patterns in TypeScript, Python, Ruby, and Go.
  *
  * For each pattern, compares N and 4N after subtracting N = 1, verifies each
  * run extracted the expected summaries, and fails if processor time grows
@@ -125,6 +125,7 @@ describe("growth measurement math", () => {
     const mismatch = checkExpectations(
       { routes: 5, clients: 2 },
       {
+        handlers: 0,
         routes: 0,
         clients: 2,
         clientsWithPath: 2,

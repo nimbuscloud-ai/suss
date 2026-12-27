@@ -1,6 +1,6 @@
 # `@suss/growth`
 
-Checks how `suss extract` processor time scales when one code pattern grows from `N` to `4N` in TypeScript, Python, and Ruby.
+Checks how `suss extract` processor time scales when one code pattern grows from `N` to `4N` in TypeScript, Python, Ruby, and Go.
 
 ## How it works
 

@@ -1,11 +1,13 @@
 /** Languages whose extractors the growth suite measures. */
-export type LanguageName = "typescript" | "python" | "ruby";
+export type LanguageName = "typescript" | "python" | "ruby" | "go";
 
 /** Relative file path to source text for one generated project. */
 export type Files = Readonly<Record<string, string>>;
 
 /** Summary counts a pattern's extraction output must match at size N. */
 export interface ExpectedCounts {
+  /** REST route handler summaries, also those whose path suss couldn't read. */
+  readonly handlers?: number;
   /** REST route handler summaries with a non-empty path. */
   readonly routes?: number;
   /** REST client summaries. */
