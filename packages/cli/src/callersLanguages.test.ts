@@ -43,6 +43,8 @@ interface Program {
   readonly functions: readonly { key: string; name: string }[];
   readonly calls: readonly { key: string; runs: string | null }[];
   readonly callers: ReadonlyMap<string, readonly Caller[]>;
+  /** Whether a function may have callers that aren't among those, by its key. */
+  readonly mayMissSome: ReadonlyMap<string, boolean>;
   readonly textOf: (key: string) => string;
 }
 
@@ -98,13 +100,20 @@ function typescriptProgram(files: Record<string, string>): Program {
       runs: runs === null ? null : statedFactKey(runs, store),
     };
   });
+  const callers = store.callersOf(named.map(({ node }) => node));
   return {
     functions: named.map(({ node, name }) => ({
       key: statedFactKey(node, store),
       name,
     })),
     calls,
-    callers: store.callersOf(named.map(({ node }) => node)),
+    callers,
+    mayMissSome: new Map(
+      named.map(({ node }) => [
+        statedFactKey(node, store),
+        store.mayHaveUnreadCallers(node),
+      ]),
+    ),
     textOf: (key) => byKey.get(key)?.getText() ?? key,
   };
 }
@@ -159,7 +168,13 @@ function programOf(db: Database, source: FactSource): Program {
   });
   const callers =
     source.callers?.callersOf(functions.map(({ key }) => key)) ?? new Map();
-  return { functions, calls, callers, textOf: spannedText };
+  const mayMissSome = new Map(
+    functions.map(({ key }) => [
+      key,
+      source.callers?.mayHaveUnreadCallers(key) ?? false,
+    ]),
+  );
+  return { functions, calls, callers, mayMissSome, textOf: spannedText };
 }
 
 function callersIn({
@@ -257,6 +272,7 @@ const PYTHON = {
     "shelf[10]",
     "plain = {}",
     "plain[11]",
+    "Low(12)[13]",
   ),
 };
 
@@ -298,6 +314,7 @@ const RUBY = {
     "    shelf[10]",
     "    plain = {}",
     "    plain[11]",
+    "    Low.new(12)[13]",
     "  end",
     "end",
   ),
@@ -323,8 +340,8 @@ const EXPECTED: Record<string, Record<string, string[]>> = {
   Python: {
     add: ["add(1)", "also(2)"],
     stock: ["fill(3)"],
-    __init__: ["Low(6)", "Shelf(4)"],
-    __getitem__: ["shelf[10]"],
+    __init__: ["Low(12)", "Low(6)", "Shelf(4)"],
+    __getitem__: ["Low(12)[13]", "shelf[10]"],
     count: ["Low(6).count(7)", "self.count(n)", "shelf.count(5)"],
     recount: ["shelf.recount(9)"],
     named: ["Shelf.named(8)"],
@@ -333,8 +350,8 @@ const EXPECTED: Record<string, Record<string, string[]>> = {
   },
   Ruby: {
     add: ["add(1)", "self.add(2)"],
-    initialize: ["Low.new(6)", "Shelf.new(4)"],
-    "[]": ["shelf[10]"],
+    initialize: ["Low.new(12)", "Low.new(6)", "Shelf.new(4)"],
+    "[]": ["Low.new(12)[13]", "shelf[10]"],
     count: ["Low.new(6).count(7)", "count(n)", "shelf.count(5)"],
     recount: ["shelf.recount(9)"],
     named: ["Shelf.named(8)"],
@@ -395,6 +412,130 @@ const WITH_TESTS: Record<string, () => Program | Promise<Program>> = {
       ),
     }),
 };
+
+/** A class with a method of its own, and the ways for the class to go where a call doesn't mention it. */
+interface ClassMethod {
+  /** The class, `Config.read(2)`, and the lines of one way. */
+  readonly program: (way: readonly string[]) => Program | Promise<Program>;
+  /** Each way ends in a call that passes 1. */
+  readonly ways: Record<string, readonly string[]>;
+}
+
+const CLASS_METHODS: Record<string, ClassMethod> = {
+  TypeScript: {
+    program: (way) =>
+      typescriptProgram({
+        "config.ts": lines(
+          'import { registry } from "registry";',
+          "class Config { static read(n: number) { return n; } }",
+          "Config.read(2);",
+          ...way,
+        ),
+      }),
+    ways: {
+      "a library": ["registry.add(Config);", "registry.last().read(1);"],
+      "a collection": [
+        "const kinds = { main: Config };",
+        "function pick(kind: string) { return kinds[kind].read(1); }",
+      ],
+      "a parameter": [
+        "function use(kind) { return kind.read(1); }",
+        "use(Config);",
+      ],
+      "another name": ["const kept = Config;", "kept.read(1);"],
+    },
+  },
+  Python: {
+    program: (way) =>
+      pythonProgram({
+        "config.py": lines(
+          "from registry import registry",
+          "class Config:",
+          "    @classmethod",
+          "    def read(cls, n):",
+          "        return n",
+          "Config.read(2)",
+          ...way,
+        ),
+      }),
+    ways: {
+      "a library": ["registry.add(Config)", "registry.last().read(1)"],
+      "a collection": [
+        'kinds = {"main": Config}',
+        "def pick(kind):",
+        "    return kinds[kind].read(1)",
+      ],
+      "a parameter": [
+        "def use(kind):",
+        "    return kind.read(1)",
+        "use(Config)",
+      ],
+      "another name": ["kept = Config", "kept.read(1)"],
+    },
+  },
+  Ruby: {
+    program: (way) =>
+      rubyProgram({
+        "config.rb": lines(
+          "class Config",
+          "  def self.read(n)",
+          "    n",
+          "  end",
+          "end",
+          "class Main",
+          "  def run(which)",
+          "    Config.read(2)",
+          ...way,
+          "  end",
+          "end",
+        ),
+      }),
+    ways: {
+      "a library": ["    Registry.add(Config)", "    Registry.last.read(1)"],
+      "a collection": [
+        "    kinds = { main: Config }",
+        "    kinds[which].read(1)",
+      ],
+      "a parameter": [
+        "    use(Config)",
+        "  end",
+        "  def use(kind)",
+        "    kind.read(1)",
+      ],
+      "another name": ["    kept = Config", "    kept.read(1)"],
+    },
+  },
+};
+
+describe.each(Object.entries(CLASS_METHODS))(
+  "in %s, a class's own method",
+  (_, { program, ways }) => {
+    const callersWith = async (way: readonly string[]) => {
+      const read = await program(way);
+      const [fn] = read.functions.filter(({ name }) => name === "read");
+      return {
+        found: callersIn(read).read ?? [],
+        mayMissSome: read.mayMissSome.get(fn?.key ?? ""),
+      };
+    };
+
+    it("has no others when every call mentions the class", async () => {
+      expect(await callersWith([])).toEqual({
+        found: ["Config.read(2)"],
+        mayMissSome: false,
+      });
+    });
+
+    it.each(Object.entries(ways))(
+      "has the call on what comes through %s, or says that it may have more",
+      async (_way, way) => {
+        const { found, mayMissSome } = await callersWith(way);
+        expect(found).toContain("Config.read(2)");
+        expect(found.length === 2 || mayMissSome).toBe(true);
+      },
+    );
+  },
+);
 
 it.each(Object.entries(WITH_TESTS))(
   "in %s, a test's own helper has its callers, and a test doesn't call production code",

@@ -14,7 +14,6 @@ import {
 import { factCallOps, factReadOps } from "@suss/recognize/ops";
 
 import { children, rangeOf } from "../ast.js";
-import { resolveHelperCallees } from "../envReads.js";
 import { factSourceOf } from "../factSource.js";
 import { resolutionKeyOf } from "../values/evaluator.js";
 import { environmentReads } from "./environment.js";
@@ -49,7 +48,7 @@ interface Site {
  * its body, or the module node for what runs at import time.
  */
 export function stdlibReads(root: PyNode, db: Database): EffectAt[] {
-  return readsAt(sitesUnder(root, db), db);
+  return readsAt(sitesUnder(root, db));
 }
 
 /**
@@ -62,14 +61,10 @@ export function stdlibEffects(
   db: Database,
 ): { reads: EffectAt[]; writes: EffectAt[] } {
   const sites = sitesUnder(root, db);
-  return { reads: readsAt(sites, db), writes: writesAt(sites) };
+  return { reads: readsAt(sites), writes: writesAt(sites) };
 }
 
-function readsAt(sites: readonly Site[], db: Database): EffectAt[] {
-  resolveHelperCallees(
-    db,
-    sites.flatMap(({ node }) => (node.type === "call" ? [node] : [])),
-  );
+function readsAt(sites: readonly Site[]): EffectAt[] {
   return sites.flatMap(({ node, context }) => {
     const effects = context === null ? null : environmentReads(node, context);
     return (effects ?? []).map((effect) => ({

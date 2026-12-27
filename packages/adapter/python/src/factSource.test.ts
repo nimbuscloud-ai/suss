@@ -556,21 +556,16 @@ describe("the Python fact source's read members", () => {
     expect(source.fallbackOf?.("nowhere")).toBeNull();
   });
 
-  it("gives the arguments a call supplies a read's key with, once the environment is stated", async () => {
+  it("gives the reads a call decides the key of, once the environment is stated", async () => {
     const { source, at } = await readsFor();
-    const supplied = source
-      .keysSupplied?.(at('need("G")'), ENV)
-      ?.map((key) => [
-        key.at,
-        source.textOf(key.value),
-        key.forwarded,
-        key.sites.map((site) => source.textOf(site)),
-      ]);
+    const filled = source
+      .readsFilledIn?.(at('need("G")'), ENV)
+      ?.map(({ entries, site }) => [entries, source.textOf(site)]);
 
-    expect(supplied).toEqual([[0, '"G"', false, ["os.environ[name]"]]]);
-    expect(source.keysSupplied?.(at('os.environ["A"]'), ENV)).toEqual([]);
+    expect(filled).toEqual([[["G"], "os.environ[name]"]]);
+    expect(source.readsFilledIn?.(at('os.environ["A"]'), ENV)).toEqual([]);
     expect(
-      pythonFactSource(new Database()).keysSupplied?.("nowhere", ENV),
+      pythonFactSource(new Database()).readsFilledIn?.("nowhere", ENV),
     ).toEqual([]);
   });
 });

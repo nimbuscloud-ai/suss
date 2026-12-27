@@ -28,6 +28,7 @@ import {
   plus,
   type Row,
   readableFallback,
+  readingKeyRows,
   record,
   removingKeyRows,
   STRINGS_ONLY,
@@ -187,8 +188,9 @@ const sequenceRows: Row[] = ["sequence", "unbounded"].flatMap((on): Row[] => [
   },
 ]);
 
-/** The methods of Python's dict that change it, from the Mapping Types section of the standard library docs. */
+/** The methods of Python's dict that read a key or change it, from the Mapping Types section of the standard library docs. */
 const dictRows: Row[] = [
+  ...readingKeyRows(["get"]),
   ...spreadInPlaceRows(["update"]),
   ...settingWhenMissingRows(["setdefault"]),
   ...removingKeyRows(["pop"]),

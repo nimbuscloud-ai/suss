@@ -10,9 +10,9 @@ import type { Effect } from "@suss/behavioral-ir";
 import type { EntryMeaning } from "./chain.js";
 import type {
   CallOps,
+  FilledRead,
   ReadOps,
   RuntimeObject,
-  SuppliedKey,
   ValueOps,
 } from "./ops.js";
 
@@ -49,7 +49,7 @@ interface Site {
   assigned?: ValueOps;
   source?: string;
   readsOff?: ReadOps[];
-  keys?: SuppliedKey[];
+  filled?: FilledRead[];
 }
 
 function site(spec: Site): ReadOps {
@@ -70,7 +70,7 @@ function site(spec: Site): ReadOps {
     fallback: () => spec.fallback ?? null,
     assigned: () => spec.assigned ?? null,
     source: () => spec.source ?? "",
-    keysSuppliedTo: () => spec.keys ?? [],
+    readsFilledIn: () => spec.filled ?? [],
   };
 }
 
@@ -171,28 +171,25 @@ describe("a read chain", () => {
     ).toEqual([]);
   });
 
-  it("reads a key a helper is supplied, once per name, defaulted only where every site is", () => {
-    const sites = [
-      site({ object: "process.env", defaulted: true }),
-      site({ defaulted: false }),
-    ];
+  it("reads each name a call decides once, defaulted only where every site is", () => {
+    const copes = site({ object: "process.env", defaulted: true });
+    const doesNot = site({ defaulted: false });
     const effects = run(ENV, {
       read: site({ source: 'requireEnv("TABLE")' }),
       ops: {} as CallOps,
     });
     expect(effects).toEqual([]);
-    const supplied = run(ENV, {
+    const filled = run(ENV, {
       read: site({
-        keys: [
-          { at: 0, value: value("TABLE"), forwarded: false, sites },
-          { at: 1, value: value("TABLE"), forwarded: false, sites },
-          { at: 2, value: value("SKIPPED"), forwarded: true, sites },
-          { at: 3, value: value(7), forwarded: false, sites },
+        filled: [
+          { entries: ["TABLE", "HOST"], site: copes },
+          { entries: ["TABLE"], site: doesNot },
+          { entries: [""], site: doesNot },
         ],
       }),
     });
     expect(
-      supplied.map((effect) =>
+      filled.map((effect) =>
         effect.type === "interaction"
           ? [effect.callee, effect.interaction]
           : [],
@@ -202,7 +199,26 @@ describe("a read chain", () => {
         "process.env.TABLE",
         { class: "config-read", name: "TABLE", defaulted: false },
       ],
+      [
+        "process.env.HOST",
+        { class: "config-read", name: "HOST", defaulted: true },
+      ],
     ]);
+  });
+
+  it("reads an entry without a name at a call that leaves the key unread", () => {
+    const [read, ...others] = run(ENV, {
+      read: site({
+        source: "requireEnv(name)",
+        filled: [{ entries: null, site: site({ object: "process.env" }) }],
+      }),
+    });
+    expect(others).toEqual([]);
+    expect(read?.type === "interaction" ? read.interaction : null).toEqual({
+      class: "config-read",
+      name: null,
+      defaulted: false,
+    });
   });
 
   it("reads an entry with a name of its own and its callee as written", () => {
@@ -334,7 +350,7 @@ describe("a read chain", () => {
     const namesAt = (sites: ReadOps[]) =>
       run(chain, {
         read: site({
-          keys: [{ at: 0, value: value("TABLE"), forwarded: false, sites }],
+          filled: sites.map((one) => ({ entries: ["TABLE"], site: one })),
         }),
       }).map((effect) =>
         effect.type === "interaction" ? effect.interaction : null,
@@ -346,14 +362,14 @@ describe("a read chain", () => {
   });
 
   it("reads through a helper that assigns the entry when the chain says nothing about assignments", () => {
-    const sites = [
-      site({ object: "process.env", entry: null, assigned: value("1") }),
-    ];
+    const assigns = site({
+      object: "process.env",
+      entry: null,
+      assigned: value("1"),
+    });
     expect(
       run(ENV, {
-        read: site({
-          keys: [{ at: 0, value: value("TABLE"), forwarded: false, sites }],
-        }),
+        read: site({ filled: [{ entries: ["TABLE"], site: assigns }] }),
       }),
     ).toHaveLength(1);
   });
@@ -747,21 +763,6 @@ describe("a read chain with less said", () => {
     });
     expect(
       run(chain, { read: site({ object: "process", entry: "argv" }) }),
-    ).toEqual([]);
-  });
-
-  it("reads nothing at a call whose keys settle to no name", () => {
-    const sites = [site({ object: "process.env" })];
-    expect(
-      run(ENV, {
-        read: site({
-          keys: [
-            { at: 0, value: value("TABLE"), forwarded: true, sites },
-            { at: 1, value: value(null), forwarded: false, sites },
-            { at: 2, value: value("NONE"), forwarded: false, sites: [] },
-          ],
-        }),
-      }),
     ).toEqual([]);
   });
 });

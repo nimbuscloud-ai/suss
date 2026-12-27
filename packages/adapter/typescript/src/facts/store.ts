@@ -27,6 +27,7 @@ import {
   witnesses,
 } from "@suss/datalog";
 import { argumentsLeftAloneBy, pooledWords } from "@suss/extractor";
+import { readsFilledIn } from "@suss/recognize";
 import {
   ARRIVALS_QUESTION,
   ASKING_RELATIONS,
@@ -49,13 +50,12 @@ import {
   type ExplainStats,
   earlierBuildsOf,
   evaluatedValueOf,
-  FURTHER_HOLDERS_QUESTION,
   fallbackAroundOneUnder,
   fileOfKey,
   type HandedInAt,
-  type HeldQuestion,
   type HeldUses,
   HOLDERS_QUESTION,
+  isTakenFromCaller,
   mayHaveUnreadCallers,
   NAMESPACE_IMPORT_NAME,
   once,
@@ -79,7 +79,6 @@ import {
   readPassedCallee,
   readUses,
   resolutionProgram,
-  restEntryKeys,
   RESOLUTION_RULES as SHARED_RULES,
   type SourceLeaf,
   type SourceQuestion,
@@ -113,6 +112,8 @@ import { isFunctionRoot } from "../discovery/shared.js";
 import { askedOnce } from "../readOnce.js";
 import { Reads } from "../reads.js";
 import { inTestFile } from "../testCode.js";
+import { evaluatorFor } from "../values/evaluator.js";
+import { copesWithMissing } from "../walk/defaulted.js";
 import { declaresALocal, readsMayDiffer } from "./assignments.js";
 import { WHOLE_EXPORT_NAME } from "./commonJs.js";
 import { declarationsBehind, emitContainerWrites } from "./containerWrites.js";
@@ -131,6 +132,7 @@ import {
   extractExportFacts,
   extractFileFacts,
   factKeyOf,
+  keyExpressionAt,
   loadsProjectFile,
   NO_RUNTIME_SPELLINGS,
   type NodeTable,
@@ -171,6 +173,7 @@ import {
 import { exportRowsInOrder, OpenQuestion } from "./openQuestion.js";
 import { unsetReadsOf } from "./rewrittenNames.js";
 
+import type { UnreadReason } from "@suss/behavioral-ir";
 import type { Atom, Proof, Tuple } from "@suss/datalog";
 import type {
   CallLeavingArgumentsAlone,
@@ -178,9 +181,11 @@ import type {
   PackWords,
   ParameterSupplier,
   PatternPack,
+  ReadFilledIn,
   RequestRecognizer,
   TransparentWrapper,
 } from "@suss/extractor";
+import type { Blank, FoundByCallers } from "@suss/recognize";
 import type {
   ClassDeclaration,
   Project,
@@ -230,7 +235,6 @@ type Question =
   | "wantedStreamObject"
   | "wantedHandedObject"
   | "wantedExitSink"
-  | typeof ARRIVALS_QUESTION
   | typeof CALLERS_QUESTION
   | typeof CALLEE_CHECK_QUESTION
   | typeof PASSED_CALLEE_QUESTION
@@ -243,14 +247,9 @@ type Question =
   | "wantedSubject"
   | "wantedUses"
   | "wantedExportsOf"
-  | HeldQuestion
+  | typeof HOLDERS_QUESTION
+  | typeof ARRIVALS_QUESTION
   | SourceQuestion;
-
-/** How far `heldUsesOf` follows a value. */
-export interface HeldUsesOptions {
-  /** Also into a function that only the call shows, `const { setup } = helpers`. Route discovery doesn't find the calls into such a function, so a reader of routes leaves this out. */
-  takenOut?: boolean;
-}
 
 /** One place a value's walk ended, with the nodes the store keyed it by. */
 export interface SourceFound {
@@ -347,19 +346,6 @@ export interface DispatchedCall {
   unresolved: number;
 }
 
-/** See `ResolutionStore.envNamers`. */
-export interface EnvironmentNamers {
-  /**
-   * The environment reads that take their variable's name from this
-   * parameter, or from one entry of a rest parameter, however many
-   * helpers forward it along the way. Empty for a parameter no read ever
-   * takes a name from, and null where the rules had nothing to go on: a
-   * file that exports nothing states no facts, and then the asker settles
-   * what it can by reading the syntax.
-   */
-  sitesNaming(parameter: Node, entry?: number): readonly Node[] | null;
-}
-
 /** What a memo keeps beside its answer, for `stillTrue` to weigh. */
 interface KeptAnswer {
   walked: Reads;
@@ -376,16 +362,20 @@ interface WrittenAnswer extends KeptAnswer {
   step: Node | null;
   /** What a value reader evaluates, which `resolveEvaluatedValue` says. */
   evaluated: Node | null;
+  /** Whether the value came through a parameter, so that it is what some call passes. */
+  fromCaller: boolean;
   /** The class the value refers to, which `written` leaves out. */
   writtenClass: Node | null;
 }
 
-/** What every parameter gets in a project with no environment read to follow. */
-const NO_NAMERS: EnvironmentNamers = { sitesNaming: () => [] };
-
 const NO_STREAMS: ReadonlySet<string> = new Set();
 
 const NO_ENVIRONMENTS: ReadonlySet<string> = new Set();
+
+const NOTHING_FILLED_IN: Pick<
+  EnvironmentAnswers,
+  "filledAt" | "unreadCallers"
+> = { filledAt: new Map(), unreadCallers: new Map() };
 
 /** Note that the environment at `path` reaches the value at `key`, when the path is one a pack declares. */
 function addReached(
@@ -403,9 +393,10 @@ function addReached(
 
 /** What the store works out once about where the environment goes. */
 interface EnvironmentAnswers {
-  namers: EnvironmentNamers;
-  /** The environment reads that take their variable's name from each parameter, by fact key. */
-  namedAt: ReadonlyMap<string, readonly Node[]>;
+  /** The environment reads whose variable's name each call decides, by the call's fact key. */
+  filledAt: ReadonlyMap<string, readonly ReadFilledIn[]>;
+  /** Why one of those reads may have more callers than these, by the read's fact key. */
+  unreadCallers: ReadonlyMap<string, UnreadReason>;
   /** Parameters some caller hands the environment object to, by fact key. */
   receivers: ReadonlySet<string>;
   /** The environment objects each value the rules followed one into is, as a pack spells them, by fact key. */
@@ -414,7 +405,8 @@ interface EnvironmentAnswers {
 
 /** One round of the environment question, before it settles. */
 interface EnvironmentAsked {
-  byParameter: Map<string, Node[]>;
+  /** Each read whose variable's name isn't written out, with the expression it comes from. */
+  keys: Blank<Node>[];
   receivers: Set<string>;
   /** Calls that hand the environment object to something, by fact key. */
   passingCalls: string[];
@@ -1049,6 +1041,13 @@ export class ResolutionStore {
     return this.writtenAnswers([value], "evaluated").get(value) ?? null;
   }
 
+  /** Whether `resolveEvaluatedValue` gives what some call passes to a parameter. */
+  isTakenFromCaller(value: Node): boolean {
+    this.resolveEvaluatedValue(value);
+    const key = nodeId(this.sharedAcrossReads(factKeyOf(value)));
+    return this.writtenValues.get(key)?.fromCaller === true;
+  }
+
   private writtenAnswers(
     values: readonly Node[],
     wanted: "written" | "step" | "evaluated" | "writtenClass",
@@ -1452,15 +1451,20 @@ export class ResolutionStore {
   }
 
   /**
-   * Which parameters an environment read takes its variable's name
-   * from, for a reader standing at a call. One question covers the
-   * whole project: a project has a handful of environment reads and
-   * thousands of parameters, and with the read bound the rules run from
-   * each callee to its callers. The facts README says which files that
-   * reads and why it is asked once.
+   * The environment reads down the callee whose variable's name this call
+   * decides. They're worked out once for the whole project, since a
+   * project has a handful of environment reads and thousands of calls.
+   * The facts README says which files that reads.
    */
-  envNamers(project: Project): EnvironmentNamers {
-    return this.environmentAnswers(project).namers;
+  environmentReadsFilledIn(call: Node): readonly ReadFilledIn[] {
+    const { filledAt } = this.environmentAnswers(call.getProject());
+    return filledAt.get(nodeId(call)) ?? [];
+  }
+
+  /** Why the environment read may have callers that weren't found, or null when nothing says that it has. */
+  unreadCallersOf(read: Node): UnreadReason | null {
+    const { unreadCallers } = this.environmentAnswers(read.getProject());
+    return unreadCallers.get(nodeId(read)) ?? null;
   }
 
   private environmentAnswers(project: Project): EnvironmentAnswers {
@@ -1470,36 +1474,51 @@ export class ResolutionStore {
     const siteFiles = this.environmentSiteFiles(project);
     if (siteFiles.length === 0) {
       this.envAnswers = {
-        namers: NO_NAMERS,
-        namedAt: new Map(),
+        ...NOTHING_FILLED_IN,
         receivers: new Set(),
         reached: new Map(),
       };
       return this.envAnswers;
     }
 
-    // Every file reaching a forwarder reaches the helper it forwards to,
-    // so reading the helpers' callers covers every hop at once. A helper
-    // a factory builds turns up only once the environment is followed. No
-    // file's walk is under way, so the caller searches aren't recorded.
-    // The next run compares `reachedByFile` instead.
-    const helpers = this.followEnvironment(siteFiles).byParameter;
-    for (const helperFile of this.filesOf(helpers.keys())) {
-      this.readPossibleCallersOf(helperFile);
-    }
-    const { byParameter, receivers, reached } =
-      this.followEnvironment(siteFiles);
-    const siteFilePaths = new Set(siteFiles.map((one) => one.getFilePath()));
-    this.envAnswers = {
-      namers: {
-        sitesNaming: (parameter, entry) =>
-          this.sitesNamedBy(byParameter, siteFilePaths, parameter, entry),
-      },
-      namedAt: byParameter,
-      receivers,
-      reached,
-    };
+    // No file's walk is under way, so the caller searches aren't recorded.
+    // The next run compares `reachedByFile` instead. Evaluating a name can
+    // ask where the environment goes, which the first round already says.
+    const first = this.followEnvironment(siteFiles);
+    this.envAnswers = { ...first, ...NOTHING_FILLED_IN };
+    const filledFirst = this.environmentFilledIn(first.keys);
+
+    // The callers' files may hand the environment to a helper as well.
+    const { keys, receivers, reached } = this.followEnvironment(siteFiles);
+    const { byCall, unreadCallers } =
+      keys.length === first.keys.length
+        ? filledFirst
+        : this.environmentFilledIn(keys);
+    this.envAnswers = { filledAt: byCall, unreadCallers, receivers, reached };
     return this.envAnswers;
+  }
+
+  private environmentFilledIn(
+    keys: readonly Blank<Node>[],
+  ): FoundByCallers<ReadFilledIn> {
+    const functions = new Map<string, Node>();
+    return readsFilledIn(keys, {
+      evaluatorFor: (node) => evaluatorFor(node, this),
+      nodeOf: (key) => this.table.byId.get(key) ?? null,
+      keyOf: (fn) => {
+        const key = nodeId(fn);
+        functions.set(key, fn);
+        return key;
+      },
+      callersOf: (asked) =>
+        this.callersOf(asked.flatMap((key) => functions.get(key) ?? [])),
+      mayHaveUnreadCallers: (key) => {
+        const fn = functions.get(key);
+        return fn !== undefined && this.mayHaveUnreadCallers(fn);
+      },
+      calleeChecksAt: (calls) => this.calleeChecksAt(calls),
+      calleesPassedAt: (questions) => this.calleesPassedAt(questions),
+    });
   }
 
   /**
@@ -1592,40 +1611,18 @@ export class ResolutionStore {
     return files;
   }
 
-  private sitesNamedBy(
-    answered: ReadonlyMap<string, Node[]>,
-    siteFilePaths: ReadonlySet<string>,
-    parameter: Node,
-    entry?: number,
-  ): readonly Node[] | null {
-    const declared = nodeId(parameter);
-    const key = entry === undefined ? declared : restEntryKeys(declared)[entry];
-    if (key === undefined) {
-      return [];
-    }
-
-    const sites = answered.get(key);
-    if (sites !== undefined) {
-      return sites;
-    }
-    if (!siteFilePaths.has(parameter.getSourceFile().getFilePath())) {
-      return [];
-    }
-    return this.db.lookup("paramOf", 2, key).length > 0 ? [] : null;
-  }
-
   /**
    * Seed every expression that spells the environment, derive, and take
-   * back the read sites per parameter and the parameters the object is
-   * handed to. The question is dropped afterwards, so a later ask over a
-   * larger fact set derives it again.
+   * back the reads whose key is worked out and the parameters the object
+   * is handed to. The question is dropped afterwards, so a later ask over
+   * a larger fact set derives it again.
    *
    * The reads themselves cannot be the seed: one written through a
    * parameter is off an object a scan of the source has no way to pick
    * out, and the whole point of asking is to find those.
    */
   private askEnvironment(seeds: readonly SourceFile[]): EnvironmentAsked {
-    const byParameter = new Map<string, Node[]>();
+    const keys: Blank<Node>[] = [];
     const receivers = new Set<string>();
     const passingCalls: string[] = [];
     const reached = new Map<string, Set<string>>();
@@ -1635,14 +1632,12 @@ export class ResolutionStore {
       }
       this.extractDemanded(seeds);
       this.derive();
-      for (const [parameter, site] of this.db.facts("wantedParamNamesEnv")) {
+      for (const [site] of this.db.facts("wantedEnvKey")) {
         const node = this.table.byId.get(String(site));
-        if (node === undefined) {
-          continue;
+        const expression = node === undefined ? null : keyExpressionAt(node);
+        if (expression !== null) {
+          keys.push({ site: String(site), expression });
         }
-        const sites = byParameter.get(String(parameter)) ?? [];
-        sites.push(node);
-        byParameter.set(String(parameter), sites);
       }
       for (const [parameter] of this.db.facts("wantedEnvParameter")) {
         receivers.add(String(parameter));
@@ -1656,7 +1651,7 @@ export class ResolutionStore {
     } finally {
       this.forgetQuery();
     }
-    return { byParameter, receivers, passingCalls, reached };
+    return { keys, receivers, passingCalls, reached };
   }
 
   /** The path a pack declares the environment object at this key as, or null. */
@@ -1685,7 +1680,10 @@ export class ResolutionStore {
           environmentObjectsIn(this.table, one).length > 0,
       );
     this.envSiteFiles = found;
-    this.extractFiles(found);
+    // A helper that its file doesn't export is only stated with the calls.
+    for (const file of found) {
+      this.stateCallsIn(file);
+    }
     return found;
   }
 
@@ -1712,7 +1710,8 @@ export class ResolutionStore {
    * A file neither reaches isn't listed.
    */
   reachedByFile(project: Project): Map<string, string> {
-    const { namedAt, receivers, reached } = this.environmentAnswers(project);
+    const { filledAt, unreadCallers, receivers, reached } =
+      this.environmentAnswers(project);
     const lines = new Map<string, string[]>();
     const add = (key: string, what: Iterable<string>) => {
       const node = this.table.byId.get(key);
@@ -1729,11 +1728,18 @@ export class ResolutionStore {
     for (const parameter of receivers) {
       add(parameter, ["environment"]);
     }
-    for (const [parameter, sites] of namedAt) {
+    for (const [call, reads] of filledAt) {
       add(
-        parameter,
-        sites.map((site) => `names ${site.getText()}`),
+        call,
+        reads.map(({ site, entries, unread }) => {
+          const read = this.table.byId.get(site);
+          const copes = read !== undefined && copesWithMissing(read);
+          return `fills in ${entries?.join("|") ?? `? ${unread}`} ${read?.getText()}${copes ? "!" : ""}`;
+        }),
       );
+    }
+    for (const [read, reason] of unreadCallers) {
+      add(read, [`unread callers ${reason}`]);
     }
     for (const answers of [reached, this.streamAnswers(project)]) {
       for (const [key, paths] of answers) {
@@ -2207,24 +2213,17 @@ export class ResolutionStore {
    * Where the value built at each key goes, through the project code it is
    * passed to. This reads every file that can reach the value itself, since
    * a run that serves most files from the cache has read few of them.
-   * `takenOut` follows it into functions that only the call shows.
    */
-  heldUsesOf(
-    keys: readonly string[],
-    { takenOut = false }: HeldUsesOptions = {},
-  ): Map<string, HeldUses> {
-    const question = takenOut ? FURTHER_HOLDERS_QUESTION : HOLDERS_QUESTION;
+  heldUsesOf(keys: readonly string[]): Map<string, HeldUses> {
     const files = new Set(keys.flatMap((key) => this.fileBehind(key) ?? []));
     try {
       for (const key of keys) {
-        this.wantKey(question, key);
+        this.wantKey(HOLDERS_QUESTION, key);
       }
       this.extractDemanded(
         [...files].flatMap((file) => this.readPossibleCallersOf(file)),
       );
-      return new Map(
-        keys.map((key) => [key, readHeldUses(this.db, key, question)]),
-      );
+      return new Map(keys.map((key) => [key, readHeldUses(this.db, key)]));
     } finally {
       this.forgetQuery();
     }
@@ -3281,6 +3280,8 @@ export class ResolutionStore {
     const keep = this.mayBeWrittenAs(value);
     const nodeOf = (answer: string | null): Node | null =>
       answer === null ? null : (this.table.byId.get(answer) ?? null);
+    // Asking further clears the rows this reads.
+    const fromCaller = isTakenFromCaller(this.db, key);
     const step = nodeOf(writtenStepOf(this.db, key, ask, keep));
     const comesToCall = writtenAnswersFor(
       this.db,
@@ -3295,6 +3296,7 @@ export class ResolutionStore {
       written: Node.isCallExpression(value) && comesToCall ? followed() : step,
       step,
       evaluated: nodeOf(evaluatedValueOf(this.db, key, ask, keep)),
+      fromCaller,
       writtenClass: this.lookupWrittenClass(value),
     };
   }

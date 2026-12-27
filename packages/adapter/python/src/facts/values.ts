@@ -38,6 +38,7 @@ import {
   type WrittenEntry,
   writesRunInOrder,
 } from "@suss/resolution";
+import { BY_NAME_ONLY } from "@suss/values";
 
 import { annotationTarget, typeNameOf } from "../annotations.js";
 import {
@@ -320,20 +321,34 @@ export function parameterList(fn: PyNode): string[] {
  * writes it.
  */
 export function parameterShapes(fn: PyNode, skip = 0): Parameter<PyNode>[] {
-  const params = field(fn, "parameters");
+  return parametersWithRest(fn, skip).filter((one) => one.rest === undefined);
+}
+
+/** The same with `*args` and `**kwargs` among them. */
+export function parametersWithRest(fn: PyNode, skip = 0): Parameter<PyNode>[] {
   const declared: Parameter<PyNode>[] = [];
   let position = 0;
-  for (const param of params === null ? [] : children(params)) {
-    if (splatPatternOf(param) !== null || PARAMETER_DIVIDERS.has(param.type)) {
+  // After `*args` or a bare `*`, a call can only fill a parameter by name.
+  let onlyByName = false;
+  for (const param of children(field(fn, "parameters"))) {
+    if (PARAMETER_DIVIDERS.has(param.type)) {
+      onlyByName ||= param.type === "keyword_separator";
       continue;
     }
-    const name = parameterIdentifier(param);
-    if (name !== null && position >= skip) {
-      declared.push({
-        name: name.text,
-        default: field(param, "value"),
-        position: position - skip,
-      });
+    const splat = splatPatternOf(param);
+    const name = parameterIdentifier(splat ?? param)?.text;
+    const at = onlyByName ? BY_NAME_ONLY : position - skip;
+    if (splat !== null) {
+      const isList = splat.type === "list_splat_pattern";
+      onlyByName ||= isList;
+      if (name !== undefined) {
+        const rest = isList ? "byPosition" : "byName";
+        declared.push({ name, default: null, position: at, rest });
+      }
+      continue;
+    }
+    if (name !== undefined && (onlyByName || position >= skip)) {
+      declared.push({ name, default: field(param, "value"), position: at });
     }
     position += 1;
   }

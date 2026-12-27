@@ -278,20 +278,18 @@ describe("the Ruby fact source's read members", () => {
     expect(source.fallbackOf?.("nowhere")).toBeNull();
   });
 
-  it("gives the argument of a call that supplies a read's key, and the sites it reaches", async () => {
+  it("gives the reads a call decides the key of", async () => {
     const { source, at } = await readsFor();
-    const supplied = (text: string) =>
+    const filled = (text: string) =>
       (
-        source.keysSupplied?.(at(text), { origin: "global", paths: ["ENV"] }) ??
-        []
-      ).map((key) => [
-        key.at,
-        factValueOps(key.value, source).evaluated?.(),
-        key.sites.map((site) => source.textOf(site)),
-      ]);
+        source.readsFilledIn?.(at(text), {
+          origin: "global",
+          paths: ["ENV"],
+        }) ?? []
+      ).map(({ entries, site }) => [entries, source.textOf(site)]);
 
-    expect(supplied('need("G")')).toEqual([[0, "G", ["ENV[name]"]]]);
-    expect(supplied('ENV["A"]')).toEqual([]);
+    expect(filled('need("G")')).toEqual([[["G"], "ENV[name]"]]);
+    expect(filled('ENV["A"]')).toEqual([]);
   });
 });
 

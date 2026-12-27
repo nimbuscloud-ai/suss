@@ -56,7 +56,68 @@ const CASES: Record<string, { files: Record<string, string>; caller: string }> =
       },
       caller: 'import { get } from "./orders";\nget(process.stdout);\n',
     },
+    "a variable's name passed to the handler": {
+      files: {
+        "src/orders.ts":
+          'import { setting } from "./setting";\nexport function get(name: string) {\n  return setting(name);\n}\n',
+        "src/setting.ts":
+          "export function setting(name: string) {\n  return process.env[name];\n}\n",
+      },
+      caller: 'import { get } from "./orders";\nget("REGION");\n',
+    },
   };
+
+/** What one file passes on, and the same file after an edit. */
+interface PassedText {
+  readonly files: Record<string, string>;
+  readonly edited: Record<string, string>;
+  readonly reads: readonly [string, string];
+}
+
+const HANDLER = [
+  'import { regional } from "./regional";',
+  "export function get() {",
+  '  return regional("REGION");',
+  "}",
+  "",
+].join("\n");
+
+const HELPERS = {
+  "src/regional.ts": [
+    'import { setting } from "./setting";',
+    'import { PREFIX } from "./prefix";',
+    "export function regional(name: string) {",
+    "  return setting(PREFIX, name);",
+    "}",
+    "",
+  ].join("\n"),
+  "src/setting.ts": [
+    'export function setting(prefix: string, name: string, suffix = "") {',
+    "  return process.env[`${prefix}_${name}${suffix}`];",
+    "}",
+    "",
+  ].join("\n"),
+};
+
+const PASSED_TEXTS: Record<string, PassedText> = {
+  "the text a caller two files away passes": {
+    files: { ...HELPERS, "src/prefix.ts": 'export const PREFIX = "APP";\n' },
+    edited: { "src/orders.ts": HANDLER.replace("REGION", "ZONE") },
+    reads: ["APP_REGION", "APP_ZONE"],
+  },
+  "a constant that a helper on the way passes": {
+    files: { ...HELPERS, "src/prefix.ts": 'export const PREFIX = "APP";\n' },
+    edited: { "src/prefix.ts": 'export const PREFIX = "WEB";\n' },
+    reads: ["APP_REGION", "WEB_REGION"],
+  },
+  "a default in the function that reads the variable": {
+    files: { ...HELPERS, "src/prefix.ts": 'export const PREFIX = "APP";\n' },
+    edited: {
+      "src/setting.ts": HELPERS["src/setting.ts"].replace('""', '"_V2"'),
+    },
+    reads: ["APP_REGION", "APP_REGION_V2"],
+  },
+};
 
 const tempDirs: string[] = [];
 
@@ -129,6 +190,25 @@ describe("a cached run after a caller in another file comes or goes", () => {
         expect(cached).toEqual(cold);
         before = cold;
       }
+    },
+  );
+});
+
+describe("a cached run after an edit to what a helper is passed", () => {
+  it.each(Object.entries(PASSED_TEXTS))(
+    "agrees with a run on an empty cache after an edit to %s",
+    async (_, { files, edited, reads: [before, after] }) => {
+      const dir = projectOf({ "src/orders.ts": HANDLER, ...files });
+      const cacheDir = path.join(dir, ".suss", "cache");
+      const first = await run(dir, cacheDir);
+
+      writeInto(dir, edited);
+      const cached = await run(dir, cacheDir);
+      const cold = await run(dir, null);
+
+      expect(JSON.stringify(first)).toContain(`"name":"${before}"`);
+      expect(JSON.stringify(cold)).toContain(`"name":"${after}"`);
+      expect(cached).toEqual(cold);
     },
   );
 });

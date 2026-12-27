@@ -70,6 +70,7 @@ import {
   type PackWords,
   recordsToReplay,
   replayChanges,
+  SELF_AS_INSTANCE_NAME,
   underQuestionSpend,
   walkRecordsByFile,
 } from "@suss/resolution";
@@ -82,7 +83,7 @@ import {
   tallyUnit,
 } from "./diagnostics.js";
 import { discoverUnits } from "./discovery.js";
-import { bindEnvFacts, envFactsIn, settleNamedParameters } from "./envReads.js";
+import { bindEnvFacts, envFactsIn, environmentReadsOf } from "./envReads.js";
 import {
   bindExceptions,
   exceptTakes,
@@ -90,6 +91,8 @@ import {
   statusCallsOf,
 } from "./exceptionClasses.js";
 import { exitSites, type FileExits, markExitCodeFunctions } from "./exits.js";
+import { factSourceOf } from "./factSource.js";
+import { SUBSCRIPT_METHOD } from "./facts/languageWords.js";
 import {
   emitValueFacts,
   namesToStore,
@@ -323,12 +326,14 @@ function leftAloneBy(packs: readonly PythonPack[]): ArgumentsLeftAloneBy {
 }
 
 /**
- * What the run's packs say about their own libraries, in the form
- * `addPackWords` takes, since the run does not read library source.
+ * What the run's packs say about their own libraries, and what Python
+ * itself does, in the form `addPackWords` takes, since the run does not
+ * read library source.
  */
 export function packWordsOf(packs: readonly PythonPack[]): PackWords {
   return {
     ...pooledWords(packs),
+    runsForSubscript: [{ method: SUBSCRIPT_METHOD, on: SELF_AS_INSTANCE_NAME }],
     associationConstructor: packs.flatMap((pack) =>
       (pack.classBodies ?? []).flatMap((body) =>
         constructorsOf(body.fields.association?.madeBy),
@@ -708,7 +713,7 @@ async function runPython(
     );
     addPackWords(db, packWordsOf(options.packs));
     if (ledger !== null) {
-      settleNamedParameters(db);
+      environmentReadsOf(factSourceOf(db)).settle();
     }
     log?.endJoined();
   });

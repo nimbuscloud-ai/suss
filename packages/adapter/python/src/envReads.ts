@@ -1,19 +1,19 @@
 /**
  * What the environment chain needs from this adapter beyond its facts:
- * which parameters of a project helper end up as a variable's name, which
- * arguments a call passes them, and whether the program copes with a read
+ * the reads whose variable the program works out, with the expression
+ * each takes its name from, and whether the program copes with a read
  * coming back empty. The chain declares the spellings, and the read
  * dispatch hands it each site.
  *
  * Each expression that hands `os.environ` or `os.getenv` somewhere is
  * recorded as `environmentObject`, the value facts record the read, and
- * one question keyed on those objects returns the parameters that end up
- * as a variable's name. The seeds are found by syntax, since they are
- * stated before any facts exist. DESIGN.md lists the spellings.
+ * one question keyed on those objects returns the reads. The seeds are
+ * found by syntax, since they are stated before any facts exist.
+ * DESIGN.md lists the spellings.
  */
 
 import { walkDescendants } from "@suss/extractor";
-import { readSpellingsOf } from "@suss/recognize";
+import { EnvironmentReads, readSpellingsOf } from "@suss/recognize";
 import { valueKeyOf } from "@suss/recognize/ops";
 import { isObserved, noteLookup } from "@suss/resolution";
 
@@ -21,25 +21,24 @@ import {
   children,
   enclosingFunction,
   field,
-  parameterIdentifier,
+  fields,
   stringLiteralValue,
 } from "./ast.js";
 import { fallbackOperandOf, isDefaultedAt } from "./defaulted.js";
-import {
-  resolveCalls,
-  resolvedFunctions,
-  resolveEnvObjects,
-} from "./facts/resolve.js";
-import { callArguments, nodeId, readKey, restEntryAt } from "./facts/values.js";
+import { callersIn, keysOffEnvironment } from "./facts/resolve.js";
+import { callArguments, nodeId, readKey } from "./facts/values.js";
 import { ENVIRONMENT } from "./stdlib/environment.js";
 import { environmentReadAt } from "./stdlib/environmentRead.js";
 import { STREAM_PATHS } from "./stdlib/streams.js";
 import { spellsStdlibPath } from "./stdlibNames.js";
-import { nodeOfResolutionKey, resolutionKeyOf } from "./values/evaluator.js";
+import {
+  evaluatorFor,
+  nodeOfResolutionKey,
+  resolutionKeyOf,
+} from "./values/evaluator.js";
 
 import type { Database } from "@suss/datalog";
-import type { KeySupplied } from "@suss/extractor";
-import type { GetterMeaning, SiteRead } from "@suss/recognize";
+import type { Blank, GetterMeaning, SiteRead } from "@suss/recognize";
 import type { PythonFactSource } from "./factSource.js";
 import type { PyNode } from "./parser.js";
 import type { ModuleBinding, Scope } from "./scope.js";
@@ -224,288 +223,73 @@ function keyArgumentOf(call: PyNode, getter: GetterMeaning): PyNode | null {
   return key?.node ?? null;
 }
 
-/** What one run recorded about the environment before the rules are asked. */
-interface EnvSiteIndex {
-  /** Every expression recorded as the environment. The rules are seeded with these. */
-  objects: Set<string>;
-  /** For each parameter, the sites whose variable name it ends up as. Null until the rules have been asked. */
-  sitesByParameter: Map<string, string[]> | null;
-}
-
-const sitesByDb = new WeakMap<Database, EnvSiteIndex>();
-
-/**
- * Adds the files' environment facts to the database, and keeps the
- * objects the rules are seeded with, so a call can ask whether one of
- * its callee's parameters is a variable's name.
- */
+/** Adds the files' environment facts to the database. */
 export function bindEnvFacts(
   db: Database,
   found: readonly EnvFileFacts[],
 ): void {
-  const objects = found.flatMap((one) => one.objects);
-  const functionReads = found.flatMap((one) => one.functionReads);
-  for (const stream of found.flatMap((one) => one.streams)) {
-    db.add("streamObject", [stream]);
-  }
-  if (functionReads.length === 0 && objects.length === 0) {
-    return;
-  }
-  let index = sitesByDb.get(db);
-  if (index === undefined) {
-    index = { objects: new Set(), sitesByParameter: null };
-    sitesByDb.set(db, index);
-  }
-  for (const object of objects) {
-    db.add("environmentObject", [object]);
-    index.objects.add(object);
-  }
-  for (const read of functionReads) {
-    db.add("environmentObject", [read.functionKey]);
-    db.add("readsKeyed", [read.site, read.functionKey, read.nameKey]);
-    index.objects.add(read.functionKey);
-  }
-}
-
-/**
- * For each parameter, the sites whose variable name it ends up as, from
- * one question over every expression recorded as the environment. It is
- * asked the first time a call is, when every file's facts are in the
- * database. The question is seeded with objects instead of reads,
- * because a read through a parameter is taken off an object that no scan
- * of the source would pick out.
- */
-function sitesEachParameterNames(
-  db: Database,
-  index: EnvSiteIndex,
-): ReadonlyMap<string, string[]> {
-  if (index.sitesByParameter !== null) {
-    return index.sitesByParameter;
-  }
-  resolveEnvObjects(db, [...index.objects]);
-  const found = new Map<string, string[]>();
-  for (const row of db.facts("wantedParamNamesEnv")) {
-    const site = String(row[1]);
-    // `os.environ[name] = value` sets the variable, so a helper that only
-    // sets the one it is handed reads nothing.
-    if (db.lookup("assigns", 0, site).length > 0) {
-      continue;
+  for (const { objects, functionReads, streams } of found) {
+    for (const stream of streams) {
+      db.add("streamObject", [stream]);
     }
-    const parameter = String(row[0]);
-    const named = found.get(parameter) ?? [];
-    named.push(site);
-    found.set(parameter, named);
+    for (const object of objects) {
+      db.add("environmentObject", [object]);
+    }
+    for (const { site, functionKey, nameKey } of functionReads) {
+      db.add("environmentObject", [functionKey]);
+      db.add("readsKeyed", [site, functionKey, nameKey]);
+    }
   }
-  index.sitesByParameter = found;
-  return found;
 }
 
-const NAMED_ANY = "envNamedAny";
-const NAMED_PARAMETER = "envNamed ";
+const readsByDb = new WeakMap<Database, EnvironmentReads<PyNode>>();
 
-/**
- * The sites a parameter names, each marked when the program copes with
- * it coming back empty, since a call's read is defaulted only when every
- * site is.
- */
-function describeSites(
-  sites: readonly string[] | undefined,
+/** The environment reads of a run whose variable the callers of a helper decide. */
+export function environmentReadsOf(
   source: PythonFactSource,
-): string {
-  return sites === undefined
-    ? "-"
-    : sites.map((id) => `${id}${siteCopes(id, source) ? "!" : ""}`).join(",");
-}
-
-function siteCopes(id: string, source: PythonFactSource): boolean {
-  const node = nodeOfResolutionKey(id, source.db);
-  return node !== null && copingAt(node, source).defaulted;
-}
-
-/**
- * Asks the run's one question about which parameters name a variable,
- * so it is answered before any file's work starts and no one file is
- * charged for every file's reads.
- */
-export function settleNamedParameters(db: Database): void {
-  const index = sitesByDb.get(db);
-  if (index !== undefined) {
-    sitesEachParameterNames(db, index);
-  }
-}
-
-/**
- * The same lookup a reader noted under `id`, made again in this run, or
- * null when `id` is not one of these.
- */
-export function envLookupAgain(
-  source: PythonFactSource,
-  id: string,
-): string | null {
-  const index = sitesByDb.get(source.db);
-  const named =
-    index === undefined
-      ? new Map<string, string[]>()
-      : sitesEachParameterNames(source.db, index);
-  if (id === NAMED_ANY) {
-    return named.size === 0 ? "none" : "some";
-  }
-  if (id.startsWith(NAMED_PARAMETER)) {
-    return describeSites(named.get(id.slice(NAMED_PARAMETER.length)), source);
-  }
-  return null;
-}
-
-/**
- * Asks which functions the calls of one body come to, in one round, so a
- * call asked which keys it supplies has its answer already. Without any
- * parameter that names a variable it asks nothing.
- */
-export function resolveHelperCallees(
-  db: Database,
-  calls: readonly PyNode[],
-): void {
-  const index = sitesByDb.get(db);
-  if (
-    index === undefined ||
-    calls.length === 0 ||
-    sitesEachParameterNames(db, index).size === 0
-  ) {
-    return;
-  }
-  const keys = new Set(
-    calls.flatMap((call) => {
-      const key = calleeKeyOf(call, db);
-      return key === null ? [] : [key];
-    }),
-  );
-  if (keys.size > 0) {
-    resolveCalls(db, [...keys]);
-  }
-}
-
-function calleeKeyOf(call: PyNode, db: Database): string | null {
-  const callee = field(call, "function");
-  return callee === null ? null : resolutionKeyOf(callee, db);
-}
-
-/**
- * The arguments of the call at the key whose value becomes a read's key
- * down the callee, by position or by keyword, across every function the
- * callee resolves to. An argument that is the caller's own parameter is
- * forwarded, and the read belongs to whoever calls the caller.
- */
-export function keysSuppliedAt(
-  source: PythonFactSource,
-  call: string,
-): KeySupplied[] {
+): EnvironmentReads<PyNode> {
   const { db } = source;
-  const index = sitesByDb.get(db);
-  if (index === undefined || db.lookup("call", 0, call).length === 0) {
-    return [];
+  let reads = readsByDb.get(db);
+  if (reads === undefined) {
+    const nodeOf = (key: string): PyNode | null => nodeOfResolutionKey(key, db);
+    reads = new EnvironmentReads({
+      nodeOf,
+      keyOf: (fn) => resolutionKeyOf(fn, db),
+      evaluatorFor: (node) => evaluatorFor(node, db),
+      ...callersIn(db),
+      keys: () => writtenKeys(db),
+      copes: (site) => {
+        const node = nodeOf(site);
+        return node !== null && copingAt(node, source).defaulted;
+      },
+      noteLookup: (id, found) => {
+        if (isObserved(db)) {
+          noteLookup(db, id, found());
+        }
+      },
+    });
+    readsByDb.set(db, reads);
   }
-  const node = nodeOfResolutionKey(call, db);
-  if (node === null) {
-    return [];
-  }
-  const named = sitesEachParameterNames(db, index);
-  noteLookup(db, NAMED_ANY, named.size === 0 ? "none" : "some");
-  const calleeKey = named.size === 0 ? null : calleeKeyOf(node, db);
-  if (calleeKey === null) {
-    return [];
-  }
-  resolveCalls(db, [calleeKey]);
-  return argumentsByParameter(db, node, calleeKey).flatMap(
-    ({ parameter, argument }) => {
-      const sites = named.get(parameter);
-      if (isObserved(db)) {
-        noteLookup(
-          db,
-          `${NAMED_PARAMETER}${parameter}`,
-          describeSites(sites, source),
-        );
-      }
-      const value = resolutionKeyOf(argument.node, db);
-      if (sites === undefined || value === null) {
-        return [];
-      }
-      return [
-        {
-          at: argument.kind === "positional" ? argument.position : -1,
-          ...(argument.kind === "keyword" ? { keyword: argument.name } : {}),
-          value,
-          forwarded: handsOnParameter(argument.node),
-          sites,
-        },
-      ];
-    },
-  );
+  return reads;
 }
 
-type WrittenArgument = ReturnType<typeof callArguments>[number];
-
-/**
- * The argument this call writes at each of the callee's parameters, by
- * the parameter's key. A parameter the call writes nothing at is left
- * out, and so is a callee nothing in the run resolves.
- */
-function argumentsByParameter(
-  db: Database,
-  call: PyNode,
-  calleeKey: string,
-): { parameter: string; argument: WrittenArgument }[] {
-  const written = callArguments(call);
-  if (written.length === 0) {
-    return [];
-  }
-  const positional = new Map<string, WrittenArgument>();
-  const byName = new Map<string, WrittenArgument>();
-  for (const argument of written) {
-    if (argument.kind === "keyword") {
-      byName.set(argument.name, argument);
-      continue;
-    }
-    positional.set(String(argument.position), argument);
-  }
-
-  const argumentAt = new Map<string, WrittenArgument>();
-  for (const callee of resolvedFunctions(db, calleeKey)) {
-    for (const row of db.lookup("paramOf", 0, callee)) {
-      const at = positional.get(String(row[1]));
-      if (at !== undefined) {
-        argumentAt.set(String(row[2]), at);
-      }
-    }
-    for (const row of db.lookup("paramNamed", 0, callee)) {
-      const at = byName.get(String(row[1]));
-      if (at !== undefined) {
-        argumentAt.set(String(row[2]), at);
-      }
-    }
-  }
-  return [...argumentAt].map(([parameter, argument]) => ({
-    parameter,
-    argument,
-  }));
+/** Each read whose key the program works out, with the key as the source writes it. */
+function writtenKeys(db: Database): Blank<PyNode>[] {
+  return keysOffEnvironment(db).flatMap(({ site, key }) => {
+    const node = nodeOfResolutionKey(site, db);
+    const expression = keysAt(node).find(
+      (one) => resolutionKeyOf(one, db) === key,
+    );
+    return expression === undefined ? [] : [{ site, expression }];
+  });
 }
 
-/**
- * Whether the argument is the calling function's own parameter, as in
- * `get_env(key)` calling `require_env(key)`. The name comes from whoever
- * calls `get_env`, and the rules follow it to that call, so the
- * forwarding call records nothing. Settling the parameter here would
- * give the helper its callers' names.
- */
-function handsOnParameter(argument: PyNode): boolean {
-  if (restEntryAt(argument) !== null) {
-    return true;
+/** The expressions a read may take its key from: the subscript, or what the call is passed. */
+function keysAt(site: PyNode | null): PyNode[] {
+  if (site === null) {
+    return [];
   }
-
-  const caller = enclosingFunction(argument);
-  if (argument.type !== "identifier" || caller === null) {
-    return false;
-  }
-  return children(field(caller, "parameters")).some(
-    (param) => parameterIdentifier(param)?.text === argument.text,
-  );
+  return site.type === "subscript"
+    ? fields(site, "subscript")
+    : callArguments(site).map((argument) => argument.node);
 }

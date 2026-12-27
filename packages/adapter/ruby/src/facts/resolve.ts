@@ -13,11 +13,16 @@ import {
   askResolution,
   askResolutionUnder,
   askSources,
+  type CallerQuestions,
+  callerQuestions,
+  type EnvironmentKey,
   earlierBuildsOf,
+  environmentKeys,
   evaluatedValueOf,
   fallbackAroundOne,
   fallbackAroundOneUnder,
   INSTANCE_STEP,
+  isTakenFromCaller,
   readUses,
   resolutionProgram,
   SELF_AS_CLASS,
@@ -123,17 +128,14 @@ export function sourcesOf(
   return askSources(db, keys, RUBY_PROGRAM, question, endsAt);
 }
 
-/**
- * Asks which parameters end up naming a variable read off each of these
- * environment objects. A project writes `ENV` in a handful of places and
- * has thousands of callee parameters, so starting from the objects takes
- * one question instead of one per parameter.
- */
-export function resolveEnvObjects(
-  db: Database,
-  objects: readonly string[],
-): void {
-  askResolution(db, objects, "wantedEnvObject", RUBY_PROGRAM);
+/** Each read of the environment whose key the program works out, with the key. */
+export function keysOffEnvironment(db: Database): EnvironmentKey[] {
+  return environmentKeys(db, RUBY_PROGRAM);
+}
+
+/** What a walk asks to go out through the calls that run a method. */
+export function callersIn(db: Database): CallerQuestions {
+  return callerQuestions(db, RUBY_PROGRAM);
 }
 
 /**
@@ -199,6 +201,12 @@ export function evaluatedAsOf(db: Database, key: string): string | null {
     (keys) => resolveValues(db, keys),
     productionAnswers(db, key),
   );
+}
+
+/** Whether `evaluatedAsOf` gives what some call passes to a parameter. */
+export function evaluatedFromCaller(db: Database, key: string): boolean {
+  resolveValues(db, [key]);
+  return isTakenFromCaller(db, key);
 }
 
 /** `evaluatedAsOf`, when the value's receiver is the instance one construction site made. */

@@ -773,9 +773,10 @@ a function's argument has no type here, so its unit lists no fields.
   impl for the trait, since the call doesn't say which one's method runs.
 - A call has no type, so a client a project function returns out of a
   `OnceLock` isn't read as a client.
-- The key and fallback a helper is called with (`keysSupplied`,
-  `defaultedAt`, `fallbackOf`) aren't stated, so an environment read
-  inside a helper has no variable name.
+- An environment read inside a helper has no variable name. The facts say
+  who calls the helper, but `readsFilledIn` isn't stated, so nothing works
+  the name out for each caller. `defaultedAt` and `fallbackOf` aren't
+  stated either.
 - The facts state no `bodyCallAt`, so the statements of a closure aren't
   a route table's entries.
 - A client kept in a `LazyLock` or a `OnceLock` static is typed as the

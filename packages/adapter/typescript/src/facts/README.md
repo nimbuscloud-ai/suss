@@ -350,18 +350,16 @@ environment variable through a parameter its own caller only forwards,
 `wrap(name) { return read(name); }`. You find it by asking what `wrap`'s
 parameter is passed to, then asking the same of `read`'s.
 
-`envNamers(project)` asks the same question from the other end, for a
-reader standing at a call: which parameters does an environment read
-take its variable's name from? The store reads the files that write the
-environment object and finds the helpers whose parameter becomes a
-variable's name. Then it reads every file that reaches one of those
-helpers' files, since a helper that only forwards its parameter has to
-import the one it forwards to. Reach is transitive, so a forwarder of a
-forwarder is in that set too, and one round is enough. The result is
-worked out once per run and does not depend on which call asked first.
-The reader asks at every call to a project function. Reading the
-callee's file at each of those calls would read thousands of files on a
-large service to find one helper.
+`environmentReadsFilledIn(call)` gives a reader standing at a call the
+environment reads whose variable's name the call decides. The store
+reads the files that write the environment object and finds the reads
+whose key depends on a parameter. The shared walk in `@suss/recognize`
+then goes from call to call, and `callersOf` first reads every file that
+reaches the file of a function it asks about, since a caller has to
+import it. The result is worked out once per run and does not depend on
+which call asked first. The reader asks at every call to a project
+function. Reading the callee's file at each of those calls would read
+thousands of files on a large service to find one helper.
 
 `isEnvironmentValue(value)` asks whether a value is the environment
 object. A reader holding the argument of a schema parse uses it. A

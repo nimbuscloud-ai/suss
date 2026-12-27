@@ -20,6 +20,7 @@ import {
   constructionSites,
   evaluatedAsOf,
   evaluatedAsUnder,
+  evaluatedFromCaller,
   originsOf,
   resolveCalls,
   settledFunction,
@@ -558,7 +559,8 @@ function enclosingClass(node: PyNode): PyNode | null {
   return null;
 }
 
-function evaluatorFor(
+/** The evaluator over `db`, or one that reads the node's own file when no project has been bound. */
+export function evaluatorFor(
   node: PyNode,
   db: Database | undefined,
 ): Evaluator<PyNode> {
@@ -661,6 +663,10 @@ function projectOver(
     parameterWrittenAgain: (read) => {
       const file = read.type === "identifier" ? fileOf(read) : null;
       return file === null ? null : parameterWrittenAgain(file, read);
+    },
+    isTakenFromCaller: (node) => {
+      const key = keyOf(node);
+      return key !== null && evaluatedFromCaller(db, key);
     },
     callable: (call) => {
       const callee = field(call, "function");

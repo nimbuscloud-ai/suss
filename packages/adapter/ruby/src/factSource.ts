@@ -15,7 +15,6 @@
 import { referenceName } from "@suss/behavioral-ir";
 import {
   answersFor,
-  callerQuestions,
   classBodyCalls,
   classMemberOf,
   environmentsReaching,
@@ -48,12 +47,13 @@ import {
 } from "./ast.js";
 import { declaredName, filesDeclaring } from "./baseClass.js";
 import { decodedIn, encodedIn } from "./encoded.js";
-import { copingAt, keysSuppliedAt } from "./envReads.js";
+import { copingAt, environmentReadsOf } from "./envReads.js";
 import { CONSTRUCTOR } from "./facts/languageWords.js";
 import { parametersOf, paramNameOf } from "./facts/locals.js";
 import {
   anchorCallsOf,
   builtEarlier,
+  callersIn,
   RUBY_PROGRAM,
   resolvedFunctions,
   resolveStreamObjects,
@@ -295,7 +295,7 @@ export function rubyFactSource(
       resolveValues(db, [key]);
       return givenBackFunction(db, key);
     },
-    callers: callerQuestions(db, RUBY_PROGRAM),
+    callers: callersIn(db),
     // A Ruby file requires another file and imports no names, so no
     // value has a specifier.
     importSpecifierOf: () => null,
@@ -311,7 +311,10 @@ export function rubyFactSource(
       const node = nodeAt(key);
       return node === null ? null : copingAt(node, factSourceOf(db)).fallback;
     },
-    keysSupplied: (call) => keysSuppliedAt(factSourceOf(db), call),
+    readsFilledIn: (call) =>
+      environmentReadsOf(factSourceOf(db)).decidedAt(call),
+    unreadCallersOf: (site) =>
+      environmentReadsOf(factSourceOf(db)).unreadCallersOf(site),
     runtimePathOf: (key, object) => {
       if (object.origin !== "global") {
         return undefined;

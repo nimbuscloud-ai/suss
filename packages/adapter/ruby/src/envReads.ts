@@ -1,239 +1,131 @@
 /**
  * What the environment chain needs from this adapter beyond its facts:
- * which parameters of a project helper end up as a variable's name, which
- * arguments a call passes them, which parameter defaults read a variable
- * and so run at the call that leaves the argument out, and whether the
+ * the reads whose variable the program works out, with the expression
+ * each takes its name from, which parameter defaults read a variable and
+ * so run at the call that leaves the argument out, and whether the
  * program copes with a read coming back empty. The chain declares the
  * spellings, and the read dispatch hands it each site.
  *
  * Every expression that passes `ENV` somewhere becomes an
- * `environmentObject` fact. One question over those facts returns every
- * parameter whose value ends up naming a variable, so a body that calls
- * such a helper reports the read at the call. The seeds are found by
- * syntax, since they are stated before any constant is bound.
+ * `environmentObject` fact. One question over those facts returns the
+ * reads. The seeds are found by syntax, since they are stated before any
+ * constant is bound.
  */
 
 import { SKIP_CHILDREN, walkDescendants } from "@suss/extractor";
-import { readSpellingsOf } from "@suss/recognize";
+import { EnvironmentReads, readSpellingsOf } from "@suss/recognize";
 import { valueKeyOf } from "@suss/recognize/ops";
-import { answersFor, classMemberOf, noteLookup } from "@suss/resolution";
+import { fileOfKey, isObserved, noteLookup } from "@suss/resolution";
 
 import {
   children,
   enclosingDefinition,
   field,
-  NodeMap,
   readCallArgs,
   stringLiteralValue,
 } from "./ast.js";
 import { fallbackOperandOf, isDefaultedAt } from "./defaulted.js";
-import {
-  CONSTRUCTOR,
-  INITIALIZE_METHOD,
-  INVOKE_METHOD,
-  SENDING_METHODS,
-} from "./facts/languageWords.js";
 import { parametersOf } from "./facts/locals.js";
-import {
-  resolvedFunctions,
-  resolveEnvObjects,
-  resolveValues,
-} from "./facts/resolve.js";
-import {
-  argumentsInPlace,
-  calleeKeyOf,
-  invokedKeyOf,
-  nodeId,
-  readKey,
-} from "./facts/values.js";
+import { callersIn, keysOffEnvironment } from "./facts/resolve.js";
+import { nodeId, readKey } from "./facts/values.js";
 import { presenceMethodsIn } from "./presence.js";
 import { ENVIRONMENT } from "./stdlib/environment.js";
 import { environmentReadAt } from "./stdlib/environmentRead.js";
 import { STREAM_PATHS } from "./stdlib/streams.js";
 import {
-  boundFileOf,
+  evaluatorFor,
   nodeOfResolutionKey,
   resolutionKeyOf,
 } from "./values/evaluator.js";
 
 import type { Database, Tuple } from "@suss/datalog";
-import type { KeySupplied } from "@suss/extractor";
-import type { GetterMeaning, SiteRead } from "@suss/recognize";
+import type { Blank, GetterMeaning, SiteRead } from "@suss/recognize";
 import type { RubyFactSource } from "./factSource.js";
 import type { RbNode } from "./parser.js";
 
 const SPELLINGS = readSpellingsOf(ENVIRONMENT.declared);
 
-const NAMED_ANY = "envNamedAny";
-const NAMED_PARAMETER = "envNamed ";
+const readsByDb = new WeakMap<Database, EnvironmentReads<RbNode>>();
 
-const describeAny = (named: ReadonlyMap<string, unknown>): string =>
-  named.size === 0 ? "none" : "some";
+/** The environment reads of a run whose variable the callers of a helper decide. */
+export function environmentReadsOf(
+  source: RubyFactSource,
+): EnvironmentReads<RbNode> {
+  const { db } = source;
+  let reads = readsByDb.get(db);
+  if (reads === undefined) {
+    const nodeOf = (key: string): RbNode | null => nodeOfResolutionKey(key, db);
+    reads = new EnvironmentReads({
+      nodeOf,
+      keyOf: resolutionKeyOf,
+      evaluatorFor: (node) => evaluatorFor(node, db),
+      ...callersIn(db),
+      keys: () => writtenKeys(db),
+      copes: (site) => {
+        const node = nodeOf(site);
+        return node !== null && copingAt(node, source).defaulted;
+      },
+      noteLookup: (id, found) => {
+        if (isObserved(db)) {
+          noteLookup(db, id, found());
+        }
+      },
+    });
+    readsByDb.set(db, reads);
+  }
+  return reads;
+}
 
-const describeSites = (sites: readonly string[] | undefined): string =>
-  sites === undefined ? "-" : sites.join(",");
+/** Each read whose key the program works out, with the key as the source writes it. */
+function writtenKeys(db: Database): Blank<RbNode>[] {
+  return keysOffEnvironment(db).flatMap(({ site, key }) => {
+    const node = nodeOfResolutionKey(site, db);
+    const expression = keysAt(node).find((one) => resolutionKeyOf(one) === key);
+    return expression === undefined ? [] : [{ site, expression }];
+  });
+}
 
-/** The reads a parameter names, noted so a later run can tell whether that changed. */
-function sitesNamedBy(
-  db: Database,
-  named: ReadonlyMap<string, readonly string[]>,
-  parameter: string,
-): readonly string[] | undefined {
-  const sites = named.get(parameter);
-  noteLookup(db, `${NAMED_PARAMETER}${parameter}`, describeSites(sites));
-  return sites;
+/** The expressions a read may take its key from: what is between the brackets, or what the call is passed. */
+function keysAt(site: RbNode | null): RbNode[] {
+  if (site === null) {
+    return [];
+  }
+  if (site.type !== "element_reference") {
+    return readCallArgs(field(site, "arguments")).positional;
+  }
+  const object = field(site, "object");
+  return children(site).filter((child) => child.id !== object?.id);
 }
 
 /**
- * Asks the run's one question about which parameters name a variable,
- * so it is answered before any file's work starts and no one file is
- * charged for every file's reads.
+ * Works out what the calls decide before any file's work starts, so that
+ * no one file is charged for every file's reads.
  */
-export function settleNamedParameters(db: Database): void {
-  helperNames(db);
+export function settleEnvironmentReads(source: RubyFactSource): void {
+  environmentReadsOf(source).settle();
+  defaultsRunIn(source.db, "");
 }
 
 /**
  * The same lookup a reader noted under `id`, made again in this run, or
  * null when `id` is not one of these.
  */
-export function envLookupAgain(db: Database, id: string): string | null {
-  if (id === NAMED_ANY) {
-    return describeAny(namedParameters(db));
-  }
-  if (id.startsWith(NAMED_PARAMETER)) {
-    return describeSites(
-      namedParameters(db).get(id.slice(NAMED_PARAMETER.length)),
+export function envLookupAgain(
+  source: RubyFactSource,
+  id: string,
+): string | null {
+  const db: Database = source.db;
+  if (id.startsWith(DEFAULTS_RUN)) {
+    return describeDefaultsRun(
+      defaultsRunIn(db, id.slice(DEFAULTS_RUN.length)),
     );
-  }
-  if (id === DEFAULTS_ANY) {
-    return db.facts(DEFAULT_READ).length > 0 ? "some" : "none";
   }
   if (id.startsWith(DEFAULT_PARAMETER)) {
     return describeDefaults(
       db.lookup(DEFAULT_READ, 0, id.slice(DEFAULT_PARAMETER.length)),
     );
   }
-  if (id === HELPER_NAMES) {
-    return describeNames(helperNames(db));
-  }
-  return null;
-}
-
-const HELPER_NAMES = "envHelperNames";
-
-const describeNames = (names: ReadonlySet<string>): string =>
-  [...names].sort().join(",");
-
-/** The answer, kept per run, since it covers every helper in the project. */
-const helperNamesByDb = new WeakMap<Database, ReadonlySet<string>>();
-
-/**
- * The names a call can come to a helper by. A helper is a method with a
- * parameter whose value becomes a variable's name, or with a default
- * that reads the environment. A call by any other name never runs one,
- * so the reader leaves its callee unresolved.
- */
-function helperNames(db: Database): ReadonlySet<string> {
-  const memo = helperNamesByDb.get(db);
-  if (memo !== undefined) {
-    return memo;
-  }
-  const parameters = new Set([
-    ...namedParameters(db).keys(),
-    ...db.facts(DEFAULT_READ).map((row) => String(row[0])),
-  ]);
-  const names = new Set<string>();
-  for (const parameter of parameters) {
-    for (const func of functionsTaking(db, parameter)) {
-      for (const name of namesOfFunction(db, func)) {
-        names.add(name);
-      }
-    }
-  }
-  if (names.has(INITIALIZE_METHOD)) {
-    names.add(CONSTRUCTOR);
-  }
-  helperNamesByDb.set(db, names);
-  return names;
-}
-
-/** The same names, noted so a later run can tell whether they changed. */
-function notedHelperNames(db: Database): ReadonlySet<string> {
-  const names = helperNames(db);
-  noteLookup(db, HELPER_NAMES, describeNames(names));
-  return names;
-}
-
-function functionsTaking(db: Database, parameter: string): string[] {
-  return ["paramOf", "paramNamed"].flatMap((relation) =>
-    db.lookup(relation, 2, parameter).map((row) => String(row[0])),
-  );
-}
-
-/** The name a class stores a function under, and the name its `def` gives it. */
-function namesOfFunction(db: Database, func: string): string[] {
-  const held = db
-    .lookup("holdsProperty", 2, func)
-    .map((row) => String(row[1]))
-    .map((name) => classMemberOf(name) ?? name);
-  const node = nodeOfResolutionKey(func, db);
-  const written =
-    node === null || !METHOD_TYPES.has(node.type)
-      ? null
-      : (field(node, "name")?.text ?? null);
-  return written === null ? held : [...held, written];
-}
-
-const METHOD_TYPES = new Set(["method", "singleton_method"]);
-
-/**
- * Whether a call can come to a helper, by the name it is written with.
- * `call`, a send and a call written with no name can run a function of
- * any name.
- */
-function mayRunHelper(call: RbNode, names: ReadonlySet<string>): boolean {
-  const method = field(call, "method")?.text;
-  return (
-    method === undefined ||
-    method === INVOKE_METHOD ||
-    SENDING_METHODS.has(method) ||
-    names.has(method)
-  );
-}
-
-/** The answer, kept per run, since the question covers the whole project. */
-const namedByDb = new WeakMap<Database, Map<string, string[]>>();
-
-/**
- * Every parameter whose value ends up naming an environment variable,
- * mapped to the read sites the name reaches. It asks one question per
- * run, starting from the expressions that spell `ENV`, and follows the
- * name through any number of helpers. The reads cannot be the starting
- * point, because a read through a parameter is made on an object no scan
- * of the source would recognize as `ENV`.
- */
-function namedParameters(db: Database): ReadonlyMap<string, readonly string[]> {
-  const memo = namedByDb.get(db);
-  if (memo !== undefined) {
-    return memo;
-  }
-  const named = new Map<string, string[]>();
-  namedByDb.set(db, named);
-  const objects = db.facts("environmentObject").map((row) => String(row[0]));
-  if (objects.length === 0) {
-    return named;
-  }
-  resolveEnvObjects(db, objects);
-  for (const row of db.facts("wantedParamNamesEnv")) {
-    const found = named.get(String(row[0]));
-    if (found === undefined) {
-      named.set(String(row[0]), [String(row[1])]);
-      continue;
-    }
-    found.push(String(row[1]));
-  }
-  return named;
+  return environmentReadsOf(source).lookupAgain(id);
 }
 
 const BLANK_TO_NIL = "rbBlankToNil";
@@ -405,7 +297,7 @@ const DEFAULT_READ = "rbEnvDefaultRead";
 
 const DEFAULTED_PARAMETER_HOLDERS = new Set(["method", "singleton_method"]);
 
-const DEFAULTS_ANY = "envDefaultsAny";
+const DEFAULTS_RUN = "envDefaultsRun ";
 const DEFAULT_PARAMETER = "envDefault ";
 
 type DefaultKind = "positional" | "keyword";
@@ -415,12 +307,88 @@ const DEFAULT_KIND: Record<string, DefaultKind> = {
   keyword_parameter: "keyword",
 };
 
-/** Whether any parameter default in the run reads the environment, noted so a later run can tell whether that changed. */
-export function hasDefaultReads(db: Database): boolean {
-  const any = db.facts(DEFAULT_READ).length > 0;
-  noteLookup(db, DEFAULTS_ANY, any ? "some" : "none");
-  return any;
+/** The methods with a default that reads the environment that each call of one file runs. */
+type DefaultsRun = ReadonlyMap<string, readonly string[]>;
+
+const defaultsRunByDb = new WeakMap<
+  Database,
+  ReadonlyMap<string, DefaultsRun>
+>();
+
+const NONE_RUN: DefaultsRun = new Map();
+
+/** What the calls of this file run, from one question about every such method in the run. */
+function defaultsRunIn(db: Database, file: string): DefaultsRun {
+  let byFile = defaultsRunByDb.get(db);
+  if (byFile === undefined) {
+    byFile = callsRunningDefaults(db);
+    defaultsRunByDb.set(db, byFile);
+  }
+  return byFile.get(file) ?? NONE_RUN;
 }
+
+function notedDefaultsRunIn(db: Database, file: string): DefaultsRun {
+  const run = defaultsRunIn(db, file);
+  if (isObserved(db)) {
+    noteLookup(db, `${DEFAULTS_RUN}${file}`, describeDefaultsRun(run));
+  }
+  return run;
+}
+
+/**
+ * Tells which bare names in this file are calls that read a variable. The
+ * `region` in `region || "eu"` parses the same as a local, so the name on
+ * its own doesn't say that it runs a method. A call has the key of the
+ * place it's written at. A local can share the key of the call it was
+ * given, so asking for the name's own key would find that call again.
+ */
+export function bareCallsReading(
+  source: RubyFactSource,
+  file: string,
+): (node: RbNode) => boolean {
+  const decided = environmentReadsOf(source).decidedIn(file);
+  const defaults = notedDefaultsRunIn(source.db, file);
+  if (decided.size === 0 && defaults.size === 0) {
+    return () => false;
+  }
+  return (node) => {
+    if (node.type !== "identifier") {
+      return false;
+    }
+
+    const key = nodeId(file, node);
+    return decided.has(key) || defaults.has(key);
+  };
+}
+
+function callsRunningDefaults(
+  db: Database,
+): ReadonlyMap<string, ReadonlyMap<string, string[]>> {
+  const byFile = new Map<string, Map<string, string[]>>();
+  const parameters = db.facts(DEFAULT_READ).map((row) => String(row[0]));
+  const methods = new Set(
+    parameters.flatMap((parameter) =>
+      ["paramOf", "paramNamed"].flatMap((relation) =>
+        db.lookup(relation, 2, parameter).map((row) => String(row[0])),
+      ),
+    ),
+  );
+  for (const [method, callers] of callersIn(db).callersOf([...methods])) {
+    for (const { call } of callers) {
+      const file = fileOfKey(call);
+      const calls = byFile.get(file) ?? new Map<string, string[]>();
+      calls.set(call, [...(calls.get(call) ?? []), method]);
+      byFile.set(file, calls);
+    }
+  }
+  return byFile;
+}
+
+const describeDefaultsRun = (calls: DefaultsRun): string =>
+  [...calls]
+    .map(([call, methods]) => `${call} ${[...methods].sort().join(",")}`)
+    .sort()
+    .join("\n");
 
 /** One parameter default's reads, noted so a later run can tell whether they changed. */
 function defaultReadsOf(db: Database, paramKey: string): readonly Tuple[] {
@@ -518,17 +486,22 @@ export interface DefaultReadAtCall {
 
 /**
  * The variables read in the defaults a call runs: those of the
- * parameters it passes nothing for, across every method the callee
- * settles on, one per variable in the order they first appear.
+ * parameters it passes nothing for, across every method it may run, one
+ * per variable in the order they first appear. The whole file's calls are
+ * noted, so a later run can tell whether what they run changed.
  */
 export function defaultReadsAtCall(
   db: Database,
   call: RbNode,
-  callees: readonly string[],
 ): DefaultReadAtCall[] {
+  const key = resolutionKeyOf(call);
+  if (key === null) {
+    return [];
+  }
+  const run = notedDefaultsRunIn(db, fileOfKey(key));
   const { positional, keyword } = readCallArgs(field(call, "arguments"));
   const omitted: Array<{ paramKey: string; kind: string }> = [];
-  for (const func of callees.flatMap((key) => functionsRunBy(db, call, key))) {
+  for (const func of run.get(key) ?? []) {
     for (const row of db.lookup("paramOf", 0, func)) {
       if (positional[Number(row[1])] === undefined) {
         omitted.push({ paramKey: String(row[2]), kind: "positional" });
@@ -559,167 +532,6 @@ export function defaultReadsAtCall(
     defaulted,
     site,
   }));
-}
-
-/**
- * The methods a call runs. `Klass.new` runs the `initialize` the class
- * writes, or the one it inherits when it writes none.
- */
-function functionsRunBy(db: Database, call: RbNode, key: string): string[] {
-  if (field(call, "method")?.text !== CONSTRUCTOR) {
-    return resolvedFunctions(db, key);
-  }
-  return answersFor(db, "wantedObjectOf", key).flatMap((cls) =>
-    constructorsOf(db, cls, 0),
-  );
-}
-
-/** The deepest a superclass chain is followed, past what any project writes. */
-const MAX_ANCESTORS = 32;
-
-function constructorsOf(db: Database, cls: string, depth: number): string[] {
-  const own = db.lookup("initializes", 0, cls).map((row) => String(row[1]));
-  if (own.length > 0 || depth >= MAX_ANCESTORS) {
-    return own;
-  }
-  const bases = db.lookup("extends", 0, cls).map((row) => String(row[1]));
-  resolveValues(db, bases);
-  return bases.flatMap((base) =>
-    answersFor(db, "wantedComesTo", base).flatMap((ancestor) =>
-      constructorsOf(db, ancestor, depth + 1),
-    ),
-  );
-}
-
-/**
- * The keys the facts give the functions a call can run: the method it
- * sends, and the value it invokes when it is `f.call(x)` or `f.(x)`. A
- * Ruby call is keyed both ways, so it comes with a key for each.
- */
-function calleeKeysOf(call: RbNode): string[] {
-  const file = boundFileOf(call);
-  if (file === undefined) {
-    return [];
-  }
-  const enclosing = enclosingDefinition(call);
-  return [
-    calleeKeyOf(file, call, enclosing),
-    invokedKeyOf(file, call, enclosing),
-  ].filter((key): key is string => key !== null);
-}
-
-/**
- * Asks which functions the calls of one body come to, in one round, and
- * returns each call's callee keys, so a call asked which keys it supplies
- * or which defaults it runs has its answer already. Without a parameter
- * that names a variable or a default that reads one, it asks nothing.
- */
-export function calleesOfCalls(
-  db: Database,
-  calls: readonly RbNode[],
-  defaults: boolean,
-): NodeMap<string[]> {
-  const callees = new NodeMap<string[]>();
-  if (calls.length === 0 || (!defaults && namedParameters(db).size === 0)) {
-    return callees;
-  }
-  const names = notedHelperNames(db);
-  for (const call of calls) {
-    if (!mayRunHelper(call, names)) {
-      continue;
-    }
-    const keys = calleeKeysOf(call);
-    if (keys.length > 0) {
-      callees.set(call, keys);
-    }
-  }
-  if (callees.size > 0) {
-    resolveValues(
-      db,
-      [...callees].flatMap(([, keys]) => keys),
-    );
-  }
-  return callees;
-}
-
-/**
- * The arguments of the call at the key whose value becomes a read's key
- * down the callee, by position or by keyword, across every function the
- * callee settles on. The value is keyed on the argument as written, so
- * the evaluator reads it the way it reads any argument, and a parameter
- * the caller passes on settles through the calls that reach the caller.
- */
-export function keysSuppliedAt(
-  source: RubyFactSource,
-  call: string,
-): KeySupplied[] {
-  const { db } = source;
-  if (db.lookup("call", 0, call).length === 0) {
-    return [];
-  }
-  const named = namedParameters(db);
-  noteLookup(db, NAMED_ANY, describeAny(named));
-  const node = named.size === 0 ? null : nodeOfResolutionKey(call, db);
-  const file = node === null ? undefined : boundFileOf(node);
-  if (
-    node === null ||
-    node.type !== "call" ||
-    file === undefined ||
-    !mayRunHelper(node, notedHelperNames(db))
-  ) {
-    return [];
-  }
-  const callees = calleeKeysOf(node);
-  resolveValues(db, callees);
-  return namingArguments(db, named, node, callees).map((naming) => ({
-    at: naming.at,
-    ...(naming.keyword === undefined ? {} : { keyword: naming.keyword }),
-    value: nodeId(file, naming.argument),
-    forwarded: false,
-    sites: naming.sites,
-  }));
-}
-
-/** What a caller passes for a parameter the rules found. */
-interface NamingArgument {
-  /** The reads the parameter's value supplies the name to. */
-  readonly sites: readonly string[];
-  readonly argument: RbNode;
-  /** The position the call passes it at, or -1 for a keyword argument. */
-  readonly at: number;
-  readonly keyword?: string;
-}
-
-/** The arguments this call passes for parameters that name a variable, across every function the callee settles on. */
-function namingArguments(
-  db: Database,
-  named: ReadonlyMap<string, readonly string[]>,
-  call: RbNode,
-  callees: readonly string[],
-): NamingArgument[] {
-  const args = field(call, "arguments");
-  const positional = argumentsInPlace(args);
-  const { keyword } = readCallArgs(args);
-  const found: NamingArgument[] = [];
-  for (const func of callees.flatMap((key) => resolvedFunctions(db, key))) {
-    for (const row of db.lookup("paramOf", 0, func)) {
-      const sites = sitesNamedBy(db, named, String(row[2]));
-      const at = Number(row[1]);
-      const argument = positional[at];
-      if (sites !== undefined && argument !== undefined) {
-        found.push({ sites, argument, at });
-      }
-    }
-    for (const row of db.lookup("paramNamed", 0, func)) {
-      const sites = sitesNamedBy(db, named, String(row[2]));
-      const name = String(row[1]);
-      const argument = keyword[name];
-      if (sites !== undefined && argument !== undefined) {
-        found.push({ sites, argument, at: -1, keyword: name });
-      }
-    }
-  }
-  return found;
 }
 
 /**

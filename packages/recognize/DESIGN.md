@@ -371,7 +371,7 @@ both.
 | `calleeSettledFrom` | the callee of a call with no receiver, read the way `receiverSettledFrom` with `imported` reads a receiver |
 | `url(site)` | the adapter's `urlOf`, handed the call and argument the value was read off by `valueAt` or `keywordAt`, since a name in Python or Ruby has a key and no node, and two assignments to one name share it |
 | `constructionSites()` | the adapter's `constructionSitesOf` on the call |
-| `callsInCallee` | `makesCall` closed over `containsFn` from the function `functionBehind` settles the callee to, in source order, the way `callInBody` reads a body. TypeScript keeps the checker's callee, `helperCalleeOf`, and the calls under it, and hands each one out as ops that read `method()` and `calleeText()` off the node and state the call only when a chain asks it something more |
+| `callsInCallee` | `makesCall` closed over `containsFn` from the function `functionBehind` settles the callee to, in source order, the way `callInBody` reads a body. TypeScript takes the callee that the checker finds, or else the store, and hands each call under it out as ops that read `method()` and `calleeText()` off the node and state the call only when a chain asks it something more |
 | `functionCalled` | the function `functionBehind` settles the callee to. An adapter that sets `callsInCallee` on its fact source gives undefined |
 | `runtimePath(object)` | the adapter's `runtimePathOf`. TypeScript asks `isEnvironmentValue` and then `environmentReadOff`. Python and Ruby take the path the value is spelled as, and otherwise ask `wantedEnvironmentValue` whether an environment spelled as one of the paths reaches it. So the object has to be one of the run's environments. An adapter without it reads `spellsGlobal`, `globalsReaching` and the `handedIn` rows the way a read site's object is read |
 | `mentions(words)` | a closure from the value's own key over `call` to the callee and `readsProperty` to its object, `callArg`, `holdsProperty` and `callKeywordArg` to a value, and `fallbackBranch` and `conditionalBranch`. A method's name is the `readsProperty` name, a bare callee's is the export its `imports` row gives, and an option is a `holdsProperty` or `callKeywordArg` name. A key stated as `func` is not entered |
@@ -417,10 +417,10 @@ the same way:
 | `readsOff()` | the adapter's `readsOff`: in TypeScript, the element read `o[k]` or the binding elements of `const { A } = o` when the site is `o`, stated as they are asked. Python and Ruby visit those sites themselves and leave it unset |
 | `defaulted()`, `fallback()` | the adapter's `defaultedAt` and `fallbackOf`, each its own walk over the syntax. What counts as coping with a missing value is the language's |
 | `assigned()` | `assigns(x, v)`: the site is the left side of a plain `=` and `v` the value written on the right |
-| `keysSuppliedTo(object)` | the adapter's `keysSupplied` where it has one, as TypeScript and Python do. Python's passes a key by position or by keyword, across every function the callee resolves to. Otherwise, for each parameter of the function `call(r, c)` comes to, the sites the adapter's `sitesNaming` says take their key from it, kept when they are off the object |
+| `readsFilledIn(object)` | the adapter's `readsFilledIn`: the environment reads whose key gets its last part at this call. The adapter works them out once for the whole run with `filledIn.ts`, and "A value the callers fill in" says how |
 | `call()` | the adapter's `callAt` where it has one, as TypeScript does, which reads the call's name without stating its facts. Otherwise the call ops at the site's key |
 
-`keysSuppliedTo` is on the read ops rather than on the call's. A read
+`readsFilledIn` is on the read ops rather than on the call's. A read
 chain asks it at every call the access walk visits, and in TypeScript
 building a call's ops states the call's facts, which for a call at
 module scope the invocation walk never does. Asked this way, a call that
@@ -2890,6 +2890,88 @@ an adapter's own readers of the same spellings: the seeds its rules
 start from, which run before any facts exist, and its value
 evaluator's rows. Python's environment is the shipped chain with a
 getter.
+
+## A value the callers fill in
+
+```py
+def setting(name, prefix="APP"):
+    return os.environ[f"{prefix}_{name}"]
+
+def region():
+    return setting("REGION")
+
+def bucket(name):
+    return setting(name, prefix="S3")
+
+bucket("LOGS")
+```
+
+`setting` reads `APP_REGION` when `region` runs and `S3_LOGS` when
+`bucket("LOGS")` does. Nothing in `setting` says either. The walk in
+`filledIn.ts` starts at the key and goes out one call at a time:
+
+1. The evaluator reads the key with the parameters of the function
+   around it left open. If the result doesn't use one of them, there is
+   nothing to fill in.
+2. `callersOf` in `@suss/resolution` gives the calls that run that
+   function. A round asks one question for every function it needs, so
+   the longest chain decides how many questions there are.
+3. The evaluator reads the key again for each of those calls, with the
+   call's own arguments and defaults. That gives a text for `region`. For
+   `bucket` it gives `S3_` and a parameter of `bucket`, so `bucket`'s
+   callers are next.
+
+The read is reported at the last call of the chain, in the unit where
+that call is. A helper called from two files gives each file its own
+read, and `bucket` itself gets none.
+
+The evaluator does the filling in, so everything that it can work out
+for a value it can work out here: an f-string, a condition, an entry of
+an object that a caller passes, a key that the function adds to the
+object, a parameter that is written again. `valueThrough` takes the
+chain and the function that is left open. Nothing is stored for a
+function ahead of time, and no value from one chain is used for another.
+
+A chain ends without a text in one of these ways, and the read then has
+no name and says why in `unread`:
+
+| `unread` | What happened |
+|---|---|
+| `handedOver` | the call passes the function to a library, which decides what to call it with |
+| `spreadArguments` | the call spreads a list or a dictionary, and suss couldn't read what is in it |
+| `boundArguments` | the function was bound to some arguments before the call, or it runs through `call` or `apply` |
+| `noCaller` | the value is a parameter of a function that nothing calls |
+| `tooManyCallers` | the key has more than `CHAINS_FOLLOWED` chains, and this one goes on |
+| `unreadValue` | the call passes something that suss couldn't work out |
+
+A function that calls itself with its own parameter gets no read there,
+since its other callers each have one. Neither does a call that passes
+`undefined`.
+
+`fn(key)` runs a different function for each caller of the helper it is
+in, so a chain through it also has to say which one. The walk keeps the
+parameter that `fn` comes from and looks at what the next call passes
+there. It drops the chain when that is another function. When nothing
+says what is passed, or it may be one of several, the read has no name
+and says `unreadValue`.
+
+`setting` has a read of its own too, without a name, because a caller
+decides it. That one gets an `unread` when there may be callers that
+nobody found:
+
+| `unread` | What it says about the callers |
+|---|---|
+| `tooManyCallers` | the walk stopped at `CHAINS_FOLLOWED` |
+| `handedOver` | a library got the function and calls it with something else |
+| `unreadCaller` | something calls a function by this name on an object that suss couldn't read |
+| `noCaller` | nothing calls the function, or one that passes the key on to it |
+
+It has the first of these that is true. Without an `unread` there, the
+reads at the calls are all that suss knows of.
+
+A key that doesn't use a parameter never starts the walk. That leaves out
+a method that reads `process.env[this.name]`, where only the receiver
+decides the name.
 
 ## A schema the environment is parsed against
 

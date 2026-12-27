@@ -675,7 +675,7 @@ end
     });
   });
 
-  it("leaves a method that ends on an append or a multiple assignment alone", async () => {
+  it("leaves a method that ends on an append alone", async () => {
     await unsettled(
       orders(`
   def load_order(id)
@@ -683,12 +683,19 @@ end
     found << id
   end`),
     );
-    await unsettled(
+  });
+
+  it("gives back the whole list from a method that ends on a multiple assignment", async () => {
+    const check = await settledCheck(
       orders(`
   def load_order(id)
     first, rest = nil, id
   end`),
     );
+    expect(check).toMatchObject({
+      every: "truthy",
+      values: { type: "array" },
+    });
   });
 
   it("leaves a call alone when Ruby binds its arguments another way", async () => {
@@ -1467,8 +1474,53 @@ describe("records and sequences", () => {
     ).toBe("/api");
   });
 
-  it("declares unpacked names with nothing readable behind them", async () => {
-    expect(await literal('a, b = "/x", "/y"\nsubject = a')).toBeNull();
+  it.each([
+    ["a list written in the statement", 'a, b = "/x", "/y"\nsubject = b', "/y"],
+    [
+      "a list under a name",
+      'list = ["/x", "/y"]\na, b = list\nsubject = b',
+      "/y",
+    ],
+    ["a list in a list", 'a, (b, c) = "/x", ["/y", "/z"]\nsubject = c', "/z"],
+    ["a starred name", 'a, *b = "/x", "/y"\nsubject = a', "/x"],
+  ])("unpacks %s", async (_name, source, expected) => {
+    expect(await literal(source)).toBe(expected);
+  });
+
+  it.each([
+    ["what a call gives", "a, b = pair\nsubject = a"],
+    ["a starred name", 'a, *b = "/x", "/y"\nsubject = b'],
+    ["a name after a starred one", 'a, *b, c = "/x", "/y"\nsubject = c'],
+    ["a field", 'cfg = other\ncfg.a, b = "/x", "/y"\nsubject = cfg'],
+  ])("doesn't read %s that is unpacked", async (_name, source) => {
+    expect(await literal(source)).toBeNull();
+  });
+
+  it("reads what a hash has under a key, and what it has none under", async () => {
+    const cfg = 'cfg = { prefix: "/api", nested: { path: "/v1" } }\n';
+    expect(await literal(`${cfg}subject = cfg.fetch(:prefix, "/x")`)).toBe(
+      "/api",
+    );
+    expect(await literal(`${cfg}subject = cfg.fetch(:other, "/x")`)).toBe("/x");
+    expect(await literal(`${cfg}subject = cfg.dig(:nested, :path)`)).toBe(
+      "/v1",
+    );
+    expect(await literal(`${cfg}subject = cfg.dig(name, :path)`)).toBeNull();
+    expect(await literal(`${cfg}subject = cfg.dig(:other) || "/z"`)).toBe("/z");
+    expect(
+      await literal(`${cfg}subject = cfg.fetch(:other) { "/y" }`),
+    ).toBeNull();
+  });
+
+  it("keeps a field that a default is written over", async () => {
+    expect(
+      await literal(
+        'cfg = { prefix: "/api" }\ncfg[:prefix] ||= "/x"\nsubject = cfg[:prefix]',
+      ),
+    ).toBe("/api");
+    expect(
+      await literal('cfg = {}\ncfg[:prefix] ||= "/x"\nsubject = cfg[:prefix]'),
+    ).toBe("/x");
   });
 
   it("skips a comment inside a hash and a body", async () => {

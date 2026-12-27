@@ -1,42 +1,6 @@
 {
   "bugs": [
     {
-      "case": "default-param",
-      "language": "typescript",
-      "verdict": "missing",
-      "detail": "defaultRegion REGION missing"
-    },
-    {
-      "case": "default-param",
-      "language": "python",
-      "verdict": "missing",
-      "detail": "defaultRegion REGION missing"
-    },
-    {
-      "case": "default-param",
-      "language": "ruby",
-      "verdict": "missing",
-      "detail": "defaultRegion REGION missing"
-    },
-    {
-      "case": "object-param",
-      "language": "typescript",
-      "verdict": "missing",
-      "detail": "region REGION missing; bucket BUCKET missing"
-    },
-    {
-      "case": "object-param",
-      "language": "python",
-      "verdict": "missing",
-      "detail": "region REGION missing; bucket BUCKET missing"
-    },
-    {
-      "case": "object-param",
-      "language": "ruby",
-      "verdict": "missing",
-      "detail": "region REGION missing; bucket BUCKET missing"
-    },
-    {
       "case": "class-method",
       "language": "ruby",
       "verdict": "missing",
@@ -44,165 +8,27 @@
     },
     {
       "case": "ctor-prefix",
-      "language": "typescript",
-      "verdict": "missing",
-      "detail": "region APP_REGION missing; bucket APP_BUCKET missing"
-    },
-    {
-      "case": "ctor-prefix",
-      "language": "python",
-      "verdict": "missing",
-      "detail": "region APP_REGION missing; bucket APP_BUCKET missing"
-    },
-    {
-      "case": "ctor-prefix",
       "language": "ruby",
       "verdict": "missing",
       "detail": "region APP_REGION missing; bucket APP_BUCKET missing"
-    },
-    {
-      "case": "chained-helpers",
-      "language": "typescript",
-      "verdict": "missing",
-      "detail": "region APP_REGION missing; bucket APP_BUCKET missing"
-    },
-    {
-      "case": "chained-helpers",
-      "language": "python",
-      "verdict": "missing",
-      "detail": "region APP_REGION missing; bucket APP_BUCKET missing"
-    },
-    {
-      "case": "chained-helpers",
-      "language": "ruby",
-      "verdict": "missing",
-      "detail": "region APP_REGION missing; bucket APP_BUCKET missing"
-    },
-    {
-      "case": "two-params",
-      "language": "typescript",
-      "verdict": "missing",
-      "detail": "ordersHost ORDERS_HOST missing; usersPort USERS_PORT missing"
-    },
-    {
-      "case": "two-params",
-      "language": "python",
-      "verdict": "missing",
-      "detail": "ordersHost ORDERS_HOST missing; usersPort USERS_PORT missing"
-    },
-    {
-      "case": "two-params",
-      "language": "ruby",
-      "verdict": "missing",
-      "detail": "ordersHost ORDERS_HOST missing; usersPort USERS_PORT missing"
-    },
-    {
-      "case": "unknown-arg",
-      "language": "typescript",
-      "verdict": "missing",
-      "detail": "unknown caller dynamicSetting missing"
-    },
-    {
-      "case": "unknown-arg",
-      "language": "python",
-      "verdict": "missing",
-      "detail": "unknown caller dynamicSetting missing"
-    },
-    {
-      "case": "unknown-arg",
-      "language": "ruby",
-      "verdict": "missing",
-      "detail": "unknown caller dynamicSetting missing"
-    },
-    {
-      "case": "reassigned-param",
-      "language": "typescript",
-      "verdict": "missing",
-      "detail": "region APP_REGION missing; bucket APP_BUCKET missing"
-    },
-    {
-      "case": "reassigned-param",
-      "language": "python",
-      "verdict": "missing",
-      "detail": "region APP_REGION missing; bucket APP_BUCKET missing"
-    },
-    {
-      "case": "reassigned-param",
-      "language": "ruby",
-      "verdict": "missing",
-      "detail": "region APP_REGION missing; bucket APP_BUCKET missing"
-    },
-    {
-      "case": "conditional-param",
-      "language": "typescript",
-      "verdict": "missing",
-      "detail": "loadSetting PRIMARY_URL missing; loadSetting REPLICA_URL missing"
-    },
-    {
-      "case": "conditional-param",
-      "language": "python",
-      "verdict": "missing",
-      "detail": "loadSetting PRIMARY_URL missing; loadSetting REPLICA_URL missing"
-    },
-    {
-      "case": "conditional-param",
-      "language": "ruby",
-      "verdict": "missing",
-      "detail": "loadSetting PRIMARY_URL missing; loadSetting REPLICA_URL missing"
-    },
-    {
-      "case": "dict-caller",
-      "language": "typescript",
-      "verdict": "silent",
-      "detail": "bucket BUCKET silent"
-    },
-    {
-      "case": "dict-caller",
-      "language": "python",
-      "verdict": "silent",
-      "detail": "bucket BUCKET silent"
-    },
-    {
-      "case": "dict-caller",
-      "language": "ruby",
-      "verdict": "silent",
-      "detail": "bucket BUCKET silent"
     },
     {
       "case": "library-caller",
       "language": "typescript",
       "verdict": "silent",
-      "detail": "bucket BUCKET silent; ask \"what calls setting\" leaves out bucket without a caveat"
+      "detail": "ask \"what calls setting\" leaves out bucket without a caveat"
     },
     {
       "case": "library-caller",
       "language": "python",
       "verdict": "silent",
-      "detail": "bucket BUCKET silent; ask \"what calls setting\" leaves out bucket without a caveat"
+      "detail": "ask \"what calls setting\" leaves out bucket without a caveat"
     },
     {
       "case": "library-caller",
       "language": "ruby",
       "verdict": "silent",
-      "detail": "bucket BUCKET silent; ask \"what calls setting\" leaves out bucket without a caveat"
-    },
-    {
-      "case": "spread-caller",
-      "language": "typescript",
-      "verdict": "silent",
-      "detail": "bucket BUCKET silent"
-    },
-    {
-      "case": "spread-caller",
-      "language": "python",
-      "verdict": "silent",
-      "detail": "bucket BUCKET silent"
-    },
-    {
-      "case": "spread-caller",
-      "language": "ruby",
-      "verdict": "silent",
-      "detail": "bucket BUCKET silent"
+      "detail": "ask \"what calls setting\" leaves out bucket without a caveat"
     },
     {
       "case": "exported-helper",
@@ -223,22 +49,28 @@
       "detail": "ask \"what calls setting\" leaves out other projects without a caveat"
     },
     {
-      "case": "function-as-a-default",
+      "case": "subscript-method",
       "language": "typescript",
       "verdict": "missing",
       "detail": "region REGION missing; bucket APP_BUCKET missing"
     },
     {
       "case": "function-as-a-default",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "region REGION missing"
+    },
+    {
+      "case": "function-as-a-default",
       "language": "python",
       "verdict": "missing",
-      "detail": "region REGION missing; bucket APP_BUCKET missing"
+      "detail": "region REGION missing"
     },
     {
       "case": "function-as-a-default",
       "language": "ruby",
-      "verdict": "missing",
-      "detail": "region REGION missing; bucket APP_BUCKET missing"
+      "verdict": "in doubt",
+      "detail": "region REGION is unread"
     },
     {
       "case": "one-write-unread",

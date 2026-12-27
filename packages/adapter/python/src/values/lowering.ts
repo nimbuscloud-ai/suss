@@ -21,7 +21,7 @@ import {
   stringLiteralValue,
 } from "../ast.js";
 import { BUILTINS_LEAVING_ARGUMENTS_ALONE } from "../facts/languageWords.js";
-import { parameterShapes } from "../facts/values.js";
+import { parametersWithRest } from "../facts/values.js";
 import {
   bodyOf,
   exceptClausesOf,
@@ -38,6 +38,7 @@ import { pythonTruthiness } from "./truthiness.js";
 
 import type {
   Catching,
+  Declaration,
   Element,
   Expression,
   Field,
@@ -65,6 +66,8 @@ export interface EvaluationContext {
   evaluatedAs(node: PyNode, site?: string): PyNode | null;
   /** The parameter a name reads, for one its function writes again, as `Lowering.parameterWrittenAgain` asks. */
   parameterWrittenAgain(read: PyNode): RewrittenParameter<PyNode> | null;
+  /** Whether `evaluatedAs` without a site gives what some call passes to a parameter. */
+  isTakenFromCaller(node: PyNode): boolean;
   /** The function definition a call's callee resolves to, or null. */
   callable(call: PyNode): PyNode | null;
   /** Whether a call the engine can't follow only reads what it is given, as `Lowering.leavesArgumentsAlone` asks. */
@@ -204,8 +207,9 @@ export function pythonLowering(options: LoweringOptions): Lowering<PyNode> {
       context === null ? null : context.evaluatedAs(node, site),
     parameterWrittenAgain: (read) =>
       context === null ? null : context.parameterWrittenAgain(peelValue(read)),
+    isTakenFromCaller: (node) => context?.isTakenFromCaller(node) === true,
     callable: (node) => {
-      if (context === null || hasDictionarySplat(node)) {
+      if (context === null || dictionariesSpreadBy(node).length > 0) {
         return null;
       }
       return context.callable(node);
@@ -467,6 +471,7 @@ function callExpression(
       const listed = argumentList.type === "argument_list";
       const receiver = listed ? writtenReceiver(node) : null;
       const args = listed ? argumentsOf(argumentList, receiver) : [];
+      const spreadsNames = dictionariesSpreadBy(node);
       const isMethod = peeledCallee.type === "attribute";
       return {
         kind: "call",
@@ -477,8 +482,9 @@ function callExpression(
         },
         args,
         constructs: false,
-        ...(!listed || hasDictionarySplat(node)
-          ? { leavesOut: true as const }
+        ...(listed ? {} : { leavesOut: true as const }),
+        ...(spreadsNames.length > 0
+          ? { leavesOut: true as const, spreadsNames }
           : {}),
       };
     },
@@ -518,13 +524,10 @@ function argumentsOf(
   });
 }
 
-function hasDictionarySplat(call: PyNode): boolean {
-  const argumentList = field(call, "arguments");
-  if (argumentList === null) {
-    return false;
-  }
-  return children(argumentList).some(
-    (argument) => argument.type === "dictionary_splat",
+/** Each `options` that a call passes as `**options`. */
+function dictionariesSpreadBy(call: PyNode): PyNode[] {
+  return children(field(call, "arguments")).flatMap((argument) =>
+    argument.type === "dictionary_splat" ? children(argument) : [],
   );
 }
 
@@ -637,7 +640,7 @@ function assignment(node: PyNode, operator: string | null): Statement<PyNode> {
       if (target.type === "pattern_list" || target.type === "tuple_pattern") {
         return {
           kind: "declare",
-          bindings: patternNames(target).map((name) => ({ name, value: null })),
+          bindings: namesTakenOut(target, value, []),
         };
       }
       return { kind: "assign", target, operator, value };
@@ -645,10 +648,35 @@ function assignment(node: PyNode, operator: string | null): Statement<PyNode> {
   );
 }
 
-function patternNames(pattern: PyNode): string[] {
-  return children(pattern).flatMap((child) =>
-    child.type === "identifier" ? [child.text] : patternNames(child),
-  );
+/** The targets of `method, (host, port) = args` that get one entry each. */
+const COUNTED_TARGET_TYPES = new Set([
+  "identifier",
+  "tuple_pattern",
+  "list_pattern",
+]);
+
+/**
+ * The names in `method, (host, port) = args`. A starred name, and any
+ * after it, gets an entry the source doesn't count, and a name in
+ * `self.host` gets none.
+ */
+function namesTakenOut(
+  pattern: PyNode,
+  value: PyNode | null,
+  before: readonly string[],
+): Declaration<PyNode>[] {
+  const parts = children(pattern);
+  const starred = parts.findIndex((part) => part.type === "list_splat_pattern");
+  return parts.flatMap((part, position) => {
+    const isCounted =
+      COUNTED_TARGET_TYPES.has(part.type) &&
+      (starred === -1 || position < starred);
+    const from = isCounted ? value : null;
+    const takes = [...before, String(position)];
+    return part.type === "identifier"
+      ? [{ name: part.text, value: from, takes }]
+      : namesTakenOut(part, from, takes);
+  });
 }
 
 /** `if`/`elif`/`else`: the other arm is the next clause, lowered as a branch of its own. */
@@ -747,13 +775,13 @@ function functionOf(node: PyNode): FunctionShape<PyNode> | null {
     if (body === null) {
       return null;
     }
-    return { parameters: parameterShapes(node), body: { expression: body } };
+    return { parameters: parametersWithRest(node), body: { expression: body } };
   }
   if (node.type !== "function_definition") {
     return null;
   }
   return {
-    parameters: parameterShapes(node, takesReceiver(node) ? 1 : 0),
+    parameters: parametersWithRest(node, takesReceiver(node) ? 1 : 0),
     body: blockStatements(field(node, "body")),
   };
 }

@@ -716,6 +716,46 @@ describe("records and sequences", () => {
     ).toBe("/api");
   });
 
+  it.each([
+    [
+      "a tuple written in the statement",
+      'a, b = "/x", "/y"\nsubject = b',
+      "/y",
+    ],
+    ["a list under a name", 'l = ["/x", "/y"]\na, b = l\nsubject = b', "/y"],
+    ["a tuple in a tuple", 'a, (b, c) = "/x", ("/y", "/z")\nsubject = c', "/z"],
+    ["a starred name", 'a, *b = "/x", "/y"\nsubject = a', "/x"],
+  ])("unpacks %s", async (_name, source, expected) => {
+    expect(await literal(source)).toBe(expected);
+  });
+
+  it.each([
+    ["what a call gives", "a, b = pair()\nsubject = a"],
+    ["a starred name", 'a, *b = "/x", "/y"\nsubject = b'],
+    ["a name after a starred one", 'a, *b, c = "/x", "/y"\nsubject = c'],
+    ["a field", 'cfg = other\ncfg.a, b = "/x", "/y"\nsubject = cfg'],
+  ])("doesn't read %s that is unpacked", async (_name, source) => {
+    expect((await subjectOf(source)).kind).toBe("hole");
+  });
+
+  it("reads what a dictionary has under a key, or the default for a missing one", async () => {
+    const cfg = 'cfg = {"prefix": "/api"}\n';
+    expect(await literal(`${cfg}subject = cfg.get("prefix", "/x")`)).toBe(
+      "/api",
+    );
+    expect(await literal(`${cfg}subject = cfg.pop("prefix")`)).toBe("/api");
+    expect(await literal(`${cfg}subject = cfg.get("other", "/x")`)).toBe("/x");
+  });
+
+  it("keeps two kinds of key apart in a method that reads or removes one", async () => {
+    const cfg = 'cfg = {1: "/number"}\n';
+    expect(await literal(`${cfg}subject = cfg.get(1, "/x")`)).toBe("/number");
+    expect(await literal(`${cfg}subject = cfg.get("1", "/x")`)).toBe("/x");
+    expect(await literal(`${cfg}cfg.pop("1", None)\nsubject = cfg[1]`)).toBe(
+      "/number",
+    );
+  });
+
   it("keeps the number 1 and the string 1 apart as keys", async () => {
     const at = (table: string, key: string) =>
       literal(`table = ${table}\nsubject = table[${key}]`);
@@ -751,10 +791,6 @@ describe("records and sequences", () => {
     });
     expect(literalOf(subject("a.py"))).toBe("/number");
     expect(literalOf(subject("b.py"))).toBeNull();
-  });
-
-  it("declares unpacked names with nothing readable behind them", async () => {
-    expect((await subjectOf("a, b = pair()\nsubject = a")).kind).toBe("hole");
   });
 
   it("leaves an annotation without a value, a slice and a chained comparison alone", async () => {

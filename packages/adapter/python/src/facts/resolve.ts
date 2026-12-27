@@ -11,9 +11,13 @@ import {
   askResolution,
   askResolutionUnder,
   askSources,
+  type CallerQuestions,
+  callerQuestions,
   callsRun,
   declaredTypesOf,
+  type EnvironmentKey,
   earlierBuildsOf,
+  environmentKeys,
   environmentsReaching,
   evaluatedValueOf,
   fallbackAroundOne,
@@ -21,6 +25,7 @@ import {
   type HeldUses,
   handedNamesReaching,
   heldUsesOf,
+  isTakenFromCaller,
   readUses,
   resolutionProgram,
   settlingFacts,
@@ -85,17 +90,14 @@ function resolveWritten(db: Database, keys: readonly string[]): void {
   askResolution(db, keys, "wantedWritten");
 }
 
-/**
- * Asks which parameters end up as the variable name read off each of these
- * environment objects. A project has a handful of environment objects and
- * thousands of parameters, so the question is keyed on the objects, and
- * one answer covers every caller.
- */
-export function resolveEnvObjects(
-  db: Database,
-  objectKeys: readonly string[],
-): void {
-  askResolution(db, objectKeys, "wantedEnvObject");
+/** Each read of the environment whose key the program works out, with the key. */
+export function keysOffEnvironment(db: Database): EnvironmentKey[] {
+  return environmentKeys(db);
+}
+
+/** What a walk asks to go out through the calls that run a function. */
+export function callersIn(db: Database): CallerQuestions {
+  return callerQuestions(db);
 }
 
 /**
@@ -195,6 +197,12 @@ export function evaluatedAsOf(db: Database, key: string): string | null {
     (keys) => resolveWritten(db, keys),
     productionAnswers(db, key),
   );
+}
+
+/** Whether `evaluatedAsOf` gives what some call passes to a parameter. */
+export function evaluatedFromCaller(db: Database, key: string): boolean {
+  resolveWritten(db, [key]);
+  return isTakenFromCaller(db, key);
 }
 
 /** `evaluatedAsOf`, when the value's receiver is the instance built at `site`. */

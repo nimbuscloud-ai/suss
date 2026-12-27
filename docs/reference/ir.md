@@ -597,9 +597,14 @@ type Effect = ({ count?: number; location?: { start: number; end: number } }) & 
   | { type: "stateChange"; variable: string; newValue?: unknown }
   | { type: "interaction"; binding: BoundaryBinding; callee?: string;
       groupId?: string; preconditions?: Predicate[];
+      unread?: UnreadReason;
       containerByConstruction?: Record<string, string>;
       interaction: Interaction }
 );
+
+type UnreadReason =
+  | "handedOver" | "spreadArguments" | "boundArguments"
+  | "noCaller" | "tooManyCallers" | "unreadValue" | "unreadCaller";
 
 interface DeclarationPlace {
   file: string;
@@ -767,6 +772,21 @@ A provider whose `storageSystem` is null, which is a store whose deploy configur
 #### `config-read`
 
 `name` is null when the code works the name out at run time, as a helper reading `process.env[name]` does. Each call to such a helper records a separate read with the name it passes. A read without a name doesn't pair with anything.
+
+When the call is where the name should come from and suss couldn't read it, the effect's `unread` says why:
+
+| `unread` | Example |
+|---|---|
+| `handedOver` | `pool.submit(setting, "REGION")`, where a library calls the helper |
+| `spreadArguments` | `setting(*names)`, with a list suss couldn't read |
+| `boundArguments` | a call of `setting.bind(null, "REGION")`, or `setting.call(null, "REGION")` |
+| `noCaller` | `setting(name)` in a function that nothing calls |
+| `tooManyCallers` | a helper that more calls lead to than suss follows |
+| `unreadValue` | `setting(request.query.name)` |
+
+The helper's own read has no name either. When it has an `unread` too, the reads recorded for its callers may not be all of them. Without one, suss didn't come across a call that it had to leave out.
+
+There, `handedOver`, `noCaller` and `tooManyCallers` say what happened to a function that the name comes through. A fourth reason is `unreadCaller`. suss found a call such as `box.setting("REGION")` and couldn't tell what `box` is. In Python and Ruby a helper also gets it when the project uses its name 2,000 times or more, as with `[]` in Ruby, because suss doesn't look at each of those uses.
 
 `defaulted` says the code has a value to use when the variable isn't set. `default` is the value the read falls back to, as the code writes it: `"dev"` for `process.env.STAGE ?? "dev"`, 60 for `ENV.fetch("TIMEOUT", 60)`.
 

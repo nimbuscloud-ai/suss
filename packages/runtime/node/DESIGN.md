@@ -12,7 +12,7 @@ Implementation and resolution details for `@suss/runtime-node`.
 
 ## Cross-function resolution
 
-- **Helper env reads**: `runtimeReads(...).throughHelpers()` asks the resolution store for callers that supply string arguments to computed reads like `process.env[name]`, recording `ORDERS_TABLE` at the caller site (`requireEnv("ORDERS_TABLE")`) instead of inside the shared helper.
+- **Helper env reads**: `runtimeReads(...).throughHelpers()` finds the calls that decide the name in a read like `process.env[name]`, and records the read there. `requireEnv("ORDERS_TABLE")` reads `ORDERS_TABLE`, and the shared helper has a read without a name. When suss can't work the name out, the call has a read without one too, with the reason in `unread`.
 - **Schema reads**: `schemaReads` declarations cover `envalid`, `znv`, `@t3-oss/env-core`, `@t3-oss/env-nextjs`, `valibot`, and `zod` (following up to eight chained refinements, spreads, and computed literal keys), firing only when the environment argument traces back to `process.env` or `import.meta.env`.
 - **Stream parameter tracking**: `process.stdout` and `process.stderr` are tracked as stream objects through helper parameters (`say(out, line)`). Unresolved `Console` or `NodeJS.WritableStream` parameters emit writes with a `null` target.
 

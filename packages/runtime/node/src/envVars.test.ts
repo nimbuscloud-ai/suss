@@ -794,11 +794,12 @@ describe("node runtime pack — env-var wiring", () => {
     expect(reads.map((read) => read.interaction.name)).toEqual(["TABLE_NAME"]);
   });
 
-  it("says nothing about a helper called where it is written", () => {
+  it("follows a helper called where it is written", () => {
     const sourceFile = makeProject(`
       export const table = ((name: string) => process.env[name] ?? "")("TABLE_NAME");
     `);
-    expect(configReadEffectsOf(recognizeWithStore(sourceFile))).toEqual([]);
+    const reads = configReadEffectsOf(recognizeWithStore(sourceFile));
+    expect(reads.map((read) => read.interaction.name)).toEqual(["TABLE_NAME"]);
   });
 
   it("says nothing about a computed read of a non-name expression", () => {
@@ -1024,6 +1025,40 @@ function namesReadIn(file: SourceFile): string[] {
     .sort();
 }
 
+describe("a method that calls find by its name", () => {
+  const CLASSES = `
+    class Settings {
+      load(key: string) { return process.env[key]; }
+    }
+    class Cache {
+      load(key: string) { return key; }
+    }
+    export const region = () => new Settings().load("REGION");
+    export const cached = () => new Cache().load("CACHED");
+  `;
+  const readsIn = (source: string) =>
+    allConfigReadsOf(recognizeWithStore(makeProject(source))).map((read) => [
+      read.interaction.name,
+      read.unread,
+    ]);
+
+  it("gets the calls on its own class and none on another one", () => {
+    expect(readsIn(CLASSES)).toEqual([
+      [null, undefined],
+      ["REGION", undefined],
+    ]);
+  });
+
+  it("says that a caller may be missing when one is on something unread", () => {
+    const handed = `export const handed = (source: any) => source.load("HANDED");`;
+
+    expect(readsIn(`${CLASSES}${handed}`)).toEqual([
+      [null, "unreadCaller"],
+      ["REGION", undefined],
+    ]);
+  });
+});
+
 describe("a helper's own read, which belongs to its callers", () => {
   it("records a read with no name at the helper and the caller's name at the call", () => {
     const project = createTestProject();
@@ -1248,6 +1283,115 @@ describe("a helper call resolved from the caller's side", () => {
     const reads = configReadEffectsOf(recognizeWithStore(handler));
     expect(reads.map((read) => read.interaction.name)).toEqual(["TABLE_NAME"]);
   });
+
+  it.each<[string, Record<string, string>]>([
+    [
+      "an import",
+      {
+        "handler.ts": `import { setting as read } from "./env.js";
+          export const region = read("REGION");`,
+      },
+    ],
+    [
+      "a name taken out of the module",
+      {
+        "handler.ts": `import * as env from "./env.js";
+          const { setting: read } = env;
+          export const region = read("REGION");`,
+      },
+    ],
+    [
+      "a constant",
+      {
+        "handler.ts": `import * as env from "./env.js";
+          const read = env.setting;
+          export const region = read("REGION");`,
+      },
+    ],
+    [
+      "a second file's export",
+      {
+        "settings.ts": `export { setting as read } from "./env.js";`,
+        "handler.ts": `import { read } from "./settings.js";
+          export const region = read("REGION");`,
+      },
+    ],
+    [
+      "a constant that a second file exports",
+      {
+        "settings.ts": `import { setting } from "./env.js";
+          export const read = setting;`,
+        "handler.ts": `import { read } from "./settings.js";
+          export const region = read("REGION");`,
+      },
+    ],
+    [
+      "a property of an object",
+      {
+        "settings.ts": `import { setting } from "./env.js";
+          export const settings = { read: setting };`,
+        "handler.ts": `import { settings } from "./settings.js";
+          export const region = settings.read("REGION");`,
+      },
+    ],
+    [
+      "a parameter it is passed as",
+      {
+        "settings.ts": `export function regional(read: (name: string) => string) {
+          return read("REGION");
+        }`,
+        "handler.ts": `import { setting } from "./env.js";
+          import { regional } from "./settings.js";
+          export const region = regional(setting);`,
+      },
+    ],
+  ])("follows a helper called under the name of %s", (_, files) => {
+    const project = createTestProject();
+    project.createSourceFile(
+      "env.ts",
+      `export function setting(name: string): string {
+        return process.env[name] ?? "";
+      }`,
+    );
+    const created = Object.entries(files).map(([name, text]) =>
+      project.createSourceFile(name, text),
+    );
+    const store = storeOver(project);
+    const reads = created.flatMap((file) =>
+      configReadEffectsOf(recognizeWith(envRecognizers(), file, store)),
+    );
+    expect(reads.map((read) => read.interaction.name)).toEqual(["REGION"]);
+  });
+
+  it.each([
+    [
+      "bind",
+      `const region = setting.bind(null, "REGION");
+      export const value = region();`,
+    ],
+    ["call", `export const value = setting.call(null, "REGION");`],
+    ["apply", `export const value = setting.apply(null, ["REGION"]);`],
+  ])(
+    "says that it can't tell which argument %s passes as the name",
+    (_, use) => {
+      const project = createTestProject();
+      project.createSourceFile(
+        "env.ts",
+        `export function setting(name: string): string {
+          return process.env[name] ?? "";
+        }`,
+      );
+      const handler = project.createSourceFile(
+        "handler.ts",
+        `import { setting } from "./env.js";
+        ${use}`,
+      );
+      const reads = allConfigReadsOf(recognizeWithStore(handler));
+      expect(reads.map((read) => [read.interaction.name, read.unread])).toEqual(
+        [[null, "boundArguments"]],
+      );
+    },
+  );
 
   it("reads a helper a file keeps to itself and exports nothing of", () => {
     const project = createTestProject();
@@ -1495,7 +1639,7 @@ describe("a helper call resolved from the caller's side", () => {
     expect(reads.map((read) => read.interaction.name)).toEqual(["QUEUE_URL"]);
   });
 
-  it("says nothing when a forwarding call's callee is a wrapper factory's result", () => {
+  it("follows a forwarding call whose callee is a wrapper factory's result", () => {
     const project = createTestProject();
     project.createSourceFile(
       "env.ts",
@@ -1523,9 +1667,8 @@ describe("a helper call resolved from the caller's side", () => {
       `import { getEnv } from "./helpers.js";
       export const table = getEnv("TABLE_NAME");`,
     );
-    // The returned function calls `fn`, which is a parameter, so which
-    // function the name ends up at depends on who called `withLogging`.
-    expect(configReadEffectsOf(recognizeWithStore(handler))).toEqual([]);
+    const reads = configReadEffectsOf(recognizeWithStore(handler));
+    expect(reads.map((read) => read.interaction.name)).toEqual(["TABLE_NAME"]);
   });
 
   it("skips an unrelated element access on the way to a direct read", () => {

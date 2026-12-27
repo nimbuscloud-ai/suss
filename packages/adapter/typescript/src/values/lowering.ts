@@ -23,7 +23,11 @@ import {
 import { fileReads } from "../readOnce.js";
 import { catchesAround } from "../resolve/handlers.js";
 import { hasBody, isInExternalCode } from "../resolve/unfollowedCall.js";
-import { propertyTakenBy, takenApartBy } from "../walk/bindingPattern.js";
+import {
+  partTakenBy,
+  propertyTakenBy,
+  takenApartBy,
+} from "../walk/bindingPattern.js";
 import { writesUndefined } from "../walk/undefinedValue.js";
 import { climbSyntax, peelSyntax, peelValue } from "../walk/unwrap.js";
 import { leavesArgumentsAlone } from "./argumentsLeftAlone.js";
@@ -142,6 +146,8 @@ export function typescriptLowering(options: LoweringOptions): Lowering<Node> {
       );
     },
     parameterWrittenAgain,
+    isTakenFromCaller: (node) =>
+      resolution?.isTakenFromCaller(peelValue(node)) === true,
     defaultBehind: (node) => defaultBehind(peelValue(node)),
     callable: (node) => {
       const call = peelValue(node);
@@ -704,34 +710,38 @@ function armOf(statement: Node): readonly Node[] {
   return Node.isBlock(statement) ? statement.getStatements() : [statement];
 }
 
+/**
+ * The names of a declaration. One with a default, or taken by a key the
+ * source works out, has no value here. `takenFrom` is only for a name the
+ * outermost pattern takes, since that one is read straight off the value.
+ */
 function declarationsOf(
   nameNode: Node,
   value: Node | null,
+  takes: readonly string[] = [],
+  takenFrom: Node | null = null,
 ): Declaration<Node>[] {
-  return Node.isIdentifier(nameNode)
-    ? [{ name: nameNode.getText(), value }]
-    : namesTakenFrom(nameNode, value);
-}
-
-/** Each name a pattern binds. Only a name the outermost pattern takes is read straight off the value. */
-function namesTakenFrom(
-  pattern: Node,
-  takenFrom: Node | null,
-): Declaration<Node>[] {
+  if (Node.isIdentifier(nameNode)) {
+    return [{ name: nameNode.getText(), value, takes, takenFrom }];
+  }
   if (
-    !Node.isObjectBindingPattern(pattern) &&
-    !Node.isArrayBindingPattern(pattern)
+    !Node.isObjectBindingPattern(nameNode) &&
+    !Node.isArrayBindingPattern(nameNode)
   ) {
     return [];
   }
-  return pattern.getElements().flatMap((element) => {
+  return nameNode.getElements().flatMap((element) => {
     if (!Node.isBindingElement(element)) {
       return [];
     }
-    const taken = element.getNameNode();
-    return Node.isIdentifier(taken)
-      ? [{ name: taken.getText(), value: null, takenFrom }]
-      : namesTakenFrom(taken, null);
+    const part =
+      element.getInitializer() === undefined ? partTakenBy(element) : null;
+    return declarationsOf(
+      element.getNameNode(),
+      part === null ? null : value,
+      part === null ? takes : [...takes, part],
+      takes.length === 0 ? value : null,
+    );
   });
 }
 
@@ -833,6 +843,9 @@ function parametersOf(
   position: number,
 ): Parameter<Node>[] {
   const nameNode = parameter.getNameNode();
+  if (parameter.isRestParameter()) {
+    return restNames(nameNode, position);
+  }
   if (Node.isIdentifier(nameNode)) {
     return [
       {
@@ -851,6 +864,35 @@ function parametersOf(
   return destructuredNames(nameNode, position, []).map((entry) =>
     patternDefault === undefined ? entry : { ...entry, patternDefault },
   );
+}
+
+/** What `...args` binds. Each name in `...[url, method]` is one argument of its own. */
+function restNames(nameNode: Node, position: number): Parameter<Node>[] {
+  if (Node.isIdentifier(nameNode)) {
+    const name = nameNode.getText();
+    return [{ name, default: null, position, rest: "byPosition" }];
+  }
+  if (!Node.isArrayBindingPattern(nameNode)) {
+    return [];
+  }
+  return nameNode.getElements().flatMap((element, index) => {
+    if (!Node.isBindingElement(element)) {
+      return [];
+    }
+    const inside = element.getNameNode();
+    if (element.getDotDotDotToken() !== undefined) {
+      return restNames(inside, position + index);
+    }
+    return Node.isIdentifier(inside)
+      ? [
+          {
+            name: inside.getText(),
+            default: element.getInitializer() ?? null,
+            position: position + index,
+          },
+        ]
+      : [];
+  });
 }
 
 function destructuredNames(

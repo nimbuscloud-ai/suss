@@ -9,7 +9,6 @@
 import { referenceName } from "@suss/behavioral-ir";
 import {
   answersFor,
-  callerQuestions,
   classBodyCalls,
   fileOfKey,
   givenBackFunction,
@@ -32,12 +31,13 @@ import {
   rangeOf,
   stringLiteralValue,
 } from "./ast.js";
-import { copingAt, keysSuppliedAt } from "./envReads.js";
+import { copingAt, environmentReadsOf } from "./envReads.js";
 import { decoderCalled, encoderCalled } from "./facts/languageWords.js";
 import {
   anchorCallsOf,
   builtEarlier,
   callConstructionOrigins,
+  callersIn,
   containedValues,
   environmentsAt,
   handedNamesAt,
@@ -299,7 +299,7 @@ export function pythonFactSource(
       resolveCalls(db, [key]);
       return givenBackFunction(db, key);
     },
-    callers: callerQuestions(db),
+    callers: callersIn(db),
     importSpecifierOf: (key) => moduleImportedAs(db, key),
     declares: (call, module) =>
       receiverClassesOf(call, db).some((origin) => origin.module === module),
@@ -315,7 +315,10 @@ export function pythonFactSource(
       const node = nodeAt(key);
       return node === null ? null : copingAt(node, factSourceOf(db)).fallback;
     },
-    keysSupplied: (call) => keysSuppliedAt(factSourceOf(db), call),
+    readsFilledIn: (call) =>
+      environmentReadsOf(factSourceOf(db)).decidedAt(call),
+    unreadCallersOf: (site) =>
+      environmentReadsOf(factSourceOf(db)).unreadCallersOf(site),
     runtimePathOf: (key, object) => {
       if (object.origin !== "global") {
         return undefined;

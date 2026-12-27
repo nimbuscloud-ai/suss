@@ -52,6 +52,13 @@ export const ENV_HELPER_CASES: readonly HelperCaseSpec[] = [
     invocations: [{ caller: "region" }, { caller: "bucket" }],
   },
   {
+    name: "subscript-method",
+    description:
+      "Helper is the method that a subscript on a config object runs.",
+    helpers: ["[]", "__getitem__", "get"],
+    invocations: [{ caller: "region" }, { caller: "bucket" }],
+  },
+  {
     name: "ctor-prefix",
     description:
       "Config class takes a variable prefix in constructor and key in method.",
