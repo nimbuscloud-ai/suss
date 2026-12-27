@@ -53,6 +53,8 @@ The host in a pattern such as `"example.com/orders"` is left out, so two hosts w
 
 A response sent by a library function that isn't in the table above, such as `http.ServeFile`, a template's `Execute` or `xml.NewEncoder(w)`, is unread. The handler has no status for that path.
 
+The fields of a JSON body are read only for some values. [Fields of a Go response body](../../../docs/reference/compatibility.md#fields-of-a-go-response-body) shows which.
+
 ## Where it fits in suss
 
 The pack declares its routes as a route table and its responses as terminal patterns, both with types from `@suss/extractor`. `@suss/adapter-go` reads them.

@@ -61,9 +61,10 @@ One run reads every module under the folder. The summaries cover each route, eac
 |---|---|
 | Test files | suss leaves out `_test.go` files, `testdata` folders and files that only a test build compiles. The run counts them, `check` lists the count under `Not read`, and `suss ask "what calls"` mentions it, because a test may call the function you asked about. |
 | A call through an interface | suss follows it to each type in the project that implements the interface. When there are several, the summary records each one as a call that may run. |
-| A response body | suss reads the fields when the handler encodes a value itself, as in `json.NewEncoder(w).Encode(order)`. When a helper takes the value as `any`, or the handler writes bytes, the route has its status and no fields. `check` then compares the status and doesn't say that it left the body out. |
+| A response body | Whether suss reads the fields depends on where the value comes from, as [the next section](#fields-of-a-go-response-body) shows. |
+| A field the server never sends | `check` reports a client that reads one when the client tests the status, or ignores the errors. It misses the field when the function returns on `err != nil` and never tests `resp.StatusCode`. |
 | A handler net/http makes | A route on `http.FileServer`, `http.NotFoundHandler` or `http.RedirectHandler` is listed without a status. |
-| A request sent through a helper | When a helper takes the method or the path and sends the request, suss lists the helper as one client with no method or path. `check` doesn't compare what its callers request. |
+| A request sent through a helper | The helper is listed as one client. When the project calls it in one place, the client has the method and the path from that call. When there are several calls, whatever they pass in is unread, so `get("/orders")` and `get("/users")` together become one `GET` without a path, and `check` doesn't compare either request. |
 | An environment variable read through a helper | suss lists `os.Getenv("PORT")` with the variable's name. When a helper takes the name, as in `mustEnv("PORT")`, the summary has a read without a name on the helper, and nothing says which variables its callers ask for. |
 | A `ResponseWriter` of your own | suss follows one that passes the status on, such as one that logs it. When its `WriteHeader` sends another status than it was given, the route has the status the handler wrote. |
 | A second run | When nothing has changed, the result comes from the extraction cache. After any edit, suss reads the whole project again. |
@@ -72,6 +73,24 @@ One run reads every module under the folder. The summaries cover each route, eac
 | `modules` in `suss.json` | suss doesn't use the list for Go, and the run prints a line about it. |
 | Several modules under a folder without a `go.mod` or a `go.work` | `suss init` reads each module separately, and calls between them aren't followed. To follow them, run `suss extract --lang go` with `--dir` set to the folder above them. |
 | Echo, Fiber, GORM and sqlx | suss doesn't have a pack for these yet. `suss init` lists the ones your `go.mod` requires. |
+
+### Fields of a Go response body
+
+suss reads the fields when it can see where the value is built, or when the handler declares the variable with its type. Each line below is the body of a handler, and `Entry` returns `s.rows[id]`:
+
+```go
+json.NewEncoder(w).Encode(Order{ID: id})                             // fields
+
+order := buildOrder(id); json.NewEncoder(w).Encode(order)            // fields, when buildOrder returns Order{..}
+var order Order = store.Entry(id); json.NewEncoder(w).Encode(order)  // fields
+
+json.NewEncoder(w).Encode(buildOrder(id))                            // no fields
+order := store.Entry(id); json.NewEncoder(w).Encode(order)           // no fields
+```
+
+The same goes for a value passed to a project helper such as `writeJSON(w, status, body any)`, and for `c.JSON` in Gin. A handler that writes bytes, as in `w.Write(data)`, has no fields either.
+
+A route without fields still has its status, and `check` compares that. Against an OpenAPI document, `check` adds a `lowConfidence` finding about the body, which it prints with `--all`. Against a client, it doesn't say that it left the body out.
 
 ## Rust
 
@@ -86,7 +105,8 @@ One run reads every crate under the folder. Each route has the statuses its hand
 | | What happens |
 |---|---|
 | What a handler calls | A summary covers one route and its handler, or one request and the function that sends it. suss doesn't list the functions either one calls, or its database queries. |
-| A request sent through a helper | When a helper takes the method or the path and sends the request, suss lists the helper as one client with no method or path. `check` doesn't compare what its callers request. |
+| A request sent through a helper | The helper is listed as one client. When the project calls it in one place, the client has the path from that call. When there are several calls, the client has no path, and `check` doesn't compare any of them. A method that the helper takes as a parameter is unread either way. |
+| A field the server never sends | `check` reports a client that reads one when the client tests the status, calls `error_for_status`, or unwraps the results. It misses the field when the function returns the error with `?` and never tests the status. |
 | Environment variables | suss doesn't read them in Rust. A program that calls `std::env::var("PORT")` has no read of `PORT` in its summaries, and the run doesn't mention it. |
 | Test code | suss leaves out the `tests`, `benches` and `examples` crates. The run counts their files, and `check` lists the count under `Not read`. |
 | Build scripts and generated code | suss doesn't run Cargo, so it never sees what a `build.rs` writes. A route a macro writes is only found when suss knows the macro. |

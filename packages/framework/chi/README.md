@@ -46,6 +46,7 @@ This pack doesn't take any options.
 - `chi.URLParam(r, "id")`, `r.URL.Query()`, and `r.Header.Get(...)` aren't read as route inputs yet.
 - `render.Bind(r, data)` and `render.Decode(r, &v)` pick a decoder from the request `Content-Type` header at runtime, so suss doesn't read a JSON request body from them.
 - `r.Route("/api", cb)` returns its router. Routes you add to that router after the call are listed without a path.
+- The fields of a JSON body are read only for some values. [Fields of a Go response body](../../../docs/reference/compatibility.md#fields-of-a-go-response-body) shows which.
 
 ## More
 

@@ -40,6 +40,7 @@ This pack doesn't take any options.
 - Assigning `r.NotFoundHandler` or `r.MethodNotAllowedHandler` writes a struct field on `mux.Router` rather than calling a registration method, so custom fallback and 405 handlers assigned to those fields aren't recorded.
 - `.Queries`, `.Host`, `.Schemes`, `.Headers`, `.HeadersRegexp`, and `.MatcherFunc` predicates aren't evaluated or compared against client calls; routes using them keep their method and path at low confidence.
 - Mutating a saved `*mux.Route` variable conditionally inside an `if`, `switch`, or loop leaves that route unread.
+- The fields of a JSON body are read only for some values. [Fields of a Go response body](../../../docs/reference/compatibility.md#fields-of-a-go-response-body) shows which.
 
 ## More
 
