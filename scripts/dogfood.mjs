@@ -358,11 +358,7 @@ for (const result of extractResults) {
     console.log(`    … +${exported.length - 4} more exports`);
   }
   for (const s of consumers.slice(0, 4)) {
-    const key =
-      s.identity.boundaryBinding?.semantics?.package +
-      "::" +
-      (s.identity.boundaryBinding?.semantics?.exportPath?.join(".") ?? "?");
-    console.log(`    caller  ${s.identity.name} → ${key}`);
+    console.log(`    caller  ${s.identity.name} → ${exportCalled(s)}`);
   }
   if (consumers.length > 4) {
     console.log(`    … +${consumers.length - 4} more consumers`);
@@ -432,6 +428,13 @@ for (const result of extractResults) {
 // Cross-package pairing
 // ---------------------------------------------------------------------------
 
+/** `@suss/values::force` for a call to it. */
+function exportCalled(consumer) {
+  const { package: from, exportPath } =
+    consumer.identity.boundaryBinding?.semantics ?? {};
+  return `${from}::${exportPath?.join(".") ?? "?"}`;
+}
+
 /** Pair the summaries of every package, run the checker over them, print both and add the pairs to the report. */
 function pairPackages(summaries) {
   console.log("\n=== Cross-package pairing ===");
@@ -455,10 +458,8 @@ function pairPackages(summaries) {
   console.log(`  pairs:               ${pairing.pairs.length}`);
   console.log(`  unmatched providers: ${pairing.unmatched.providers.length}`);
   console.log(`  unmatched consumers: ${pairing.unmatched.consumers.length}`);
-  if (process.env.DOGFOOD_LIST_UNMATCHED === "1") {
-    for (const entry of pairing.unmatched.consumers) {
-      console.log(`    ${JSON.stringify(entry).slice(0, 160)}`);
-    }
+  for (const consumer of pairing.unmatched.consumers) {
+    console.log(`    ${consumer.identity.name} → ${exportCalled(consumer)}`);
   }
   const unpairableByReason = new Map();
   for (const entry of pairing.unmatched.unpairable) {

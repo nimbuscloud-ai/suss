@@ -19,6 +19,8 @@ import {
   type SourceFile,
 } from "ts-morph";
 
+import { NAMESPACE_IMPORT_NAME } from "@suss/resolution";
+
 import { moduleSpecifierOf } from "../walk/moduleSpecifier.js";
 import { callerNameOf, NO_NAME } from "../walk/writtenName.js";
 import { type DiscoveredUnit, findEnclosingFunction } from "./shared.js";
@@ -187,8 +189,15 @@ function attributionOf(
   }
   return {
     packageName: subject.packageName,
-    exportPath: [...subject.exportPath, callee.getName()],
+    exportPath: [...pathOfMembers(subject.exportPath), callee.getName()],
   };
+}
+
+/** The path a value's members go under. The module itself, as `await load()` gives it, has its exports as members. */
+function pathOfMembers(exportPath: readonly string[]): readonly string[] {
+  return exportPath.at(-1) === NAMESPACE_IMPORT_NAME
+    ? exportPath.slice(0, -1)
+    : exportPath;
 }
 
 /**

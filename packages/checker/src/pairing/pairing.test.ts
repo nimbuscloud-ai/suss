@@ -915,6 +915,75 @@ describe("pairSummaries", () => {
     ]);
   });
 
+  describe("a call into a package", () => {
+    /** A summary at an export of the package `groups`. */
+    const at = (
+      side: BehavioralSummary,
+      ...exportPath: string[]
+    ): BehavioralSummary => ({
+      ...side,
+      identity: {
+        ...side.identity,
+        boundaryBinding: functionCallBinding({
+          transport: "in-process",
+          recognition: "package-exports",
+          package: "groups",
+          exportPath,
+        }),
+      },
+    });
+    const openGroup = at(provider("openGroup", []), "openGroup");
+    const walk = at(consumer("walkAll", []), "openGroup", "walk");
+
+    it("says suss doesn't know a value's methods when the run has none of them", () => {
+      const deeper = at(consumer("rows", []), "openGroup", "kept", "rows");
+      const { pairs, unmatched } = pairSummaries([openGroup, walk, deeper]);
+
+      expect(pairs).toEqual([]);
+      expect(unmatched.consumers).toEqual([]);
+      expect(unmatched.unpairable).toEqual([
+        {
+          summary: walk,
+          reason: "unknownMethods",
+          detail:
+            "it calls walk on openGroup or on what openGroup returns, and suss doesn't know that value's methods",
+        },
+        {
+          summary: deeper,
+          reason: "unknownMethods",
+          detail:
+            "it calls kept.rows on openGroup or on what openGroup returns, and suss doesn't know that value's methods",
+        },
+      ]);
+    });
+
+    it("leaves a call unmatched when suss knows the value's methods and this isn't one", () => {
+      const close = at(provider("close", []), "openGroup", "close");
+      const { unmatched } = pairSummaries([openGroup, close, walk]);
+
+      expect(unmatched.consumers).toEqual([walk]);
+      expect(unmatched.unpairable).toEqual([]);
+    });
+
+    it("leaves a call unmatched when the export it's on isn't in the run", () => {
+      const other = at(provider("closeAll", []), "closeAll");
+      const { unmatched } = pairSummaries([other, walk]);
+
+      expect(unmatched.consumers).toEqual([walk]);
+      expect(unmatched.unpairable).toEqual([]);
+    });
+
+    it("pairs the call when the method has a summary", () => {
+      const method = at(provider("walk", []), "openGroup", "walk");
+      const { pairs, unmatched } = pairSummaries([openGroup, method, walk]);
+
+      expect(pairs.map((pair) => pair.key)).toEqual([
+        "fn:groups::openGroup.walk",
+      ]);
+      expect(unmatched.unpairable).toEqual([]);
+    });
+  });
+
   it("correctly separates unmatched providers and consumers", () => {
     const p = providerWithPath("getUser", "GET", "/users/:id");
     const c = consumerWithPath("HealthCheck", "GET", "/health");

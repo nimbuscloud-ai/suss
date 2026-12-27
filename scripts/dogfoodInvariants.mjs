@@ -17,18 +17,15 @@ import { declaredExports } from "./declaredSurface.mjs";
 
 /**
  * How many consumers may go unpaired while their provider is in the
- * same run. Every one of them calls a method that exists only on a
- * value's declared return type, which nothing publishes a provider
- * for without reading that type, so the number moves when a pack is
- * written rather than when resolution changes. The dogfooding notes
- * list every one under `## Where the unmatched summaries come from`.
+ * same run. Each of them calls a method on a constant that another
+ * package exports, and suss writes no summary for a constant. The
+ * dogfooding notes list them under `## Where the unmatched summaries
+ * come from`, and the run prints them.
  *
  * Lowering it is a fix landing. Raising it needs saying which call
- * sites arrived and why they match the rest, in the notes. The newest
- * is `callersOf` in the Go adapter, which calls `callers` on what
- * `factValueOps` returns.
+ * sites arrived and why they match the rest, in the notes.
  */
-const KNOWN_UNPAIRED_CONSUMERS = 22;
+const KNOWN_UNPAIRED_CONSUMERS = 4;
 
 /**
  * Every function a package says it exports has a provider summary.

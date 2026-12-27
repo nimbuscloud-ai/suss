@@ -1,6 +1,7 @@
 import { BOUNDARY_ROLE } from "@suss/behavioral-ir";
 import {
   agreementLabel,
+  bindingIs,
   boundaryKey,
   bucketsMeet,
   compareRanks,
@@ -45,7 +46,8 @@ export type UnpairableReason =
   | "unnamedBoundary"
   | "unknownKind"
   | "testCode"
-  | "unknownService";
+  | "unknownService"
+  | "unknownMethods";
 
 export interface UnpairableSummary {
   summary: BehavioralSummary;
@@ -72,8 +74,10 @@ export interface PairingResult {
      * `unnamedBoundary` is a boundary the source never gave a name to,
      * and `unknownKind` is a summary read from disk with a kind this
      * build does not know, and `testCode` is a test or code in a test
-     * file. The GraphQL pass adds `unknownService`, an operation whose
-     * client suss could not tie to a service. A reader groups them by reason.
+     * file. `unknownMethods` is a call on a package's export, or on what
+     * it returns, when suss doesn't know the methods of that value. The
+     * GraphQL pass adds `unknownService`, an operation whose client suss
+     * could not tie to a service. A reader groups them by reason.
      */
     unpairable: UnpairableSummary[];
   };
@@ -466,12 +470,30 @@ export function pairSummaries(summaries: BehavioralSummary[]): PairingResult {
   }
 
   const unmatchedConsumers: BehavioralSummary[] = [];
+  const withMembers = new Set(
+    [...providersByKey.values()].flatMap(({ binding }) =>
+      ownersOf(binding).map((owner) => owner.key),
+    ),
+  );
   for (const consumers of consumersByKey.values()) {
-    for (const consumer of consumers.summaries) {
-      if (!matchedConsumers.has(consumer)) {
-        unmatchedConsumers.push(consumer);
-      }
+    const unmatched = consumers.summaries.filter(
+      (consumer) => !matchedConsumers.has(consumer),
+    );
+    const owner = ownerWithoutMembers(consumers, providersByKey, withMembers);
+    if (owner === null) {
+      unmatchedConsumers.push(...unmatched);
+      continue;
     }
+
+    // `openGroup.walk()` and `openGroup().walk()` have the same path.
+    const detail = `it calls ${owner.member} on ${owner.name} or on what ${owner.name} returns, and suss doesn't know that value's methods`;
+    unpairable.push(
+      ...unmatched.map((summary) => ({
+        summary,
+        reason: "unknownMethods" as const,
+        detail,
+      })),
+    );
   }
 
   return {
@@ -484,6 +506,57 @@ export function pairSummaries(summaries: BehavioralSummary[]): PairingResult {
     ambiguous,
     severalMethods,
   };
+}
+
+/** An export that a longer path such as `openGroup.kept.walk` goes through, and the rest of that path. */
+interface Owner {
+  key: string;
+  name: string;
+  member: string;
+}
+
+/** The exports a call's path goes through, the longest first. Empty for a call to an export itself. */
+function ownersOf(binding: BoundaryBinding): Owner[] {
+  if (!bindingIs(binding, "function-call")) {
+    return [];
+  }
+
+  const { exportPath = [] } = binding.semantics;
+  return exportPath
+    .slice(1)
+    .map((_, dropped) => exportPath.length - 1 - dropped)
+    .flatMap((length) => {
+      const name = exportPath.slice(0, length);
+      const key = boundaryKey({
+        ...binding,
+        semantics: { ...binding.semantics, exportPath: name },
+      });
+      return key === null
+        ? []
+        : [
+            {
+              key,
+              name: name.join("."),
+              member: exportPath.slice(length).join("."),
+            },
+          ];
+    });
+}
+
+/**
+ * The export in the run that a call's path goes through, when suss
+ * doesn't know any method of it or of what it returns. When it does know
+ * some, a call to another one asks for a method the package doesn't have.
+ */
+function ownerWithoutMembers(
+  consumer: Bucket,
+  providers: ReadonlyMap<string, Bucket>,
+  withMembers: ReadonlySet<string>,
+): Owner | null {
+  const owner = ownersOf(consumer.binding).find(({ key }) =>
+    providers.has(key),
+  );
+  return owner === undefined || withMembers.has(owner.key) ? null : owner;
 }
 
 /**
