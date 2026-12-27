@@ -25,10 +25,10 @@ import { declaredExports } from "./declaredSurface.mjs";
  *
  * Lowering it is a fix landing. Raising it needs saying which call
  * sites arrived and why they match the rest, in the notes. The newest
- * two are `namesIn` in the Ruby adapter, which calls `items` and
- * `interpolated` on what `factValueOps` returns.
+ * is `callersOf` in the Go adapter, which calls `callers` on what
+ * `factValueOps` returns.
  */
-const KNOWN_UNPAIRED_CONSUMERS = 21;
+const KNOWN_UNPAIRED_CONSUMERS = 22;
 
 /**
  * Every function a package says it exports has a provider summary.
