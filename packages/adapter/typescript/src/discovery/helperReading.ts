@@ -19,18 +19,25 @@ import { entryNamed } from "../facts/localReads.js";
 import { memberNameOf } from "../walk/propertyName.js";
 
 import type { HelperSink, HelperValue } from "@suss/extractor";
+import type { CallExpression } from "ts-morph";
 import type { FunctionRoot } from "../conditions.js";
 import type { LocalDeclaration } from "../facts/assignments.js";
 
 const UNREAD: HelperValue = { as: "unread" };
 
+/** One call in a helper's body, and what it does in the helper's own terms. */
+export interface HelperCall {
+  call: CallExpression;
+  sink: HelperSink;
+}
+
 /** Every call `helper`'s body makes, read in the helper's own terms. */
-export function readHelperSinks(helper: FunctionRoot): HelperSink[] {
+export function readHelperCalls(helper: FunctionRoot): HelperCall[] {
   const positions = parameterPositions(helper);
-  const sinks: HelperSink[] = [];
+  const calls: HelperCall[] = [];
   const body = helper.getBody();
   if (body === undefined) {
-    return sinks;
+    return calls;
   }
 
   body.forEachDescendant((node) => {
@@ -41,14 +48,17 @@ export function readHelperSinks(helper: FunctionRoot): HelperSink[] {
     const [method, receiver] = Node.isPropertyAccessExpression(callee)
       ? [callee.getName(), readValue(callee.getExpression(), positions)]
       : [null, UNREAD];
-    sinks.push({
-      method,
-      receiver,
-      arguments: node.getArguments().map((arg) => readValue(arg, positions)),
+    calls.push({
+      call: node,
+      sink: {
+        method,
+        receiver,
+        arguments: node.getArguments().map((arg) => readValue(arg, positions)),
+      },
     });
   });
 
-  return sinks;
+  return calls;
 }
 
 /** What a helper's parameters are called, in order. */

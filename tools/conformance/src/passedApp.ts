@@ -12,7 +12,11 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { readServedBesideMetadata } from "@suss/behavioral-ir";
+import {
+  readHttpMetadata,
+  readServedBesideMetadata,
+} from "@suss/behavioral-ir";
+import { methodsAgree, routePathsMeet } from "@suss/ir-core";
 
 import { readJson } from "./expectations.js";
 import { FRAMEWORKS_DIR, pathFits } from "./frameworkApps.js";
@@ -65,8 +69,13 @@ export interface Grade {
   readonly detail: string;
 }
 
+/** What a form loads its files with. The suite writes the version with `import`, from the one with `require`. */
+export type LoadedWith = "require" | "import";
+
 export interface PassedAppBug extends Grade {
   readonly framework: PassedAppFramework;
+  /** Set when only that version of the forms has it. */
+  readonly loadedWith?: LoadedWith;
   /** What suss doesn't do yet. */
   readonly bug: string;
   readonly forms: readonly string[];
@@ -96,10 +105,15 @@ export function readRecorded(): Recorded {
   });
 }
 
-export function readBugs(framework: PassedAppFramework): PassedAppBug[] {
+export function readBugs(
+  framework: PassedAppFramework,
+  loadedWith?: LoadedWith,
+): PassedAppBug[] {
   const file = path.join(PASSED_APP_DIR, "bugs.json");
   return readJson<{ bugs: PassedAppBug[] }>(file, { bugs: [] }).bugs.filter(
-    (bug) => bug.framework === framework,
+    (bug) =>
+      bug.framework === framework &&
+      (bug.loadedWith === undefined || bug.loadedWith === loadedWith),
   );
 }
 
@@ -127,11 +141,16 @@ export function copyForms(framework: PassedAppFramework, to: string): void {
   });
 }
 
+/** Requests that something in the form may take, which suss couldn't read as a route. Null is any method or any path. */
+export interface UnreadRequests {
+  readonly methods: readonly string[] | null;
+  readonly path: string | null;
+}
+
 /** What suss read in one form. */
 export interface Reading {
   readonly routes: readonly RouteRow[];
-  /** The path of each entry for something unread that serves requests, or null when it can be any path. */
-  readonly unread: ReadonlyArray<string | null>;
+  readonly unread: readonly UnreadRequests[];
 }
 
 function byForm<T>(
@@ -146,6 +165,24 @@ function byForm<T>(
   return found;
 }
 
+/** A route whose path suss couldn't read, which `check` doesn't report a client over. */
+function routeWithoutPath(summary: BehavioralSummary): UnreadRequests[] {
+  const semantics = summary.identity.boundaryBinding?.semantics;
+  const unreadPath = readHttpMetadata(summary)?.unreadPath;
+  if (
+    summary.kind !== "handler" ||
+    semantics?.name !== "rest" ||
+    typeof semantics.path === "string" ||
+    unreadPath === undefined
+  ) {
+    return [];
+  }
+
+  const { method } = semantics;
+  const methods = typeof method === "string" ? [method] : null;
+  return (unreadPath.fits ?? [null]).map((at) => ({ methods, path: at }));
+}
+
 export function readingsOf(
   summaries: readonly BehavioralSummary[],
 ): (form: string) => Reading {
@@ -154,15 +191,29 @@ export function readingsOf(
     const beside = readServedBesideMetadata(summary);
     return beside === undefined ? [] : [beside.entries];
   });
-  const unread = byForm(
-    entries.filter((entry) => entry.by === "unread"),
-    (entry) => entry.file,
-  );
+  const beside = byForm(entries, (entry) => entry.file);
   const read = byForm(summaries, (summary) => summary.location.file);
   return (form) => ({
     routes: servedRows(read.get(form) ?? []),
-    unread: (unread.get(form) ?? []).map((entry) => entry.path ?? null),
+    unread: [
+      ...(beside.get(form) ?? []).map((entry) => ({
+        methods: entry.methods ?? null,
+        path: entry.path ?? null,
+      })),
+      ...(read.get(form) ?? []).flatMap(routeWithoutPath),
+    ],
   });
+}
+
+function mayTake(
+  { methods, path: at }: UnreadRequests,
+  method: string,
+  url: string,
+): boolean {
+  return (
+    (methods === null || methods.some((one) => methodsAgree(one, method))) &&
+    (at === null || routePathsMeet(at, url))
+  );
 }
 
 function takes(row: RouteRow, method: string, url: string): boolean {
@@ -217,7 +268,7 @@ export function gradeForm(
       continue;
     }
 
-    if (!unread.some((at) => at === null || pathFits(at, url))) {
+    if (!unread.some((one) => mayTake(one, method, url))) {
       silent.push(`${route} is missing`);
       continue;
     }

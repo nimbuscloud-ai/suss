@@ -241,3 +241,41 @@ describe("what the plugins of a list in a loop serve", () => {
     expect(await servedBeside(`${LIST}\n${code}`, ORDERS)).toEqual(expected);
   });
 });
+
+describe("what a call that gives no route may serve", () => {
+  const HANDLERS = `
+    import { makeHandler } from "shop-handlers";
+    const send = async () => ({});
+  `;
+
+  it.each([
+    [
+      "its path and below, with a method the code picks as it runs",
+      `app[process.env.METHOD](
+         "/notes", send);`,
+      ["unread * /notes/{path*}"],
+    ],
+    [
+      "its path for each method a loop goes over",
+      `["get", "post"].forEach((m) => app[m]("/notes", send));`,
+      ["unread GET|HEAD /notes", "unread POST /notes"],
+    ],
+    [
+      "its own route, with a handler from a package",
+      `app.get("/notes", makeHandler());`,
+      ["unread GET|HEAD /notes"],
+    ],
+    [
+      "its route under the prefix of the plugin it's in",
+      `app.register(async (one) => { one.get("/notes", makeHandler()); }, { prefix: "/v1" });`,
+      ["unread GET|HEAD /v1/notes"],
+    ],
+    [
+      "nothing when suss reads the route",
+      `app.get("/notes", send); app.route({ method: "GET", url: "/n", handler: send });`,
+      [],
+    ],
+  ])("is %s", async (_title, code, expected) => {
+    expect(await servedBeside(`${HANDLERS}\n${code}`)).toEqual(expected);
+  });
+});

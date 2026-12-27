@@ -241,6 +241,8 @@ servedBeside: {
 
 The Next.js, Express, Fastify and Rails packs state this. The adapter writes what it found on every route the pack recognized, under `metadata.servedBeside`.
 
+In TypeScript, a call on the app or a router that gives no route is on that list too, such as `app[method]("/notes", handler)`. The entry covers the path and the methods that suss could read, and a missing route it covers isn't reported.
+
 A `PythonPack` states the same under `servedBeside` as a list of `servers`: the app, a router or a blueprint. Each one lists the paths it serves by itself, its static folder, and the calls on it that mount another app, add a route, add middleware or add an error handler. The FastAPI and flask-restx packs state this, and the Python adapter's DESIGN.md says how each part is read.
 
 ### `requestSpelling`

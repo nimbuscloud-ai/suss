@@ -471,6 +471,7 @@ const expressLike: PatternPack = {
       },
     ],
     inert: ["listen"],
+    packages: { cors: "nothing" },
   },
 };
 
@@ -810,12 +811,6 @@ describe("where an app the pack builds goes", () => {
       `require("./pages").createPages(options).mountPages`,
     ],
     [
-      "a function taken out of a module",
-      `const { mountPages } = require("./pages");
-      mountPages(app);`,
-      "mountPages",
-    ],
-    [
       "a function taken out of an object a module exports",
       `const { mountPages } = require("./pages").pages;
       mountPages(app);`,
@@ -876,7 +871,7 @@ describe("where an app the pack builds goes", () => {
     const entries = await statedFor(
       {
         "src/server.js": serverThat(`
-          const { mountPages } = require("./pages");
+          const { mountPages } = require("./pages").pages;
           mountPages(app);
         `),
         "src/pages.js": `
@@ -888,7 +883,7 @@ describe("where an app the pack builds goes", () => {
             app.use("/notes", notes);
           };
 
-          module.exports = { mountPages };
+          module.exports = { pages: { mountPages } };
         `,
       },
       withRunner,
@@ -899,5 +894,18 @@ describe("where an app the pack builds goes", () => {
       ["app.use", null],
       ["mountPages", null],
     ]);
+  });
+
+  it("leaves out a function taken out of a module, since discovery lists what it adds", async () => {
+    const setup = `const { mountPages } = require("./pages");
+      mountPages(app);`;
+    const entries = await statedFor(
+      { "src/server.js": serverThat(setup), ...PAGES },
+      withRunner,
+      { allowJs: true },
+    );
+
+    expect(unread(entries)).toEqual([]);
+    expect(routersIn(entries)).toEqual([]);
   });
 });

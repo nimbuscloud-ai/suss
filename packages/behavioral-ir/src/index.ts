@@ -94,6 +94,7 @@ export {
   parseBoundaryName,
   parseHandler,
   pathsEndingIn,
+  pathsForAnyValueOf,
   pathsUnder,
   patternFilledIn,
   patternHole,

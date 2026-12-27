@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { wrapperIndex } from "@suss/behavioral-ir";
 
-import { servesInFront } from "./servesInFront.js";
+import { servesInFront, servesItself } from "./servesInFront.js";
 
 import type { BehavioralSummary, Gap, Output } from "@suss/behavioral-ir";
 
@@ -115,5 +115,21 @@ describe("whether the function in front of the routes serves a request", () => {
     expect(
       servesInFront([{ file: "lib.ts", name: "auth" }, GUARD], summaries, []),
     ).toEqual(UNREAD);
+  });
+});
+
+describe("whether a middleware serves every request by itself", () => {
+  it.each<[string, Read, boolean]>([
+    ["sends a success", { outputs: [sends(200)] }, true],
+    ["sends a success or refuses", { outputs: [sends(401), sends(200)] }, true],
+    ["hands some on", { outputs: [sends(200), HANDS_ON] }, false],
+    ["refuses every one", { outputs: [sends(404)] }, false],
+    [
+      "has a part suss couldn't read",
+      { outputs: [sends(200)], gaps: [gap("unfollowedCall")] },
+      false,
+    ],
+  ])("says so for one that %s", (_what, read, answer) => {
+    expect(servesItself(middleware(GUARD, read))).toBe(answer);
   });
 });

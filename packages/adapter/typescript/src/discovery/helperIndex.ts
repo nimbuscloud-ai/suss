@@ -19,7 +19,11 @@ import { runPackHook } from "@suss/extractor";
 
 import { nodeId } from "../facts/extract.js";
 import { fileMentions } from "../fileMentions.js";
-import { parameterNames, readHelperSinks } from "./helperReading.js";
+import {
+  type HelperCall,
+  parameterNames,
+  readHelperCalls,
+} from "./helperReading.js";
 import { registrationSubjectsOf, subjectNodeFor } from "./registrationCall.js";
 import { functionValueOf } from "./resolveValue.js";
 
@@ -54,19 +58,28 @@ export interface ProjectHelperIndex {
    */
   helperFilesFor(file: SourceFile): readonly string[];
   /**
-   * Whether a registration written inside `helper` with `method` is one
-   * the call sites already expand. Reading it here as well would give
-   * one registration two summaries, and which of the two a run kept
+   * The helper whose call sites already expand this registration, by node
+   * id, or null for a call the body gives. Reading one here as well would
+   * give one registration two summaries, and which of the two a run kept
    * would come down to the order the files were walked in.
    */
-  expandedAtCallSites(helper: Node, method: string): boolean;
+  expandedBy(registration: Node): string | null;
+  /** What a call to the helper registers, or nothing for any other function. */
+  templatesOf(helper: Node): readonly RouteTemplate[];
 }
+
+/** A route a helper registers, with its path in terms of the call's arguments. */
+export type RouteTemplate = Extract<
+  DiscoveryPattern["match"],
+  { type: "registrationTemplate" }
+>["registrations"][number];
 
 const NO_HELPERS: ProjectHelperIndex = {
   patternsFor: () => [],
   contributedRecognizers: () => [],
   helperFilesFor: () => [],
-  expandedAtCallSites: () => false,
+  expandedBy: () => null,
+  templatesOf: () => [],
 };
 
 /** A helper as it is collected, before the pack is told about it. */
@@ -74,6 +87,14 @@ interface Reading {
   helper: ProjectHelper;
   /** Where it was declared, so two readings of one function fold together. */
   declarationId: string;
+  calls: readonly HelperCall[];
+}
+
+/** What the packs turned into templates, by node id. */
+interface Expanded {
+  /** The helper each expanded registration is in. */
+  helperOf: Map<string, string>;
+  templates: Map<string, RouteTemplate[]>;
 }
 
 /** The run a helper index is built for. */
@@ -100,7 +121,7 @@ export function buildProjectHelperIndex(
   const recognizers: PackRecognizer[] = [];
   const helperNames = new Set<string>();
   const helperFiles = new Set<string>();
-  const expanded = new Map<string, Set<string>>();
+  const expanded: Expanded = { helperOf: new Map(), templates: new Map() };
 
   for (const pack of asking) {
     const helpers = pack.projectHelpers;
@@ -156,18 +177,19 @@ export function buildProjectHelperIndex(
     patternsFor: (packName) => patterns.get(packName) ?? [],
     contributedRecognizers: () => recognizers,
     helperFilesFor: (file) => (mentionsAnyOf(file, written) ? all : []),
-    expandedAtCallSites: (helper, method) =>
-      expanded.get(nodeId(helper))?.has(method) === true,
+    expandedBy: (registration) =>
+      expanded.helperOf.get(nodeId(registration)) ?? null,
+    templatesOf: (helper) => expanded.templates.get(nodeId(helper)) ?? [],
   };
 }
 
 /**
- * Which methods each helper's body writes registrations with that the
- * pack turned into a template. A method it left alone stays with the
- * body, which is where a route written out in full still comes from.
+ * Which registrations in each helper's body the pack turned into a
+ * template. One it left alone stays with the body, which is where a
+ * route written out in full still comes from.
  */
 function noteExpanded(
-  expanded: Map<string, Set<string>>,
+  { helperOf, templates }: Expanded,
   readings: readonly Reading[],
   discovery: readonly DiscoveryPattern[],
 ): void {
@@ -184,14 +206,16 @@ function noteExpanded(
       continue;
     }
     const paths = new Set(match.registrations.map((one) => one.pathTemplate));
-    const methods = expanded.get(reading.declarationId) ?? new Set<string>();
-    for (const sink of reading.helper.sinks) {
+    for (const { call, sink } of reading.calls) {
       const path = sink.arguments[0];
       if (sink.method !== null && path?.as === "text" && paths.has(path.text)) {
-        methods.add(sink.method);
+        helperOf.set(nodeId(call), reading.declarationId);
       }
     }
-    expanded.set(reading.declarationId, methods);
+    templates.set(reading.declarationId, [
+      ...(templates.get(reading.declarationId) ?? []),
+      ...match.registrations,
+    ]);
   }
 }
 
@@ -340,14 +364,16 @@ function record(
     }
     return;
   }
+  const calls = readHelperCalls(helper);
   found.set(declarationId, {
     declarationId,
+    calls,
     helper: {
       name,
       file: helper.getSourceFile().getFilePath(),
       parameters: parameterNames(helper),
       subjectParameters: [subjectParameter],
-      sinks: readHelperSinks(helper),
+      sinks: calls.map(({ sink }) => sink),
     },
   });
 }
@@ -367,14 +393,16 @@ function readTextHelpers(
       continue;
     }
     for (const [name, declaration] of declaredFunctions(sourceFile)) {
+      const calls = readHelperCalls(declaration);
       readings.push({
         declarationId: nodeId(declaration),
+        calls,
         helper: {
           name,
           file: sourceFile.getFilePath(),
           parameters: parameterNames(declaration),
           subjectParameters: [],
-          sinks: readHelperSinks(declaration),
+          sinks: calls.map(({ sink }) => sink),
         },
       });
     }

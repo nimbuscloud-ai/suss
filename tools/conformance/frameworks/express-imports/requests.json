@@ -1,0 +1,20 @@
+{
+  "requests": [
+    { "route": "GET /breads/{}", "url": "/breads/rye" },
+    { "route": "GET /breads/{}", "url": "/breads/brioche" },
+    { "route": "GET /cakes", "url": "/cakes" },
+    { "route": "GET /ovens", "url": "/ovens" },
+    {
+      "route": "GET /ovens",
+      "url": "/ovens",
+      "headers": { "authorization": "staff" }
+    },
+    { "route": "GET /pies", "url": "/pies" },
+    { "route": "GET /tarts", "url": "/tarts" },
+    { "route": "POST /buns", "url": "/buns", "body": { "count": 6 } },
+    { "route": "POST /buns", "url": "/buns", "body": {} },
+    { "route": "POST /orders", "url": "/orders", "body": { "item": "rye" } },
+    { "route": "POST /orders", "url": "/orders", "body": {} },
+    { "route": "DELETE /deliveries/{}", "url": "/deliveries/7" }
+  ]
+}

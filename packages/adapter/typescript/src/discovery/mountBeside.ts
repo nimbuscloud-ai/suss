@@ -5,7 +5,8 @@
  * then sit at the wrong paths. The mount scan asks this about each `use`
  * call it reads, so nothing walks the file a second time. A plugin suss
  * couldn't follow is sorted the same way. A function written in the
- * project is plain middleware and serves nothing of its own.
+ * project is middleware, which its own summary says more about, so it's
+ * passed on with the paths it runs for.
  */
 
 import { Node } from "ts-morph";
@@ -18,11 +19,13 @@ import {
   placeOf,
 } from "./listChanges.js";
 import { listedValuesOf } from "./mountLoop.js";
+import { registeredBy } from "./registeredFunctions.js";
 import { functionValueOf, writtenNodeOf } from "./resolveValue.js";
 import { oneLineOf } from "./shared.js";
 
 import type { ServedBesideDeclaration, ServingCall } from "@suss/extractor";
 import type { CallExpression } from "ts-morph";
+import type { FunctionRoot } from "../conditions.js";
 import type { ResolutionStore } from "../facts/store.js";
 import type { PackageOf, PackageValue } from "./packageValues.js";
 import type { RouterMounts } from "./registrationCall.js";
@@ -59,9 +62,19 @@ export type KnownPackages = Pick<
   "servingCalls" | "packages"
 >;
 
+/** A function of the project's own that a mount call runs, whose summary says whether it serves anything. */
+export interface MiddlewareMounted {
+  func: FunctionRoot;
+  /** Where it runs. */
+  at: MountBeside;
+}
+
 export interface BesideMounts {
   known: KnownPackages;
   found: (mount: MountBeside) => void;
+  middleware: (one: MiddlewareMounted) => void;
+  /** Called for each call on an app or a router suss followed, by node id. */
+  read: (call: string) => void;
   /** The literals of a list whose every router was mounted by a loop over it, by node id. */
   listed: (literals: readonly string[]) => void;
 }
@@ -125,7 +138,47 @@ export function noteUnprefixedMount(
     if (serving !== null) {
       beside.found(servedBy(serving, call, "/"));
     } else if (!isOneOf(arg, followed, reading.resolution)) {
-      noteFromPackage(call, arg, "/", beside, reading);
+      noteWithoutPath(call, arg, beside, reading);
+    }
+  }
+}
+
+/** Notes what a value that a call takes with no path may serve, which is any path at all. */
+function noteWithoutPath(
+  call: CallExpression,
+  value: Node,
+  beside: BesideMounts,
+  reading: MountReading,
+): void {
+  // A package that isn't installed or listed counts here, since the value can't be a path.
+  const from = reading.packageOf(value);
+  if (from !== null) {
+    const served = servedByPackage(call, from.name, "/", beside.known);
+    if (served !== null) {
+      beside.found(served);
+    }
+    return;
+  }
+
+  noteMiddleware(call, value, "/", beside, reading);
+}
+
+/** Notes each of the project's functions that a value registers. */
+function noteMiddleware(
+  call: CallExpression,
+  value: Node,
+  prefix: string | null,
+  beside: BesideMounts,
+  { resolution }: MountReading,
+): void {
+  for (const { target, mayNotRun } of registeredBy(value, resolution)
+    .functions) {
+    if (target !== null) {
+      const at = besideAt(call, "middleware", prefix);
+      beside.middleware({
+        func: target,
+        at: mayNotRun === undefined ? at : { ...at, mayNotServe: mayNotRun },
+      });
     }
   }
 }
@@ -261,15 +314,25 @@ export function noteMountedBeside(
     if (noteFromPackage(call, arg, prefix, beside, reading)) {
       continue;
     }
-    if (!plainMiddleware(arg, reading)) {
-      beside.found({
-        ...besideAt(call, "mount", prefix),
-        routerUnread:
-          mayBeRouter(call, arg, reading) &&
-          (written === null || !plainMiddleware(written, reading)),
-      });
+    if (plainMiddleware(arg, reading)) {
+      noteMiddleware(call, arg, prefix, beside, reading);
+      continue;
     }
+    beside.found({
+      ...besideAt(call, "mount", prefix),
+      routerUnread:
+        mayBeRouter(call, arg, reading) &&
+        (written === null || !plainMiddleware(written, reading)),
+    });
   }
+}
+
+/** The mount of a router whose app suss didn't find, so its routes don't have the prefix. */
+export function besideNotMounted(
+  call: CallExpression,
+  prefix: string | null,
+): MountBeside {
+  return { ...besideAt(call, "mount", prefix), routerUnread: true };
 }
 
 /** A mount of the routers in a list that something may add another to. */

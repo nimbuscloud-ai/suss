@@ -28,6 +28,7 @@ import { discoverRegistrationLoops } from "./registrationLoop.js";
 import { discoverRegistrationTemplates } from "./registrationTemplate.js";
 import { requestUnitsIn } from "./requestCalls.js";
 import { discoverResolverMaps } from "./resolverMap.js";
+import { noteCallsBehind } from "./routeCalls.js";
 import { discoverTestCasesIn } from "./testCases.js";
 
 import type { DiscoveryPattern, PatternPack } from "@suss/extractor";
@@ -269,6 +270,7 @@ export function discoverUnits(
       // declaration rather than the route pattern that found it.
       unit.pattern ??= pattern;
     }
+    noteCallsBehind(found);
     allResults.push(...found);
   }
   allResults.push(

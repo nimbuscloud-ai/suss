@@ -287,6 +287,8 @@ describe("a module that re-exports another's names with a glob", () => {
     "mod opened { pub use crate::jobs::*; }",
     "mod further { pub use crate::opened::*; pub use crate::further::*; }",
     'mod beside { pub use crate::jobs::*; pub mod sync { pub fn sync() -> &\'static str { "beside" } } }',
+    'mod fenced { pub use crate::jobs::*; #[cfg(unix)] pub mod sync { pub fn sync() -> &\'static str { "fenced" } } }',
+    'mod mixed { pub use crate::module::*; pub mod sync { pub fn sync() -> &\'static str { "mixed" } } }',
     'mod gated { pub use crate::base::*; #[cfg(unix)] pub fn run() -> &\'static str { "unix" } }',
     'mod tested { pub use crate::base::*; #[cfg(test)] pub fn run() -> &\'static str { "test" } }',
   )}`;
@@ -328,6 +330,16 @@ describe("a module that re-exports another's names with a glob", () => {
       "a function in the module's own child over the glob's",
       "beside::sync::sync",
       ["beside"],
+    ],
+    [
+      "both when the module's own child is behind a cfg",
+      "fenced::sync::sync",
+      ["fenced", "sync"],
+    ],
+    [
+      "a glob's function beside the module's own child",
+      "mixed::sync",
+      ["sync"],
     ],
   ])("reads %s", async (_which, path, expected) => {
     expect(await runsAt(path)).toEqual(expected);

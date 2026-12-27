@@ -1,7 +1,9 @@
-/** Which arguments the entries of `...args` are, when the function reads them or passes them on. */
+/** Which arguments the entries of `...args` and `arguments` are, when the function reads them or passes them on. */
 
 import { Node, ts } from "ts-morph";
 
+import { ARGUMENTS } from "../body/syntax.js";
+import { findEnclosingFunction } from "../discovery/shared.js";
 import { createPerFileCache } from "../perFileCache.js";
 import { isAssignedTo } from "../walk/nameWrites.js";
 import { forEachDescendantWhere } from "../walk/rawDescent.js";
@@ -25,6 +27,29 @@ export function restParameterBehind(
     ?.getDeclarations()
     .find(Node.isParameterDeclaration);
   return parameter?.isRestParameter() === true && keepsItsEntries(parameter)
+    ? parameter
+    : null;
+}
+
+/** The parameter that `arguments[position]` reads, when the function declares one there and keeps what callers pass. */
+export function parameterReadByPosition(
+  list: Node,
+  position: number,
+): ParameterDeclaration | null {
+  const name = peelValue(list);
+  if (!Node.isIdentifier(name) || name.getText() !== ARGUMENTS) {
+    return null;
+  }
+
+  // An arrow function has no `arguments` of its own.
+  let func = findEnclosingFunction(name);
+  while (func !== null && Node.isArrowFunction(func)) {
+    func = findEnclosingFunction(func);
+  }
+  const parameter = func?.getParameters()[position];
+  return parameter !== undefined &&
+    !parameter.isRestParameter() &&
+    keepsWhatCallersPass(parameter)
     ? parameter
     : null;
 }

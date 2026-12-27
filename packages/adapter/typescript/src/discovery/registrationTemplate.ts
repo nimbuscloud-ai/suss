@@ -9,8 +9,9 @@
 // is there goes to the fact layer, so a helper given a name, an
 // imported object or a re-exported one reads the same as one handed a
 // function written at the call. A computed property name and a chain
-// deeper than one property are still unread, and a registration whose
-// handler nothing reaches emits no unit.
+// deeper than one property are still unread. A registration whose
+// handler nothing reaches emits no unit, and is noted as left out of
+// its call, so the run can say that the route is there.
 
 import path from "node:path";
 
@@ -35,9 +36,11 @@ import {
   propertyValueOf,
   stringValueOf,
 } from "./resolveValue.js";
+import { noteRouteCall } from "./routeCalls.js";
 
 import type { DiscoveryPattern } from "@suss/extractor";
 import type { FunctionRoot } from "../conditions.js";
+import type { LeftOutRoute } from "./routeCalls.js";
 import type { DiscoveredUnit } from "./shared.js";
 
 type TemplateMatch = Extract<
@@ -57,15 +60,17 @@ export function discoverRegistrationTemplates(
   for (const node of helperCallsOf(sourceFile, match, resolution)) {
     const args = node.getArguments();
     const subject = subjectOfCall(sourceFile, args, match, resolution);
+    const leftOut: LeftOutRoute[] = [];
     for (const reg of match.registrations) {
-      const handler = resolveHandler(reg.handlerArg, args, resolution);
-      if (handler === null) {
-        continue;
-      }
       const written = {
         method: reg.method.toUpperCase(),
         path: substitutePath(reg.pathTemplate, args, resolution),
       };
+      const handler = resolveHandler(reg.handlerArg, args, resolution);
+      if (handler === null) {
+        leftOut.push(written);
+        continue;
+      }
       results.push(
         ...placementsOf(written, (route) =>
           routePlacements(
@@ -88,6 +93,7 @@ export function discoverRegistrationTemplates(
         })),
       );
     }
+    noteRouteCall(node, leftOut);
   }
 
   return results;
@@ -192,7 +198,7 @@ function isModuleFile(filePath: string, module: string): boolean {
 }
 
 /** The path a template gives for one call, or null when an argument in it is missing or isn't a string suss can read. */
-function substitutePath(
+export function substitutePath(
   template: string,
   args: Node[],
   resolution: ResolutionStore | undefined,

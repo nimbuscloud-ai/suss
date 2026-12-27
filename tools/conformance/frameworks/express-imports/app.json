@@ -1,0 +1,8 @@
+{
+  "lang": "typescript",
+  "packs": ["express", "fetch"],
+  "install": "npm",
+  "start": ["node", "server.mjs"],
+  "packages": ["express"],
+  "versions": ["5"]
+}

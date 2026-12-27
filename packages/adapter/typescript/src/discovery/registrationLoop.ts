@@ -7,14 +7,21 @@
  *
  * The iterable and each element's handler are asked of the fact layer,
  * so the array can be in another module. An element that lacks one of the
- * three keys is left out. A method or a path suss can't read is a gap.
+ * three keys, or whose handler suss can't follow, is noted as left out of
+ * the call. A method or a path suss can't read is a gap.
  *
  * The loop body must use the loop variable in a call, which leaves out
  * unrelated loops without requiring the body's exact shape.
  */
 
-import { type ForOfStatement, Node, type SourceFile } from "ts-morph";
+import {
+  type ForOfStatement,
+  Node,
+  type SourceFile,
+  SyntaxKind,
+} from "ts-morph";
 
+import { changesInItsFile, changeToList } from "./listChanges.js";
 import {
   placementsOf,
   registrationSubjectsOf,
@@ -31,6 +38,7 @@ import {
   propertyValueOf,
   stringValueOf,
 } from "./resolveValue.js";
+import { noteRouteCall } from "./routeCalls.js";
 
 import type { DiscoveryPattern } from "@suss/extractor";
 import type { ObjectLiteralExpression } from "ts-morph";
@@ -38,6 +46,7 @@ import type { FunctionRoot } from "../conditions.js";
 import type { LocalDeclaration } from "../facts/assignments.js";
 import type { ResolutionStore } from "../facts/store.js";
 import type { RegistrationSubjects } from "./registrationCall.js";
+import type { LeftOutRoute } from "./routeCalls.js";
 import type { OptionsRoute } from "./routeOptions.js";
 import type { DiscoveredUnit } from "./shared.js";
 
@@ -142,13 +151,16 @@ function tryExpandLoop(
   }
 
   const out: DiscoveredUnit[] = [];
+  const leftOut: LeftOutRoute[] = [];
   for (const element of arrayLit.getElements()) {
     const spec = objectLiteralOf(element, resolution);
     if (spec === null) {
+      leftOut.push({ method: null, path: null });
       continue;
     }
     const route = readRouteSpec(spec, match.elementShape, resolution);
-    if (route === null) {
+    if ("leftOut" in route) {
+      leftOut.push(route.leftOut);
       continue;
     }
     out.push(
@@ -162,7 +174,38 @@ function tryExpandLoop(
       ),
     );
   }
-  return out.length > 0 ? out : null;
+  if (out.length === 0) {
+    return null;
+  }
+
+  if (changesInItsFile(changeToList(arrayLit, loop.getExpression()))) {
+    leftOut.push({ method: null, path: null });
+  }
+
+  for (const call of callsKeyedBy(loopVar, loop)) {
+    noteRouteCall(call, leftOut);
+  }
+  return out;
+}
+
+/** Each call in the body that takes its method from the loop variable, as `app[r.method](r.path, r.handler)` does. */
+function callsKeyedBy(name: string, loop: ForOfStatement): Node[] {
+  return loop
+    .getStatement()
+    .getDescendantsOfKind(SyntaxKind.CallExpression)
+    .filter((call) => {
+      const callee = call.getExpression();
+      const key = Node.isElementAccessExpression(callee)
+        ? callee.getArgumentExpression()
+        : undefined;
+      return key !== undefined && mentions(key, name);
+    });
+}
+
+function mentions(node: Node, name: string): boolean {
+  return [node, ...node.getDescendantsOfKind(SyntaxKind.Identifier)].some(
+    (one) => Node.isIdentifier(one) && one.getText() === name,
+  );
 }
 
 function loopVariableName(loop: ForOfStatement): string | null {
@@ -244,22 +287,28 @@ function readRouteSpec(
   element: ObjectLiteralExpression,
   shape: LoopMatch["elementShape"],
   resolution: ResolutionStore | undefined,
-): (OptionsRoute & { handler: FunctionRoot; handlerName: string }) | null {
+): LoopedRoute | { leftOut: LeftOutRoute } {
   const method = propertyOf(element, shape.methodKey, resolution);
   const path = propertyOf(element, shape.pathKey, resolution);
   const handler = propertyNamed(element, shape.handlerKey, resolution);
   const func =
     handler === null ? null : propertyFunctionOf(handler, resolution);
-  if (method === null || path === null || handler === null || func === null) {
-    return null;
-  }
-  return {
-    method: stringValueOf(method, resolution)?.toUpperCase() ?? null,
-    path: stringValueOf(path, resolution),
-    handler: func,
-    handlerName: handlerName(handler),
+  const written = {
+    method:
+      method === null
+        ? null
+        : (stringValueOf(method, resolution)?.toUpperCase() ?? null),
+    path: path === null ? null : stringValueOf(path, resolution),
   };
+  return method === null || path === null || handler === null || func === null
+    ? { leftOut: written }
+    : { ...written, handler: func, handlerName: handlerName(handler) };
 }
+
+type LoopedRoute = OptionsRoute & {
+  handler: FunctionRoot;
+  handlerName: string;
+};
 
 /**
  * What to call the handler an element is. A name is used where

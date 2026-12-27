@@ -3,7 +3,7 @@
   "packs": ["express"],
   "install": "npm",
   "start": ["node", "serve.js"],
-  "env": { "KIND": "a", "METHOD": "get", "NOTES": "/notes" },
+  "env": { "KIND": "a", "METHOD": "get", "NODE_ENV": "x", "NOTES": "/notes" },
   "packages": ["express"],
   "versions": ["5"],
   "mayBeUnread": {

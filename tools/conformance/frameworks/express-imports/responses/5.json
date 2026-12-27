@@ -1,0 +1,13 @@
+{
+  "packages": { "express": "5.3.0" },
+  "routes": [
+    { "method": "GET", "path": "/breads/{}", "statuses": [200, 404] },
+    { "method": "POST", "path": "/buns", "statuses": [201, 400] },
+    { "method": "GET", "path": "/cakes", "statuses": [200] },
+    { "method": "DELETE", "path": "/deliveries/{}", "statuses": [204] },
+    { "method": "POST", "path": "/orders", "statuses": [201, 400] },
+    { "method": "GET", "path": "/ovens", "statuses": [200, 401] },
+    { "method": "GET", "path": "/pies", "statuses": [200] },
+    { "method": "GET", "path": "/tarts", "statuses": [200] }
+  ]
+}

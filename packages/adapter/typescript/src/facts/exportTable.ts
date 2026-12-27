@@ -11,6 +11,8 @@
 
 import { Node } from "ts-morph";
 
+import { WHOLE_EXPORT_NAME } from "@suss/resolution";
+
 import { sourceFileFor } from "../bootstrap/sourceFileLookup.js";
 import {
   objectLiteralOf,
@@ -23,7 +25,6 @@ import {
   commonJsMergesOf,
   declarationsAt,
   isObjectAssign,
-  WHOLE_EXPORT_NAME,
 } from "./commonJs.js";
 import { requiredProjectFile } from "./extract.js";
 import { isModuleItself, loadedFileOf, loadsBehind } from "./moduleLoads.js";

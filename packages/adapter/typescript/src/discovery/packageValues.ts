@@ -14,6 +14,8 @@ import { isBuiltin } from "node:module";
 
 import { Node, type SourceFile } from "ts-morph";
 
+import { GLOBAL_MODULE } from "@suss/resolution";
+
 import { createVersionReader, type VersionReader } from "../declaredVersion.js";
 import { withReadsNoted } from "../depTracking.js";
 import { runtimeLoadOf } from "../facts/commonJs.js";
@@ -131,6 +133,11 @@ export function packageValuesIn(
       const file = root.getSourceFile();
       const unlisted: (PackageValue | null)[] = [];
       for (const module of modules) {
+        // `new RegExp(…)` comes from the language, which no package.json lists.
+        if (module === GLOBAL_MODULE) {
+          return null;
+        }
+
         const found = packageAt(module, file, manifests);
         if (found?.listed === true) {
           return found;

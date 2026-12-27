@@ -121,6 +121,16 @@ describe("what a value from another package serves", () => {
       "app.use((req, res, next) => { next(); });",
       [],
     ],
+    [
+      "nothing for the RegExp that such middleware has for a path",
+      `app.use(new RegExp("^/logged"), (req, res, next) => { next(); });`,
+      [],
+    ],
+    [
+      "the middleware's paths, and nothing for the RegExp in front of it",
+      `app.use(new RegExp("^/status"), (req, res) => { res.send("ok"); });`,
+      ["middleware * /{path*}"],
+    ],
   ])("is %s", async (_what, code, expected) => {
     expect(await servedBeside(code)).toEqual(expected);
   });

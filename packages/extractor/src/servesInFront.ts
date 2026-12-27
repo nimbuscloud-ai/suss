@@ -58,6 +58,21 @@ export function servesInFront(
     : { serves: "maybe", why: WHY[doubt] };
 }
 
+/**
+ * Whether the function never hands a request on and serves some of them,
+ * as `(req, res) => res.send("ok")` does. One that suss read only in part
+ * may hand some on, so it doesn't count, and neither does one that
+ * refuses every request, such as a page for a path that isn't there.
+ */
+export function servesItself(summary: BehavioralSummary): boolean {
+  const ends = endsOf(summary, new Set());
+  return (
+    ends.includes("serves") &&
+    !ends.includes("unread") &&
+    summary.transitions.every(({ output }) => output.type !== "delegate")
+  );
+}
+
 function endsOf(
   summary: BehavioralSummary | undefined,
   rewriteCalls: ReadonlySet<string>,
