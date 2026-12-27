@@ -153,6 +153,41 @@ const SECRET_CASES: ReadonlyArray<readonly [string | null, string, boolean]> = [
   [null, "Server=db;User Id=app;Password=EXAMPLE_PASS;", true],
   [null, "host=db password=EXAMPLE_PASS", true],
 
+  // Passwords of several words
+  ["password", "correct horse battery staple", true],
+  ["DB_PASSWORD", "Violet-Lantern orbit 42", true],
+  ["passphrase", "violet lantern orbit", true],
+  ["password", "violet lantern", false],
+  ["password", "must contain a number", false],
+  ["password", "Mot de passe oublié", false],
+  ["password", "violet <b>lantern</b> orbit", false],
+  ["password", "violet lantern #{word}", false],
+  ["token", "violet lantern orbit", false],
+
+  // Which page comes next, and how many tokens there are
+  ["page_token", "page-2", false],
+  ["pageToken", "page-2", false],
+  ["next_page_token", "page-3", false],
+  ["NextToken", "page-3", false],
+  ["continuation-token", "page-3", false],
+  ["FB_PAGE_TOKEN", "EXAMPLE_LONG_VALUE_".repeat(3), true],
+  ["home_page_password", "page-2", true],
+  ["max_tokens", "4096", false],
+  ["maxOutputTokens", "4096", false],
+  ["tokens_per_minute", "60000", false],
+  ["TOKEN_LIMIT", "4096", false],
+  ["TOKEN_TTL", "3600", false],
+  ["tokens", "EXAMPLE_TOK_4", true],
+  ["token", "4096", true],
+  ["password", "4096", true],
+
+  // Keys that aren't for a lock
+  ["routing_key", "orders.created", false],
+  ["partition_key", "customer_id", false],
+  ["sort_key", "created_at", false],
+  ["cache_key", "orders:v2", false],
+  ["idempotency_key", "order-1234", false],
+
   // Readable exceptions and non-secret names
   ["password", "Password is required", false],
   ["password", "Reset password", false],

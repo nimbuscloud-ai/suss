@@ -51,7 +51,7 @@ const ROOT_ANYWHERE = anyRoot();
 
 /** Every key, header and URL that is a secret by its form has one of these in it. */
 const PIECE_OF_FORM =
-  /[sr]k_(?:live|test)_|sk-|gh[pousr]_|github_pat_|glpat-|npm_|AKIA|ASIA|AIza|SG\.|whsec_|hf_|xox[baprs]-|xapp-|shpat_|dckr_pat_|pypi-|eyJ|PRIVATE KEY|:\/\/|hooks\.slack|\/services\/t|\/webhooks\/\d|bearer\s|basic\s|identified\s/i;
+  /[sr]k_(?:live|test)_|sk-|gh[pousr]_|github_pat_|glpat-|npm_|AKIA|ASIA|AIza|SG\.|whsec_|hf_|xox[baprs]-|xapp-|shpat_|dckr_pat_|pypi-|eyJ|PRIVATE KEY|:\/\/|hooks\.slack|\/services\/t|\/workflows\/t|\/triggers\/[te]|\/webhooks\/\d|\/bot\d|bearer\s|basic\s|identified\s/i;
 
 /** A cache has megabytes of digests, and none of the names and forms can be spelled in hex. */
 const MORE_THAN_HEX = /[^0-9a-f]/;

@@ -59,7 +59,10 @@ const TO_CUT = [
   `alter user a identified by '${MADE_UP}'`,
   ["hooks.slack.com/serv", "ices/T0/B0/made-up"].join(""),
   "/services/T0/B0/made-up",
+  "/workflows/T0/A0/123456/made-up",
+  "/triggers/E0/123456/made-up",
   "/api/webhooks/123456789012345/made-up",
+  "/bot123456789:made-up-token/sendMessage",
 ];
 
 /** What a random text is put together from. */

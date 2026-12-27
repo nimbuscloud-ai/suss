@@ -156,13 +156,42 @@ describe("a webhook's URL", () => {
   const slack = ["hooks.slack.com/serv", "ices/T0EXAMPLE/B0EXAMPLE/made-up"];
   const discord = ["discord.com/api/web", "hooks/123456789012345678/made-up"];
 
+  const workflow = ["hooks.slack.com/work", "flows/T0/A0/123456/made-up"];
+  const telegram = ["api.telegram.org/bo", "t123456789:made-up-token"];
+
   it.each([
-    [`https://${slack.join("")}`, "https://hooks.slack.com/services/<hidden>"],
     [
-      `fetch("https://${slack.join("")}", { method: "POST" })`,
-      'fetch("https://hooks.slack.com/services/<hidden>", { method: "POST" })',
+      `https://${slack.join("")}`,
+      "https://hooks.slack.com/services/T0EXAMPLE/B0EXAMPLE/<hidden>",
     ],
-    ["/services/T0EXAMPLE/B0EXAMPLE/made-up", "/services/<hidden>"],
+    [
+      `fetch("https://${slack.join("")}/", { method: "POST" })`,
+      'fetch("https://hooks.slack.com/services/T0EXAMPLE/B0EXAMPLE/<hidden>/", { method: "POST" })',
+    ],
+    [
+      `https://${workflow.join("")}?a=b`,
+      "https://hooks.slack.com/workflows/T0/A0/123456/<hidden>?a=b",
+    ],
+    [
+      "/services/T0EXAMPLE/B0EXAMPLE/made-up",
+      "/services/T0EXAMPLE/B0EXAMPLE/<hidden>",
+    ],
+    [
+      "/workflows/T0EXAMPLE/A0EXAMPLE/123456/made-up",
+      "/workflows/T0EXAMPLE/A0EXAMPLE/123456/<hidden>",
+    ],
+    [
+      "/triggers/T0EXAMPLE/123456/made-up",
+      "/triggers/T0EXAMPLE/123456/<hidden>",
+    ],
+    [
+      `https://${telegram.join("")}/sendMessage?chat_id=1`,
+      "https://api.telegram.org/bot123456789:<hidden>/sendMessage?chat_id=1",
+    ],
+    [
+      "/file/bot123456789:made-up-token/a.png",
+      "/file/bot123456789:<hidden>/a.png",
+    ],
     [
       `https://${discord.join("")}/slack?wait=true`,
       "https://discord.com/api/webhooks/123456789012345678/<hidden>/slack?wait=true",
@@ -171,7 +200,7 @@ describe("a webhook's URL", () => {
       "/api/v10/webhooks/123456789012345678/made-up",
       "/api/v10/webhooks/123456789012345678/<hidden>",
     ],
-  ])("keeps %s up to the ids or the token", (url, hidden) => {
+  ])("hides the token in %s and keeps the ids", (url, hidden) => {
     expect(hideSecretsInText(url)).toBe(hidden);
     expect(hideSecretsInText(hidden)).toBe(hidden);
   });
@@ -181,8 +210,14 @@ describe("a webhook's URL", () => {
     "https://hooks.slack.com/services/${process.env.SLACK_PATH}",
     "https://hooks.slack.com/services/:team/:channel/:token",
     "/services/billing/invoices",
+    "/services/TV/shows/latest",
+    "/workflows/TEST/runs/42",
+    "/triggers/EMAIL/daily",
     "/api/webhooks/{id}/{token}",
     "/api/webhooks/42/events",
+    "/bot{token}/sendMessage",
+    "https://api.telegram.org/bot${process.env.BOT}/sendMessage",
+    "/bot42/messages",
   ])("leaves %s", (url) => {
     expect(hideSecretsInText(url)).toBe(url);
   });

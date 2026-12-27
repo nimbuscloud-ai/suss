@@ -145,6 +145,7 @@ const NON_SECRET_SUFFIXES = new Set([
   "len",
   "length",
   "lifetime",
+  "limit",
   "link",
   "location",
   "max",
@@ -204,6 +205,107 @@ const NON_SECRET_SUFFIXES = new Set([
   "validity",
   "verified",
   "version",
+]);
+
+/** Before `token` these say that it's a place in a list, as in `next_page_token`. */
+const PAGE_WORDS = new Set([
+  "continuation",
+  "cursor",
+  "next",
+  "page",
+  "pagination",
+  "prev",
+  "previous",
+]);
+
+/** Some apps have an access token in `PAGE_TOKEN`, and that's longer than this. */
+const LONGEST_PAGE_TOKEN = 32;
+
+/** `4096` under `max_tokens` is how many tokens a model may write. */
+const COUNT_PATTERN = /^\d{1,7}$/;
+
+/** A password can be a phrase. A key or a token has no spaces. */
+const PASSWORD_NAME = /pass|pwd/i;
+
+const SHORTEST_PHRASE = 3;
+
+const HOLE_OR_TAG = /[<>{}$%]/;
+
+const WORD_ABOUT_SECRETS = /pass|pwd|secret|token|credential/i;
+
+/**
+ * Labels and messages have at least one of these words in it, as in `must
+ * contain a number`. A phrase with one of them stays readable too, and so
+ * does a password of two words.
+ */
+const PLAIN_WORDS = new Set([
+  "a",
+  "an",
+  "and",
+  "any",
+  "are",
+  "as",
+  "at",
+  "be",
+  "by",
+  "can",
+  "can't",
+  "cannot",
+  "characters",
+  "contain",
+  "contains",
+  "do",
+  "does",
+  "doesn't",
+  "don't",
+  "enter",
+  "field",
+  "for",
+  "from",
+  "has",
+  "have",
+  "if",
+  "in",
+  "incorrect",
+  "invalid",
+  "is",
+  "isn't",
+  "it",
+  "key",
+  "least",
+  "length",
+  "login",
+  "match",
+  "may",
+  "minimum",
+  "missing",
+  "must",
+  "new",
+  "no",
+  "not",
+  "of",
+  "on",
+  "one",
+  "or",
+  "please",
+  "required",
+  "reset",
+  "should",
+  "sign",
+  "than",
+  "that",
+  "the",
+  "this",
+  "to",
+  "too",
+  "use",
+  "was",
+  "weak",
+  "will",
+  "with",
+  "wrong",
+  "you",
+  "your",
 ]);
 
 const KEY_PREFIX_PATTERNS: readonly RegExp[] = [
@@ -674,6 +776,30 @@ function looksLikeSecretByForm(text: string): boolean {
   );
 }
 
+/** Whether a text under a password's name is a password of several words, and not a label or a message. */
+function isPhrase(text: string, name: string): boolean {
+  const words = text
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}']+/u)
+    .filter((word) => word.length > 0);
+  return (
+    PASSWORD_NAME.test(name) &&
+    words.length >= SHORTEST_PHRASE &&
+    !HOLE_OR_TAG.test(text) &&
+    !WORD_ABOUT_SECRETS.test(text) &&
+    !words.some((word) => PLAIN_WORDS.has(word))
+  );
+}
+
+/** Whether the text says which page comes next or how many tokens there are, given the words of its name. */
+function isPageOrCount(text: string, words: readonly string[]): boolean {
+  const isPage =
+    words.at(-1) === "token" &&
+    PAGE_WORDS.has(words.at(-2) ?? "") &&
+    text.length <= LONGEST_PAGE_TOKEN;
+  return isPage || (words.includes("tokens") && COUNT_PATTERN.test(text));
+}
+
 /**
  * Whether `text` looks like a secret, either by its own form or by the
  * `name` of the field, parameter, header, constant or comparison beside it.
@@ -701,8 +827,12 @@ export function looksLikeSecret(text: string, name?: string | null): boolean {
   }
 
   // An ARN says which secret it is, and a store that has it pairs on that.
-  if (/\s/.test(text) || hasHole(text) || text.startsWith("arn:")) {
+  if (hasHole(text) || text.startsWith("arn:")) {
     return false;
+  }
+
+  if (/\s/.test(text)) {
+    return isPhrase(text, name);
   }
 
   if (TYPE_WORDS.has(text.toLowerCase()) || PREFIX_OF_KEYS.test(text)) {
@@ -710,6 +840,10 @@ export function looksLikeSecret(text: string, name?: string | null): boolean {
   }
 
   const words = splitWords(name);
+  if (isPageOrCount(text, words)) {
+    return false;
+  }
+
   if (
     words.length === 1 &&
     (words[0] === "credentials" || words[0] === "credential") &&

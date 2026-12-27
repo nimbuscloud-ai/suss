@@ -52,9 +52,19 @@ Some maps have a name beside a text that isn't its value. `envVarSources` says t
 
 `suss corroborate` runs a handler with the value that a condition asks for. It reads the project itself, so `beforeHiding` can give it the condition as it was. What it writes and prints goes through the hiding again.
 
-suss follows the original texts while it reads code, so hiding them doesn't change a table's name or a pair. The path of a webhook's URL has a secret in it. Both sides of a pair get the same shorter path, so they still match.
+suss follows the original texts while it reads code, so hiding them doesn't change a table's name or a pair. The path of a Slack or Discord webhook or of a Telegram bot has a token in it. Only the token is replaced, and the ids before it stay. So the path has as many parts as before, both sides of a pair get the same one, and two webhooks are still two.
 
-A text with a space in it stays readable, also under a name such as `password`. Almost all of these are messages and headings, such as `Password changed` and `Reset your password`, and no list of words tells them apart from a passphrase of several words.
+These texts stay readable although the name beside them has the word for a secret in it:
+
+| Name | Text | Why |
+|---|---|---|
+| `password` | `Reset your password`, `must contain a number` | It's a label or a message. Three words or more are hidden when none of them is common in labels, as `must`, `your` and `password` are. Two words always stay. |
+| `next_page_token`, `pageToken`, `continuation-token` | Up to 32 characters | It says which page comes next. An access token in `PAGE_TOKEN` is longer. |
+| `max_tokens`, `tokens_per_minute` | A number of up to seven digits | It says how many tokens there are. |
+| `TOKENS_TABLE`, `tokenType`, `TOKEN_TTL` | Any | The last word says it's about a secret. `NON_SECRET_SUFFIXES` lists these words. |
+| `token` | `string`, `base64`, `${token}`, `arn:...` | It's a type, an encoding, a place for a value or the address of a secret. |
+
+A text with a known form, such as `Bearer` and a credential, is hidden under all of these names too. A phrase with a common word in it stays readable, and a label in another language can be hidden.
 
 The rules also read whole source files that somebody else wrote. So the time they take has to grow with the length of a text and not with its square. A test gives them a megabyte each of the texts that are slowest to read.
 

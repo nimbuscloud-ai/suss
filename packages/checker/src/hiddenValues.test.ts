@@ -133,6 +133,116 @@ const PAIRS: Record<string, BehavioralSummary[]> = {
   ],
 };
 
+const onOrders = (recognition: string) => ({
+  transport: "eventbridge",
+  semantics: {
+    name: "message-bus" as const,
+    messageBus: "eventbridge" as const,
+    channel: "OrderBus#OrderPlaced",
+  },
+  recognition,
+});
+
+/** A handler that publishes an event with its source as the routing key. */
+function publisher(name: string, routingKey: string): BehavioralSummary {
+  const base = provider(name, [
+    {
+      ...transition("t-0", { output: { type: "void" }, isDefault: true }),
+      effects: [
+        {
+          type: "interaction",
+          binding: onOrders("@suss/framework-aws-eventbridge"),
+          interaction: { class: "message-send", routingKey },
+        },
+      ],
+    },
+  ]);
+  return { ...base, identity: { ...base.identity, boundaryBinding: null } };
+}
+
+/** A rule that takes the events of one source. */
+function ruleFor(source: string): BehavioralSummary {
+  const base = consumer("onOrder", []);
+  return {
+    ...base,
+    identity: { ...base.identity, boundaryBinding: onOrders("cloudformation") },
+    metadata: {
+      messageBus: {
+        patternResolution: "exact",
+        rule: "OrdersRule",
+        eventBus: "OrderBus",
+        eventPattern: { detailTypes: ["OrderPlaced"], sources: [source] },
+      },
+    },
+  };
+}
+
+const SLACK = "/services/T0EXAMPLE/B0EXAMPLE/Example-Value-1";
+const OTHER_SLACK = "/services/T0EXAMPLE/B0OTHER/Example-Value-2";
+const DISCORD = "/api/webhooks/123456789012345678/Example-Value-1";
+const TELEGRAM = "/bot123456789:Example-Value-1/sendMessage";
+
+/** Sides that pair, or don't, by a value beside a name such as `routingKey` or by a path with a token in it, and how many pairs they are. */
+const BY_VALUE: Record<string, [BehavioralSummary[], number]> = {
+  "an event and a rule for its routing key": [
+    [publisher("placeOrder", "orders.created"), ruleFor("orders.created")],
+    1,
+  ],
+  "an event and a rule for another routing key": [
+    [publisher("placeOrder", "orders.created"), ruleFor("orders.deleted")],
+    0,
+  ],
+  "a Slack webhook on both sides": [
+    [
+      providerWithPath("receive", "POST", SLACK),
+      consumerWithPath("notify", "POST", SLACK),
+    ],
+    1,
+  ],
+  // A client's path is read as a route, so a text in it is no value for a parameter.
+  "a Slack webhook and a route with three parameters": [
+    [
+      providerWithPath("receive", "POST", "/services/{team}/{channel}/{token}"),
+      consumerWithPath("notify", "POST", SLACK),
+    ],
+    0,
+  ],
+  "two Slack webhooks in one app, each with its own server": [
+    [
+      providerWithPath("receiveOrders", "POST", SLACK),
+      providerWithPath("receiveAlerts", "POST", OTHER_SLACK),
+      consumerWithPath("notifyOrders", "POST", SLACK),
+      consumerWithPath("notifyAlerts", "POST", OTHER_SLACK),
+    ],
+    2,
+  ],
+  "a Discord webhook on both sides": [
+    [
+      providerWithPath("receive", "POST", DISCORD),
+      consumerWithPath("notify", "POST", DISCORD),
+    ],
+    1,
+  ],
+  "a Telegram bot on both sides": [
+    [
+      providerWithPath("receive", "POST", TELEGRAM),
+      consumerWithPath("notify", "POST", TELEGRAM),
+    ],
+    1,
+  ],
+};
+
+/** Who pairs with whom, and who is left over. A key can have a hidden path in it, so it isn't compared. */
+function paired(summaries: BehavioralSummary[]) {
+  const { pairs, unmatched } = checkAll(summaries);
+  return {
+    pairs: pairs.map((pair) => `${pair.provider} with ${pair.consumer}`).sort(),
+    left: [...unmatched.providers, ...unmatched.consumers]
+      .map((side) => side.name)
+      .sort(),
+  };
+}
+
 const said = (summaries: BehavioralSummary[]): string[] =>
   checkAll(summaries).findings.map(
     (finding) => `${finding.severity} ${finding.kind}`,
@@ -150,14 +260,13 @@ describe("checks over hidden values", () => {
     }
   });
 
-  it("still pairs a client with a server at the path of a webhook", () => {
-    const post = "/services/T0EXAMPLE/B0EXAMPLE/Example-Value-1";
-    const pair = hideSecrets([
-      providerWithPath("receive", "POST", post),
-      consumerWithPath("notify", "POST", post),
-    ]);
-    expect(JSON.stringify(pair)).not.toMatch(/Example-Value/);
-    expect(checkAll(pair).pairs).toHaveLength(1);
+  it.each(Object.keys(BY_VALUE))("pair as before for %s", (name) => {
+    const [read, pairs] = BY_VALUE[name] ?? [[], 0];
+    const hidden = hideSecrets(read);
+    expect(paired(read).pairs).toHaveLength(pairs);
+    expect(JSON.stringify(hidden)).not.toMatch(/Example-Value/);
+    expect(paired(hidden)).toEqual(paired(read));
+    expect(said(hidden)).toEqual(said(read));
   });
 
   it("still reports a field that no body has beside a hidden value", () => {

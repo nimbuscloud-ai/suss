@@ -35,15 +35,18 @@ const AUTH_ANYWHERE =
 const URL_ANYWHERE = /[A-Za-z][A-Za-z0-9+.-]{0,30}:\/\/[^\s"'`<>]+/g;
 
 /**
- * Whoever has a Slack or a Discord webhook's URL can post with it. A client's
- * summary has the path without the host, so the path is enough when its ids
- * look like that service's.
+ * Slack, Discord and Telegram have the token in the path, after the ids it
+ * belongs to. A client's summary has the path without the host, so the path is
+ * enough when its ids look like that service's. The ids stay, so the path has
+ * as many parts as before and pairs with the same routes.
  */
 const WEBHOOKS_ANYWHERE: readonly RegExp[] = [
-  /(\bhooks\.slack(?:-gov)?\.com\/(?:services|workflows|triggers)\/)([^\s"'`<>?#]+)/gi,
-  /(\/services\/)(T[A-Z0-9]+\/B[A-Z0-9]+\/[\w-]+)/g,
+  // Nothing may follow but a last slash, or `B0/<hidden>` would lose its `B0` the second time.
+  /(\bhooks\.slack(?:-gov)?\.com\/(?:services|workflows|triggers)\/(?:[^\s"'`<>?#/]+\/){0,4})([^\s"'`<>?#/]+)(?![^\s"'`<>?#/]|\/[^\s"'`>?#])/gi,
+  /(\/(?:services\/T[A-Z0-9]+\/B[A-Z0-9]+|workflows\/T[A-Z0-9]+\/A[A-Z0-9]+\/\d+|triggers\/[TE][A-Z0-9]+\/\d+)\/)([\w-]+)/g,
   /(\bdiscord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/\d+\/)([\w-]+)/gi,
   /(\/api\/(?:v\d+\/)?webhooks\/\d{15,}\/)([\w-]+)/g,
+  /(\/bot\d{6,}:)([\w-]{8,})/g,
 ];
 
 /** A part of a path that's filled in when the program runs, as in `/services/{team}` or `/services/:team`. */

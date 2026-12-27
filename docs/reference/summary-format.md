@@ -355,7 +355,7 @@ suss hides a text for one of two reasons:
 | Reason | Examples |
 |---|---|
 | Its name | A field, a header, a setting, a constant or a column in an SQL statement called `password`, `apiKey`, `x-auth-token` or `DB_PASSWORD`, or a text compared with one |
-| Its form | A key with a prefix that a known service gives its keys, a JSON web token, a private key, the credential after `Bearer` or `Basic`, or the end of a Slack or Discord webhook's URL |
+| Its form | A key with a prefix that a known service gives its keys, a JSON web token, a private key, the credential after `Bearer` or `Basic`, or the token in the path of a Slack or Discord webhook or a Telegram bot |
 
 What a hidden value turns into depends on where it was:
 
@@ -364,16 +364,22 @@ What a hidden value turns into depends on where it was:
 | An argument of a call | `{ "kind": "identifier", "name": "<hidden>" }` |
 | A condition or a header | `{ "type": "unresolved", "sourceText": "<hidden>" }` |
 | A field of a body | `{ "type": "text" }`, a string without a known value |
-| A URL or a connection string | The same text with only the secret part replaced, as in `postgres://app:<hidden>@db.example/app` or `https://hooks.slack.com/services/<hidden>` |
+| A URL or a connection string | The same text with only the secret part replaced, as in `postgres://app:<hidden>@db.example/app` or `https://hooks.slack.com/services/T0EXAMPLE/B0EXAMPLE/<hidden>` |
 | A setting's default, or the value a deployment template gives it | `"<hidden>"` |
 
 The checks treat a hidden value as one suss couldn't read. Two of them never count as the same value or as different ones. [`suss ask "how is <unit> used"`](/reference/cli/ask#helper-usage) puts the calls that pass one in a group called `<hidden>`.
 
 The page that `suss map` writes and the answer to a `why` question quote lines of your source. suss hides the same values there.
 
-Some texts stay readable even with such a name. A text with a space in it does, because almost all of them are messages, such as `"Password is required"`. `tokenType: "Bearer"` says what kind of token it is. A name such as `TOKENS_TABLE` belongs to a table. Numbers stay too.
+Some texts stay readable even with such a name:
 
-suss can miss a value. It doesn't recognize a password under a name that doesn't say so, a passphrase of several words, or a key in the path of a URL that isn't one of the webhooks above. A password that a call passes by position is missed too, unless a constant with a telling name has it. Read a summary file before you share it outside your team.
+- A message such as `"Password is required"`. A password of three words or more is hidden, unless one of its words is common in labels and messages.
+- `tokenType: "Bearer"`, which says what kind of token it is.
+- The value of `TOKENS_TABLE`, which is the name of a table.
+- `next_page_token: "page-2"` and `max_tokens: "4096"`.
+- Numbers that aren't in quotes.
+
+suss can miss a value. It doesn't recognize a password under a name that doesn't say so, a password of two words, or a key in the path of a URL that isn't one of those above. A password that a call passes by position is missed too, unless a constant with a telling name has it. Read a summary file before you share it outside your team.
 
 Files that suss 0.42 and older wrote still have the values in them. Run `suss extract` again to replace one.
 
