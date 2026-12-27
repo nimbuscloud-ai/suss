@@ -8,6 +8,8 @@
 
 import { ts } from "ts-morph";
 
+import { rememberedByChecker } from "../checkerMemo.js";
+
 import type {
   ExportDeclaration,
   ImportDeclaration,
@@ -25,11 +27,12 @@ export function moduleSpecifierOf(statement: LoadsModule): string | undefined {
 }
 
 /** The file the statement loads, when the project has it. */
-export function moduleFileOf(statement: LoadsModule): SourceFile | undefined {
-  return moduleSpecifierOf(statement) === undefined
-    ? undefined
-    : statement.getModuleSpecifierSourceFile();
-}
+export const moduleFileOf = rememberedByChecker(
+  (statement: LoadsModule): SourceFile | undefined =>
+    moduleSpecifierOf(statement) === undefined
+      ? undefined
+      : statement.getModuleSpecifierSourceFile(),
+);
 
 /** Whether an export takes its names from another module, even when that module's path isn't finished. */
 export function isReExport(statement: ExportDeclaration): boolean {

@@ -33,6 +33,7 @@ import {
 } from "@suss/extractor";
 
 import { packOfRecognizer } from "../bodyWalks.js";
+import { symbolOf } from "../checkerMemo.js";
 import {
   collectAncestorConditionInfosBelow,
   conditionInfoToRawCondition,
@@ -349,7 +350,7 @@ export function isImportedFrom(
   if (!Node.isIdentifier(identifier)) {
     return false;
   }
-  const symbol = identifier.getSymbol();
+  const symbol = symbolOf(identifier);
   if (symbol === undefined) {
     return false;
   }
@@ -395,7 +396,7 @@ export function methodDeclaredIn(
   if (!Node.isPropertyAccessExpression(callee)) {
     return false;
   }
-  const declarations = callee.getNameNode().getSymbol()?.getDeclarations();
+  const declarations = symbolOf(callee.getNameNode())?.getDeclarations();
   if (
     declarations?.some((declaration) =>
       declaredByPackage(
@@ -1241,7 +1242,7 @@ function inlineModuleBinding(ident: Node, depth: number): EffectArg {
   if (!Node.isIdentifier(ident)) {
     return null;
   }
-  const symbol = ident.getSymbol();
+  const symbol = symbolOf(ident);
   if (symbol === undefined) {
     return null;
   }

@@ -16,6 +16,7 @@ import { type ClassDeclaration, Node, type SourceFile } from "ts-morph";
 
 import { NAMESPACE_IMPORT_NAME } from "@suss/resolution";
 
+import { symbolOf } from "../checkerMemo.js";
 import { recordFileDependency } from "../depTracking.js";
 import { isModuleItself, loadsBehind } from "../facts/moduleLoads.js";
 import { nextAliasedSymbol } from "../moduleExports.js";
@@ -67,7 +68,7 @@ const BUILTIN_ERRORS = new Set([
 
 /** The class an expression written as a class refers to, or null when the run cannot say. */
 export function classNamed(written: Node): NamedClass | null {
-  const declarations = declarationsBehind(written.getSymbol());
+  const declarations = declarationsBehind(symbolOf(written));
   noteFilesOnTheWay(written);
   for (const declaration of declarations) {
     if (Node.isClassDeclaration(declaration)) {
@@ -201,7 +202,7 @@ const MAX_ALIAS_HOPS = 8;
  * file's summary is read again when one of them changes.
  */
 function noteFilesOnTheWay(written: Node): void {
-  let symbol = written.getSymbol();
+  let symbol = symbolOf(written);
   for (let hop = 0; hop < MAX_ALIAS_HOPS && symbol !== undefined; hop++) {
     for (const declaration of symbol.getDeclarations()) {
       const file = declaration.getSourceFile();
@@ -287,7 +288,7 @@ function fromNamespace(written: Node): NamedClass | null {
   if (!Node.isPropertyAccessExpression(written)) {
     return null;
   }
-  const namespace = written.getExpression().getSymbol()?.getDeclarations()[0];
+  const namespace = symbolOf(written.getExpression())?.getDeclarations()[0];
   const whole =
     namespace === undefined
       ? undefined

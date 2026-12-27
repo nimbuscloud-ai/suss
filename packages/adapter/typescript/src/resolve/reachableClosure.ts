@@ -50,6 +50,7 @@ import {
   createSourceFileLookup,
   type SourceFileLookup,
 } from "../bootstrap/sourceFileLookup.js";
+import { symbolOf } from "../checkerMemo.js";
 import {
   createDependencySink,
   recordReads,
@@ -564,7 +565,7 @@ interface StoreAnswer {
  */
 function storeKeyOf(callee: Node): Node {
   const declarations = Node.isIdentifier(callee)
-    ? declarationsBehind(callee.getSymbol())
+    ? declarationsBehind(symbolOf(callee))
     : [];
   return declarations.length === 1 ? (declarations[0] as Node) : callee;
 }
@@ -576,7 +577,7 @@ function storeKeyOf(callee: Node): Node {
  */
 function writesOfName(callee: Node): readonly (Node | null)[] {
   return Node.isIdentifier(callee)
-    ? valuesInNoOrder(declarationsBehind(callee.getSymbol()))
+    ? valuesInNoOrder(declarationsBehind(symbolOf(callee)))
     : [];
 }
 

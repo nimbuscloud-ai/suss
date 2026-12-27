@@ -10,6 +10,7 @@ import { Node, SyntaxKind } from "ts-morph";
 
 import { patternHole, referenceName } from "@suss/behavioral-ir";
 
+import { symbolOf } from "../checkerMemo.js";
 import { onlyValueOf } from "../facts/assignments.js";
 import { entryNamed } from "../facts/localReads.js";
 import { isFallback } from "../walk/fallback.js";
@@ -99,7 +100,7 @@ function parameterPath(expr: Node): Reference | null {
 
 /** Whether a name was declared as a parameter of the code around it. */
 export function isParameter(identifier: Node): boolean {
-  const declarations = identifier.getSymbol()?.getDeclarations() ?? [];
+  const declarations = symbolOf(identifier)?.getDeclarations() ?? [];
   return declarations.some((declaration) =>
     Node.isParameterDeclaration(declaration),
   );
@@ -351,8 +352,8 @@ type Callable = {
 /** The function declaration a callee refers to, in this project. */
 function declarationOf(callee: Node, ctx: Context): Callable | null {
   const symbol = Node.isPropertyAccessExpression(callee)
-    ? callee.getNameNode().getSymbol()
-    : callee.getSymbol();
+    ? symbolOf(callee.getNameNode())
+    : symbolOf(callee);
   const declarations =
     symbol?.getAliasedSymbol()?.getDeclarations() ??
     symbol?.getDeclarations() ??

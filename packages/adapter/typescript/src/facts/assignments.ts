@@ -21,6 +21,7 @@ import { Node, SyntaxKind, ts, VariableDeclarationKind } from "ts-morph";
 
 import { valueLeftByWrites } from "@suss/resolution";
 
+import { symbolOf } from "../checkerMemo.js";
 import { createPerFileCache } from "../perFileCache.js";
 import { takenApartBy } from "../walk/bindingPattern.js";
 import {
@@ -481,7 +482,7 @@ export function readsMayDiffer(declaration: LocalDeclaration): boolean {
 
 /** Whether a name refers to a local that something writes again. */
 export function refersToReassigned(name: Node): boolean {
-  const declarations = name.getSymbol()?.getDeclarations() ?? [];
+  const declarations = symbolOf(name)?.getDeclarations() ?? [];
   return declarations.some(
     (declaration) => declaresALocal(declaration) && isWrittenAgain(declaration),
   );
@@ -747,7 +748,7 @@ function declarationsOf(name: Node): Written[] {
   // The checker gives `url` in `({ url } = row)` the property's symbol.
   const symbol = Node.isShorthandPropertyAssignment(parent)
     ? parent.getValueSymbol()
-    : nameNode.getSymbol();
+    : symbolOf(nameNode);
   // A parameter property is the field's only declaration, so
   // `this.dao = other` in the constructor writes to it.
   return (symbol?.getDeclarations() ?? []).filter(
@@ -1009,7 +1010,7 @@ function settledStore(
 
 /** The variable or import a name refers to, when `owner` declares it. */
 function declarationHere(name: Node, owner: Node): Node | null {
-  const declarations = name.getSymbol()?.getDeclarations() ?? [];
+  const declarations = symbolOf(name)?.getDeclarations() ?? [];
   for (const declaration of declarations) {
     const declaresAValue =
       Node.isVariableDeclaration(declaration) ||
@@ -1063,7 +1064,7 @@ export function writesPropertyOfVariable(symbol: TsSymbol): boolean {
         use !== name &&
         use.getText() === name.getText() &&
         writesPropertyOf(use) &&
-        use.getSymbol() === symbol,
+        symbolOf(use) === symbol,
     );
 }
 

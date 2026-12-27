@@ -2,6 +2,7 @@
 
 import { Node } from "ts-morph";
 
+import { symbolOf } from "./checkerMemo.js";
 import {
   bodyOwning,
   declaresALocal,
@@ -230,7 +231,7 @@ function subjectAt(expr: Expression, place: Place): ValueRef {
       return { type: "literal", value: null };
     }
 
-    const symbol = expr.getSymbol();
+    const symbol = symbolOf(expr);
     if (symbol === undefined) {
       return { type: "unresolved", sourceText };
     }

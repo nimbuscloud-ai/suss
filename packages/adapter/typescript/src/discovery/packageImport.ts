@@ -21,6 +21,7 @@ import {
 
 import { NAMESPACE_IMPORT_NAME } from "@suss/resolution";
 
+import { symbolOf } from "../checkerMemo.js";
 import { moduleSpecifierOf } from "../walk/moduleSpecifier.js";
 import { callerNameOf, NO_NAME } from "../walk/writtenName.js";
 import { type DiscoveredUnit, findEnclosingFunction } from "./shared.js";
@@ -214,7 +215,7 @@ function couldBePackageLinked(
   if (!Node.isIdentifier(value)) {
     return true;
   }
-  const declarations = value.getSymbol()?.getDeclarations() ?? [];
+  const declarations = symbolOf(value)?.getDeclarations() ?? [];
   if (declarations.length === 0) {
     return true;
   }
@@ -251,7 +252,7 @@ function importAimsElsewhere(
  * declared in that package.
  */
 function methodComesFromSource(callee: PropertyAccessExpression): boolean {
-  const declarations = callee.getNameNode().getSymbol()?.getDeclarations();
+  const declarations = symbolOf(callee.getNameNode())?.getDeclarations();
   if (declarations === undefined || declarations.length === 0) {
     // Nothing says where it came from, so the path keeps what the
     // source wrote, which is what it did before this check.

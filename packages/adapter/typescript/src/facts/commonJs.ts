@@ -11,6 +11,7 @@ import { Node, SyntaxKind, ts } from "ts-morph";
 import { DEFAULT_IMPORT_NAME, WHOLE_EXPORT_NAME } from "@suss/resolution";
 
 import { checkerReads } from "../bootstrap/sourceFileLookup.js";
+import { symbolOf } from "../checkerMemo.js";
 import { createPerFileCache } from "../perFileCache.js";
 import { propertyNameOf } from "../walk/propertyName.js";
 import {
@@ -142,7 +143,7 @@ export function isModuleRequire(callee: Node): boolean {
  */
 export function declarationsAt(name: Node): readonly Node[] {
   return checkerReads(name.getProject(), name.getSourceFile().getFilePath())
-    ? (name.getSymbol()?.getDeclarations() ?? [])
+    ? (symbolOf(name)?.getDeclarations() ?? [])
     : [];
 }
 

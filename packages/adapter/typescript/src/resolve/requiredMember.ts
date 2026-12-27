@@ -8,6 +8,7 @@
 
 import { Node } from "ts-morph";
 
+import { symbolOf } from "../checkerMemo.js";
 import { referencedSymbol, requiredProjectFile } from "../facts/extract.js";
 import { takenApartBy } from "../walk/bindingPattern.js";
 import { peelValue } from "../walk/unwrap.js";
@@ -83,11 +84,11 @@ function comesFromRequire(value: Node, seen: Set<Node>): boolean {
   if (!Node.isIdentifier(value)) {
     return false;
   }
-  const declared = value.getSymbol()?.getDeclarations() ?? [];
+  const declared = symbolOf(value)?.getDeclarations() ?? [];
   if (declared.some((one) => requiredProjectFile(one) !== null)) {
     return true;
   }
-  return valuesGiven(declarationsBehind(value.getSymbol())).some((given) => {
+  return valuesGiven(declarationsBehind(symbolOf(value))).some((given) => {
     const from = given === null ? null : takenFrom(given);
     return from !== null && comesFromRequire(from, seen);
   });
@@ -108,7 +109,7 @@ function isBuiltInValue(value: Node): boolean {
     Node.isTemplateExpression(value) ||
     Node.isArrayLiteralExpression(value) ||
     (Node.isNewExpression(value) &&
-      (value.getExpression().getSymbol()?.getDeclarations() ?? []).some((one) =>
+      (symbolOf(value.getExpression())?.getDeclarations() ?? []).some((one) =>
         one.getSourceFile().isDeclarationFile(),
       ))
   );

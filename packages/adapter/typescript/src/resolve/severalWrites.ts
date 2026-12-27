@@ -12,6 +12,7 @@ import { Node, ts } from "ts-morph";
 
 import { valueLeftByWrites } from "@suss/resolution";
 
+import { symbolOf } from "../checkerMemo.js";
 import {
   bodyOwning,
   describeWrites,
@@ -217,7 +218,7 @@ function wrapsWhatItWas(
     value,
     (raw) => !found && ts.isIdentifier(raw) && names.has(raw.text),
     (node) => {
-      const declared = node.getSymbol()?.getDeclarations() ?? [];
+      const declared = symbolOf(node)?.getDeclarations() ?? [];
       found = declared.some((one) => declarations.has(one));
       return found;
     },
@@ -247,7 +248,7 @@ export function readsVaryingModule(callee: Node): boolean {
   if (!Node.isIdentifier(receiver)) {
     return readsVaryingModule(receiver);
   }
-  const given = valuesGiven(receiver.getSymbol()?.getDeclarations() ?? []);
+  const given = valuesGiven(symbolOf(receiver)?.getDeclarations() ?? []);
   return given.length > 1 && given.some(isRequireCall);
 }
 
@@ -303,7 +304,7 @@ function destructuredMember(declaration: Node): MemberRead | null {
 
 function isModuleName(module: Expression): boolean {
   const given = Node.isIdentifier(module)
-    ? valuesGiven(module.getSymbol()?.getDeclarations() ?? [])
+    ? valuesGiven(symbolOf(module)?.getDeclarations() ?? [])
     : [];
   return given.length === 1 && isRequireCall(given[0] ?? null);
 }

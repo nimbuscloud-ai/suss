@@ -7,6 +7,7 @@
 
 import { Node, SyntaxKind } from "ts-morph";
 
+import { symbolOf } from "../checkerMemo.js";
 import { declaresALocal, readsMayDiffer } from "../facts/assignments.js";
 import { factKeyOf, nodeId } from "../facts/extract.js";
 import { resolveAliasedSymbol } from "../moduleExports.js";
@@ -268,7 +269,7 @@ function isCalledOrPassed(value: Node): boolean {
 
 /** The one declaration of a name, in the file an import takes it from. */
 function declarationOf(name: Node): Node | undefined {
-  const symbol = name.getSymbol();
+  const symbol = symbolOf(name);
   const [only, ...others] =
     (symbol && (resolveAliasedSymbol(symbol) ?? symbol))?.getDeclarations() ??
     [];
