@@ -161,10 +161,7 @@
       "a function made by another function": "missed indirect_caller without note",
       "two objects across files (a.handlers.save)": "missed indirect_caller without note",
       "receiver from a map entry by key": "missed indirect_caller without note",
-      "imported helper stored in a constant": "missed indirect_caller without note",
-      "imported helper stored in an object or map": "missed indirect_caller without note",
       "imported helper stored in a class field": "missed indirect_caller without note",
-      "imported helper in an object from a third file": "missed indirect_caller without note",
       "method with a same-named call on an unread receiver": "missed indirect_caller without note",
       "function passed to unread package code": "missed indirect_caller without note"
     }
