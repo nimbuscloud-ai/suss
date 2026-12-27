@@ -8,7 +8,7 @@
  * body runs also has the labels of the empty clauses stacked above it.
  */
 
-import { type CaseClause, type Expression, Node } from "ts-morph";
+import { type CaseClause, type Expression, Node, SyntaxKind } from "ts-morph";
 
 export interface CaseArm {
   /** The value the switch is written on. */
@@ -57,6 +57,15 @@ function stackedClauses(clause: CaseClause): CaseClause[] | null {
     previous = previous.getPreviousSibling();
   }
   return stacked;
+}
+
+/** The arms above a clause's own, each as the clause that has its statements. */
+export function armsAbove(clause: CaseClause): CaseClause[] {
+  const clauses = clause.getParentIfKind(SyntaxKind.CaseBlock)?.getClauses();
+  return (clauses ?? [])
+    .slice(0, clause.getChildIndex())
+    .filter(Node.isCaseClause)
+    .filter((above) => above.getStatements().length > 0);
 }
 
 /** The arm's test written as TypeScript would say it, `kind === "a" || kind === "b"`. */

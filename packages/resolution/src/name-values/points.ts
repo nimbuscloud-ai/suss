@@ -73,6 +73,22 @@ export function writesWithTests(
   return new Points(statements, "join").withTests();
 }
 
+/** The writes that may have given a read its value, in the order of their keys, or null when no path gets to the read. */
+export function writesBehind(
+  { reads, joins }: NamePoints,
+  read: string,
+): Point[] | null {
+  const point = reads.get(read);
+  if (point === undefined || point === null) {
+    return point === null ? [] : null;
+  }
+  const found = new Set([point]);
+  for (const one of found) {
+    joins.get(one)?.forEach((input) => found.add(input));
+  }
+  return [...found].filter((one) => !joins.has(one)).sort();
+}
+
 interface State {
   /** The point each name has its value from. */
   readonly at: Map<string, Point>;

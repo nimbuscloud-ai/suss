@@ -37,6 +37,7 @@ import {
   localsVisibleIn,
 } from "./bareCalls.js";
 import { type Catchers, lowerRubyBody, outsideStatements } from "./lowering.js";
+import { placeOfTest } from "./testPlaces.js";
 
 import type { Effect } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
@@ -541,7 +542,7 @@ export function invocationSitesIn(
 
   const sites = sitesIn(read, calls);
   return calls.map((call) => {
-    const conditions = sharedGatingConditions(sites.pathsTo(call));
+    const conditions = sharedGatingConditions(sites.pathsTo(call), placeOfTest);
     const location = rangeOf(call);
     placeByLocation.set(location, callPlace(call));
     return {
@@ -618,5 +619,6 @@ export function effectSitesIn(
   if (read === null || nodes.length === 0) {
     return (node) => ({ line: rangeOf(node).start });
   }
-  return sitesIn(read, nodes).plainSiteOf;
+  const sites = sitesIn(read, nodes);
+  return (node, readGuard) => sites.plainSiteOf(node, readGuard, placeOfTest);
 }

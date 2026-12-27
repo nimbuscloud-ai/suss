@@ -6,6 +6,8 @@
  * leaves early on a guard, inside a loop of writes, or inside a try whose
  * cleanup writes an audit row. A path lists only the effects that can run
  * before it ends, and every effect says which lines it was written on.
+ * The lock routes test one name twice, with a write in between or without,
+ * and two of them write in the arms of a `switch`.
  */
 
 import fs from "node:fs";
@@ -66,21 +68,42 @@ const ruby = () =>
   });
 
 /** The storage work one path of a unit lists, as `kind container@line`. */
-function storageOn(
+const storageOn = (
   summaries: readonly BehavioralSummary[],
   unit: string,
   status: number,
+): string[] =>
+  storageIn(
+    summaries.find((summary) => summary.identity.name === unit),
+    status,
+  );
+
+/** The same for the unit that serves a route. */
+const storageOnRoute = (
+  summaries: readonly BehavioralSummary[],
+  route: string,
+  status: number,
+): string[] =>
+  storageIn(
+    summaries.find((summary) => {
+      const semantics = summary.identity.boundaryBinding?.semantics;
+      return semantics?.name === "rest" && semantics.path === route;
+    }),
+    status,
+  );
+
+function storageIn(
+  summary: BehavioralSummary | undefined,
+  status: number,
 ): string[] {
-  const transition = summaries
-    .find((summary) => summary.identity.name === unit)
-    ?.transitions.find(
-      (one) =>
-        one.output.type === "response" &&
-        one.output.statusCode?.type === "literal" &&
-        one.output.statusCode.value === status,
-    );
+  const transition = summary?.transitions.find(
+    (one) =>
+      one.output.type === "response" &&
+      one.output.statusCode?.type === "literal" &&
+      one.output.statusCode.value === status,
+  );
   if (transition === undefined) {
-    throw new Error(`${unit} has no ${status} path`);
+    throw new Error(`${summary?.identity.name} has no ${status} path`);
   }
   return transition.effects.flatMap((effect) => {
     if (
@@ -104,6 +127,56 @@ function everyEffect(summaries: readonly BehavioralSummary[]): Effect[] {
   );
 }
 
+describe.each([
+  { language: "TypeScript", read: typescript, lines: [31, 48, 61] },
+  { language: "Python", read: python, lines: [40, 54, 64] },
+  { language: "Ruby", read: ruby, lines: [10, 20, 28] },
+])("$language: a route that tests one name twice", ({ read, lines }) => {
+  it("lists the write when the name may have another value by then", async () => {
+    const summaries = await read();
+    const written = ["local", "captured", "field"].map((which) =>
+      storageOnRoute(summaries, `/locks/${which}`, 201),
+    );
+
+    expect(written).toEqual(
+      lines.map((line) => [expect.stringMatching(`^write \\w+@${line}$`)]),
+    );
+  });
+
+  it("leaves the write off when the name has the value that the route left on", async () => {
+    expect(storageOnRoute(await read(), "/locks/kept", 201)).toEqual([]);
+  });
+});
+
+describe.each([
+  {
+    language: "TypeScript",
+    read: typescript,
+    arms: [90, 95],
+    rounds: [105, 110],
+  },
+  { language: "Python", read: python, arms: [82, 85], rounds: [95, 97] },
+  { language: "Ruby", read: ruby, arms: [44, 47], rounds: [58, 60] },
+])("$language: a route that writes in two arms", ({ read, arms, rounds }) => {
+  const writesOn = (lines: readonly number[]): unknown[] =>
+    lines.map((line) => expect.stringMatching(`^write \\w+@${line}$`));
+
+  it("lists only the write of the arm that the path goes through", async () => {
+    const summaries = await read();
+    const written = [201, 202, 400].map((status) =>
+      storageOnRoute(summaries, "/locks/arms", status),
+    );
+
+    expect(written).toEqual([...arms.map((line) => writesOn([line])), []]);
+  });
+
+  it("lists both writes after a loop, since each round may enter another arm", async () => {
+    expect(storageOnRoute(await read(), "/locks/rounds", 201)).toEqual(
+      writesOn(rounds),
+    );
+  });
+});
+
 describe("TypeScript: an Express route over DynamoDB", () => {
   it("leaves the write off the paths that respond before it", async () => {
     const summaries = await typescript();
@@ -119,7 +192,19 @@ describe("TypeScript: an Express route over DynamoDB", () => {
   it("keeps a write an earlier pass of the loop made, and drops the one after the loop", async () => {
     const summaries = await typescript();
 
-    expect(storageOn(summaries, "post", 400)).toEqual(["write items@40"]);
+    expect(storageOnRoute(summaries, "/items", 400)).toEqual([
+      "write items@40",
+    ]);
+  });
+
+  it("lists a read in a case's label on every path that got as far as that label", async () => {
+    const summaries = await typescript();
+    const listed = [202, 409, 201, 400].map((status) =>
+      storageOnRoute(summaries, "/locks/labels", status),
+    );
+
+    const read = ["read locks@124"];
+    expect(listed).toEqual([[], read, read, read]);
   });
 
   it("keeps cleanup on a path that left the try, and off one that left before it", async () => {

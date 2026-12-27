@@ -239,6 +239,36 @@ The first test checks whether the branch contradicts the guard. It does not requ
 
 Guards are compared by the condition's polarity and the text it was written as, the same key a transition id is built from. An adapter therefore has to write a guard on an effect the same way it writes that guard on a branch. Otherwise the two never match, and the guard is treated as silence.
 
+The text alone would still leave out calls that run:
+
+```ts
+if (conn) return res.json(cached);
+conn = await open();
+if (conn) await close(conn);
+return res.status(201).end();
+```
+
+Every path to the 201 went past the first test with no `conn`. If the second `if (conn)` were the same test, `close` could never run on that path. So `sameTest.ts` also asks whether both places read the same values, which `TestsOfFile` in `@suss/resolution` works out from the function's body. A write in between makes them two tests, and so does a call or an `await` when other code may write what they read, as it may a field. When suss can't tell, they count as two, and the call stays listed.
+
+The arms of a `switch` need one more rule, since two of them never have the same text:
+
+```ts
+switch (req.body.kind) {
+  case "shared":
+    await lockAll();
+    return res.status(201).end();
+  case "own":
+    await lockOne();
+    return res.status(202).end();
+}
+```
+
+Nothing on the path to the 202 says that `kind` isn't `"shared"`. But a `switch` enters one arm, so `lockAll` can't have run there. The same goes for a `match` in Python and a `case` in Ruby. Two cases are left out. An arm without a `break` goes on into the next one, so both can run. And when the path ends after a loop or a callback around the `switch`, another round or call may have gone through the other arm.
+
+A call can also be in the label, as in `case await isOwner(id):`. That one runs on every path that didn't enter an arm above it, whichever arm the path takes afterwards. So its conditions are the tests of the arms above, turned around, as they are for a call in the test of an `else if`.
+
+An adapter says where it read each condition by passing a `ReadsPlace`. The place is kept beside the condition for the length of the run and never gets into a summary. The Go and Rust adapters don't pass one yet, and a condition that a pack writes has no place in the source. Those are compared by their text alone.
+
 ## A status written earlier on the path
 
 Some libraries set the status in one statement and send the body in a later one:

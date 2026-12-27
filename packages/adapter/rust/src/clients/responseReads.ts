@@ -93,7 +93,7 @@ export function withResponseReads(
     fields,
     site: sites.siteOf(
       read,
-      sharedGatingConditions(sites.pathsTo(read), reads.predicateOf),
+      sharedGatingConditions(sites.pathsTo(read), null, reads.predicateOf),
     ),
   }));
   const decides = decidesResponse(reads.statusMembers);

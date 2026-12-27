@@ -11,6 +11,7 @@ import {
   runsBefore,
   unstatedGuards,
 } from "./effectGuards.js";
+import { testedAt } from "./sameTest.js";
 
 import type { RawCondition } from "./index.js";
 
@@ -20,6 +21,32 @@ function condition(
 ): RawCondition {
   return { sourceText, structured: null, polarity, source: "explicit" };
 }
+
+/** A file that writes the names again on line 10. Its one `switch` is in a loop on lines 2 to 6. */
+const FILE = {
+  readSame: ([one]: readonly Lines[], [other]: readonly Lines[]) =>
+    isBeforeTheWrite(one) === isBeforeTheWrite(other),
+  linesOfOneArm: ([one]: readonly Lines[], [other]: readonly Lines[]) =>
+    one?.start === other?.start ? null : { start: 2, end: 6 },
+};
+
+type Lines = { readonly start: number; readonly end: number };
+
+const isBeforeTheWrite = (lines: Lines | undefined): boolean =>
+  lines !== undefined && lines.start < 10;
+
+/** The same test on a line of that file. */
+const onLine = (
+  start: number,
+  sourceText: string,
+  polarity: RawCondition["polarity"],
+  file = FILE,
+): RawCondition =>
+  testedAt(condition(sourceText, polarity), {
+    places: [{ start, end: start }],
+    isArm: sourceText.startsWith("kind"),
+    file,
+  });
 
 function endingAt(
   line: number,
@@ -93,6 +120,34 @@ describe("firesOn", () => {
     expect(
       firesOn({ line: 5 }, { ...handled, loopAround: { start: 2, end: 10 } }),
     ).toBe(true);
+  });
+
+  it("keeps a call in one arm of a switch off a branch that went through another", () => {
+    const inFirst = {
+      line: 4,
+      preconditions: [onLine(3, "kind === 'a'", "positive")],
+    };
+    const [same, other] = [
+      onLine(3, "kind === 'a'", "positive"),
+      onLine(5, "kind === 'b'", "positive"),
+    ];
+
+    expect(firesOn(inFirst, endingAt(6, [same]))).toBe(true);
+    expect(firesOn(inFirst, endingAt(6, [other]))).toBe(false);
+    expect(readsOn(inFirst, endingAt(6, [other]), () => false)).toBe(false);
+  });
+
+  it("keeps a call in one arm on a branch that ends after the loop, since another round may have run it", () => {
+    const inFirst = {
+      line: 4,
+      preconditions: [onLine(3, "kind === 'a'", "positive")],
+    };
+    const other = onLine(5, "kind === 'b'", "positive");
+
+    expect(firesOn(inFirst, endingAt(8, [other]))).toBe(true);
+    expect(firesOn(inFirst, endingAt(6, [other], { start: 2, end: 6 }))).toBe(
+      true,
+    );
   });
 });
 
@@ -227,9 +282,44 @@ describe("guardsHoldOn", () => {
       ),
     ).toBe(false);
   });
+
+  it("lets an effect under a test of a new value onto the branch where the old one failed", () => {
+    const left = [onLine(3, "conn", "negative")];
+
+    expect(guardsHoldOn([onLine(12, "conn", "positive")], left)).toBe(true);
+    expect(guardsHoldOn([onLine(5, "conn", "positive")], left)).toBe(false);
+  });
+
+  it("tells a test in another file from one with its text and its line", () => {
+    const elsewhere = onLine(3, "conn", "positive", { ...FILE });
+
+    expect(guardsHoldOn([elsewhere], [onLine(3, "conn", "negative")])).toBe(
+      true,
+    );
+  });
+
+  it("goes by the text when only one of the two says where it was read", () => {
+    expect(
+      guardsHoldOn(
+        [onLine(12, "conn", "positive")],
+        [condition("conn", "negative")],
+      ),
+    ).toBe(false);
+  });
 });
 
 describe("unstatedGuards", () => {
+  it("lists a guard when the branch only tests the value the name had before", () => {
+    const guard = onLine(12, "conn", "positive");
+
+    expect(unstatedGuards([guard], [onLine(3, "conn", "negative")])).toEqual([
+      guard,
+    ]);
+    expect(unstatedGuards([guard], [onLine(11, "conn", "negative")])).toEqual(
+      [],
+    );
+  });
+
   it("lists the guards the branch writes neither way, in the call's order", () => {
     expect(
       unstatedGuards(

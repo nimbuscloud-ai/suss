@@ -13,6 +13,8 @@
 
 import { truthTestSubject } from "@suss/behavioral-ir";
 
+import { withPlaceOf } from "./sameTest.js";
+
 import type { TypeShape, Unreachable, ValueRef } from "@suss/behavioral-ir";
 import type { RawCondition } from "./index.js";
 
@@ -77,10 +79,10 @@ function withSettledTruth(
   if (settled.truth === needed) {
     return condition;
   }
-  return {
+  return withPlaceOf(condition, {
     ...condition,
     neverHolds: { values: settled.values, every: settled.every },
-  };
+  });
 }
 
 /** Where the first condition that can never be true is, and why, for a transition built from these. */

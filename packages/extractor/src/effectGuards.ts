@@ -12,23 +12,10 @@
  * where leaving one out puts an effect on the wrong branch.
  */
 
+import { agree, areOtherArms, contradict } from "./sameTest.js";
+
 import type { RawBranch, RawCondition } from "./index.js";
 import type { LineRange } from "./paths/structuredStatement.js";
-
-/** The spelling of a condition that two lists are compared by. */
-export const conditionKey = (condition: RawCondition): string =>
-  `${condition.polarity}:${testKey(condition)}`;
-
-/** The spelling of the same test taken the other way. */
-export const oppositeKey = (condition: RawCondition): string =>
-  `${condition.polarity === "positive" ? "negative" : "positive"}:${testKey(condition)}`;
-
-/** What a condition tests, with the try a `catch` handles, since every catch prints the same. */
-function testKey({ sourceText, handlerOf }: RawCondition): string {
-  return handlerOf === undefined
-    ? sourceText
-    : `${sourceText}@${handlerOf.file}:${handlerOf.start}-${handlerOf.end}`;
-}
 
 /** Where the call or read behind an effect is written. */
 export interface EffectSite {
@@ -93,6 +80,7 @@ export function firesOnLastPass(
 ): boolean {
   if (
     !guardsHoldOn(site.preconditions, branch.conditions) ||
+    entersAnotherArm(site, branch) ||
     endsInAnotherClause(site, branch) ||
     skippedOn(site, branch)
   ) {
@@ -101,6 +89,16 @@ export function firesOnLastPass(
   return runsBefore(
     site.cleansUpFrom ?? site.line,
     branch.terminal.location.end,
+  );
+}
+
+/** Whether the call is in one arm of a `switch` and the branch went through another. */
+function entersAnotherArm(
+  { preconditions = [] }: EffectSite,
+  { conditions, terminal }: BranchEnding,
+): boolean {
+  return preconditions.some((guard) =>
+    conditions.some((one) => areOtherArms(one, guard, terminal.location)),
   );
 }
 
@@ -123,13 +121,13 @@ export function readsOn(
   branch: BranchEnding,
   decidesResponse: (guard: RawCondition) => boolean,
 ): boolean {
-  const onBranch = new Set(branch.conditions.map(conditionKey));
   const holds = (guard: RawCondition): boolean =>
     decidesResponse(guard)
-      ? onBranch.has(conditionKey(guard))
-      : !onBranch.has(oppositeKey(guard));
+      ? branch.conditions.some((one) => agree(one, guard))
+      : !branch.conditions.some((one) => contradict(one, guard));
   return (
     (site.preconditions ?? []).every(holds) &&
+    !entersAnotherArm(site, branch) &&
     !endsInAnotherClause(site, branch) &&
     !skippedOn(site, branch) &&
     runsBefore(site.cleansUpFrom ?? site.line, branch.terminal.location.end)
@@ -166,12 +164,8 @@ export function guardsHoldOn(
   preconditions: readonly RawCondition[] | undefined,
   conditions: readonly RawCondition[],
 ): boolean {
-  if (preconditions === undefined || preconditions.length === 0) {
-    return true;
-  }
-  const onBranch = new Set(conditions.map(conditionKey));
-  return preconditions.every(
-    (precondition) => !onBranch.has(oppositeKey(precondition)),
+  return (preconditions ?? []).every(
+    (guard) => !conditions.some((one) => contradict(one, guard)),
   );
 }
 
@@ -190,11 +184,9 @@ export function unstatedGuards(
   preconditions: readonly RawCondition[] | undefined,
   conditions: readonly RawCondition[],
 ): RawCondition[] {
-  const onBranch = new Set(conditions.map(conditionKey));
   return (preconditions ?? []).filter(
-    (precondition) =>
-      !onBranch.has(conditionKey(precondition)) &&
-      !onBranch.has(oppositeKey(precondition)),
+    (guard) =>
+      !conditions.some((one) => agree(one, guard) || contradict(one, guard)),
   );
 }
 
@@ -207,16 +199,10 @@ export function guardsAsReached(
   preconditions: readonly RawCondition[] | undefined,
   reaching: readonly Pick<RawBranch, "conditions">[],
 ): RawCondition[] | undefined {
-  if (preconditions === undefined) {
-    return undefined;
-  }
-  const stated = new Map<string, RawCondition>();
-  for (const condition of reaching.flatMap((branch) => branch.conditions)) {
-    if (!stated.has(conditionKey(condition))) {
-      stated.set(conditionKey(condition), condition);
-    }
-  }
-  return preconditions.map((guard) => stated.get(conditionKey(guard)) ?? guard);
+  const stated = reaching.flatMap((branch) => branch.conditions);
+  return preconditions?.map(
+    (guard) => stated.find((one) => agree(one, guard)) ?? guard,
+  );
 }
 
 /** Whether the branch's terminal is in a clause that runs instead of the one the call is in. */

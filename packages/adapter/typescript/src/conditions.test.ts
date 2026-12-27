@@ -164,6 +164,54 @@ describe("fixture-switch.ts: collectAncestorBranches", () => {
   });
 });
 
+describe("a call in a case's label", () => {
+  /** What a call has to go past, with a `!` in front of a test that has to fail. */
+  const conditionsOf = (call: string): string[] => {
+    const source = `
+      function pick(kind) {
+        switch (kind) {
+          case first():
+            return a();
+          case "x":
+          case second():
+            b();
+          default:
+            other();
+          case big ? third() : 3:
+            return c();
+        }
+      }`;
+    const file = new Project({
+      useInMemoryFileSystem: true,
+    }).createSourceFile("/pick.ts", source);
+    const at = file
+      .getDescendantsOfKind(SyntaxKind.CallExpression)
+      .find((node) => node.getText() === call);
+    return collectAncestorBranches(
+      at as Node,
+      file.getFunctionOrThrow("pick"),
+    ).map(
+      ({ polarity, sourceText }) =>
+        `${polarity === "negative" ? "!" : ""}${sourceText}`,
+    );
+  };
+
+  it("runs when no arm above it was picked", () => {
+    expect(conditionsOf("first()")).toEqual([]);
+    expect(conditionsOf("second()")).toEqual(["!kind === first()"]);
+    expect(conditionsOf("third()")).toEqual([
+      "!kind === first()",
+      '!kind === "x" || kind === second()',
+      "big",
+    ]);
+  });
+
+  it("leaves the arm's own condition on its statements", () => {
+    expect(conditionsOf("a()")).toEqual(["kind === first()"]);
+    expect(conditionsOf("b()")).toEqual(['kind === "x" || kind === second()']);
+  });
+});
+
 // ---------------------------------------------------------------------------
 // fixture-switch-fallthrough.ts: fallthrough + nested block cases
 // ---------------------------------------------------------------------------

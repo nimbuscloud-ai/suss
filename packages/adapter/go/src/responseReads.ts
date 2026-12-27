@@ -97,7 +97,7 @@ export function withResponseReads(
     ...decode,
     site: sites.siteOf(
       decode.call,
-      sharedGatingConditions(sites.pathsTo(decode.call), (expression) =>
+      sharedGatingConditions(sites.pathsTo(decode.call), null, (expression) =>
         predicateOf(expression, reads.run.db),
       ),
     ),
