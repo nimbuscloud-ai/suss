@@ -13,7 +13,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { discoverRustProject, extractRustProject } from "@suss/adapter-rust";
 import {
   bindingIs,
-  readHttpMetadata,
+  readRefusedInputs,
   readServedBesideMetadata,
 } from "@suss/behavioral-ir";
 
@@ -502,16 +502,14 @@ describe("what a route sends", () => {
       { name: "id", role: "pathParams", field: "id" },
     ]);
     expect(
-      found.map(({ transitions }) =>
-        transitions.map((one) => readHttpMetadata(one)?.refusedInput),
-      ),
+      found.map(({ transitions }) => transitions.map(readRefusedInputs)),
     ).toEqual([
-      ["pathParams", undefined, undefined, undefined],
-      ["requestBody", undefined],
+      [["pathParams"], undefined, undefined, undefined],
+      [["requestBody"], undefined],
       [undefined],
-      ["queryParams", undefined],
-      ["requestBody", undefined],
-      ["requestBody", undefined],
+      [["queryParams"], undefined],
+      [["requestBody"], undefined],
+      [["requestBody"], undefined],
     ]);
   });
 });

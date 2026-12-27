@@ -14,12 +14,14 @@
 
 import {
   BOUNDARY_ROLE,
+  eitherInputs,
   exchangesHttpResponses,
   readHttpMetadata,
+  readRefusedInputs,
   readWrapperMetadata,
+  refusedFor,
   unfollowedCallGap,
   withAppliedWrappers,
-  withHttpMetadata,
   withinScope,
   withWrapperMetadata,
   wrapperFor,
@@ -644,7 +646,7 @@ function thrownBy(
         exception: exceptionOf(t),
         sure: !mayBeCaught(t),
         from: raisedIn(t),
-        refusedInput: readHttpMetadata(t)?.refusedInput,
+        refusedInputs: readRefusedInputs(t),
         ...(doubt === undefined ? {} : { doubt }),
       },
     ];
@@ -714,7 +716,10 @@ function outcomesThrough(
   wrapper: ResolvedWrapper,
   catching: readonly { one: Throw; by: ReadonlyMap<ResolvedWrapper, Catch> }[],
 ): Transition[] {
-  const kept = new Map<string, Transition>();
+  const kept = new Map<
+    string,
+    { outcome: Transition; inputs: string[] | undefined }
+  >();
   wrapper.summary.transitions.forEach((path, at) => {
     for (const { one, by } of catching) {
       const how = catchBySummary(by, wrapper.summary);
@@ -734,34 +739,21 @@ function outcomesThrough(
       );
       const key = `${at} ${JSON.stringify(settled.output)}`;
       const before = kept.get(key);
-      const surer =
-        before === undefined || doubts(settled) < doubts(before)
-          ? settled
-          : before;
-      const sameInput =
-        before === undefined ||
-        readHttpMetadata(before)?.refusedInput === one.refusedInput;
-      kept.set(
-        key,
-        sentBecauseOf(surer, sameInput ? one.refusedInput : undefined),
-      );
+      kept.set(key, {
+        outcome:
+          before === undefined || doubts(settled) < doubts(before.outcome)
+            ? settled
+            : before.outcome,
+        inputs:
+          before === undefined
+            ? one.refusedInputs
+            : eitherInputs(before.inputs, one.refusedInputs),
+      });
     }
   });
-  return [...kept.values()];
-}
-
-/** The outcome with the part of the request that made the framework raise what the handler caught, or without one. */
-function sentBecauseOf(
-  outcome: Transition,
-  refusedInput: string | undefined,
-): Transition {
-  const http = readHttpMetadata(outcome);
-  return http?.refusedInput === refusedInput
-    ? outcome
-    : {
-        ...outcome,
-        metadata: withHttpMetadata(outcome.metadata, { ...http, refusedInput }),
-      };
+  return [...kept.values()].map(({ outcome, inputs }) =>
+    refusedFor(outcome, inputs),
+  );
 }
 
 /** How many reasons there are to doubt an outcome happens as written. */

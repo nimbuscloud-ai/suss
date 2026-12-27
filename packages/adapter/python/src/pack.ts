@@ -509,8 +509,8 @@ export interface RequestChecks {
   pathConverters: Readonly<Record<string, readonly string[]>>;
   /** The keyword an injector takes its function under. Its first argument is one too. */
   dependencyKeyword: string;
-  /** The library's own dependencies whose inputs it validates, by dotted path. */
-  checkedDependencies: readonly string[];
+  /** The library's own dependencies whose inputs it validates, by dotted path, each with the part of the request it reads, `requestBody`. */
+  checkedDependencies: Readonly<Record<string, string>>;
   /** Modules whose classes make dependencies that validate nothing, such as `fastapi.security`. */
   uncheckedDependencyModules: readonly string[];
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { withHttpMetadata, withWrapperMetadata } from "@suss/behavioral-ir";
+import { refusedFor, withWrapperMetadata } from "@suss/behavioral-ir";
 
 import {
   bodyFieldTruthy,
@@ -593,10 +593,8 @@ describe("checkProviderCoverage", () => {
   });
 
   describe("a status the framework sends for a request that doesn't fit the route's types", () => {
-    const refused = (id: string, refusedInput: string): Transition => ({
-      ...transition(id, { output: response(422) }),
-      metadata: withHttpMetadata(undefined, { refusedInput }),
-    });
+    const refused = (id: string, ...inputs: string[]): Transition =>
+      refusedFor(transition(id, { output: response(422) }), inputs);
     const reads = consumer("UserPage", [
       transition("ct-200", {
         conditions: [statusEq(200)],
@@ -609,35 +607,60 @@ describe("checkProviderCoverage", () => {
         f.confidence?.level ?? "high",
       ]);
 
-    it("is low confidence when only a value in the path can cause it, and the reason says so", () => {
+    it.each([
+      [
+        "only a value in the path can cause it",
+        ["pathParams"],
+        "the framework sends this status only when a value in the path has the wrong type, and suss doesn't know which values the client puts there, so the status may never come",
+      ],
+      [
+        "suss couldn't read what else can cause it",
+        ["pathParams", "unread"],
+        "the framework sends this status when a value in the path has the wrong type, or for an input suss couldn't read. suss doesn't know which values the client puts in the path, so the status may never come",
+      ],
+      [
+        "suss couldn't read what causes it",
+        ["unread"],
+        "suss couldn't read which part of the request makes the framework send this status, so the client may never cause it",
+      ],
+    ])("is low confidence when %s, and the reason says so", (_, inputs, reason) => {
       const findings = checkProviderCoverage(
-        provider("getUser", [refused("t-422", "pathParams")]),
+        provider("getUser", [refused("t-422", ...inputs)]),
         reads,
       );
       expect(findings).toMatchObject([
         {
           kind: "unhandledProviderCase",
           severity: "warning",
-          confidence: {
-            level: "low",
-            reasons: [
-              "the framework sends this status only when a value in the path has the wrong type, and suss doesn't know which values the client puts there, so the status may never come",
-            ],
-          },
+          confidence: { level: "low", reasons: [reason] },
         },
       ]);
+    });
+
+    it("has the one reason suss gave when it doubted the outcome itself", () => {
+      const doubted: Transition = {
+        ...refused("t-422", "unread"),
+        confidence: { source: "inferred_static", level: "low", reason: "why" },
+      };
+      const [finding] = checkProviderCoverage(
+        provider("getUser", [doubted]),
+        reads,
+      );
+      expect(finding?.confidence).toEqual({ level: "low", reasons: ["why"] });
     });
 
     it("stays high for a body or a query, and for the same status sent by the handler", () => {
       expect(
         levelsFor(
           refused("t-body", "requestBody"),
-          refused("t-query", "queryParams"),
+          refused("t-both", "pathParams", "queryParams"),
+          refused("t-query", "queryParams", "unread"),
           refused("t-path", "pathParams"),
           transition("t-own", { output: response(422) }),
         ),
       ).toEqual([
         ["t-body", "high"],
+        ["t-both", "high"],
         ["t-query", "high"],
         ["t-path", "low"],
         ["t-own", "high"],

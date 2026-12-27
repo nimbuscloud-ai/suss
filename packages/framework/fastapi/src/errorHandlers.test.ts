@@ -12,7 +12,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { extractPythonProject, findPythonFiles } from "@suss/adapter-python";
-import { readHttpMetadata, readWrapperMetadata } from "@suss/behavioral-ir";
+import { readRefusedInputs, readWrapperMetadata } from "@suss/behavioral-ir";
 
 import { fastapiFramework } from "./index.js";
 
@@ -221,7 +221,7 @@ describe("what a FastAPI route sends for an error it raises", () => {
     expect(said).toEqual(sent);
   });
 
-  it("says which part of the request an error handler's status is for, when nothing else reaches it", async () => {
+  it("says which parts of the request an error handler's status is for, when the route's own code can't cause it", async () => {
     const summaries = await extracted({
       "main.py": `${ROUTES}
 @app.get("/both/{key}")
@@ -239,9 +239,9 @@ ${handler(518, "RequestValidationError", "ValueError")}`,
             output.statusCode?.type === "literal" &&
             output.statusCode.value === 518,
         )
-        .map((one) => readHttpMetadata(one)?.refusedInput);
+        .map(readRefusedInputs);
 
-    expect(inputs("typed")).toEqual(["pathParams"]);
+    expect(inputs("typed")).toEqual([["pathParams"]]);
     expect(inputs("value")).toEqual([undefined]);
     expect(inputs("both")).toEqual([undefined]);
   });

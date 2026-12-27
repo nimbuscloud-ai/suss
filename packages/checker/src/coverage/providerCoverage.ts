@@ -9,8 +9,7 @@ import {
 import {
   allMarkedLow,
   consumerReadInPart,
-  lowWhereNeverSent,
-  lowWherePathMayFit,
+  lowWhereNeverReceived,
   reachedThroughUnreadCondition,
 } from "../contract/partlyRead.js";
 import { predicatesMatch } from "../match.js";
@@ -117,9 +116,8 @@ export function checkProviderCoverage(
     return [];
   }
 
-  const findings = coverageFindings(provider, consumer);
   return allMarkedLow(
-    lowWherePathMayFit(lowWhereNeverSent(findings, provider), provider),
+    lowWhereNeverReceived(coverageFindings(provider, consumer), provider),
     consumerReadInPart(consumer),
   );
 }

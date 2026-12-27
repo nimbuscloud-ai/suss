@@ -50,7 +50,7 @@ async fn show(Path(id): Path<u64>) -> Json<Order>   // axum sends 400 for /order
 
 FastAPI sends 422 for `id: int`, and NestJS sends 400 for `@Param("id", ParseIntPipe)`. A client usually fills the path with an id it got from the service, and then that status never comes back. suss can't tell yet which values a client puts there, so the finding is low confidence and says so.
 
-It stays at high confidence when a query value or a body can cause the same status.
+It stays at high confidence when a query value or a body can cause the same status. When suss couldn't read one of the route's inputs, such as a `Depends(...)` on a package it has no source for, the finding stays low and the reason says that too.
 
 #### One status in several situations
 

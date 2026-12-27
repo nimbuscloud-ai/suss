@@ -11,10 +11,10 @@
 import { z } from "zod";
 
 import { RaisedClassSchema } from "./caughtBy.js";
+import { refusedFor } from "./refusedInputs.js";
 
 import type {
   BehavioralSummary,
-  HttpMetadata,
   Transition,
   WrapperReference,
 } from "./index.js";
@@ -69,7 +69,7 @@ export function librarySummaryOf({
   file,
   name,
   library,
-  onlyInput,
+  checkedInputs,
 }: WrapperReference): BehavioralSummary | undefined {
   if (library === undefined) {
     return undefined;
@@ -80,7 +80,9 @@ export function librarySummaryOf({
     location: { file, range: NOWHERE, exportName: null },
     identity: { name, exportPath: null, boundaryBinding: null },
     inputs: [],
-    transitions: refuses.map((refusal) => refused(refusal, name, onlyInput)),
+    transitions: refuses.map((refusal) =>
+      refusedFor(refused(refusal, name), checkedInputs),
+    ),
     gaps:
       mayAlso === undefined || mayAlso.statuses !== undefined
         ? []
@@ -102,10 +104,8 @@ const NOWHERE = { start: 0, end: 0 };
 function refused(
   { when, status, raised, doubt }: LibraryRefusalRead,
   name: string,
-  refusedInput: string | undefined,
 ): Transition {
   const sent = typeof status === "number" ? String(status) : status.unread;
-  const http: HttpMetadata = { refusedInput };
   return {
     id: `${name}:response:${sent}:${when}`,
     conditions: [
@@ -123,7 +123,6 @@ function refused(
     effects: [],
     location: NOWHERE,
     isDefault: false,
-    ...(refusedInput === undefined ? {} : { metadata: { http } }),
     ...(raised === undefined ? {} : { raised }),
     ...(doubt === undefined
       ? {}

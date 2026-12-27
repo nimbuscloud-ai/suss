@@ -14,9 +14,10 @@
 
 import {
   predicateRefs,
-  readHttpMetadata,
+  readRefusedInputs,
   readsBesideTheRequest,
   readWrapperMetadata,
+  UNREAD_INPUT,
   wrapperFor,
   wrapperOutcomesFor,
 } from "@suss/behavioral-ir";
@@ -117,6 +118,14 @@ function doubtInEach(
 /** The role of an input that is a part of the request's path. */
 const PATH_PARAMS = "pathParams";
 
+/** Whether nothing but the path is known to cause the refusal. What suss couldn't read may be the path too. */
+function mayOnlyBeThePath(inputs: readonly string[]): boolean {
+  return (
+    inputs.length > 0 &&
+    inputs.every((one) => one === PATH_PARAMS || one === UNREAD_INPUT)
+  );
+}
+
 /**
  * Why this client may never get an outcome the framework sends when a
  * value in the path doesn't fit the type the route declares. Clients
@@ -124,13 +133,25 @@ const PATH_PARAMS = "pathParams";
  * doesn't compare its type with the route's. Null for any other outcome.
  */
 function pathValueFitsReason(transition: Transition): string | null {
-  return readHttpMetadata(transition)?.refusedInput === PATH_PARAMS
-    ? "the framework sends this status only when a value in the path has the wrong type, and suss doesn't know which values the client puts there, so the status may never come"
-    : null;
+  const inputs = readRefusedInputs(transition) ?? [];
+  if (!mayOnlyBeThePath(inputs)) {
+    return null;
+  }
+
+  if (!inputs.includes(PATH_PARAMS)) {
+    return "suss couldn't read which part of the request makes the framework send this status, so the client may never cause it";
+  }
+  return inputs.includes(UNREAD_INPUT)
+    ? "the framework sends this status when a value in the path has the wrong type, or for an input suss couldn't read. suss doesn't know which values the client puts in the path, so the status may never come"
+    : "the framework sends this status only when a value in the path has the wrong type, and suss doesn't know which values the client puts there, so the status may never come";
 }
 
-/** Each finding marked low when the client gets the outcome it cites only by sending a path the route can't read. */
-export function lowWherePathMayFit(
+/**
+ * Each finding marked low when this client may never get any outcome it
+ * cites, because the provider may never send it, or sends it only for a
+ * path the client may never ask for.
+ */
+export function lowWhereNeverReceived(
   findings: readonly Finding[],
   provider: BehavioralSummary,
 ): Finding[] {
@@ -140,7 +161,8 @@ export function lowWherePathMayFit(
       doubtInEach(
         provider,
         outcomesCitedAt(finding.provider),
-        pathValueFitsReason,
+        (transition) =>
+          outcomeDoubtReason(transition) ?? pathValueFitsReason(transition),
       ),
     ),
   );

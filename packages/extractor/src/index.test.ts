@@ -1564,6 +1564,20 @@ describe("requestFieldsOf", () => {
   });
 });
 
+describe("assembleSummary: a request the framework refuses", () => {
+  it("says on the transition which parts of the request it was refused for", () => {
+    const [refused, ok] = twoPathRaw.branches as [RawBranch, RawBranch];
+    const summary = assembleSummary({
+      ...twoPathRaw,
+      branches: [{ ...refused, refusedInputs: ["pathParams", "unread"] }, ok],
+    });
+    expect(summary.transitions.map((one) => one.metadata)).toEqual([
+      { refusedInputs: ["pathParams", "unread"] },
+      undefined,
+    ]);
+  });
+});
+
 describe("assembleSummary: handlers around a raise", () => {
   /** A unit whose 404 comes from raising Missing under these handlers, and a 200 otherwise. */
   function raisesUnder(

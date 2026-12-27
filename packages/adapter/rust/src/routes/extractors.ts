@@ -170,7 +170,7 @@ export function refusalBranches(
         },
         effects: [],
         location,
-        refusedInput: extractor.role,
+        refusedInputs: [extractor.role],
         isDefault: false,
       },
     ];

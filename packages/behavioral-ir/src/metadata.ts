@@ -18,6 +18,7 @@ import { TypeShapeSchema } from "@suss/ir-core";
 
 import { CaughtClassesSchema } from "./caughtBy.js";
 import { LibraryOutcomesSchema } from "./libraryWrapper.js";
+import { RefusedInputsSchema } from "./refusedInputs.js";
 import { PredicateSchema } from "./schemas.js";
 
 import type { BehavioralSummary, Transition } from "./index.js";
@@ -335,11 +336,11 @@ const WrapperReferenceSchema = z.object({
    */
   library: LibraryOutcomesSchema.optional(),
   /**
-   * The only part of the request whose values go through the wrapper, by
-   * the role an input has, for one that runs on a handler's parameters.
-   * Whatever it refuses, it refuses because of that part.
+   * The parts of the request whose values go through the wrapper, for
+   * one that runs on a handler's parameters. What it refuses, it refuses
+   * because of one of them.
    */
-  onlyInput: z.string().optional(),
+  checkedInputs: RefusedInputsSchema.optional(),
   /** Set when suss couldn't read all that the wrapper does. The unit then has a gap for it. */
   unread: UnreadWrapperSchema.optional(),
 });
@@ -1046,10 +1047,10 @@ export type RequestRouteReads = z.infer<typeof RequestRouteReadsSchema>;
  * code that implements a declared route, and the status-code range a
  * range response ("2XX", "4XX", and so on) covers.
  *
- * Every field but `statusRange` and `refusedInput` lives on a summary's
- * own metadata. Those two live on the transition they describe instead,
- * since each belongs to one response. The IR's `statusCode` field only
- * records a literal value or nothing at all.
+ * Every field but `statusRange` lives on a summary's own metadata.
+ * `statusRange` lives on the transition it describes instead. A range
+ * belongs to one response, not to the boundary as a whole, and the IR's
+ * `statusCode` field only records a literal value or nothing at all.
  */
 export const HttpMetadataSchema = z.object({
   /**
@@ -1166,14 +1167,6 @@ export const HttpMetadataSchema = z.object({
   statusRange: z
     .object({ min: z.number(), max: z.number(), spec: z.string() })
     .optional(),
-  /**
-   * Set when the framework sends this transition's response because one
-   * part of the request didn't fit the type the code declares for it:
-   * that part, by the role an input has. axum sends its 400 for
-   * `Path<u32>` because of `pathParams`. Absent when several parts can
-   * cause the response, or suss doesn't know which ones do.
-   */
-  refusedInput: z.string().optional(),
 });
 
 export type HttpMetadata = z.infer<typeof HttpMetadataSchema>;
@@ -1196,9 +1189,8 @@ export function withHttpMetadata(
 /**
  * The http namespace on a summary or one of its transitions, or
  * undefined when absent or not an object. Most fields are set on a
- * summary, and `statusRange` and `refusedInput` on the transition they
- * describe. Both have a `metadata` bag of the same kind, so one reader
- * covers both.
+ * summary, and `statusRange` on the transition it describes. Both have
+ * a `metadata` bag of the same kind, so one reader covers both.
  */
 export function readHttpMetadata(
   carrier: BehavioralSummary | Transition,

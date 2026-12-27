@@ -9,6 +9,8 @@
  * can be refused whatever its type, because it may not parse.
  */
 
+import { UNREAD_INPUT } from "@suss/behavioral-ir";
+
 import {
   aliasValueOf,
   annotationTarget,
@@ -58,8 +60,8 @@ export type Verdict =
 /** Whether a request can be refused, and because of what. */
 export interface RequestVerdict {
   verdict: Verdict;
-  /** The only part of the request that can cause it, by the role an input has. Null when several can, or suss doesn't know. */
-  part: string | null;
+  /** The parts of the request that can cause it, by the role an input has, and `unread` for whatever suss couldn't read. */
+  inputs: string[];
 }
 
 const ACCEPTS: Verdict = { kind: "accepts" };
@@ -69,16 +71,19 @@ const REFUSES: Verdict = { kind: "refuses" };
 export function wholeRequest(
   verdicts: readonly RequestVerdict[],
 ): RequestVerdict {
-  const parts = new Set(
-    verdicts
-      .filter(({ verdict }) => verdict.kind !== "accepts")
-      .map(({ part }) => part),
-  );
-  const [part = null] = parts;
   return {
     verdict: strictest(verdicts.map(({ verdict }) => verdict)),
-    part: parts.size === 1 ? part : null,
+    inputs: [...new Set(verdicts.flatMap(({ inputs }) => inputs))],
   };
+}
+
+/** The verdict on something the library fills from one part of the request, by the role that part has. */
+function forInput(verdict: Verdict, role: string | null): RequestVerdict {
+  if (verdict.kind === "accepts") {
+    return { verdict, inputs: [] };
+  }
+  const known = verdict.kind === "refuses" ? role : null;
+  return { verdict, inputs: [known ?? UNREAD_INPUT] };
 }
 
 /** Types outside the project whose constructor refuses some text. */
@@ -125,8 +130,8 @@ export interface DependencyLookup {
 /**
  * Whether the library can refuse a request to a route, from the route's
  * own inputs, then those of the dependencies registered around it and of
- * the ones each of them takes in turn. It stops once one can be refused
- * and no single part of the request is behind it.
+ * the ones each of them takes in turn. It reads all of them, so the
+ * verdict has every part of the request that can cause a refusal.
  */
 export function routeVerdict(
   route: FilledParameters,
@@ -140,10 +145,9 @@ export function routeVerdict(
   let read: FilledParameters | null = route;
   while (read !== null) {
     found.push(
-      ...read.inputs.map((input) => ({
-        verdict: verdictOn(input, checks),
-        part: input.role,
-      })),
+      ...read.inputs.map((input) =>
+        forInput(verdictOn(input, checks), input.role),
+      ),
     );
     for (const dependency of read.dependencies) {
       const run = runBy(dependency, checks, lookup);
@@ -154,10 +158,6 @@ export function routeVerdict(
       if (run.kind === "settled") {
         found.push(run.verdict);
       }
-    }
-    const { verdict, part } = wholeRequest(found);
-    if (verdict.kind === "refuses" && part === null) {
-      break;
     }
     const next = nextUnseen(waiting, seen);
     read = next === null ? null : lookup.parametersOf(next);
@@ -211,13 +211,8 @@ function runBy(
 
 /** A dependency suss couldn't read, as the source writes it, may take an input that can be refused. */
 export function unreadDependency(written: string): RequestVerdict {
-  return {
-    verdict: {
-      kind: "unread",
-      why: `suss couldn't read which inputs the dependency \`${written}\` takes from the request`,
-    },
-    part: null,
-  };
+  const why = `suss couldn't read which inputs the dependency \`${written}\` takes from the request`;
+  return forInput({ kind: "unread", why }, null);
 }
 
 function verdictOnLibraryCode(
@@ -225,14 +220,14 @@ function verdictOnLibraryCode(
   checks: RequestChecks,
   facts: Database | undefined,
 ): RequestVerdict | null {
-  const outside = originPath(written);
-  if (outside !== null && checks.checkedDependencies.includes(outside)) {
-    return { verdict: REFUSES, part: null };
+  const filledFrom = checks.checkedDependencies[originPath(written) ?? ""];
+  if (filledFrom !== undefined) {
+    return forInput(REFUSES, filledFrom);
   }
   const built = constructionBehind(written, facts);
   return built.type === "oneCall" &&
     checks.uncheckedDependencyModules.includes(built.construction.origin.module)
-    ? { verdict: ACCEPTS, part: null }
+    ? forInput(ACCEPTS, null)
     : null;
 }
 
@@ -261,7 +256,7 @@ function verdictOnModelBuilt(
     ctx: apart,
   };
   return isModel(shape, input)
-    ? { verdict: verdictOnShape(shape, input), part: input.role }
+    ? forInput(verdictOnShape(shape, input), input.role)
     : null;
 }
 

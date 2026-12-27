@@ -2032,7 +2032,7 @@ const NO_REQUEST_CHECKS: RequestChecks = {
   narrowTypes: [],
   pathConverters: {},
   dependencyKeyword: "",
-  checkedDependencies: [],
+  checkedDependencies: {},
   uncheckedDependencyModules: [],
 };
 
@@ -2111,7 +2111,7 @@ function filledParameters(
  */
 function validationFailureBranches(
   { pattern, facts }: BuildRouteUnitOptions,
-  { verdict, part }: RequestVerdict,
+  { verdict, inputs }: RequestVerdict,
   range: SourceRange,
 ): RawBranch[] {
   const { validationFailureStatus: status, validationFailureRaises: raises } =
@@ -2129,7 +2129,7 @@ function validationFailureBranches(
         },
         range,
       ),
-      ...(part === null ? {} : { refusedInput: part }),
+      refusedInputs: inputs,
       ...(raises === undefined
         ? {}
         : { raised: raisedToRefuse(raises, status, facts) }),

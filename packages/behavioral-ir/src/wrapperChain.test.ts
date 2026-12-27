@@ -117,12 +117,13 @@ describe("wrapperOutcomesFor", () => {
     expect(wrapperFor(index, basicAuth)).toBeUndefined();
   });
 
-  it("says which part of the request a pipe's refusal is for", () => {
+  it("says which parts of the request a pipe's refusal is for", () => {
+    const checkedInputs = ["pathParams", "queryParams"];
     const [refused] =
-      wrapperOutcomesFor(index, { ...basicAuth, onlyInput: "pathParams" })
-        ?.transitions ?? [];
+      wrapperOutcomesFor(index, { ...basicAuth, checkedInputs })?.transitions ??
+      [];
 
-    expect(refused?.metadata).toEqual({ http: { refusedInput: "pathParams" } });
+    expect(refused?.metadata).toEqual({ refusedInputs: checkedInputs });
   });
 
   it("marks it as read in part when the library may send something else", () => {
