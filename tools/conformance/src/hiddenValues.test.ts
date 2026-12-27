@@ -348,6 +348,11 @@ describe.each(["typescript", "python", "ruby", "go"] as const)(
       // The markers in the SQL statements only count when the pack read them as queries.
       expect(read("summaries.json")).toMatch(/"container": ?"accounts"/);
       expect(read("summaries.json")).toContain("/services/T0/B0/<hidden>");
+      // The TypeScript adapter doesn't write a value for an argument that's joined with a plus.
+      const writesJoined = lang !== "typescript";
+      expect(read("summaries.json").includes('"v1:<hidden>"')).toBe(
+        writesJoined,
+      );
     });
 
     it("hides them in what a strict run prints and in what the library returns", async () => {

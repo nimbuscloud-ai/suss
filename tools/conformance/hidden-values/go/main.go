@@ -12,7 +12,7 @@ const (
 	apiToken   = "EXAMPLE_MARKER_LONE_CONSTANT"
 	itemsURL   = "https://app:EXAMPLE_MARKER_URL_PASS@api.example.com/items?api_key=EXAMPLE_MARKER_URL_QUERY&page=1"
 
-	joinedToken   = "EXAMPLE_MARKER_JOINED"
+	joinedToken   = "EXAMPLE_MARKER_JOINED_1"
 	comparedToken = "EXAMPLE_MARKER_COMPARED"
 	sentToken     = "EXAMPLE_MARKER_SENT"
 	firstToken    = "EXAMPLE_MARKER_ISSUED"
