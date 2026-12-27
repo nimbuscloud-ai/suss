@@ -95,6 +95,7 @@ import { factSourceOf } from "./factSource.js";
 import { emitFolderLoadFacts } from "./facts/folderLoads.js";
 import { SUBSCRIPT_METHOD } from "./facts/languageWords.js";
 import { loopsUnread } from "./facts/loopsUnread.js";
+import { pythonFactProgram } from "./facts/resolve.js";
 import {
   emitValueFacts,
   namesToStore,
@@ -656,7 +657,8 @@ async function runPython(
   const tallies = createPackTallies(options.packs, beforeLookup, () =>
     ledger?.hookThrew(),
   );
-  const log = ledger === null ? null : new FactLog(db, ledger);
+  const log =
+    ledger === null ? null : new FactLog(db, ledger, pythonFactProgram(db));
   if (ledger !== null) {
     observeDemand(db, ledger);
   }

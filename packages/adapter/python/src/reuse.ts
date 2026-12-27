@@ -24,6 +24,7 @@ import {
 
 import { environmentReadsOf } from "./envReads.js";
 import { factSourceOf } from "./factSource.js";
+import { pythonProgram } from "./facts/resolve.js";
 import { resolveModule } from "./moduleResolver.js";
 import { raisingCallsAgain } from "./paths/callsThatRaise.js";
 
@@ -313,7 +314,7 @@ export function lookAgainIn(args: {
     }
     return (
       memberNamedAgain(args.db, id) ??
-      callersAgain(args.db, id) ??
+      callersAgain(args.db, id, pythonProgram(args.db)) ??
       args.wrapperIndex.lookAgain(id) ??
       raisingCallsAgain(args.db, id) ??
       environmentReadsOf(factSourceOf(args.db)).lookupAgain(id)

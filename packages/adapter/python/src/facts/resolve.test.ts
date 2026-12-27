@@ -1472,6 +1472,59 @@ describe("which parameter the first written argument fills", () => {
     });
     expect(facts.facts("callArg").map((row) => row[1])).toEqual(["0"]);
   });
+
+  it("is the first parameter after self on __call__ when an instance is called", async () => {
+    expect(
+      await postedTo([
+        "class Runner:",
+        "    def __call__(self, ledger):",
+        "        return ledger.post()",
+        "",
+        "run = Runner()",
+        "run(Ledger())",
+      ]),
+    ).toEqual(["Ledger"]);
+  });
+
+  it("settles a subclass override of __call__ and returns what an inherited __call__ gives back", async () => {
+    const source = [
+      "class BaseRunner:",
+      "    def __call__(self):",
+      "        pass",
+      "",
+      "class SubRunner(BaseRunner):",
+      "    def __call__(self):",
+      "        pass",
+      "",
+      "run = SubRunner()",
+    ].join("\n");
+    const { facts, dir } = await factsFor({ "app.py": source });
+    const resolved = resolvedAfterAsking(
+      facts,
+      `${path.join(dir, "app.py")}#run`,
+    );
+    expect(resolved).toHaveLength(1);
+    const offset = Number(
+      (resolved[0] ?? "")
+        .slice((resolved[0] ?? "").lastIndexOf(":") + 1)
+        .split("-")[0],
+    );
+    expect(offset).toBeGreaterThan(source.indexOf("class SubRunner"));
+
+    expect(
+      await postedTo([
+        "class BaseMaker:",
+        "    def __call__(self):",
+        "        return Ledger()",
+        "",
+        "class SubMaker(BaseMaker):",
+        "    pass",
+        "",
+        "run = SubMaker()",
+        "run().post()",
+      ]),
+    ).toEqual(["Ledger"]);
+  });
 });
 
 function attributeRead(db: Database, name: string): string {

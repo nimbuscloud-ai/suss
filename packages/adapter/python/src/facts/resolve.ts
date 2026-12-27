@@ -5,6 +5,7 @@
  */
 
 import { isTestFileIn } from "@suss/behavioral-ir/files";
+import { constant, lit, rule, variable as v } from "@suss/datalog";
 import {
   allocationSitesOf,
   answersFromTestsLeftOut,
@@ -24,11 +25,12 @@ import {
   fallbackAroundOneUnder,
   type HeldUses,
   handedNamesReaching,
+  hasMemberNamed,
   heldUsesOf,
+  INSTANCE_STEP,
   isTakenFromCaller,
   readUses,
   resolutionProgram,
-  settlingFacts,
   writtenValueOf as sharedWrittenValueOf,
   writtenValuesOf as sharedWrittenValuesOf,
   writtenValueUnder as sharedWrittenValueUnder,
@@ -37,17 +39,88 @@ import {
   writtenValuesByKey,
 } from "@suss/resolution";
 
-import type { Database } from "@suss/datalog";
+import { CALL_METHOD } from "./languageWords.js";
+
+import type { Database, OnDemandRules, Rule } from "@suss/datalog";
 import type { SourceLeaf, SourceQuestion } from "@suss/resolution";
 
 export { resolvedFunctions, settledFunction } from "@suss/resolution";
 
-/** The facts one of which a value needs before the rules can settle it. */
-export const PYTHON_SETTLING_FACTS = settlingFacts();
+const CALL = constant(CALL_METHOD);
+
+/** The steps Python needs beyond the shared rules: calling an instance runs the `__call__` of its class. */
+export const PYTHON_RULES: readonly Rule[] = [
+  rule(
+    "resolves",
+    [v("x"), v("f")],
+    [
+      lit("reaches", v("x"), v("cls"), INSTANCE_STEP),
+      lit("hasAncestor", v("cls"), v("owner")),
+      lit("holdsProperty", v("owner"), CALL, v("f")),
+      lit("func", v("f")),
+    ],
+    "callable instance",
+  ),
+  rule(
+    "readsFrom",
+    [v("x"), v("cls"), CALL],
+    [
+      lit("wanted", v("x")),
+      lit("reaches", v("x"), v("cls"), INSTANCE_STEP),
+      lit("hasAncestor", v("cls"), v("owner")),
+      lit("holdsProperty", v("owner"), CALL, v("m")),
+    ],
+  ),
+  rule(
+    "invokes",
+    [v("r"), v("f")],
+    [lit("call", v("r"), v("c")), lit("resolves", v("c"), v("f"))],
+  ),
+  rule(
+    "callsFunction",
+    [v("r"), v("f")],
+    [
+      lit("holdsProperty", v("cls"), CALL, v("f")),
+      lit("constructsNamed", v("site"), v("cls")),
+      lit("refersToObject", v("c"), v("site")),
+      lit("call", v("r"), v("c")),
+    ],
+  ),
+];
+
+/**
+ * The shared rules, Python's own steps and the questions, built as one
+ * program so every question in the run shares one evaluation state.
+ */
+export const PYTHON_PROGRAM = resolutionProgram(PYTHON_RULES);
+
+/**
+ * The program to evaluate over `db`. A project with no `__call__` method
+ * uses the shared program unchanged so it pays nothing for callable instances.
+ */
+export function pythonProgram(db: Database): OnDemandRules {
+  return hasMemberNamed(db, CALL_METHOD) ? PYTHON_PROGRAM : resolutionProgram();
+}
+
+/**
+ * Lazy program view for `FactLog`, which is constructed before facts are
+ * emitted and only reads the program once every file's facts are in `db`.
+ */
+export function pythonFactProgram(db: Database): OnDemandRules {
+  return new Proxy(resolutionProgram(), {
+    get(_target, prop) {
+      const current =
+        db.lookup("holdsProperty", 1, CALL_METHOD).length > 0
+          ? PYTHON_PROGRAM
+          : resolutionProgram();
+      return current[prop as keyof OnDemandRules];
+    },
+  });
+}
 
 /** Asks the rules to resolve these keys, and derives what follows. */
 export function resolveCalls(db: Database, callKeys: readonly string[]): void {
-  askResolution(db, callKeys, "wanted");
+  askResolution(db, callKeys, "wanted", pythonProgram(db));
 }
 
 /** The keys among these whose value passes one of a function's parameters on the way to what it is written as. */
@@ -55,7 +128,7 @@ export function passingParameters(
   db: Database,
   keys: readonly string[],
 ): Set<string> {
-  askResolution(db, keys, "wantedParameters");
+  askResolution(db, keys, "wantedParameters", pythonProgram(db));
   return new Set(
     keys.filter((key) => db.lookup("wantedParameterBehind", 0, key).length > 0),
   );
@@ -68,7 +141,7 @@ export function askSourceQuestions(
   question: SourceQuestion,
 ): void {
   if (keys.length > 0) {
-    askResolution(db, keys, question);
+    askResolution(db, keys, question, pythonProgram(db));
   }
 }
 
@@ -79,7 +152,7 @@ export function sourcesOf(
   question: SourceQuestion = "wantedSource",
   endsAt?: (member: string) => boolean,
 ): Map<string, SourceLeaf[]> {
-  return askSources(db, keys, resolutionProgram(), question, endsAt);
+  return askSources(db, keys, pythonProgram(db), question, endsAt);
 }
 
 /**
@@ -87,17 +160,17 @@ export function sourcesOf(
  * the walks behind every other answer `resolveCalls` would derive.
  */
 function resolveWritten(db: Database, keys: readonly string[]): void {
-  askResolution(db, keys, "wantedWritten");
+  askResolution(db, keys, "wantedWritten", pythonProgram(db));
 }
 
 /** Each read of the environment whose key the program works out, with the key. */
 export function keysOffEnvironment(db: Database): EnvironmentKey[] {
-  return environmentKeys(db);
+  return environmentKeys(db, pythonProgram(db));
 }
 
 /** What a walk asks to go out through the calls that run a function. */
 export function callersIn(db: Database): CallerQuestions {
-  return callerQuestions(db);
+  return callerQuestions(db, pythonProgram(db));
 }
 
 /**
@@ -109,17 +182,17 @@ export function resolveStreamObjects(
   db: Database,
   objectKeys: readonly string[],
 ): void {
-  askResolution(db, objectKeys, "wantedStreamObject");
+  askResolution(db, objectKeys, "wantedStreamObject", pythonProgram(db));
 }
 
 /** The names of the handed-in parameters the rules followed into the value at `key`. */
 export function handedNamesAt(db: Database, key: string): string[] {
-  return handedNamesReaching(db, key, resolutionProgram());
+  return handedNamesReaching(db, key, pythonProgram(db));
 }
 
 /** The environment objects the rules followed into the value at `key`. */
 export function environmentsAt(db: Database, key: string): string[] {
-  return environmentsReaching(db, key, resolutionProgram());
+  return environmentsReaching(db, key, pythonProgram(db));
 }
 
 /**
@@ -135,17 +208,18 @@ export function writtenValueUnder(
   key: string,
   site: string,
 ): string | null {
-  if (askResolutionUnder(db, [[key, site]]) === "abandoned") {
+  const program = pythonProgram(db);
+  if (askResolutionUnder(db, [[key, site]], program) === "abandoned") {
     return null;
   }
   return sharedWrittenValueUnder(db, key, site, (pairs) => {
-    askResolutionUnder(db, pairs);
+    askResolutionUnder(db, pairs, program);
   });
 }
 
 /** Every construction of a class the run can see, as the keys to ask under. */
 export function constructionSites(db: Database, classKey: string): string[] {
-  askResolution(db, [classKey], "wantedSites");
+  askResolution(db, [classKey], "wantedSites", pythonProgram(db));
   return allocationSitesOf(db, classKey);
 }
 
@@ -217,7 +291,7 @@ export function evaluatedAsUnder(
   }
   return (
     fallbackAroundOneUnder(db, key, site, (pairs) => {
-      askResolutionUnder(db, pairs);
+      askResolutionUnder(db, pairs, pythonProgram(db));
     }) ?? written
   );
 }
@@ -259,12 +333,12 @@ export interface SubjectOrigin {
 
 /** The calls a function's body runs, a lambda's included, by call key in source order. */
 export function callsRunBy(db: Database, functionKey: string): string[] {
-  return callsRun(db, [functionKey]).get(functionKey) ?? [];
+  return callsRun(db, [functionKey], pythonProgram(db)).get(functionKey) ?? [];
 }
 
 /** Every call the anchor rules reach behind a value. The resolution DESIGN.md says why the caller picks among them. */
 export function anchorCallsOf(db: Database, key: string): string[] {
-  askResolution(db, [key], "wantedAnchor");
+  askResolution(db, [key], "wantedAnchor", pythonProgram(db));
   return db.lookup("wantedAnchorCall", 0, key).map((row) => String(row[1]));
 }
 
@@ -275,7 +349,7 @@ export function anchorCallsOf(db: Database, key: string): string[] {
  * calls the name's function makes, which no Python reader asks about.
  */
 export function originsOf(db: Database, nameKey: string): SubjectOrigin[] {
-  askResolution(db, [nameKey], "wantedNameOrigin");
+  askResolution(db, [nameKey], "wantedNameOrigin", pythonProgram(db));
   return db
     .lookup("wantedComesFrom", 0, nameKey)
     .map((row) => ({ module: String(row[1]), name: String(row[2]) }));
@@ -292,7 +366,7 @@ export function declaredTypeOrigins(
   key: string,
 ): SubjectOrigin[] {
   let shared: SubjectOrigin[] | null = null;
-  for (const typeKey of declaredTypesOf(db, key)) {
+  for (const typeKey of declaredTypesOf(db, key, pythonProgram(db))) {
     const origins = originsOf(db, typeKey);
     shared =
       shared === null
@@ -338,7 +412,7 @@ export function subjectConstructions(
   }
 
   const askSubjects = (keys: readonly string[]): void => {
-    askResolution(db, keys, "wantedSubject");
+    askResolution(db, keys, "wantedSubject", pythonProgram(db));
   };
   askSubjects(valueKeys);
   const written = writtenValuesByKey(
@@ -369,7 +443,7 @@ export function callConstructionOrigins(
   db: Database,
   callKey: string,
 ): SubjectOrigin[] {
-  askResolution(db, [callKey], "wantedSubject");
+  askResolution(db, [callKey], "wantedSubject", pythonProgram(db));
   const found: SubjectOrigin[] = [];
   for (const row of db.lookup("wantedSubjectConstruction", 0, callKey)) {
     const one = { module: String(row[2]), name: String(row[3]) };
@@ -421,7 +495,7 @@ export function containedValues(db: Database, objectKey: string): string[] {
  * shares the name's key, so one question covers them all.
  */
 export function usesOf(db: Database, key: string): ValueUses {
-  askResolution(db, [key], USES_QUESTION);
+  askResolution(db, [key], USES_QUESTION, pythonProgram(db));
   return readUses(db, key);
 }
 
@@ -430,7 +504,7 @@ export function heldUsesIn(
   db: Database,
   keys: readonly string[],
 ): Map<string, HeldUses> {
-  return heldUsesOf(db, keys);
+  return heldUsesOf(db, keys, pythonProgram(db));
 }
 
 /** The object a call returns, when the rules settled it on one. */

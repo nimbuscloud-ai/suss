@@ -11,11 +11,11 @@
  */
 
 import { type CalledFunction, CallsThatThrow } from "@suss/extractor";
-import { resolutionProgram } from "@suss/resolution";
 
 import { calledName, field, isAsync, stripDecorators } from "../ast.js";
 import { bodiesOf } from "../body/index.js";
 import { statusCallsOf } from "../exceptionClasses.js";
+import { pythonProgram } from "../facts/resolve.js";
 import { nodeId } from "../facts/values.js";
 import { resolveName, scopeAt } from "../scope.js";
 import { moduleOf } from "../values/evaluator.js";
@@ -69,7 +69,7 @@ export function bindCallsThatRaise(db: Database, run: CalledInRun): void {
       isSwallowed: (call) => isInSwallowingManager(call, db),
       statementsOf: (fn, ends) => statementsOf(fn, ends, db),
     },
-    resolutionProgram(),
+    pythonProgram(db),
   );
   runs.set(db, calls);
 }

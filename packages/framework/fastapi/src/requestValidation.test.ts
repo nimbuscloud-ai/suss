@@ -33,7 +33,7 @@ const HEADER = [
   "from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm",
   "from pydantic import AfterValidator, BaseModel, EmailStr, StringConstraints, conlist, constr",
   "from uuid import UUID",
-  "from outside import OutsideType, outside_dependency",
+  "from outside import OutsideCallable, OutsideType, outside_dependency",
   "from shared import CurrentPage, Depends as SharedDepends, ShortName, get_tenant",
   "",
   "app = FastAPI()",
@@ -330,6 +330,9 @@ describe("a dependency", () => {
     ["form: OAuth2PasswordRequestForm = Depends()", "/orders"],
     ["form: Annotated[OAuth2PasswordRequestForm, Depends()]", "/orders"],
     ["order=Depends(order_number)", "/orders/{order_id}"],
+    ["x=Depends(is_admin)", "/orders"],
+    ['x=Depends(RoleChecker("a"))', "/orders"],
+    ['x=fastapi.Depends(RoleChecker("a"))', "/orders"],
   ])(
     "with an input that can be refused adds the 422: %s",
     async (signature, at) => {
@@ -355,8 +358,7 @@ describe("a dependency", () => {
     ["x=Depends(outside_dependency)", "outside_dependency"],
     ["x=D(outside_dependency)", "outside_dependency"],
     ["x=SharedDepends(outside_dependency)", "outside_dependency"],
-    ["x=Depends(is_admin)", "is_admin"],
-    ['x=Depends(RoleChecker("a"))', 'RoleChecker("a")'],
+    ['x=Depends(OutsideCallable("a"))', 'OutsideCallable("a")'],
     ["x: Paging = Depends(dependable(Paging))", "dependable(Paging)"],
   ])(
     "suss can't read has a 422 at low confidence, with the reason: %s",

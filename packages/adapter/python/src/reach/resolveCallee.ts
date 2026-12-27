@@ -22,7 +22,7 @@ import {
   nodeOfKey,
   noteKeyRead,
   RECEIVER_STORE_NAME,
-  resolutionProgram,
+  resolvedFunctions,
   returnedOutcome,
   returnedValues,
   SELF_AS_CLASS_NAME,
@@ -33,7 +33,7 @@ import {
 
 import { children, enclosingFunction, field, isFunction } from "../ast.js";
 import { SUBSCRIPT_METHOD } from "../facts/languageWords.js";
-import { resolveCalls } from "../facts/resolve.js";
+import { pythonProgram, resolveCalls } from "../facts/resolve.js";
 import { nodeId, readKey } from "../facts/values.js";
 import { resolveModule } from "../moduleResolver.js";
 import { moduleFound, noteModuleNamed } from "../reuse.js";
@@ -136,7 +136,11 @@ export function calleeSpellings(
       receivers.add(receiver.key);
     }
   }
-  const outcomes = calleeOutcomes(ctx.facts, [...keys]);
+  const outcomes = calleeOutcomes(
+    ctx.facts,
+    [...keys],
+    pythonProgram(ctx.facts),
+  );
   resolveCalls(ctx.facts, [...receivers]);
   return { spellingOf, outcomes };
 }
@@ -155,10 +159,10 @@ export function resolveCallee(
   }
   const outcome =
     read?.outcomes.get(spelling.key) ??
-    calleeOutcomeOf(ctx.facts, spelling.key);
+    calleeOutcomeOf(ctx.facts, spelling.key, pythonProgram(ctx.facts));
   const settled: CalleeResolution = selfCallInMixin(call, outcome, site, ctx)
     ? { kind: "stopped", reason: "selfCallInMixin" }
-    : asCallee(outcome, site.owner, ctx);
+    : asCallee(spelling.key, outcome, site.owner, ctx);
   return onReceiverClass(call, site, ctx, settled) ?? settled;
 }
 
@@ -277,7 +281,7 @@ function returnedOnSubclass(
   if (sent === null) {
     return null;
   }
-  const runs = memberOf(ctx.facts, own.cls.key, sent, resolutionProgram());
+  const runs = memberOf(ctx.facts, own.cls.key, sent, pythonProgram(ctx.facts));
   if (runs === null) {
     return null;
   }
@@ -290,7 +294,7 @@ function returnedOnSubclass(
   if (cls !== null) {
     return methodOn(cls, name, ctx) ?? NO_DECLARATION;
   }
-  const outcome = returnedOutcome(ctx.facts, runs);
+  const outcome = returnedOutcome(ctx.facts, runs, pythonProgram(ctx.facts));
   return {
     kind: "stopped",
     reason: STOP_FOR[outcome.kind] ?? "unsettledValue",
@@ -371,7 +375,7 @@ function methodOn(
   name: string,
   ctx: ResolveContext,
 ): CalleeResolution | null {
-  const key = memberOf(ctx.facts, cls.key, name, resolutionProgram());
+  const key = memberOf(ctx.facts, cls.key, name, pythonProgram(ctx.facts));
   const found = key === null ? null : functionCallee(key, ctx);
   if (found === null || found.kind !== "followed") {
     return null;
@@ -524,7 +528,11 @@ export function namedOutcomes(
   keys: readonly string[],
   ctx: ResolveContext,
 ): ReadonlyMap<string, CalleeOutcome> {
-  return calleeOutcomes(ctx.facts, [...new Set(keys)]);
+  return calleeOutcomes(
+    ctx.facts,
+    [...new Set(keys)],
+    pythonProgram(ctx.facts),
+  );
 }
 
 /** What a call that takes its function out of a table may run, as the walk follows it. */
@@ -549,7 +557,11 @@ export function dispatchedCalls(
     calls.map(({ call, site }) => [nodeId(site.file.file, call), call]),
   );
   const found = new Map<number, DispatchedCall>();
-  for (const [key, outcome] of dispatchOutcomes(ctx.facts, [...byKey.keys()])) {
+  for (const [key, outcome] of dispatchOutcomes(
+    ctx.facts,
+    [...byKey.keys()],
+    pythonProgram(ctx.facts),
+  )) {
     const call = byKey.get(key);
     if (call === undefined) {
       continue;
@@ -603,8 +615,42 @@ export function functionNamed(
   if (assignedElsewhere(ctx.facts, nameKey)) {
     return null;
   }
-  const outcome = read?.get(nameKey) ?? calleeOutcomeOf(ctx.facts, nameKey);
+  const outcome =
+    read?.get(nameKey) ??
+    calleeOutcomeOf(ctx.facts, nameKey, pythonProgram(ctx.facts));
   return outcome.kind === "function" ? functionAt(outcome.key, ctx) : null;
+}
+
+/**
+ * The function calling an expression runs when it is handed to a framework
+ * as a callable, such as `Depends(fn)` or `Depends(Guard(403))`: a project
+ * function or the `__call__` of a callable instance. Null for a class itself
+ * or anything the rules cannot settle to one project function.
+ */
+export function callableOf(
+  key: string,
+  ctx: ResolveContext,
+): ReachedFunction | null {
+  const outcome = calleeOutcomeOf(ctx.facts, key, pythonProgram(ctx.facts));
+  if (outcome.kind === "function") {
+    return assignedElsewhere(ctx.facts, key)
+      ? null
+      : functionAt(outcome.key, ctx);
+  }
+  if (outcome.kind === "object" && !isClassValue(ctx.facts, key, outcome.key)) {
+    const resolved = instanceCallOf(key, outcome.key, ctx);
+    return resolved.kind === "followed" ? resolved.target : null;
+  }
+  return null;
+}
+
+/** Whether `key` evaluates to the class `classKey` itself rather than an instance of it. */
+export function isClassValue(
+  facts: Database,
+  key: string,
+  classKey: string,
+): boolean {
+  return key === classKey || facts.has("wantedIsWrittenAs", [key, classKey]);
 }
 
 /** Whether a write in this run gave the name a value other than a function declared under it. */
@@ -643,8 +689,9 @@ function spellingFor(
   );
 }
 
-/** Calling a class runs its `__init__`. Any other stop is reported with the reason from `STOP_FOR`. */
+/** Calling a class runs its `__init__`, and calling an instance runs its `__call__`. */
 function asCallee(
+  key: string,
   outcome: CalleeOutcome,
   owner: string,
   ctx: ResolveContext,
@@ -653,7 +700,9 @@ function asCallee(
     return functionCallee(outcome.key, ctx);
   }
   if (outcome.kind === "object") {
-    return constructorOf(outcome.key, ctx);
+    return isClassValue(ctx.facts, key, outcome.key)
+      ? constructorOf(outcome.key, ctx)
+      : instanceCallOf(key, outcome.key, ctx);
   }
   if (outcome.kind === "callerSupplied") {
     // Only this function's own parameter is supplied by its caller. A
@@ -666,6 +715,28 @@ function asCallee(
     kind: "stopped",
     reason: STOP_FOR[outcome.kind] ?? "noDeclaration",
   };
+}
+
+function instanceCallOf(
+  key: string,
+  classKey: string,
+  ctx: ResolveContext,
+): CalleeResolution {
+  const functions = resolvedFunctions(ctx.facts, key);
+  if (functions.length > 1) {
+    return { kind: "stopped", reason: "multipleSources" };
+  }
+  const [only] = functions;
+  if (only !== undefined) {
+    const found = functionCallee(only, ctx);
+    const receiverClass = onlyClassAmong([classKey], ctx);
+    return found.kind === "followed" && receiverClass !== null
+      ? { kind: "followed", target: runningOn(found.target, receiverClass) }
+      : found;
+  }
+  return ctx.facts.has("plainAncestry", [classKey])
+    ? NO_DECLARATION
+    : { kind: "stopped", reason: "outsideRun" };
 }
 
 /** A lambda has no summary of its own, so a call that resolves to one stops here. */

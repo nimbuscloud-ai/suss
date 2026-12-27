@@ -1523,3 +1523,102 @@ async def on_error(request, error):
     expect(replayed.summaries).toEqual(fresh.summaries);
   });
 });
+
+describe("a cached run over routes sharing a callable-instance dependency", () => {
+  const validatingPack: PythonPack = {
+    name: "fastapi-test",
+    protocol: "http",
+    discovery: [
+      {
+        type: "decoratedFunctionRoute",
+        importModule: ["fastapi"],
+        routes: fastapiTestRoutes(),
+        pathParamSyntax: "braces",
+        injectedParameterCallees: ["Depends"],
+        defaultStatusCode: 200,
+        validationFailureStatus: 422,
+        responseStatusCalls: [
+          { callee: "fastapi.HTTPException", statusArgument: 0 },
+        ],
+        wrappers: fastapiTestWrappers(),
+      } as PythonPack["discovery"][number],
+    ],
+  };
+
+  const run = (diagnostics?: CacheDiagnostic[], cacheDir?: null) =>
+    extractPythonProject({
+      files: findPythonFiles(tmpDir),
+      roots: [tmpDir],
+      packs: [validatingPack],
+      projectRoot: tmpDir,
+      ...(diagnostics === undefined
+        ? {}
+        : { onCacheDiagnostic: (d) => diagnostics.push(d) }),
+      ...(cacheDir === null ? { cacheDir } : {}),
+    });
+
+  it("replays route files when an unrelated part of the dependency file changes, and re-extracts when its signature changes", async () => {
+    const perms = (sig: string, extra: string) =>
+      `import fastapi\nfrom fastapi import HTTPException, Request\n\n\nclass Guard:\n    def __call__(${sig}):\n        raise HTTPException(403)\n\n${extra}`;
+    write("app/__init__.py", "");
+    write(
+      "app/perms.py",
+      perms("self, request: fastapi.Request", "FLAG = 1\n"),
+    );
+    write(
+      "app/routes.py",
+      'from fastapi import FastAPI, Depends\nfrom app.perms import Guard\n\napp = FastAPI()\n\n\n@app.get("/items", dependencies=[Depends(Guard())])\ndef items():\n    return []\n',
+    );
+    const diagnostics: CacheDiagnostic[] = [];
+    await run(diagnostics);
+
+    // Edit outside Guard.__call__: routes.py should replay.
+    write(
+      "app/perms.py",
+      perms("self, request: fastapi.Request", "FLAG = 2\n"),
+    );
+    const bodyEdited = await run(diagnostics);
+    const bodyFresh = await run(undefined, null);
+    expect(bodyEdited.summaries).toEqual(bodyFresh.summaries);
+    expect(diagnostics[1]?.kind).toBe("partial");
+    expect(diagnostics[1]?.partial?.rootsReextracted).toBe(1);
+
+    // Edit Guard.__call__'s signature to add a validated query parameter: routes.py must re-extract.
+    write(
+      "app/perms.py",
+      perms(
+        "self, request: fastapi.Request, limit: int = fastapi.Query(default=10)",
+        "FLAG = 2\n",
+      ),
+    );
+    const sigEdited = await run(diagnostics);
+    const sigFresh = await run(undefined, null);
+    expect(sigEdited.summaries).toEqual(sigFresh.summaries);
+    expect(
+      sigEdited.summaries
+        .find((one) => one.identity.name === "items")
+        ?.transitions.some(
+          (t) =>
+            t.output.type === "response" &&
+            t.output.statusCode?.type === "literal" &&
+            t.output.statusCode.value === 422,
+        ),
+    ).toBe(true);
+  });
+
+  it("re-extracts a route when a local model referenced by its dependency signature changes", async () => {
+    const deps = (fieldLine: string) =>
+      `from pydantic import BaseModel\n\n\nclass Payload(BaseModel):\n    ${fieldLine}\n\n\ndef check(body: Payload):\n    return body\n`;
+    write("app/__init__.py", "");
+    write("app/deps.py", deps("name: str"));
+    write(
+      "app/routes.py",
+      'from fastapi import FastAPI, Depends\nfrom app.deps import check\n\napp = FastAPI()\n\n\n@app.post("/items", dependencies=[Depends(check)])\ndef create_item():\n    return {}\n',
+    );
+    await run();
+    write("app/deps.py", deps("count: int"));
+    const replayed = await run();
+    const fresh = await run(undefined, null);
+    expect(replayed.summaries).toEqual(fresh.summaries);
+  });
+});

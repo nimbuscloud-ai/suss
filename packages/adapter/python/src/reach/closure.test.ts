@@ -1763,4 +1763,74 @@ describe("what a module calls when it loads", () => {
       summaryIdentifier(unitNamed(summaries, "sync_accounts")),
     );
   });
+
+  it("follows calling a callable instance into its class __call__ method", async () => {
+    write("app/guards.py", [
+      "class BaseChecker:",
+      "    def __init__(self, label):",
+      "        self.label = label",
+      "    def __call__(self, req):",
+      "        return self.verify(req)",
+      "    def verify(self, req):",
+      "        return False",
+      "",
+      "class AdminChecker(BaseChecker):",
+      "    def verify(self, req):",
+      "        return True",
+      "",
+      "check_admin = AdminChecker('admin')",
+    ]);
+    write("app/main.py", [
+      ...APP_HEADER,
+      "from app.guards import AdminChecker, check_admin",
+      "",
+      '@app.get("/admin")',
+      "def read_admin():",
+      "    check_admin(None)",
+      "    AdminChecker('inline')(None)",
+      "    return {}",
+    ]);
+
+    const summaries = await extract();
+    const callSummary = summaries.find(
+      (s) =>
+        s.identity.name === "__call__" &&
+        s.receiverClass?.name === "AdminChecker",
+    );
+    expect(callSummary).toBeDefined();
+    const verifySummary = summaries.find(
+      (s) =>
+        s.identity.exportPath?.join(".") === "AdminChecker.verify" ||
+        s.identity.name === "verify",
+    );
+    expect(verifySummary).toBeDefined();
+    const route = unitNamed(summaries, "read_admin");
+    expect(route.gaps).toEqual([]);
+  });
+
+  it("stops when calling an instance of a class without __call__", async () => {
+    write("app/main.py", [
+      ...APP_HEADER,
+      "from outside import ExternalBase",
+      "",
+      "class Plain:",
+      "    pass",
+      "",
+      "class External(ExternalBase):",
+      "    pass",
+      "",
+      '@app.get("/plain")',
+      "def call_plain():",
+      "    p = Plain()",
+      "    p()",
+      "    e = External()",
+      "    e()",
+      "    return {}",
+    ]);
+
+    const summaries = await extract();
+    const route = unitNamed(summaries, "call_plain");
+    expect(route.gaps).toEqual([]);
+    expect(summaries.filter((s) => s.identity.name === "__call__")).toEqual([]);
+  });
 });

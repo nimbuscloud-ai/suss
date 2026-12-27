@@ -21,6 +21,7 @@ import { exitCodeFunctions } from "@suss/resolution";
 import { constantOf } from "@suss/values";
 
 import { children, field, rangeOf, stringLiteralValue } from "./ast.js";
+import { pythonProgram } from "./facts/resolve.js";
 import { callArguments, nodeId } from "./facts/values.js";
 import { bodyTerminals, enumerateBodyBranches } from "./paths/bodyBranches.js";
 import { returnedBodyShape } from "./paths/returnedShape.js";
@@ -215,7 +216,7 @@ export function markExitCodeFunctions(
   );
   markReturnsAsExitCode(
     summaries,
-    exitCodeFunctions(facts, sinks),
+    exitCodeFunctions(facts, sinks, pythonProgram(facts)),
     workspaceRoot,
   );
 }

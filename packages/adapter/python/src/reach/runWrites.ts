@@ -13,12 +13,7 @@
  *   says it leaves the value alone.
  */
 
-import {
-  calleeOutcomeOf,
-  memberOf,
-  resolutionProgram,
-  restOfEntry,
-} from "@suss/resolution";
+import { calleeOutcomeOf, memberOf, restOfEntry } from "@suss/resolution";
 
 import {
   children,
@@ -32,7 +27,11 @@ import {
   BUILTIN_METHODS_LEAVING_VALUES_ALONE,
   RECEIVER_WRITES,
 } from "../facts/languageWords.js";
-import { resolveCalls, settledFunction } from "../facts/resolve.js";
+import {
+  pythonProgram,
+  resolveCalls,
+  settledFunction,
+} from "../facts/resolve.js";
 import {
   bindsName,
   callArguments,
@@ -49,7 +48,7 @@ import {
 } from "../values/evaluator.js";
 import { heldTypeAt, heldTypeOf } from "../values/heldTypes.js";
 import { originOf } from "../values/origin.js";
-import { CONSTRUCTOR_METHOD } from "./resolveCallee.js";
+import { CONSTRUCTOR_METHOD, isClassValue } from "./resolveCallee.js";
 import { MOST_FUNCTIONS } from "./unitCalls.js";
 
 import type { Database } from "@suss/datalog";
@@ -233,17 +232,13 @@ function calledBy(call: PyNode, facts: Database): Called {
 
 /** The `__init__` calling a class runs, its bases' included. */
 function constructorRun(callee: string, facts: Database): Called {
-  const made = calleeOutcomeOf(facts, callee);
-  if (made.kind !== "object") {
+  const program = pythonProgram(facts);
+  const made = calleeOutcomeOf(facts, callee, program);
+  if (made.kind !== "object" || !isClassValue(facts, callee, made.key)) {
     return null;
   }
 
-  const init = memberOf(
-    facts,
-    made.key,
-    CONSTRUCTOR_METHOD,
-    resolutionProgram(),
-  );
+  const init = memberOf(facts, made.key, CONSTRUCTOR_METHOD, program);
   if (init !== null) {
     return functionAt(init, facts);
   }
