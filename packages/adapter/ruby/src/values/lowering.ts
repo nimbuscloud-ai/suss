@@ -14,7 +14,7 @@
  */
 
 import { readSpellingsOf } from "@suss/recognize";
-import { readingMethods } from "@suss/values";
+import { BY_NAME_ONLY, readingMethods } from "@suss/values";
 
 import {
   allChildren,
@@ -33,6 +33,17 @@ import {
   stringLiteralValue,
   symbolValue,
 } from "../ast.js";
+import {
+  INVOKE_METHOD,
+  UNNAMED_KEYWORDS,
+  UNNAMED_REST,
+} from "../facts/languageWords.js";
+import { paramNameOf } from "../facts/locals.js";
+import {
+  namedRestNameIn,
+  restNameIn,
+  SPREADS_LIST,
+} from "../facts/restParameters.js";
 import { isBareCall } from "../facts/values.js";
 import { AFTER_CATCH, RESCUING_BODIES, rescuesAround } from "../handlers.js";
 import { ENVIRONMENT } from "../stdlib/environment.js";
@@ -42,6 +53,7 @@ import { rubyTruthiness } from "./truthiness.js";
 
 import type {
   Catching,
+  Declaration,
   Element,
   Expression,
   Field,
@@ -70,6 +82,8 @@ export interface EvaluationContext {
   evaluatedAs(node: RbNode, site?: string): RbNode | null;
   /** The parameter a name reads, for one its method or block writes again, as `Lowering.parameterWrittenAgain` asks. */
   parameterWrittenAgain(read: RbNode): RewrittenParameter<RbNode> | null;
+  /** Whether `evaluatedAs` without a site gives what some call passes to a parameter. */
+  isTakenFromCaller(node: RbNode): boolean;
   /** The method definition a call's callee resolves to, or null. */
   callable(call: RbNode): RbNode | null;
   /** Whether a call the engine can't follow only reads what it is given, as `Lowering.leavesArgumentsAlone` asks. */
@@ -179,6 +193,7 @@ export function rubyLowering(options: LoweringOptions): Lowering<RbNode> {
       context === null ? null : context.evaluatedAs(node, site),
     parameterWrittenAgain: (read) =>
       context === null ? null : context.parameterWrittenAgain(peelValue(read)),
+    isTakenFromCaller: (node) => context?.isTakenFromCaller(node) === true,
     callable,
     mutatedInNestedFunction: (root, name) => {
       let mutated = mutatedByRoot.get(root.id);
@@ -284,7 +299,19 @@ function environmentVariableOf(node: RbNode): string | null {
   return index === undefined ? null : stringLiteralValue(index);
 }
 
+/** An `*` or `**` written alone reads the parameter that has no name either. */
+const unnamed =
+  (text: string) =>
+  (node: RbNode): Expression<RbNode> =>
+    named(node).length === 0 ? { kind: "name", text } : OPAQUE;
+
 const EXPRESSION_TYPES: Record<string, (node: RbNode) => Expression<RbNode>> = {
+  splat_argument: unnamed(UNNAMED_REST),
+  forward_argument: unnamed(UNNAMED_REST),
+  hash_splat_argument: unnamed(UNNAMED_KEYWORDS),
+  forward_parameter: unnamed(UNNAMED_KEYWORDS),
+  // A pair in a call whose key isn't a name, such as `"key" => value`.
+  pair: (node) => ({ kind: "record", fields: fieldOf(node) }),
   string: stringExpression,
   // `:"a#{b}"` comes down to the same string `"a#{b}"` does, and its
   // parts are written the way a string's are.
@@ -314,6 +341,7 @@ const EXPRESSION_TYPES: Record<string, (node: RbNode) => Expression<RbNode>> = {
   array: arrayExpression,
   string_array: arrayExpression,
   symbol_array: arrayExpression,
+  right_assignment_list: arrayExpression,
   hash: (node) => ({
     kind: "record",
     fields: named(node).flatMap(fieldOf),
@@ -402,29 +430,29 @@ function arrayExpression(node: RbNode): Expression<RbNode> {
  * an assignment, as in `a.b = 1`, is a member.
  */
 function callExpression(node: RbNode): Expression<RbNode> {
-  const method = field(node, "method");
   const receiver = field(node, "receiver");
   const block = blockOf(node);
-  if (method === null) {
-    return OPAQUE;
-  }
-  if (receiver === null && block !== null && LAMBDA_CALLS.has(method.text)) {
+  // `load.("KEY")` is `load.call("KEY")`.
+  const name = field(node, "method")?.text ?? INVOKE_METHOD;
+  if (receiver === null && block !== null && LAMBDA_CALLS.has(name)) {
     return { kind: "function", node: block };
   }
   if (isAssignmentTarget(node) && receiver !== null) {
-    return { kind: "member", object: receiver, name: method.text };
+    return { kind: "member", object: receiver, name };
   }
+  const spreadsNames = hashesSpreadBy(node);
   return {
     kind: "call",
     callee: {
       receiver,
-      name: method.text,
+      name,
       origin: () => originOf(node),
     },
     args: argumentsOf(node),
-    constructs: method.text === "new",
-    ...(block !== null || leavesArgumentsOut(node)
-      ? { leavesOut: true as const }
+    constructs: name === "new",
+    ...(block === null ? {} : { leavesOut: true as const }),
+    ...(spreadsNames.length > 0
+      ? { leavesOut: true as const, spreadsNames }
       : {}),
   };
 }
@@ -506,11 +534,7 @@ function blockOf(call: RbNode): RbNode | null {
 
 /** Every argument of a call. A `key: value` pair is a keyword argument; a `**opts` could fill any parameter, so it is left out. */
 function argumentsOf(call: RbNode): Element<RbNode>[] {
-  const argumentList = field(call, "arguments");
-  if (argumentList === null) {
-    return [];
-  }
-  return named(argumentList).flatMap((argument) => {
+  return writtenArguments(call).flatMap((argument) => {
     if (argument.type === "hash_splat_argument") {
       return [];
     }
@@ -524,38 +548,52 @@ function argumentsOf(call: RbNode): Element<RbNode>[] {
   });
 }
 
-/** Whether `argumentsOf` leaves out a `**opts`, or a pair whose key isn't a name. */
-function leavesArgumentsOut(call: RbNode): boolean {
-  const argumentList = field(call, "arguments");
-  return (
-    argumentList !== null &&
-    named(argumentList).some(
-      (argument) =>
-        argument.type === "hash_splat_argument" ||
-        (argument.type === "pair" &&
-          fromPair(argument, true, (key) => pairName(key) === null)),
-    )
+function writtenArguments(call: RbNode): RbNode[] {
+  const list = field(call, "arguments");
+  return list === null ? [] : named(list);
+}
+
+/** What `argumentsOf` leaves out: a `**opts`, the keywords in `...`, and a pair whose key isn't a name. */
+function hashesSpreadBy(call: RbNode): RbNode[] {
+  return writtenArguments(call).flatMap(
+    (argument) => SPREADS_NAMES[argument.type]?.(argument) ?? [],
   );
+}
+
+const SPREADS_NAMES: Record<string, (argument: RbNode) => RbNode[]> = {
+  hash_splat_argument: (argument) => [named(argument)[0] ?? argument],
+  // `...` passes a list as well, so the parameter it is written for says
+  // which hash this is.
+  forward_argument: (argument) => [forwardParameterOf(argument) ?? argument],
+  pair: (argument) =>
+    fromPair(argument, true, (key) => pairName(key) === null) ? [argument] : [],
+};
+
+function forwardParameterOf(argument: RbNode): RbNode | null {
+  let around = argument.parent;
+  while (around !== null && !METHOD_TYPES.has(around.type)) {
+    around = around.parent;
+  }
+  const list = around === null ? null : field(around, "parameters");
+  const parameters = list === null ? [] : named(list);
+  return parameters.find(({ type }) => type === "forward_parameter") ?? null;
 }
 
 function pairName(key: RbNode): string | null {
   return hashKeySymbolName(key) ?? symbolValue(key);
 }
 
-/** A call the engine can run the callee's body for: no `**opts`, and no block to yield to. */
+const SPREADS_KEYWORDS = new Set(["hash_splat_argument", "forward_argument"]);
+
+/** A call the engine can run the callee's body for: no `**opts` or `...`, and no block to yield to. */
 function isInlinableCall(call: RbNode): boolean {
   if (call.type === "identifier") {
     return isBareCall(call, enclosingDefinition(call));
   }
-  if (call.type !== "call" || blockOf(call) !== null) {
-    return false;
-  }
-  const argumentList = field(call, "arguments");
   return (
-    argumentList === null ||
-    named(argumentList).every(
-      (argument) => argument.type !== "hash_splat_argument",
-    )
+    call.type === "call" &&
+    blockOf(call) === null &&
+    writtenArguments(call).every(({ type }) => !SPREADS_KEYWORDS.has(type))
   );
 }
 
@@ -576,19 +614,14 @@ function isClassMacro(node: RbNode): boolean {
 }
 
 function elementOf(node: RbNode): Element<RbNode> {
-  if (node.type === "splat_argument") {
-    const inner = named(node)[0];
-    return inner === undefined
-      ? { kind: "value", node }
-      : { kind: "spread", node: inner };
-  }
-  return { kind: "value", node };
+  return SPREADS_LIST.has(node.type)
+    ? { kind: "spread", node: named(node)[0] ?? node }
+    : { kind: "value", node };
 }
 
 function fieldOf(node: RbNode): Field<RbNode>[] {
   if (node.type === "hash_splat_argument") {
-    const inner = named(node)[0];
-    return inner === undefined ? [] : [{ kind: "spread", node: inner }];
+    return [{ kind: "spread", node: named(node)[0] ?? node }];
   }
   if (node.type !== "pair") {
     return [];
@@ -701,13 +734,7 @@ function assignment(node: RbNode, operator: string | null): Statement<RbNode> {
       }
       return isTailExpression(node)
         ? { kind: "return", value }
-        : {
-            kind: "declare",
-            bindings: patternNames(target).map((name) => ({
-              name,
-              value: null,
-            })),
-          };
+        : { kind: "declare", bindings: namesTakenOut(target, value, []) };
     },
   );
 }
@@ -726,6 +753,31 @@ function patternNames(pattern: RbNode): string[] {
   return named(pattern).flatMap((child) =>
     NAME_TYPES.has(child.type) ? [child.text] : patternNames(child),
   );
+}
+
+/**
+ * The names in `method, (host, port) = args`. A starred name, and any
+ * after it, gets an entry the source doesn't count, and a name in
+ * `config.host` gets none.
+ */
+function namesTakenOut(
+  pattern: RbNode,
+  value: RbNode | null,
+  before: readonly string[],
+): Declaration<RbNode>[] {
+  const parts = named(pattern);
+  const starred = parts.findIndex((part) => part.type === "rest_assignment");
+  return parts.flatMap((part, position) => {
+    const isName = NAME_TYPES.has(part.type);
+    const isCounted =
+      (isName || part.type === "destructured_left_assignment") &&
+      (starred === -1 || position < starred);
+    const from = isCounted ? value : null;
+    const takes = [...before, String(position)];
+    return isName
+      ? [{ name: part.text, value: from, takes }]
+      : namesTakenOut(part, from, takes);
+  });
 }
 
 /** `if`/`elsif`/`else`: the other arm is the next clause. `unless` swaps the arms. */
@@ -992,44 +1044,90 @@ function siteOf(node: RbNode): Site<RbNode> | null {
   }
 }
 
-/** A bare `*` or `**`, with no name of its own, stops later positional or keyword arguments from binding instead of taking one. */
-const BARE_SPLAT_TYPES = new Set(["splat_parameter", "hash_splat_parameter"]);
+/** The parameters that no argument written by position fills. */
+const NEVER_BY_POSITION = new Set([
+  "keyword_parameter",
+  "hash_splat_parameter",
+  "hash_splat_nil",
+  "block_parameter",
+]);
+
+/** The parameters that take keywords, so a call's keywords don't arrive as one hash. */
+const TAKES_KEYWORDS = new Set([
+  "keyword_parameter",
+  "hash_splat_parameter",
+  "hash_splat_nil",
+  "forward_parameter",
+]);
 
 /**
  * The parameters a list declares, in order, with the position of the
  * argument that fills each one. `(a, b)` destructures one argument by
  * position, and the evaluator only reads a property by name, so it
  * binds nothing, but the argument it took still moves every parameter
- * after it up by one.
+ * after it up by one. One written after `*rest` counts from the last
+ * argument.
  */
-function parametersOf(parameters: RbNode | null): Parameter<RbNode>[] {
-  if (parameters === null) {
-    return [];
-  }
-  const declared: Parameter<RbNode>[] = [];
-  let position = 0;
-  for (const parameter of named(parameters)) {
-    if (
-      BARE_SPLAT_TYPES.has(parameter.type) &&
-      field(parameter, "name") === null
-    ) {
-      continue;
+function parametersOf(written: readonly RbNode[]): Parameter<RbNode>[] {
+  const placed = written.filter(({ type }) => !NEVER_BY_POSITION.has(type));
+  const restAt = placed.findIndex((one) => restNameIn(one) !== null);
+  return written.flatMap((parameter) => {
+    const index = placed.indexOf(parameter);
+    const pastRest = restAt !== -1 && index > restAt;
+    const position = pastRest ? index - placed.length : index;
+    const rest = restNameIn(parameter);
+    const namedRest = namedRestNameIn(parameter);
+    if (rest !== null || namedRest !== null) {
+      return [
+        ...(rest === null
+          ? []
+          : [
+              {
+                name: rest,
+                default: null,
+                position,
+                rest: "byPosition" as const,
+              },
+            ]),
+        ...(namedRest === null
+          ? []
+          : [
+              {
+                name: namedRest,
+                default: null,
+                position: BY_NAME_ONLY,
+                rest: "byName" as const,
+              },
+            ]),
+      ];
     }
-    if (parameter.type === "identifier") {
-      declared.push({ name: parameter.text, default: null, position });
-    } else {
-      const name = field(parameter, "name");
-      if (name !== null) {
-        declared.push({
-          name: name.text,
-          default: field(parameter, "value"),
-          position,
-        });
-      }
-    }
-    position += 1;
-  }
-  return declared;
+    const name = paramNameOf(parameter)?.text;
+    return name === undefined
+      ? []
+      : [
+          {
+            name,
+            default: field(parameter, "value"),
+            ...(index === -1
+              ? { position: BY_NAME_ONLY }
+              : { position, byPositionOnly: true as const }),
+          },
+        ];
+  });
+}
+
+/** What a method, a lambda or a block binds when a call runs it. */
+function parametersIn(
+  owner: RbNode,
+): Pick<FunctionShape<RbNode>, "parameters" | "namesArriveTogether"> {
+  const list = field(owner, "parameters");
+  const written = list === null ? [] : named(list);
+  return {
+    parameters: parametersOf(written),
+    ...(written.some(({ type }) => TAKES_KEYWORDS.has(type))
+      ? {}
+      : { namesArriveTogether: true as const }),
+  };
 }
 
 /** The parameters a method, lambda or block declares, as the evaluator binds them. */
@@ -1046,26 +1144,20 @@ function functionOf(node: RbNode): FunctionShape<RbNode> | null {
     if (block === null) {
       return null;
     }
-    return {
-      parameters: parametersOf(field(node, "parameters")),
-      body: bodyOf(block),
-    };
+    return { ...parametersIn(node), body: bodyOf(block) };
   }
   if (BLOCK_TYPES.has(node.type)) {
-    return {
-      parameters: parametersOf(field(node, "parameters")),
-      body: bodyOf(node),
-    };
+    return { ...parametersIn(node), body: bodyOf(node) };
   }
   if (METHOD_TYPES.has(node.type)) {
     const body = field(node, "body");
-    const parameters = parametersOf(field(node, "parameters"));
+    const parameters = parametersIn(node);
     if (body === null) {
-      return { parameters, body: [] };
+      return { ...parameters, body: [] };
     }
     return body.type === "body_statement"
-      ? { parameters, body: statementsIn(body) }
-      : { parameters, body: { expression: body } };
+      ? { ...parameters, body: statementsIn(body) }
+      : { ...parameters, body: { expression: body } };
   }
   if (OWN_ROOT_TYPES.has(node.type)) {
     const body = field(node, "body");

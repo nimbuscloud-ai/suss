@@ -112,6 +112,14 @@ interface Local {
   scope: FunctionRoot;
 }
 
+/** The same for any read. A binding's own default covers a missing value the way `??` does after a read. */
+export function copesWithMissing(site: Node): boolean {
+  if (Node.isBindingElement(site) && site.getInitializer() !== undefined) {
+    return true;
+  }
+  return isDefaultedAt(site);
+}
+
 /**
  * Whether the program copes with this read coming back empty: something
  * falls back from it, or every use of its value runs only after a

@@ -127,6 +127,38 @@
       }
     ]
   },
+  "subscript-method": {
+    "typescript": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "APP_BUCKET"
+      }
+    ],
+    "python": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "APP_BUCKET"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "APP_BUCKET"
+      }
+    ]
+  },
   "ctor-prefix": {
     "typescript": [
       {

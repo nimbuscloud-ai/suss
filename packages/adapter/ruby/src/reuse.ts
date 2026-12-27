@@ -25,6 +25,7 @@ import {
 } from "./constantPath.js";
 import { describeDynamicBody } from "./defineMethod.js";
 import { envLookupAgain } from "./envReads.js";
+import { factSourceOf } from "./factSource.js";
 import { RUBY_PROGRAM } from "./facts/resolve.js";
 import { nodeId } from "./facts/values.js";
 import { rubyNodeOfKey } from "./values/evaluator.js";
@@ -290,7 +291,7 @@ export function lookAgainIn(
     return again === undefined
       ? (memberNamedAgain(ctx.facts, id) ??
           callersAgain(ctx.facts, id, RUBY_PROGRAM) ??
-          envLookupAgain(ctx.facts, id))
+          envLookupAgain(factSourceOf(ctx.facts), id))
       : again(id.slice(space + 1));
   };
 }

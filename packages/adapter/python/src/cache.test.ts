@@ -413,6 +413,58 @@ describe("extractPythonProject's on-disk cache", () => {
       expect(diagnostics[1]?.kind).toBe("partial");
     });
 
+    const READS_SETTING =
+      'import os\n\n\ndef setting(prefix, name, suffix=""):\n    return os.environ[f"{prefix}_{name}{suffix}"]\n';
+
+    it.each<[string, string, string, string]>([
+      [
+        "the text a route two files away passes changes",
+        "app/routes/items.py",
+        ITEMS.replace("fetch_items(user)", 'regional("ZONE")'),
+        "APP_ZONE",
+      ],
+      [
+        "a constant that a helper on the way passes changes",
+        "app/prefix.py",
+        'PREFIX = "WEB"\n',
+        "WEB_REGION",
+      ],
+      [
+        "a default in the function that reads the variable changes",
+        "app/setting.py",
+        READS_SETTING.replace('""', '"_V2"'),
+        "APP_REGION_V2",
+      ],
+    ])(
+      "gives what a run without the cache gives after %s",
+      async (_, edited, text, variable) => {
+        shopProject();
+        const calling = (source: string) =>
+          `from app.regional import regional\n${source}`;
+        write("app/prefix.py", 'PREFIX = "APP"\n');
+        write("app/setting.py", READS_SETTING);
+        write(
+          "app/regional.py",
+          "from app.prefix import PREFIX\nfrom app.setting import setting\n\n\ndef regional(name):\n    return setting(PREFIX, name)\n",
+        );
+        write(
+          "app/routes/items.py",
+          calling(ITEMS.replace("fetch_items(user)", 'regional("REGION")')),
+        );
+        const files = findPythonFiles(tmpDir);
+        const diagnostics: CacheDiagnostic[] = [];
+        const before = await bothRuns(files, diagnostics);
+        write(edited, edited.includes("routes") ? calling(text) : text);
+
+        const { cached, cold } = await bothRuns(files, diagnostics);
+
+        expect(before.cold).toContain('"name":"APP_REGION"');
+        expect(cold).toContain(`"name":"${variable}"`);
+        expect(cached).toBe(cold);
+        expect(diagnostics[1]?.kind).toBe("partial");
+      },
+    );
+
     it("gives what a run without the cache gives after a dependency's body changes", async () => {
       const files = shopProject();
       const diagnostics: CacheDiagnostic[] = [];

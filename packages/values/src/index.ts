@@ -5,11 +5,14 @@ export {
   withZeros,
 } from "./constantText.js";
 export {
+  type CallInto,
   type EvaluateOptions,
   Evaluator,
   type EvaluatorOptions,
   type Fork,
   type ForksMet,
+  type ThroughOptions,
+  type ValueThrough,
 } from "./engine.js";
 export { type FailingSyntax, failingIn, RUNS_ELSEWHERE } from "./failing.js";
 export {
@@ -39,6 +42,7 @@ export {
   writtenIn,
 } from "./formatString.js";
 export {
+  BY_NAME_ONLY,
   type CallExpression,
   type Callee,
   type CallInput,
@@ -85,6 +89,7 @@ export {
   booleanRow,
   caseRows,
   changedInPlaceRows,
+  changedListRows,
   type EnvironmentSpellings,
   environmentRead,
   environmentRows,
@@ -96,6 +101,7 @@ export {
   isPresent,
   joined,
   joinedPath,
+  memberIn,
   negated,
   negatedBy,
   negationRow,
@@ -103,6 +109,8 @@ export {
   plus,
   type RecordContent,
   readableFallback,
+  readingEndRows,
+  readingKeyRows,
   recased,
   removingKeyRows,
   settingWhenMissingRows,
@@ -112,6 +120,7 @@ export {
   storingKeyRows,
   stripped,
   takesLeftWhenFalse,
+  takingEndRows,
   withField,
 } from "./operations.js";
 export {
@@ -172,6 +181,8 @@ export {
   type Item,
   isUndefined,
   type KeyKind,
+  keyKindOfValue,
+  keyTextOf,
   literalOf,
   literalsOf,
   mayBeReplaced,

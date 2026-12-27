@@ -982,7 +982,7 @@ describe("a query rooted at a wrapped value", () => {
     expect([...sink.files]).toContain("/contract.ts");
   });
 
-  it("follows a value as far as it is asked to, whatever an earlier question followed", () => {
+  it("finds the same places for a value after another question followed it into the function a call runs", () => {
     const project = projectOf({
       "/setup.ts": `
         const setup = (served: any) => { served.port = 80; };
@@ -996,18 +996,16 @@ describe("a query rooted at a wrapped value", () => {
       `,
     });
     const literal = exportValue(project, "/main.ts", "server");
-    const placesIn = (store: ResolutionStore, takenOut: boolean) => {
-      store.extractFiles(project.getSourceFiles());
-      return store
-        .heldUsesOf([nodeId(literal)], { takenOut })
-        .get(nodeId(literal))?.places;
-    };
-    const alone = placesIn(new ResolutionStore(), false);
     const store = new ResolutionStore();
-    const further = placesIn(store, true);
+    store.extractFiles(project.getSourceFiles());
+    const usesOf = (key: string) => store.heldUsesOf([key]).get(key);
+    const alone = usesOf(nodeId(literal));
+    const [arrivals] = store.arrivalsAt(alone?.arguments ?? []).values();
+    const [parameter = ""] = arrivals?.given.keys() ?? [];
 
-    expect(further?.length).toBeGreaterThan(alone?.length ?? 0);
-    expect(placesIn(store, false)).toEqual(alone);
+    expect(usesOf(parameter)?.places).toContain(parameter);
+    expect(alone?.places).not.toContain(parameter);
+    expect(usesOf(nodeId(literal))).toEqual(alone);
   });
 
   it("records every search for callers, whoever asks and however often", () => {

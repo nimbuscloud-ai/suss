@@ -422,12 +422,8 @@ function bound(
   resolution: ResolutionStore | undefined,
 ): Map<string, Value> {
   const bindings = new Map<string, Value>();
-  const rawParameters = init.getParameters();
   for (const parameter of declaredParameters(init)) {
-    if (
-      parameter.path !== undefined ||
-      rawParameters[parameter.position]?.isRestParameter() === true
-    ) {
+    if (parameter.path !== undefined || parameter.rest !== undefined) {
       continue;
     }
     const value =

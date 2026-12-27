@@ -86,7 +86,20 @@ export function writeFiles(root: string, files: Files): void {
   }
 }
 
-/** Counts routes, clients, middleware, and handler transitions in extracted summaries. */
+/** The environment variables that a summary reads, without the reads that have no name. */
+function variablesRead({ transitions }: BehavioralSummary): string[] {
+  return transitions
+    .flatMap(({ effects }) => effects)
+    .flatMap((effect) =>
+      effect.type === "interaction" &&
+      effect.interaction.class === "config-read" &&
+      effect.interaction.name !== null
+        ? [effect.interaction.name]
+        : [],
+    );
+}
+
+/** Counts routes, clients, middleware, handler transitions, and variables in extracted summaries. */
 export function countSummaries(
   summaries: readonly BehavioralSummary[],
 ): Required<ExpectedCounts> {
@@ -118,7 +131,14 @@ export function countSummaries(
     }
   }
 
-  return { routes, clients, clientsWithPath, middleware, handlerTransitions };
+  return {
+    routes,
+    clients,
+    clientsWithPath,
+    middleware,
+    handlerTransitions,
+    variables: new Set(summaries.flatMap(variablesRead)).size,
+  };
 }
 
 const COUNT_KEYS: readonly (keyof ExpectedCounts)[] = [
@@ -127,6 +147,7 @@ const COUNT_KEYS: readonly (keyof ExpectedCounts)[] = [
   "clientsWithPath",
   "middleware",
   "handlerTransitions",
+  "variables",
 ];
 
 /** Compares expected summary counts with actual counts, returning a message on mismatch. */

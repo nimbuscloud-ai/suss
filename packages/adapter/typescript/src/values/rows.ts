@@ -9,6 +9,7 @@
 import {
   appended,
   caseRows,
+  changedListRows,
   concat,
   constant,
   equals,
@@ -27,6 +28,7 @@ import {
   readableFallback,
   record,
   takesLeftWhenFalse,
+  takingEndRows,
   text,
   truthOf,
   type Value,
@@ -168,6 +170,19 @@ const sequenceRows: Row[] = ["sequence", "unbounded"].flatMap((on): Row[] => [
   },
 ]);
 
+/** The methods of an array that take an entry out or change it another way. */
+const arrayWriteRows: Row[] = [
+  ...takingEndRows({ shift: "first", pop: "last" }),
+  ...changedListRows([
+    "unshift",
+    "splice",
+    "sort",
+    "reverse",
+    "fill",
+    "copyWithin",
+  ]),
+];
+
 // Each spells its argument as text, so a path segment keeps the name of
 // the value it was built from.
 const TEXT_FUNCTIONS = [
@@ -253,6 +268,7 @@ export const typescriptRows: readonly Row[] = [
   ...operatorRows,
   ...stringRows,
   ...sequenceRows,
+  ...arrayWriteRows,
   ...calleeRows,
 ];
 

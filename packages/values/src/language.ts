@@ -60,6 +60,8 @@ export interface CallExpression<N> {
    * `**opts`, so a row that reads every argument can't read this call's.
    */
   readonly leavesOut?: true;
+  /** Each object whose entries the call passes by name, as `f(**options)` does. */
+  readonly spreadsNames?: readonly N[];
 }
 
 /** A piece of a template: text, or an expression whose value goes in its place. */
@@ -108,7 +110,16 @@ export type Expression<N> =
 export interface Declaration<N> {
   readonly name: string;
   readonly value: N | null;
-  /** For a name taken out of another value, `AREA` in `const { AREA } = process.env`, that value. `value` is null then. */
+  /**
+   * The entries that lead from `value` to what the name gets, outermost
+   * first, when a pattern takes it apart: "1" for `key` in `first, key = args`.
+   */
+  readonly takes?: readonly string[];
+  /**
+   * The value a pattern takes apart for a name that no entry of it is
+   * known for, such as `AREA` in `const { AREA = "x" } = process.env`.
+   * `value` is null then.
+   */
   readonly takenFrom?: N | null;
 }
 
@@ -185,7 +196,15 @@ export type Failing = "call" | "read";
 export interface FunctionShape<N> {
   readonly parameters: readonly Parameter<N>[];
   readonly body: FunctionBody<N>;
+  /**
+   * What a call passes by name arrives as one record after the other
+   * arguments, as in a Ruby method that declares no keyword.
+   */
+  readonly namesArriveTogether?: true;
 }
+
+/** The position of a parameter that a call can only fill by name. */
+export const BY_NAME_ONLY = Number.NaN;
 
 /** A parameter and the expression it takes when a call leaves it out, if any. */
 export interface Parameter<N> {
@@ -195,9 +214,19 @@ export interface Parameter<N> {
    * The position of the argument that fills the name. Counting list
    * entries gives the wrong position for two reasons: every name a
    * destructured parameter binds shares one argument, and a parameter
-   * the lowering dropped for lack of a path still uses up a position.
+   * the lowering dropped for lack of a path still uses up a position. One
+   * below zero counts back from the last argument, for a parameter
+   * written after the one that takes the rest.
    */
   readonly position: number;
+  /**
+   * The parameter takes every argument that is left: a list of the ones
+   * from its position on, or a record of the ones passed by a name that
+   * no other parameter has.
+   */
+  readonly rest?: "byPosition" | "byName";
+  /** A call can't fill it by name, as in Ruby for a parameter that isn't a keyword. */
+  readonly byPositionOnly?: true;
   /**
    * The properties to read off that argument, outermost first, for a
    * name a destructured parameter binds. A plain name takes the
@@ -290,6 +319,8 @@ export interface Lowering<N> {
    * the first, and asks about the parameter. Null for any other name.
    */
   parameterWrittenAgain?(read: N): RewrittenParameter<N> | null;
+  /** Whether `writtenTo` without a site went through a parameter, so that it gives what some call passed. */
+  isTakenFromCaller?(node: N): boolean;
   /**
    * The default behind a read, when its name comes out of a pattern.
    * `writtenTo` gives the default whenever nothing else is found, so the

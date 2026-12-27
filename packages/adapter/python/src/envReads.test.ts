@@ -1094,13 +1094,13 @@ describe("a call to a helper that reads the environment", () => {
     expect(await moduleReads(`${SUBSCRIPT_HELPER}A = env()\n`)).toEqual([]);
   });
 
-  it("says nothing when the caller's argument does not settle on one string", async () => {
+  it("records a read with no name in a caller that passes its own parameter on", async () => {
     expect(
       await functionReads(
         `${SUBSCRIPT_HELPER}def handler(name):\n    return env(name)\n`,
         "handler",
       ),
-    ).toEqual([]);
+    ).toEqual([{ name: null, defaulted: false }]);
   });
 
   it("reads a call in a function body, on that body's own unit", async () => {
@@ -1127,10 +1127,10 @@ describe("a call to a helper that reads the environment", () => {
     ).toEqual([]);
   });
 
-  it("records nothing at a call whose argument does not settle to a name", async () => {
+  it("records a read with no name at a call whose argument does not settle to one", async () => {
     expect(
       await moduleReads(`${SUBSCRIPT_HELPER}A = env(pick_name())\n`),
-    ).toEqual([]);
+    ).toEqual([{ name: null, defaulted: false }]);
   });
 });
 
@@ -1251,16 +1251,23 @@ describe("a helper that takes any number of arguments", () => {
     ).toEqual([{ name: "KEY", defaulted: false }]);
   });
 
-  it.each<[string, string]>([
-    ["a write to it", 'options["key"] = "B"'],
-    ["an update", 'options.update(key="B")'],
-    ["a default it sets", 'options.setdefault("key", "B")'],
-    ["another dictionary", 'options = {"key": "B"}'],
-    ["a deletion", 'del options["other"]'],
-  ])("says nothing about a keyword after %s", async (_name, change) => {
+  it.each<[string, string, string]>([
+    ["a write to it", 'options["key"] = "B"', "B"],
+    ["an update", 'options.update(key="B")', "B"],
+    ["a default it sets", 'options.setdefault("key", "B")', "A"],
+    ["a deletion", 'del options["other"]', "A"],
+  ])("reads what a keyword is after %s", async (_name, change, name) => {
     expect(
       await moduleReads(
         `import os\n\n\ndef pull(**options):\n    ${change}\n    return os.environ[options["key"]]\n\n\nVALUE = pull(key="A", other="C")\n`,
+      ),
+    ).toEqual([{ name, defaulted: false }]);
+  });
+
+  it("says nothing at the call when the helper reads a dictionary of its own", async () => {
+    expect(
+      await moduleReads(
+        'import os\n\n\ndef pull(**options):\n    options = {"key": "B"}\n    return os.environ[options["key"]]\n\n\nVALUE = pull(key="A")\n',
       ),
     ).toEqual([]);
   });
@@ -1268,17 +1275,17 @@ describe("a helper that takes any number of arguments", () => {
   it("gives a keyword to the parameter of that name first", async () => {
     expect(
       await moduleReads(
-        'import os\n\n\ndef pull(key, **options):\n    return os.environ[options["key"]]\n\n\nVALUE = pull(key="A")\n',
+        'import os\n\n\ndef pull(key, **options):\n    return os.environ[options.get("key", "B")]\n\n\nVALUE = pull(key="A")\n',
       ),
-    ).toEqual([]);
+    ).toEqual([{ name: "B", defaulted: false }]);
   });
 
-  it("says nothing about an entry that a function inside it may write", async () => {
+  it("reads no name for an entry that a function inside it may write", async () => {
     expect(
       await moduleReads(
         'import os\n\n\ndef pull(*args):\n    def change():\n        nonlocal args\n        args = ["B"]\n\n    change()\n    return os.environ[args[0]]\n\n\nVALUE = pull("A")\n',
       ),
-    ).toEqual([]);
+    ).toEqual([{ name: null, defaulted: false }]);
   });
 });
 
@@ -1353,6 +1360,87 @@ describe("a project whose environment reads go through a helper", () => {
     ]);
   });
 
+  it.each<[string, Record<string, string[]>]>([
+    [
+      "an import",
+      {
+        "handler.py": [
+          "from myapp.env import setting as read",
+          "",
+          'REGION = read("REGION")',
+        ],
+      },
+    ],
+    [
+      "a variable",
+      {
+        "handler.py": [
+          "from myapp import env",
+          "",
+          "read = env.setting",
+          'REGION = read("REGION")',
+        ],
+      },
+    ],
+    [
+      "a second file's import",
+      {
+        "settings.py": ["from myapp.env import setting as read"],
+        "handler.py": [
+          "from myapp.settings import read",
+          "",
+          'REGION = read("REGION")',
+        ],
+      },
+    ],
+    [
+      "an entry of a dictionary",
+      {
+        "handler.py": [
+          "from myapp.env import setting",
+          "",
+          'READERS = {"read": setting}',
+          'REGION = READERS["read"]("REGION")',
+        ],
+      },
+    ],
+    [
+      "a parameter it is passed as",
+      {
+        "settings.py": ["def regional(read):", '    return read("REGION")'],
+        "handler.py": [
+          "from myapp.env import setting",
+          "from myapp.settings import regional",
+          "",
+          "REGION = regional(setting)",
+        ],
+      },
+    ],
+  ])("follows a helper called under the name of %s", async (_, sources) => {
+    const env = write("myapp/env.py", [
+      "import os",
+      "",
+      "",
+      "def setting(name):",
+      "    return os.environ[name]",
+    ]);
+    const files = Object.entries(sources).map(([name, lines]) =>
+      write(`myapp/${name}`, lines),
+    );
+    const init = write("myapp/__init__.py", [""]);
+
+    const { summaries } = await extractPythonProject({
+      files: [init, env, ...files],
+      packs: [],
+      roots: [tmpDir],
+      workspaceRoot: tmpDir,
+    });
+
+    expect(
+      configReadsOf(summaries).filter(({ name }) => name !== null),
+    ).toEqual([{ name: "REGION", defaulted: false }]);
+  });
+
   it("reads through a helper in a file that never writes os.environ", async () => {
     const reader = write("myapp/reader.py", [
       "def make_reader(env):",
@@ -1403,6 +1491,53 @@ describe("a project whose environment reads go through a helper", () => {
     expect(configReadsOf(summaries)).toEqual([
       { name: "TABLE_NAME", defaulted: false },
     ]);
+  });
+});
+
+describe("a method that calls find by its name", () => {
+  const CLASSES = [
+    "import os",
+    "",
+    "class Settings:",
+    "    def load(self, key):",
+    "        return os.environ[key]",
+    "",
+    "class Cache:",
+    "    def load(self, key):",
+    "        return key",
+    "",
+    "def region():",
+    '    return Settings().load("REGION")',
+    "",
+    "def cached():",
+    '    return Cache().load("CACHED")',
+    "",
+  ];
+
+  /** What the function reads, each with the reason it has no name. */
+  async function readsIn(source: readonly string[], name: string) {
+    const { root, db } = await withFacts(source.join("\n"));
+    return stdlibReads(findFunction(root, name), db).flatMap(({ effect }) =>
+      effect.type === "interaction" &&
+      effect.interaction.class === "config-read"
+        ? [[effect.interaction.name, effect.unread]]
+        : [],
+    );
+  }
+
+  it("gets the calls on its own class and none on another one", async () => {
+    expect(await readsIn(CLASSES, "region")).toEqual([["REGION", undefined]]);
+    expect(await readsIn(CLASSES, "cached")).toEqual([]);
+    expect(await readsIn(CLASSES, "load")).toEqual([[null, undefined]]);
+  });
+
+  it("says that a caller may be missing when one is on something unread", async () => {
+    const handed = ["def handed(source):", '    return source.load("HANDED")'];
+    const source = [...CLASSES, ...handed];
+
+    expect(await readsIn(source, "region")).toEqual([["REGION", undefined]]);
+    expect(await readsIn(source, "handed")).toEqual([]);
+    expect(await readsIn(source, "load")).toEqual([[null, "unreadCaller"]]);
   });
 });
 

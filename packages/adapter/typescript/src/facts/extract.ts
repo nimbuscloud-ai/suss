@@ -34,6 +34,7 @@ import {
   classMemberName,
   DEFAULT_IMPORT_NAME,
   GLOBAL_MODULE,
+  memberNameFacts,
   NAMED_STORE_NAME,
   NAMESPACE_IMPORT_NAME,
   RECEIVER_STORE_NAME,
@@ -144,6 +145,7 @@ import type {
   JsxElement,
   JsxSelfClosingElement,
   MethodDeclaration,
+  NamespaceImport,
   NewExpression,
   ParameterDeclaration,
   PropertyAccessExpression,
@@ -300,16 +302,7 @@ function moduleKeyOf(declaration: LoadsModule): string | null {
   return compilerResolvedPathOf(declaration, specifier) ?? specifier;
 }
 
-/**
- * One import, recorded under every key a question can ask by. The
- * resolved file path is what `moduleExport` joins on. A pack asks by
- * package name, and the same package arrives as a subpath (`pkg/esm`),
- * through a symlinked workspace path with no node_modules in it, or
- * through a barrel in the project that re-exports it. So the specifier
- * as written, its package part, and every package the imported
- * declaration turns out to live in are keys too. An import declaration
- * is referenced from many places, and its keys are written once.
- */
+/** A reference to an import: what the import is, and what the reference is bound to. */
 function emitImportFacts(
   db: Database,
   table: NodeTable,
@@ -318,18 +311,39 @@ function emitImportFacts(
   importDecl: ImportDeclaration,
   name: string,
 ): void {
-  const declarationId = nodeId(declaration);
+  if (stateImport(db, table, declaration, importDecl, name)) {
+    fact(db, "binds", referenceId, nodeId(declaration));
+  }
+}
+
+/**
+ * One import, recorded under every key a question can ask by. The
+ * resolved file path is what `moduleExport` joins on. A pack asks by
+ * package name, and the same package arrives as a subpath (`pkg/esm`),
+ * through a symlinked workspace path with no node_modules in it, or
+ * through a barrel in the project that re-exports it. So the specifier
+ * as written, its package part, and every package the imported
+ * declaration turns out to live in are keys too. An import declaration
+ * is referenced from many places, and its keys are written once. False
+ * for an import whose module doesn't read.
+ */
+function stateImport(
+  db: Database,
+  table: NodeTable,
+  declaration: Node,
+  importDecl: ImportDeclaration,
+  name: string,
+): boolean {
   if (table.seenImports.has(declaration)) {
-    fact(db, "binds", referenceId, declarationId);
-    return;
+    return true;
   }
   const moduleKey = moduleKeyOf(importDecl);
   if (moduleKey === null) {
-    return;
+    return false;
   }
   table.seenImports.add(declaration);
-  fact(db, "binds", referenceId, declarationId);
 
+  const declarationId = nodeId(declaration);
   const specifier = moduleSpecifierOf(importDecl);
   const keys = new Set([
     ...moduleKeysOf(moduleKey, specifier),
@@ -340,6 +354,22 @@ function emitImportFacts(
   for (const key of keys) {
     fact(db, "imports", declarationId, key, name);
   }
+  return true;
+}
+
+/** `import * as ns` is recorded under "*", so a member read off the namespace resolves to the module's export of that name. */
+function stateNamespaceImport(
+  db: Database,
+  table: NodeTable,
+  declaration: NamespaceImport,
+): boolean {
+  const importDecl = declaration.getFirstAncestorByKind(
+    SyntaxKind.ImportDeclaration,
+  );
+  return (
+    importDecl !== undefined &&
+    stateImport(db, table, declaration, importDecl, NAMESPACE_IMPORT_NAME)
+  );
 }
 
 /**
@@ -1817,6 +1847,17 @@ function emitLoopPart(
   }
 }
 
+/** The expression a read takes its key from: `name` in `env[name]`, in `map.get(name)` and in `const { [name]: value } = env`. */
+export function keyExpressionAt(site: Node): Node | null {
+  if (Node.isElementAccessExpression(site)) {
+    return site.getArgumentExpression() ?? null;
+  }
+  if (Node.isCallExpression(site)) {
+    return site.getArguments()[0] ?? null;
+  }
+  return Node.isBindingElement(site) ? computedKeyOf(site) : null;
+}
+
 /** The expression that works out the key of `{ [key]: value }`, or null for a key the source writes out. */
 function computedKeyOf(element: BindingElement): Expression | null {
   const property = element.getPropertyNameNode();
@@ -1874,6 +1915,9 @@ function emitPropertyTaken(
     fact(db, "readsProperty", id, read, part);
     if (container !== undefined) {
       emitRestEntryRead(db, id, container, part);
+      for (const module of modulesBehindNamespace(db, table, container)) {
+        fact(db, "imports", id, module, part);
+      }
     }
   }
 
@@ -1881,6 +1925,24 @@ function emitPropertyTaken(
     fact(db, "readsKeyed", id, read, emitValue(db, table, computed));
   }
   return true;
+}
+
+/**
+ * The module an `import * as ns` gives `ns`, under each of its keys, so a
+ * name taken out of `ns` is a named import from there. Empty for any
+ * other value. The import is stated first, since a reference to `ns` may
+ * still be waiting for its facts.
+ */
+function modulesBehindNamespace(
+  db: Database,
+  table: NodeTable,
+  container: Expression,
+): string[] {
+  return (peelValue(container).getSymbol()?.getDeclarations() ?? [])
+    .filter(Node.isNamespaceImport)
+    .filter((one) => stateNamespaceImport(db, table, one))
+    .flatMap((one) => db.lookup("imports", 0, nodeId(one)))
+    .map(([, module]) => String(module));
 }
 
 /**
@@ -2046,20 +2108,8 @@ function emitDeclarationsOf(
     }
 
     if (Node.isNamespaceImport(declaration)) {
-      // `import * as ns`: recorded under "*", so a member read off the
-      // namespace resolves to the module's export of that name.
-      const importDecl = declaration.getFirstAncestorByKind(
-        SyntaxKind.ImportDeclaration,
-      );
-      if (importDecl !== undefined) {
-        emitImportFacts(
-          db,
-          table,
-          referenceId,
-          declaration,
-          importDecl,
-          NAMESPACE_IMPORT_NAME,
-        );
+      if (stateNamespaceImport(db, table, declaration)) {
+        fact(db, "binds", referenceId, declarationId);
       }
       continue;
     }
@@ -2570,13 +2620,13 @@ export function emitClassFacts(
     const methodId = emitFunctionDeclaration(db, table, method);
     const name = recordedMemberName(declaration, method);
     fact(db, "holdsProperty", id, name, methodId);
-    emitDispatchedName(db, method, name);
+    emitMemberName(db, method, name);
     emitDecorators(db, table, methodId, method.getDecorators());
   }
 
   for (const property of declaration.getProperties()) {
     const name = recordedMemberName(declaration, property);
-    emitDispatchedName(db, property, name);
+    emitMemberName(db, property, name);
     emitFieldStores(db, table, id, name, property);
     const initializer = property.getInitializer();
     if (initializer !== undefined && settlesOnItsInitializer(property)) {
@@ -2597,13 +2647,14 @@ export function emitClassFacts(
 }
 
 /** A `#name` stays with the class that writes it, so only other names reach a subclass's member. */
-function emitDispatchedName(
+function emitMemberName(
   db: Database,
   member: MethodDeclaration | PropertyDeclaration,
   name: string,
 ): void {
-  if (!Node.isPrivateIdentifier(member.getNameNode())) {
-    fact(db, "dispatchedName", name);
+  const overridable = !Node.isPrivateIdentifier(member.getNameNode());
+  for (const [relation, ...row] of memberNameFacts(name, { overridable })) {
+    fact(db, relation, ...row);
   }
 }
 

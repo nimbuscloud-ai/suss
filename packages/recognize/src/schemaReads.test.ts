@@ -100,7 +100,7 @@ function readAt(at: CallOps | null, fallback: ValueOps | null = null): ReadOps {
     fallback: () => fallback,
     assigned: () => null,
     source: () => "",
-    keysSuppliedTo: () => [],
+    readsFilledIn: () => [],
     call: () => at,
   };
 }

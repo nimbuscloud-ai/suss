@@ -48,6 +48,8 @@ dispatchedName(n)           a member named n is looked up on the
                             subclass can override it. Every name but a
                             TypeScript #name and a Python __name, which
                             stay with the class that writes them
+classSpelling(m, n)         m is what a class records its own member n
+                            under, .read for read (Ruby, TypeScript)
 declaresDefault(cls, n, x)  cls declares a default x for its field n,
                             which a constructor may replace (Python)
 readsProperty(x, o, n)      x is the expression o.n, or o[n] with the
@@ -1890,14 +1892,6 @@ heldBy(x, y)                     the value built at x is held at y: x
                                  into, wherever that object goes. The
                                  same goes for a parameter x and the
                                  value that comes in there
-heldFurther(x, y)                the same, also past each call into a
-                                 function that is taken out of an object,
-                                 found by following what is called with
-                                 `writtenAs`
-writtenAs(x, z)                  x is the function or object literal z
-                                 under another name, or as a member of
-                                 an object, so a call of x runs z with
-                                 the same arguments
 wantedHeldAt(x, y)               each of those places
 wantedHeldCall(x, c, n)          the method n is called on it at c
 wantedHeldArgument(x, c)         it is passed to the call c
@@ -1910,11 +1904,6 @@ wantedHeldPartArgument(x, c, r, n)  its member n, read at r, is passed
                                  to the call c
 wantedHeldPartPassed(x, r, n)    its member n, read at r, is passed on
                                  in any way `passedOn` counts
-wantedFurtherAt(x, y), ..        each of these for the places in
-                                 `heldFurther`
-wantedFurtherTaken(x, c)         the call c goes to a function that is
-                                 taken out of an object, and its parameter
-                                 takes the app
 ```
 
 A caller asks with `wantedHolders(x)` and reads the answer with
@@ -1924,15 +1913,15 @@ reader decides what each call means: a method the pack reads or lists
 as unable to serve, a library call the pack lists as one that runs the
 app as it is, or anything else, which may serve any path.
 
-`wantedFurtherHolders(x)` is the question that also follows the app
-into a function taken out of an object, and it fills the answers that
-start with `wantedFurther`. A reader of routes doesn't ask it. After
-`const { mountPages } = require("./pages")`, route discovery asks the
-function who calls it and doesn't find `mountPages(app)`, so the routes
-in there aren't listed. The call has to stay in the list of what wasn't
-read, or a request to one of them would be reported as going nowhere. A
-reader that looks for writes to an object finds them from the object's
-side, so it asks this one.
+`heldBy` finds the function a call goes to from the function's side, so
+it misses `mountPages(app)` after `const { mountPages } =
+require("./pages")`. A reader that looks for writes to an object asks
+`arrivalsAt` about those calls as well, and goes on from the parameter
+that surely gets the object. A reader of routes must not. Route
+discovery asks a function who calls it and doesn't find that call
+either, so the routes in there aren't listed. The call has to stay in
+the list of what wasn't read, or a request to one of them would be
+reported as going nowhere.
 
 Python and TypeScript ask this question. TypeScript reads the facts of
 every file a registering pack applies to before discovery starts, so
@@ -1963,16 +1952,16 @@ callers pass it to, however many calls deep. A parameter whose default
 is the environment counts too, because a caller that passes nothing
 leaves the default in place. The adapter records that default as
 `paramDefault(p, d)`. `environmentRead` joins the walk to a keyed read,
-`readsEnvNamed` is the same relation without the object column, and
-`paramNamesEnv` lists the parameters that end up as a variable's name.
+and `wantedEnvKey` lists each of those reads with its key. What the key
+is worth for each caller is a question for the evaluator, and "What a
+call passes" says how the callers are found.
 
 `wantedEnvObject` seeds the question from the environment object. A
 project writes that object in a handful of places, while the read a
 helper makes can be anywhere, somewhere no scan of the source would
 look. Starting from the object, every join runs in the direction it was
-built for: `refersToObject` from the object, `passesArgument` from the
-argument through `callArg`, and `paramNamesEnv` from the site to its
-callers.
+built for: `refersToObject` from the object, and `passesArgument` from
+the argument through `callArg`.
 
 A caller that already has one expression asks in the other direction.
 `wantedEnvironmentValue(o, w)` binds the expression and leaves the
@@ -2840,6 +2829,14 @@ the class itself, and `runsForSubscript` says which method each one runs.
 Nothing goes on from the subscript to what the method returns, so
 `fetch(Config["URL"])` still has a URL that nobody read.
 
+A subscript doesn't say which method it runs, so the one name `[]` fits
+every subscript in the project. Only the class itself runs its
+`def self.[]`, though, and a class goes to few places. For that method
+`mayBe` starts at the class too, and `mayRun` has the subscripts on
+whatever may be the class. A Rails app with 7,500 subscripts has 500 on
+a constant. For the `[]` of an instance, `mayRun` still has every
+subscript, since instances go everywhere.
+
 `mayRun` still has more rows than are true, and `runs` decides. It must
 not have fewer. A step that `runs` follows and `mayBe` doesn't take loses
 a caller. None of these relations says which function a row is for,
@@ -2881,6 +2878,13 @@ is such a call. A receiver that a library exports doesn't count, and
 neither does one that the rules found an object for. For a method that a
 subscript runs it always says so, without a look at what each subscript
 in the project is on.
+
+A class's own method in Ruby and TypeScript has one more case.
+`Config.read(key)` reads `.read`, and in `kind.read(key)` the adapter
+writes down `read`, since `kind` could be an instance. When `kind` is
+`Config`, no rule finds the call. So `mayHaveUnreadCallers` looks at the
+calls of a `read` too. It says that there may be more callers if one of
+them is on `Config`, or on something nobody knows.
 
 Nothing here follows a decorator's own code into the function it wraps
 when the decorator is a library's, so a route handler has no caller.

@@ -14,14 +14,16 @@
 
 import { Node, SyntaxKind } from "ts-morph";
 
+import { toFunctionRoot } from "../discovery/shared.js";
 import { nodeId } from "../facts/extract.js";
 import { fileMentions } from "../fileMentions.js";
 import { peelValue } from "../walk/unwrap.js";
+import { functionTargetOf } from "./functionBehind.js";
 import { opsOverFacts } from "./opsOverFacts.js";
-import { helperCalleeOf } from "./suppliedKeys.js";
 
 import type { CallOps } from "@suss/extractor";
-import type { CallExpression } from "ts-morph";
+import type { CallExpression, Expression } from "ts-morph";
+import type { FunctionRoot } from "../conditions.js";
 import type { ResolutionStore } from "../facts/store.js";
 import type { CallReading } from "./callOps.js";
 
@@ -103,6 +105,31 @@ function importedUnder(
 }
 
 /**
+ * The project function a callee runs. The checker finds most of them, and
+ * the store is only asked about the rest, such as `requireEnv` in `const
+ * requireEnv = makeReader(process.env)`, which runs what the call returned.
+ */
+function functionRunBy(
+  callee: Expression,
+  resolution: ResolutionStore | undefined,
+): FunctionRoot | null {
+  const name = Node.isPropertyAccessExpression(callee)
+    ? callee.getNameNode()
+    : callee;
+  if (!Node.isIdentifier(name)) {
+    return null;
+  }
+
+  const declared = functionTargetOf(name)?.func;
+  if (declared !== undefined) {
+    return declared;
+  }
+
+  const called = resolution?.resolveCalledFunction(callee) ?? null;
+  return called === null ? null : toFunctionRoot(called);
+}
+
+/**
  * The calls each callee writes, so a helper that twenty handlers call is
  * walked once. Only the nodes are kept. The ops remember what a chain
  * asked them and not which files that read, so each caller has its own.
@@ -114,7 +141,7 @@ function callsInCalleeOf(
   call: CallExpression,
   reading: CallReading,
 ): readonly CallOps[] {
-  const callee = helperCalleeOf(call, reading.resolution);
+  const callee = functionRunBy(call.getExpression(), reading.resolution);
   if (callee === null) {
     return [];
   }

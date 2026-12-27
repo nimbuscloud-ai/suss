@@ -31,12 +31,25 @@ const calledOnBox = (method: string): readonly Fact[] => [
 const OUTSIDE_TESTS: Fact = ["callOutsideTests", "other.ts:0-20"];
 const ON_BOX = [...calledOnBox("save"), OUTSIDE_TESTS];
 
+/** The class again, where `save` is its own method and the call is `Store.save(key)`. */
+const STORE_ITSELF: readonly Fact[] = [
+  ["objectValue", "store.ts:0-90"],
+  ["func", SAVE],
+  ["holdsProperty", "store.ts:0-90", ".save", SAVE],
+  ["classSpelling", ".save", "save"],
+  ["binds", "app.ts:0-10", "store.ts:0-90"],
+  ["readsProperty", "app.ts:0-15", "app.ts:0-10", ".save"],
+  ["call", "app.ts:0-20", "app.ts:0-15"],
+  ["callOutsideTests", "app.ts:0-20"],
+];
+
 function mayMiss(
   facts: readonly Fact[],
   counts?: (file: string) => boolean,
+  store = STORE,
 ): boolean {
   const db = new Database();
-  for (const [relation, ...row] of [...STORE, ...facts]) {
+  for (const [relation, ...row] of [...store, ...facts]) {
     db.add(relation, row);
   }
   const callers = callersOf(db, [SAVE]).get(SAVE) ?? [];
@@ -84,6 +97,29 @@ describe("whether a function may have unread callers", () => {
 
     expect(mayMiss([...ON_BOX, imported])).toBe(false);
     expect(mayMiss([...ON_BOX, imported, inProject])).toBe(true);
+  });
+
+  it("does for a class's own method when a call by its plain name may be on the class", () => {
+    const missed = (facts: readonly Fact[]) =>
+      mayMiss(facts, undefined, STORE_ITSELF);
+    const isTheClass: Fact = ["binds", "other.ts:0-3", "store.ts:0-90"];
+    const isAnother: readonly Fact[] = [
+      ["objectValue", "other.ts:30-60"],
+      ["binds", "other.ts:0-3", "other.ts:30-60"],
+    ];
+    // Ruby reads a bare call in a class body both ways.
+    const alsoReads: Fact = [
+      "readsProperty",
+      "other.ts:0-8",
+      "other.ts:0-3",
+      ".save",
+    ];
+
+    expect(missed([])).toBe(false);
+    expect(missed(ON_BOX)).toBe(true);
+    expect(missed([...ON_BOX, isTheClass])).toBe(true);
+    expect(missed([...ON_BOX, ...isAnother])).toBe(false);
+    expect(missed([...ON_BOX, isTheClass, alsoReads])).toBe(false);
   });
 
   it("leaves out the files that weren't read for this function", () => {

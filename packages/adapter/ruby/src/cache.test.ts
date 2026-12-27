@@ -839,6 +839,75 @@ describe("extractRubyProject's on-disk cache", () => {
       expect(cached).toBe(cold);
     });
 
+    const READS_SETTING =
+      'module Settings\n  def self.setting(prefix, name, suffix = "")\n    ENV.fetch("#{prefix}_#{name}#{suffix}")\n  end\nend\n';
+    const asksFor = (name: string) =>
+      `class ItemsController < ApplicationController\n  def index\n    Regional.regional("${name}")\n    Item.all\n  end\nend\n`;
+
+    it.each<[string, string, string, string]>([
+      [
+        "the text an action two files away passes changes",
+        "app/controllers/items_controller.rb",
+        asksFor("ZONE"),
+        "APP_ZONE",
+      ],
+      [
+        "a constant that a helper on the way passes changes",
+        "app/lib/prefix.rb",
+        'module Prefix\n  NAME = "WEB"\nend\n',
+        "WEB_REGION",
+      ],
+      [
+        "a default in the method that reads the variable changes",
+        "app/lib/settings.rb",
+        READS_SETTING.replace('""', '"_V2"'),
+        "APP_REGION_V2",
+      ],
+    ])(
+      "gives what a run without the cache gives after %s",
+      async (_, edited, text, variable) => {
+        const { files, packs } = shopProject();
+        write("app/lib/prefix.rb", 'module Prefix\n  NAME = "APP"\nend\n');
+        write("app/lib/settings.rb", READS_SETTING);
+        write(
+          "app/lib/regional.rb",
+          "module Regional\n  def self.regional(name)\n    Settings.setting(Prefix::NAME, name)\n  end\nend\n",
+        );
+        write("app/controllers/items_controller.rb", asksFor("REGION"));
+        const diagnostics: CacheDiagnostic[] = [];
+        const before = await bothRuns(files(), packs, diagnostics);
+        write(edited, text);
+
+        const { cached, cold } = await bothRuns(files(), packs, diagnostics);
+
+        expect(before.cold).toContain('"name":"APP_REGION"');
+        expect(cold).toContain(`"name":"${variable}"`);
+        expect(cached).toBe(cold);
+        expect(diagnostics[1]?.kind).toBe("partial");
+      },
+    );
+
+    it("gives what a run without the cache gives after a parameter's default reads another variable", async () => {
+      const { files, packs } = shopProject();
+      const settings = (variable: string) =>
+        `module Settings\n  def self.host(name = ENV["${variable}"])\n    name\n  end\nend\n`;
+      write("app/lib/settings.rb", settings("SHOP_HOST"));
+      write(
+        "app/controllers/items_controller.rb",
+        "class ItemsController < ApplicationController\n  def index\n    Settings.host\n    Item.all\n  end\nend\n",
+      );
+      const diagnostics: CacheDiagnostic[] = [];
+      const before = await bothRuns(files(), packs, diagnostics);
+      write("app/lib/settings.rb", settings("SHOP_NAME"));
+
+      const { cached, cold } = await bothRuns(files(), packs, diagnostics);
+
+      expect(before.cold).toContain('"name":"SHOP_HOST"');
+      expect(cold).toContain('"name":"SHOP_NAME"');
+      expect(cached).toBe(cold);
+      expect(diagnostics[1]?.kind).toBe("partial");
+    });
+
     it("reads a guard again for each method that has it, after another file defines a constant named ENV", async () => {
       const { files, packs } = shopProject();
       const page = (name: string) =>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { Database } from "@suss/datalog";
+import { BY_NAME_ONLY } from "@suss/values";
 
 import { children, enclosingFunction } from "../ast.js";
 import { parsePython } from "../parser.js";
@@ -1733,7 +1734,7 @@ describe("python value facts", () => {
     expect(shapes[1]?.default?.text).toBe("False");
   });
 
-  it("keeps the position of a keyword-only parameter past a bare *", async () => {
+  it("gives a parameter past a bare * no position, since a call can only fill it by name", async () => {
     const tree = await parsePython("def route(a, *, b):\n    pass\n");
     const fn = findFunctionNode(tree.rootNode);
     if (fn === null) {
@@ -1746,7 +1747,7 @@ describe("python value facts", () => {
       })),
     ).toEqual([
       { name: "a", position: 0 },
-      { name: "b", position: 1 },
+      { name: "b", position: BY_NAME_ONLY },
     ]);
   });
 

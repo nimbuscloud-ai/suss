@@ -559,6 +559,43 @@ describe("statements", () => {
     expect(literalsIn(value)).toEqual(given);
   });
 
+  it.each([
+    ["an object", 'const { a: b } = { a: "/x" };', "/x"],
+    ["an object under a name", 'const o = { b: "/x" }; const { b } = o;', "/x"],
+    ["an array", 'const [, b] = ["/x", "/y"];', "/y"],
+    ["an array in an object", 'const { a: [b] } = { a: ["/x"] };', "/x"],
+    ["a pattern with a default", 'const { b = "/z" } = { b: "/x" };', null],
+    ["the rest of an object", 'const { a, ...b } = { a: "/x" };', null],
+    ["a key it works out", 'const { [k]: b } = { a: "/x" };', null],
+  ])("takes %s apart", (_name, source, expected) => {
+    expect(
+      literal(`declare const k: string;\n${source}\nexport const subject = b;`),
+    ).toBe(expected);
+  });
+
+  it.each([
+    ["shift", "l.shift();", "/b"],
+    ["pop", "l.pop();", "/a"],
+    ["reverse", "l.reverse();", null],
+  ])(
+    "reads the first entry of an array after %s",
+    (_name, change, expected) => {
+      expect(
+        literal(
+          `const l = ["/a", "/b"];\n${change}\nexport const subject = l[0];`,
+        ),
+      ).toBe(expected);
+    },
+  );
+
+  it("combines a compound write to a field with what the field was", () => {
+    expect(
+      literal(
+        'const o = { p: "/a" };\no.p += "/b";\nexport const subject = o.p;',
+      ),
+    ).toBe("/a/b");
+  });
+
   it("reads destructured names as unknown", () => {
     const value = subjectOf(`
       declare const pair: { a: string; b: string[] };

@@ -22,7 +22,7 @@ import {
   variantKey,
 } from "@suss/resolution";
 
-import { envLookupAgain } from "./envReads.js";
+import { environmentReadsOf } from "./envReads.js";
 import { factSourceOf } from "./factSource.js";
 import { resolveModule } from "./moduleResolver.js";
 
@@ -314,7 +314,7 @@ export function lookAgainIn(args: {
       memberNamedAgain(args.db, id) ??
       callersAgain(args.db, id) ??
       args.wrapperIndex.lookAgain(id) ??
-      envLookupAgain(factSourceOf(args.db), id)
+      environmentReadsOf(factSourceOf(args.db)).lookupAgain(id)
     );
   };
 }

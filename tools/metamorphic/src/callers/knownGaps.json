@@ -159,14 +159,9 @@
       "a list of functions called in a loop": "missed indirect_caller without note",
       "a function bound or curried": "missed indirect_caller without note",
       "a function made by another function": "missed indirect_caller without note",
-      "a method fetched with method(:name)": "missed indirect_caller without note",
       "two objects across files (a.handlers.save)": "missed indirect_caller without note",
-      "an unreadable value in between": "missed indirect_caller without note",
       "receiver from a map entry by key": "missed indirect_caller without note",
-      "imported helper stored in a constant": "missed indirect_caller without note",
-      "imported helper stored in an object or map": "missed indirect_caller without note",
       "imported helper stored in a class field": "missed indirect_caller without note",
-      "imported helper in an object from a third file": "missed indirect_caller without note",
       "method with a same-named call on an unread receiver": "missed indirect_caller without note",
       "function passed to unread package code": "missed indirect_caller without note"
     }
@@ -212,10 +207,7 @@
       "a method that a subclass writes": "no value"
     },
     "typescript, an environment variable": {
-      "an argument the first caller leaves out": "no value for the first caller",
-      "a field of an argument": "no value",
       "one of any number of options": "no value",
-      "any number of options that a second helper passes on": "no value",
       "a loop over both values": "no value",
       "a function that another function returns": "no value",
       "a constructor's argument": "no value",
@@ -288,10 +280,7 @@
       "a method that a subclass writes": "no value"
     },
     "commonjs, an environment variable": {
-      "an argument the first caller leaves out": "no value for the first caller",
-      "a field of an argument": "no value",
       "one of any number of options": "no value",
-      "any number of options that a second helper passes on": "no value",
       "a loop over both values": "no value",
       "a function that another function returns": "no value",
       "a constructor's argument": "no value",
@@ -384,9 +373,6 @@
       "a method that a subclass writes": "no value"
     },
     "python, an environment variable": {
-      "an argument the first caller leaves out": "no value for the first caller",
-      "a field of an argument": "no value",
-      "any number of options that a second helper passes on": "no value",
       "a loop over both values": "no value",
       "a constructor's argument": "no value",
       "a field written after the object is made": "no value",
@@ -433,9 +419,6 @@
       "a method that a subclass writes": "no value"
     },
     "ruby, an environment variable": {
-      "an argument the first caller leaves out": "no value for the first caller",
-      "a field of an argument": "no value",
-      "any number of options that a second helper passes on": "no value",
       "a loop over both values": "no value",
       "a constructor's argument": "no value",
       "a field written after the object is made": "no value",

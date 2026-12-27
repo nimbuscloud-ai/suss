@@ -10,15 +10,15 @@
  * facts", has the fact behind each member.
  */
 
-import { factCallOps, factValueOps, functionBehind } from "./factOps.js";
+import { factCallOps, factValueOps } from "./factOps.js";
 
+import type { UnreadReason } from "@suss/behavioral-ir";
 import type {
   CallOps,
   FactSource,
-  KeySupplied,
+  FilledRead,
   ReadOps,
   RuntimeObject,
-  SuppliedKey,
   ValueOps,
 } from "@suss/extractor";
 
@@ -128,12 +128,18 @@ class FactRead implements ReadOps {
     return this.facts.textOf(this.key);
   }
 
-  keysSuppliedTo(object: RuntimeObject): readonly SuppliedKey[] | null {
-    const stated =
-      this.facts.keysSupplied === undefined
-        ? keysOverFacts(this.key, object, this.facts)
-        : this.facts.keysSupplied(this.key, object);
-    return stated?.map((key) => suppliedKey(key, this.facts)) ?? null;
+  readsFilledIn(object: RuntimeObject): readonly FilledRead[] | null {
+    const filled = this.facts.readsFilledIn?.(this.key, object) ?? null;
+    return (
+      filled?.map(({ site, ...filledIn }) => ({
+        ...filledIn,
+        site: factReadOps(site, this.facts),
+      })) ?? null
+    );
+  }
+
+  unreadCallers(): UnreadReason | null {
+    return this.facts.unreadCallersOf?.(this.key) ?? null;
   }
 
   /** Whether the site reads off a parameter the platform fills under this name. */
@@ -240,74 +246,6 @@ function statedRead(key: string, facts: FactSource): StatedRead | null {
     }
   }
   return null;
-}
-
-/**
- * One supplied key as ops. The value is read only when the chain asks,
- * since a forwarded key's never is.
- */
-function suppliedKey(key: KeySupplied, facts: FactSource): SuppliedKey {
-  let value: ValueOps | undefined;
-  return {
-    at: key.at,
-    ...(key.keyword === undefined ? {} : { keyword: key.keyword }),
-    forwarded: key.forwarded,
-    sites: key.sites.map((site) => factReadOps(site, facts)),
-    get value(): ValueOps {
-      value ??= factValueOps(key.value, facts);
-      return value;
-    },
-  };
-}
-
-/**
- * The arguments of a call whose value becomes the key of a read off the
- * object down the callee: for each parameter of the function the callee
- * comes to, the sites the adapter says take their key from it. Null for
- * an adapter that cannot say which sites a parameter supplies.
- */
-function keysOverFacts(
-  call: string,
-  object: RuntimeObject,
-  facts: FactSource,
-): readonly KeySupplied[] | null {
-  const sitesNaming = facts.sitesNaming;
-  if (sitesNaming === undefined) {
-    return null;
-  }
-  const callee = only(facts.db.lookup("call", 0, call), 1);
-  const func = callee === null ? null : functionBehind(callee, facts);
-  if (func === null) {
-    return [];
-  }
-  const parameters = new Map(
-    facts.db
-      .lookup("paramOf", 0, func)
-      .map((row) => [Number(row[1]), String(row[2])]),
-  );
-  return facts.db.lookup("callArg", 0, call).flatMap((row) => {
-    const at = Number(row[1]);
-    const value = String(row[2]);
-    const parameter = parameters.get(at);
-    const sites =
-      parameter === undefined
-        ? []
-        : (sitesNaming(parameter) ?? []).filter((site) =>
-            factReadOps(site, facts).isOff(object),
-          );
-    return sites.length === 0
-      ? []
-      : [{ at, value, forwarded: isParameter(value, facts), sites }];
-  });
-}
-
-/** Whether the value is a parameter, or a name bound to one. */
-function isParameter(value: string, facts: FactSource): boolean {
-  const { db } = facts;
-  return [
-    value,
-    ...db.lookup("binds", 0, value).map((row) => String(row[1])),
-  ].some((key) => db.lookup("paramOf", 2, key).length > 0);
 }
 
 /** The one value in a column of these rows, or null for none or several. */

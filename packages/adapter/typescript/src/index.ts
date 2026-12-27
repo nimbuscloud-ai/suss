@@ -52,7 +52,6 @@ export { boundInProgram, dottedPathOf } from "./facts/extract.js";
 // Exported so a pack's test harness can give recognizers the same
 // resolution the adapter threads through at extraction time.
 export {
-  type EnvironmentNamers,
   type ExplainCallableOptions,
   type ExplainedResolution,
   ResolutionStore,
@@ -88,7 +87,6 @@ export {
 } from "./resolve/invocationEffects.js";
 export { GENERIC_TERMINALS } from "./resolve/reachableClosure.js";
 export { type ReadNameOptions, readName } from "./resolve/readName.js";
-export { helperCalleeOf } from "./resolve/suppliedKeys.js";
 export { declarationsBehind, hasBody } from "./resolve/unfollowedCall.js";
 export { collectClientFieldAccesses } from "./shapes/fieldAccesses.js";
 export {

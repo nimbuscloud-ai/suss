@@ -16,6 +16,7 @@ import {
   addSpreadRestRows,
   addTemplateRows,
   classMemberName,
+  memberNameFacts,
   NAMED_STORE_NAME,
   RECEIVER_STORE_NAME,
   REST_ENTRIES,
@@ -67,6 +68,7 @@ import {
 } from "../ast.js";
 import { spellsAName } from "../paths/bareCalls.js";
 import { compoundName } from "../scope.js";
+import { aliasesIn } from "./aliases.js";
 import { callsAroundHandedBlockRun, handedBlockOf } from "./handedBlocks.js";
 import {
   BLOCK_WRAPPERS,
@@ -921,25 +923,24 @@ function writtenEnds(node: RbNode): { start: string; end: string } | null {
 
 /**
  * `method(:on_created)` is the method itself, read off `self`, so a hash
- * of method objects contains the methods.
+ * of method objects contains the methods. `Orders.method(:on_created)`
+ * reads it off `Orders`.
  */
 function emitMethodReference(emitter: Emitter, site: CallSite): void {
   const { method, receiver, node } = site;
-  if (
-    method?.text !== METHOD_REFERENCE ||
-    receiver !== null ||
-    emitter.selfKey === null
-  ) {
+  if (method?.text !== METHOD_REFERENCE) {
     return;
   }
   const [name] = readCallArgs(field(node, "arguments")).positional;
   const written =
     name === undefined ? null : (symbolValue(name) ?? stringLiteralValue(name));
-  if (written === null) {
+  const objectKey =
+    receiver === null ? emitter.selfKey : valueKey(emitter, receiver, node);
+  if (written === null || objectKey === null) {
     return;
   }
   for (const spelled of namesReadAs(emitter, receiver, written)) {
-    add(emitter, "readsProperty", site.key, emitter.selfKey, spelled);
+    add(emitter, "readsProperty", site.key, objectKey, spelled);
   }
 }
 
@@ -3187,18 +3188,7 @@ function emitMethodOfClass(
   );
   const name = field(method, "name");
   if (name !== null) {
-    // Ruby looks every method up on the receiver's class, a private one
-    // included, so any of them can be overridden.
-    if (onInstance) {
-      add(within, "holdsProperty", classKey, name.text, funcKey);
-      add(within, "dispatchedName", name.text);
-    }
-    // `module_function` and `extend self` offer a module's instance method
-    // on the module as well, so it is read off either.
-    if (!onInstance || offeredOnClass.has(method)) {
-      add(within, "holdsProperty", classKey, classSpelling(name.text), funcKey);
-      add(within, "dispatchedName", classSpelling(name.text));
-    }
+    emitMethodName(within, classKey, name.text, method, offeredOnClass);
     if (onInstance && name.text === INITIALIZE_METHOD) {
       add(within, "initializes", classKey, funcKey);
     }
@@ -3206,6 +3196,40 @@ function emitMethodOfClass(
   const methodBody = field(method, "body");
   if (methodBody !== null) {
     emitInstanceStores(within, funcKey, methodBody, stored);
+  }
+}
+
+/** Records a method on its class under one name, its own or an alias. */
+function emitMethodName(
+  within: Emitter,
+  classKey: string,
+  name: string,
+  method: RbNode,
+  offeredOnClass: NodeSet,
+): void {
+  const onInstance = !definesClassMethod(method, within.bodyBlocks);
+  // `module_function` and `extend self` offer a module's instance method
+  // on the module as well, so it is read off either.
+  const onClass = !onInstance || offeredOnClass.has(method);
+  const spellings = [
+    ...(onInstance ? [name] : []),
+    ...(onClass ? [classSpelling(name)] : []),
+  ];
+  for (const spelling of spellings) {
+    // Ruby looks every method up on the receiver's class, a private one
+    // included, so any of them can be overridden.
+    add(
+      within,
+      "holdsProperty",
+      classKey,
+      spelling,
+      nodeId(within.filePath, method),
+    );
+    for (const [relation, ...row] of memberNameFacts(spelling, {
+      overridable: true,
+    })) {
+      add(within, relation, ...row);
+    }
   }
 }
 
@@ -3312,6 +3336,9 @@ function emitClassFacts(emitter: Emitter, cls: RbNode): string {
   emitInstanceWrites(within, classKey, collected);
   if (body !== null) {
     emitLambdasIn(within, body);
+    for (const { name, method } of aliasesIn(body)) {
+      emitMethodName(within, classKey, name, method, offeredOnClass);
+    }
   }
 
   return classKey;
@@ -3336,7 +3363,12 @@ export function emitDefinedMethod(
   const stated =
     method.defines === "singleton" ? classSpelling(method.name) : method.name;
   db.add("holdsProperty", [classKey, stated, bodyKey]);
-  db.add("dispatchedName", [stated]);
+  for (const [relation, ...row] of memberNameFacts(stated, {
+    overridable: true,
+  })) {
+    db.add(relation, row);
+  }
+
   if (method.givesBackOne) {
     // A scope runs on the class (`Order.recent`) and on a relation another
     // finder or scope returned (`Order.where(...).recent`), so state both.

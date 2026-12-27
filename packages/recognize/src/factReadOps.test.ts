@@ -59,8 +59,6 @@ function source(over: Partial<FactSource> = {}): FactSource {
     defaultedAt: (key) => key === "b",
     fallbackOf: (key) => (key === "b" ? "fallbackB" : null),
     readsOff: (key) => (key === "env" ? ["a", "b"] : []),
-    sitesNaming: (parameter) =>
-      parameter === "name" || parameter === "other" ? ["keyed"] : [],
     ...over,
   };
 }
@@ -210,62 +208,41 @@ describe("the read ops over the facts", () => {
     expect(factReadOps("env", without("readsOff")).readsOff()).toEqual([]);
   });
 
-  it("finds the arguments a helper's parameters take a read's key from, and which forward the caller's own", () => {
-    const keys = factReadOps("needCall", source()).keysSuppliedTo(ENV) ?? [];
+  it("gives the reads a call decides the key of, each with the ops of its site", () => {
+    const facts = source({
+      readsFilledIn: (call, object) =>
+        call === "needCall" && object === ENV
+          ? [
+              { entries: ["G"], site: "b" },
+              { entries: null, site: "keyed" },
+            ]
+          : [],
+    });
+    const filled = factReadOps("needCall", facts).readsFilledIn(ENV) ?? [];
     expect(
-      keys.map((key) => [
-        key.at,
-        key.value.evaluated?.() ?? null,
-        key.forwarded,
-        key.sites.map((site) => site.entry()),
+      filled.map(({ entries, site }) => [
+        entries,
+        site.entry(),
+        site.defaulted(),
       ]),
     ).toEqual([
-      [0, "G", false, [null]],
-      [1, null, true, [null]],
+      [["G"], "B", true],
+      [null, null, false],
     ]);
+    expect(factReadOps("a", facts).readsFilledIn(ENV)).toEqual([]);
   });
 
-  it("finds no key off another object, nor through a callee that comes to no function", () => {
-    const facts = source();
-    expect(
-      factReadOps("needCall", facts).keysSuppliedTo(global("process.env")),
-    ).toEqual([]);
-    expect(factReadOps("elsewhere", facts).keysSuppliedTo(ENV)).toEqual([]);
-    expect(factReadOps("a", facts).keysSuppliedTo(ENV)).toEqual([]);
+  it("can't say which reads a call decides when the adapter doesn't", () => {
+    expect(factReadOps("needCall", source()).readsFilledIn(ENV)).toBeNull();
   });
 
-  it("cannot say which keys a call supplies without the adapter's sites", () => {
-    expect(
-      factReadOps("needCall", without("sitesNaming")).keysSuppliedTo(ENV),
-    ).toBeNull();
-  });
-
-  it("takes the keys from the adapter when it works them out itself", () => {
+  it("gives the adapter's reason why a read may have more callers, and none when it can't tell", () => {
     const facts = source({
-      keysSupplied: () => [
-        { at: 2, value: "g", forwarded: false, sites: ["keyed"] },
-        {
-          at: -1,
-          keyword: "name",
-          value: "g",
-          forwarded: false,
-          sites: ["keyed"],
-        },
-      ],
+      unreadCallersOf: (site) => (site === "keyed" ? "unreadCaller" : null),
     });
-    const [key, byKeyword] =
-      factReadOps("needCall", facts).keysSuppliedTo(ENV) ?? [];
-    expect([key?.at, key?.keyword, key?.value.evaluated?.()]).toEqual([
-      2,
-      undefined,
-      "G",
-    ]);
-    expect([byKeyword?.at, byKeyword?.keyword]).toEqual([-1, "name"]);
     expect(
-      factReadOps(
-        "needCall",
-        source({ keysSupplied: () => null }),
-      ).keysSuppliedTo(ENV),
-    ).toBeNull();
+      ["keyed", "a"].map((site) => factReadOps(site, facts).unreadCallers?.()),
+    ).toEqual(["unreadCaller", null]);
+    expect(factReadOps("keyed", source()).unreadCallers?.()).toBeNull();
   });
 });

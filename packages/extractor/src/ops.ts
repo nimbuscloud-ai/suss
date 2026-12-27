@@ -224,7 +224,7 @@ export function byOrigin<T, A extends readonly unknown[] = []>(
   return read(origin, ...rest);
 }
 
-import type { Effect, TypeShape } from "@suss/behavioral-ir";
+import type { Effect, TypeShape, UnreadReason } from "@suss/behavioral-ir";
 import type { FieldReading } from "@suss/ir-core";
 import type { CallerQuestions } from "@suss/resolution";
 import type { DiscoveredSubUnitParent } from "./framework.js";
@@ -1365,20 +1365,18 @@ export interface Loop {
 }
 
 /**
- * One argument a call passes that becomes the key of a read. An argument
- * that is the caller's own parameter is `forwarded`: the key comes from
- * whoever calls the caller, and the read belongs to that call.
+ * A read somewhere down a callee whose key the call decides, as
+ * `requireEnv("TABLE")` decides what `process.env[name]` reads. When
+ * several calls lead to the read, it belongs to the one that fills in
+ * the last part of the key.
  */
-export interface SuppliedKey {
-  /** The position the call passes it at, or -1 for a keyword argument. */
-  readonly at: number;
-  /** The keyword the call passes it under, in a language that has them. */
-  readonly keyword?: string;
-  /** What the call passes there, which settles to the key. */
-  readonly value: ValueOps;
-  readonly forwarded: boolean;
-  /** The read sites the key reaches, for whether each copes with a missing value and which object it reads. */
-  readonly sites: readonly ReadOps[];
+export interface FilledRead {
+  /** Every key the read can have when it runs from this call, or null when the call leaves the key unread. */
+  readonly entries: readonly string[] | null;
+  /** Why `entries` is null. */
+  readonly unread?: UnreadReason | undefined;
+  /** The read, for whether it copes with a missing value and which object it reads. */
+  readonly site: ReadOps;
 }
 
 /**
@@ -1428,14 +1426,18 @@ export interface ReadOps {
   /** The site as the source wrote it. */
   source(): string;
   /**
-   * At a call, the arguments whose value becomes the key of a read off
-   * the object, somewhere down the callee: `requireEnv("TABLE")` passes
-   * `TABLE` to the `name` that `process.env[name]` reads. Empty at any
-   * other site, and null when the adapter cannot say either way. It is
-   * asked here rather than of the call's ops so that no adapter has to
-   * state a call's facts to answer it.
+   * At a call, the reads off the object somewhere down the callee whose
+   * key this call decides. Empty at any other site, and null when the
+   * adapter can't say either way. It is asked here rather than of the
+   * call's ops so that no adapter has to state a call's facts first.
    */
-  keysSuppliedTo(object: RuntimeObject): readonly SuppliedKey[] | null;
+  readsFilledIn(object: RuntimeObject): readonly FilledRead[] | null;
+  /**
+   * At a read whose key the callers decide, why there may be more callers
+   * than the ones that `readsFilledIn` gives the read at. Null when
+   * nothing says that there are, and unset when the adapter can't say.
+   */
+  unreadCallers?(): UnreadReason | null;
   /**
    * The call the site is, or null at a property read. A chain asks its
    * name here first, since building a call's ops can state its facts.
@@ -1796,21 +1798,13 @@ export interface FactSource {
   defaultedAt?(key: string): boolean;
   /** The key of the value the program falls back to when the read at the key comes back empty, or null. */
   fallbackOf?(key: string): string | null;
-  /**
-   * The read sites off an environment object whose key comes from the
-   * parameter at this key, however many calls deep, or null when the
-   * adapter did not state the facts of the parameter's file.
-   */
-  sitesNaming?(parameter: string): readonly string[] | null;
-  /**
-   * The arguments of the call at the key that become a read's key, worked
-   * out the adapter's own way, by key. Unset works them out over the
-   * facts from `sitesNaming`.
-   */
-  keysSupplied?(
+  /** What `ReadOps.readsFilledIn` gives for the call at the key, with each read site by its key. Unset for an adapter that can't say. */
+  readsFilledIn?(
     call: string,
     object: RuntimeObject,
-  ): readonly KeySupplied[] | null;
+  ): readonly ReadFilledIn[] | null;
+  /** What `ReadOps.unreadCallers` gives for the read at the key. */
+  unreadCallersOf?(site: string): UnreadReason | null;
   /**
    * The ops for the call at the key, for an adapter that reads a call's
    * name without stating its facts. Unset uses the ops over the facts.
@@ -1889,15 +1883,11 @@ export interface ValueAt {
   readonly at?: ArgumentRead | undefined;
 }
 
-/** One argument that becomes a read's key, as a fact source states it. */
-export interface KeySupplied {
-  /** The position the call passes it at, or -1 for a keyword argument. */
-  readonly at: number;
-  /** The keyword the call passes it under, in a language that has them. */
-  readonly keyword?: string;
-  readonly value: string;
-  readonly forwarded: boolean;
-  readonly sites: readonly string[];
+/** A `FilledRead` as a fact source states it. */
+export interface ReadFilledIn {
+  readonly entries: readonly string[] | null;
+  readonly unread?: UnreadReason | undefined;
+  readonly site: string;
 }
 
 /**

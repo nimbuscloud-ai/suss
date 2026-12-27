@@ -10,6 +10,7 @@ import {
   appended,
   caseRows,
   changedInPlaceRows,
+  changedListRows,
   concat,
   constant,
   environmentRows,
@@ -21,6 +22,9 @@ import {
   hole,
   joined,
   joinedPath,
+  keyKindOfValue,
+  keyTextOf,
+  memberIn,
   negated,
   negationRow,
   operand,
@@ -29,6 +33,8 @@ import {
   plus,
   type Row,
   readableFallback,
+  readingEndRows,
+  readingKeyRows,
   record,
   removingKeyRows,
   STRINGS_ONLY,
@@ -36,6 +42,7 @@ import {
   storingKeyRows,
   stripped,
   takesLeftWhenFalse,
+  takingEndRows,
   text,
   truthOf,
   type Value,
@@ -205,9 +212,35 @@ const ASKING_METHODS = [
   "size",
   "length",
   "count",
-  "first",
-  "last",
   "map",
+];
+
+/** The methods of Ruby's Array that change it in ways the engine doesn't follow, from the Array docs. */
+const CHANGING_METHODS = [
+  "clear",
+  "collect!",
+  "compact!",
+  "delete",
+  "delete_at",
+  "delete_if",
+  "fill",
+  "filter!",
+  "flatten!",
+  "insert",
+  "keep_if",
+  "map!",
+  "prepend",
+  "reject!",
+  "replace",
+  "reverse!",
+  "rotate!",
+  "select!",
+  "shuffle!",
+  "slice!",
+  "sort!",
+  "sort_by!",
+  "uniq!",
+  "unshift",
 ];
 
 const sequenceRows: Row[] = ["sequence", "unbounded"].flatMap((on): Row[] => [
@@ -261,12 +294,46 @@ const sequenceRows: Row[] = ["sequence", "unbounded"].flatMap((on): Row[] => [
   },
 ]);
 
+const listRows: Row[] = [
+  ...sequenceRows,
+  ...readingEndRows({ first: "first", last: "last" }),
+  ...takingEndRows({ shift: "first", pop: "last" }),
+  ...changedListRows(CHANGING_METHODS),
+];
+
+/** `options.dig(:http, :url)` reads one key after the other. */
+const digRow: Row = {
+  kind: "method",
+  method: "dig",
+  on: "record",
+  apply: ({ receiver, args, contentOf }) => ({
+    result: args.reduce(
+      (within, key) => entryUnder(contentOf(within), key),
+      operand(receiver),
+    ),
+  }),
+};
+
+function entryUnder(content: Value, key: Value): Value {
+  const name = keyTextOf(key);
+  if (name === null) {
+    return hole("value");
+  }
+  const found = memberIn(content, name, keyKindOfValue(key));
+  if (found === "missing") {
+    return constant(null);
+  }
+  return found === null || found === "unread" ? hole(name) : found;
+}
+
 /**
- * The methods of Ruby's Hash that change it, from the Hash docs. A
- * write through `[]=` or `default=` is an assignment, which the lowering
- * reads apart.
+ * The methods of Ruby's Hash that read a key or change it, from the Hash
+ * docs. A write through `[]=` or `default=` is an assignment, which the
+ * lowering reads apart.
  */
 const hashRows: Row[] = [
+  ...readingKeyRows(["fetch"]),
+  digRow,
   ...spreadInPlaceRows(["merge!", "update"]),
   ...storingKeyRows(["store"]),
   ...removingKeyRows(["delete"]),
@@ -341,7 +408,7 @@ export const rubyRows: readonly Row[] = [
   ...operatorRows,
   ...objectRows,
   ...stringRows,
-  ...sequenceRows,
+  ...listRows,
   ...hashRows,
   ...calleeRows,
 ];

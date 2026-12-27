@@ -18,7 +18,7 @@ import { runtimeConfigBinding } from "@suss/behavioral-ir";
 import { compileSchemaReads } from "./compileSchemaReads.js";
 import { opsIn, readIn } from "./ops.js";
 
-import type { Effect } from "@suss/behavioral-ir";
+import type { Effect, UnreadReason } from "@suss/behavioral-ir";
 import type { AccessRecognizer } from "@suss/extractor";
 import type {
   CalleeSpelling,
@@ -42,9 +42,9 @@ import type {
 } from "./chain.js";
 import type {
   CallOps,
+  FilledRead,
   ReadOps,
   RuntimeObject,
-  SuppliedKey,
   ValueOps,
 } from "./ops.js";
 
@@ -281,9 +281,22 @@ function readOf(site: ReadOps, reading: Reading): Effect[] {
     return [];
   }
   return [
-    ...entryEffect(meaning, { entry, reading, site }),
+    ...entryEffect(meaning, {
+      entry,
+      reading,
+      site,
+      unread: unreadCallersAt(site, entry),
+    }),
     ...indexedReads(meaning, site, reading),
   ];
+}
+
+/** Why the reads recorded for a helper's callers may not be all of them, at the helper's own read. */
+function unreadCallersAt(
+  site: ReadOps,
+  entry: string | null,
+): UnreadReason | undefined {
+  return entry === null ? (site.unreadCallers?.() ?? undefined) : undefined;
 }
 
 /**
@@ -397,6 +410,8 @@ export interface ReadFacts {
   readonly fallback?: ValueOps | null;
   /** The object's path, when the call settled it. */
   readonly path?: string;
+  /** Why the call left the entry unread or, at a helper's own read, why it may have more callers. */
+  readonly unread?: UnreadReason | undefined;
 }
 
 function defaultedIn(facts: ReadFacts): boolean {
@@ -464,6 +479,7 @@ export function configRead(
       ...facts.reading.deployment,
     }),
     callee: calleeOf(meaning.callee ?? "dotted", facts),
+    ...(facts.unread === undefined ? {} : { unread: facts.unread }),
     interaction: {
       class: "config-read",
       name: meaning.named ?? facts.entry,
@@ -492,81 +508,76 @@ function calleeOf(spelling: CalleeSpelling, facts: ReadFacts): string {
 }
 
 /**
- * The reads a call makes through a helper whose parameter supplies the
- * key: one per name, in the order the arguments first pass it. A name
- * counts as defaulted when every site that reads it copes with a missing
- * value, or when the call itself does.
+ * The reads a call makes through a helper that leaves the key to its
+ * callers: one per name, and one without a name when the call leaves the
+ * key unread. A name counts as defaulted when every site that reads it
+ * copes with a missing value, or when the call itself does.
  */
 function helperReads(read: ReadOps, reading: Reading): Effect[] {
   if (!reading.throughHelpers) {
     return [];
   }
-  const keys = read.keysSuppliedTo(reading.object);
-  if (keys === null || keys.length === 0) {
+  const filled = read.readsFilledIn(reading.object);
+  if (filled === null || filled.length === 0) {
     return [];
   }
-  const byName = namesSupplied(keys, reading);
-  if (byName.size === 0) {
+  const byEntry = entriesFilledIn(filled, reading);
+  if (byEntry.size === 0) {
     return [];
   }
   const wrapped = read.defaulted();
-  return [...byName].flatMap(([name, supplied]) => {
-    const meaning = entryMeaningOf(name, reading.entries);
+  return [...byEntry].flatMap(([entry, { defaulted, path, unread }]) => {
+    const meaning = entryMeaningOf(entry, reading.entries);
     return meaning === null
       ? []
       : entryEffect(meaning, {
-          entry: name,
+          entry,
           reading,
           site: read,
-          defaulted: supplied.defaulted || wrapped,
-          path: supplied.path,
+          defaulted: defaulted || wrapped,
+          path,
+          unread,
         });
   });
 }
 
-interface Supplied {
+interface EntryFilledIn {
   defaulted: boolean;
   path: string;
+  unread: UnreadReason | undefined;
 }
 
 /**
- * The names the call's arguments settle to, each with whether every
+ * Each entry the call decides, null for an unread one, with whether every
  * site reading it copes with a missing value and the object its first
- * site reads. A forwarded key belongs to whoever calls the caller, and a
- * helper that only assigns the entry it is handed reads nothing.
+ * site reads. A helper that only assigns the entry reads nothing.
  */
-function namesSupplied(
-  keys: readonly SuppliedKey[],
+function entriesFilledIn(
+  filled: readonly FilledRead[],
   reading: Reading,
-): Map<string, Supplied> {
-  const byName = new Map<string, Supplied>();
-  for (const key of keys) {
-    if (key.sites.length === 0 || key.forwarded) {
+): Map<string | null, EntryFilledIn> {
+  const byEntry = new Map<string | null, EntryFilledIn>();
+  for (const { entries, unread, site } of filled) {
+    if (writeAt(site, site.entry() ?? null, reading) !== null) {
       continue;
     }
-    const name = key.value.evaluated?.() ?? null;
-    if (typeof name !== "string" || name.length === 0) {
-      continue;
+    for (const entry of entries ?? [null]) {
+      if (entry === "") {
+        continue;
+      }
+      const known = byEntry.get(entry);
+      byEntry.set(entry, {
+        defaulted: (known?.defaulted ?? true) && site.defaulted(),
+        path:
+          known?.path ??
+          site.objectPath(reading.paths) ??
+          reading.paths[0] ??
+          "",
+        unread: known?.unread ?? unread,
+      });
     }
-    const sites = key.sites.filter(
-      (site) => writeAt(site, site.entry() ?? null, reading) === null,
-    );
-    const [first] = sites;
-    if (first === undefined) {
-      continue;
-    }
-    const everywhere = sites.every((site) => site.defaulted());
-    const known = byName.get(name);
-    byName.set(name, {
-      defaulted: (known?.defaulted ?? true) && everywhere,
-      path:
-        known?.path ??
-        first.objectPath(reading.paths) ??
-        reading.paths[0] ??
-        "",
-    });
   }
-  return byName;
+  return byEntry;
 }
 
 /** A call the chain's getters or functions read through, what it reads, and the object's path for its callee. */
@@ -662,6 +673,7 @@ function getterReads(
     defaulted: site.passesFallback || read.defaulted(),
     ...(site.passesFallback ? { fallback: site.fallback } : {}),
     path: getter.path,
+    unread: unreadCallersAt(read, site.entry),
   });
 }
 

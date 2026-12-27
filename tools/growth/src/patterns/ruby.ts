@@ -111,6 +111,59 @@ export const RUBY_PATTERNS: readonly Pattern[] = [
     },
   },
   {
+    id: "common-method-name/ruby",
+    family: "common-method-name",
+    language: "ruby",
+    description:
+      "A method `get` that reads the environment, called from N Rails actions, and N other classes whose `get` methods call each other in a chain. The last one passes a name that suss can't read.",
+    packs: ["rails"],
+    baseN: 50,
+    expects: (n) => ({ routes: n, variables: n }),
+    generate: (n) => {
+      const routes = ["Rails.application.routes.draw do"];
+      const actions = ["class ItemsController < ApplicationController"];
+      const stores = [
+        "class Settings",
+        "  def get(key)",
+        "    ENV[key]",
+        "  end",
+        "end",
+        "",
+      ];
+      for (const i of range(n)) {
+        routes.push(`  get "/r/${i}", to: "items#action_${i}"`);
+        actions.push(
+          `  def action_${i}`,
+          `    Store${i}.new.get(params[:row])`,
+          `    render json: { value: Settings.new.get("KEY_${i}") }`,
+          "  end",
+        );
+        // The tenant doesn't depend on `row`, so nobody further up the chain can say more about it.
+        stores.push(
+          `class Store${i}`,
+          "  def get(row)",
+          '    return if row.get("closed") || row.get("hidden")',
+          "",
+          i === 0
+            ? "    Settings.new.get(Tenants.current)"
+            : `    Store${i - 1}.new.get(row)`,
+          "  end",
+          "end",
+          "",
+        );
+      }
+      routes.push("end");
+      actions.push("end");
+      return {
+        "config/routes.rb": `${routes.join("\n")}\n`,
+        "app/controllers/application_controller.rb":
+          "class ApplicationController < ActionController::API\nend\n",
+        "app/controllers/items_controller.rb": `${actions.join("\n")}\n`,
+        "app/lib/stores.rb": stores.join("\n"),
+      };
+    },
+  },
+  {
     id: "return-chain/ruby",
     family: "return-chain",
     language: "ruby",

@@ -20,21 +20,23 @@ import { factCallOps, factReadOps } from "@suss/recognize/ops";
 import { children, field, rangeOf } from "../ast.js";
 import { isClaimed } from "../claims.js";
 import {
-  calleesOfCalls,
+  bareCallsReading,
   defaultReadsAtCall,
-  hasDefaultReads,
   isOwnParameter,
 } from "../envReads.js";
 import { factSourceOf } from "../factSource.js";
 import { resolveValues } from "../facts/resolve.js";
-import { nodeOfResolutionKey, resolutionKeyOf } from "../values/evaluator.js";
+import {
+  boundFileOf,
+  nodeOfResolutionKey,
+  resolutionKeyOf,
+} from "../values/evaluator.js";
 import { environmentReads } from "./environment.js";
 import { KERNEL_WRITE_NAMES, streamWriteHooks } from "./streams.js";
 
 import type { Effect } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
 import type { CallOps, FactSource, ReadOps } from "@suss/extractor";
-import type { NodeMap } from "../ast.js";
 import type { DefaultReadAtCall } from "../envReads.js";
 import type { RbNode } from "../parser.js";
 import type { EffectAt } from "../paths/effects.js";
@@ -50,9 +52,9 @@ function isAppend(node: RbNode): boolean {
   return node.type === "binary" && field(node, "operator")?.text === "<<";
 }
 
-/** A node the facts state as a call. */
-function isCall(node: RbNode): boolean {
-  return node.type === "call" || isAppend(node);
+/** A site the facts state as a call. A bare name is a site only when it is one. */
+function isCall(site: RbNode): boolean {
+  return site.type === "call" || site.type === "identifier" || isAppend(site);
 }
 
 /** The ops a chain asks of one site. */
@@ -101,16 +103,10 @@ function readsAt(all: readonly Site[], db: Database): EffectAt[] {
   const sites = all.filter(
     (site) => !site.inOwnDefault && !isAppend(site.node),
   );
-  const defaults = hasDefaultReads(db);
-  const callees = calleesOfCalls(
-    db,
-    sites.flatMap(({ node }) => (node.type === "call" ? [node] : [])),
-    defaults,
-  );
   return sites.flatMap(({ node, context }) => {
     const effects = [
       ...((context === null ? null : environmentReads(node, context)) ?? []),
-      ...(defaults ? defaultReadsAt(node, callees, db) : []),
+      ...(isCall(node) ? defaultReadsAt(node, db) : []),
     ];
     return effects.map((effect) => ({
       effect: { ...effect, location: rangeOf(node) },
@@ -165,10 +161,13 @@ function sitesUnder(
   claimed: ReadonlySet<number> | undefined,
 ): Site[] {
   const source = factSourceOf(db);
+  const file = boundFileOf(root);
+  const isBareCall =
+    file === undefined ? () => false : bareCallsReading(source, file);
   const sites: Site[] = [];
   walkDescendants<RbNode, boolean>(root, false, children, {
     at: (node, inOwnDefault) => {
-      if (!SITE_TYPES.has(node.type) && !isAppend(node)) {
+      if (!SITE_TYPES.has(node.type) && !isAppend(node) && !isBareCall(node)) {
         return;
       }
       const key = resolutionKeyOf(node);
@@ -191,17 +190,9 @@ function sitesUnder(
  * the chain reads at the variable's first default, defaulted only when
  * every default that reads it copes with a missing value.
  */
-function defaultReadsAt(
-  call: RbNode,
-  callees: NodeMap<string[]>,
-  db: Database,
-): Effect[] {
-  const keys = callees.get(call);
-  if (keys === undefined) {
-    return [];
-  }
+function defaultReadsAt(call: RbNode, db: Database): Effect[] {
   const source = factSourceOf(db);
-  return defaultReadsAtCall(db, call, keys).flatMap((read) => {
+  return defaultReadsAtCall(db, call).flatMap((read) => {
     const site = nodeOfResolutionKey(read.site, db);
     const [effect] =
       site === null

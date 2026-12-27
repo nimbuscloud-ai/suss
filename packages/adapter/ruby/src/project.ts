@@ -99,7 +99,7 @@ import {
   emitBlankToNilFacts,
   emitDefaultReadFacts,
   emitEnvFacts,
-  settleNamedParameters,
+  settleEnvironmentReads,
   type WrittenDefault,
 } from "./envReads.js";
 import { rubyInErbTemplate } from "./erbTemplate.js";
@@ -945,7 +945,7 @@ async function runRuby(
     skipped.startAgainIfAnyThrew();
     const names = readDynamicNames(db, rootsByFile);
     if (ledger !== null) {
-      settleNamedParameters(db);
+      settleEnvironmentReads(factSourceOf(db));
     }
     log?.endJoined();
     return names;

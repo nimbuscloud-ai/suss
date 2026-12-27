@@ -113,6 +113,47 @@ export const TYPESCRIPT_PATTERNS: readonly Pattern[] = [
     },
   },
   {
+    id: "common-method-name/typescript",
+    family: "common-method-name",
+    language: "typescript",
+    description:
+      "A method `get` that reads the environment, called from N Express routes, and N other classes whose `get` methods call each other in a chain. The last one passes a name that suss can't read.",
+    packs: ["express", "node"],
+    baseN: 50,
+    expects: (n) => ({ routes: n, variables: n }),
+    generate: (n) => {
+      const lines = [
+        'import express from "express";',
+        'import { currentTenant } from "tenants";',
+        "const app = express();",
+        "class Settings {",
+        "  get(key: string) { return process.env[key]; }",
+        "}",
+        "",
+      ];
+      for (const i of range(n)) {
+        // The tenant doesn't depend on `row`, so nobody further up the chain can say more about it.
+        lines.push(
+          `class Store${i} {`,
+          "  get(row: Map<string, boolean>) {",
+          '    if (row.get("closed") || row.get("hidden")) { return; }',
+          i === 0
+            ? "    new Settings().get(currentTenant());"
+            : `    new Store${i - 1}().get(row);`,
+          "  }",
+          "}",
+          `app.get("/r/${i}", (req, res) => {`,
+          `  new Store${i}().get(req.app.locals.row);`,
+          `  res.status(200).json({ value: new Settings().get("KEY_${i}") });`,
+          "});",
+          "",
+        );
+      }
+      lines.push("export default app;");
+      return tsProject({ "src/main.ts": `${lines.join("\n")}\n` });
+    },
+  },
+  {
     id: "return-chain/typescript",
     family: "return-chain",
     language: "typescript",

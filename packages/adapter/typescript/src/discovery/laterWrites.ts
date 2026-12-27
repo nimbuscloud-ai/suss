@@ -22,7 +22,7 @@ import { isAssignedTo } from "../walk/nameWrites.js";
 import { forEachDescendantOfKinds } from "../walk/rawDescent.js";
 import { climbSyntax, climbValue, peelValue } from "../walk/unwrap.js";
 import { stringValueOf } from "./resolveValue.js";
-import { settledUsesOf } from "./settledUses.js";
+import { usesThroughCalls } from "./settledUses.js";
 
 import type { HeldUses } from "@suss/resolution";
 import type {
@@ -92,7 +92,7 @@ function usesWithWrites(
     store,
   );
   for (;;) {
-    const uses = settledUsesOf(keys, store, { takenOut: true });
+    const uses = usesThroughCalls(keys, store);
     const places = [...uses.values()].flatMap((one) =>
       one.places.flatMap((key) => nodeOf(key) ?? []),
     );
@@ -158,9 +158,7 @@ function writesTo(
   store: ResolutionStore,
 ): Written[] {
   const places = new Set(nodesSeenBy(literal, uses.places, store));
-  const passedTo = uses.arguments.filter(
-    (key) => !uses.into.has(key) && !uses.taken.has(key),
-  );
+  const passedTo = uses.arguments.filter((key) => !uses.into.has(key));
   const changedBy = uses.calls
     .filter(({ method }) => ARRAY_RECEIVER_WRITES.has(method))
     .map(({ call }) => call);

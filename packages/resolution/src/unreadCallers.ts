@@ -61,6 +61,20 @@ export function calledByNameRules(asking: string): readonly Rule[] {
         lit("callOutsideTests", c),
       ],
     ),
+    // `kind.read(key)` reads `read`, also when `kind` is a class with a
+    // `.read` of its own.
+    rule(
+      "calledByPlainName",
+      [n, o],
+      [
+        lit("calledAs", f, n),
+        lit("classSpelling", n, m),
+        lit("readsProperty", x, o, m),
+        lit("call", c, x),
+        lit("callOutsideTests", c),
+      ],
+    ),
+    rule("calledOn", [n, o], [lit("calledByPlainName", n, o)]),
   ];
 }
 
@@ -75,6 +89,17 @@ export function calledByNameQuestions(
       "wantedReceiverObject",
       [o],
       [lit("calledOn", n, o), lit("objectOf", o, s)],
+    ),
+    rule(
+      "wantedReceiverClass",
+      [o, n],
+      [
+        lit("calledByPlainName", n, o),
+        lit("objectOf", o, s),
+        lit("objectValue", s),
+        lit("contains", s, n, y),
+      ],
+      "the class itself",
     ),
     rule(
       "wantedReceiverImport",
@@ -95,10 +120,10 @@ export function calledByNameQuestions(
 
 /**
  * Whether some call by one of the function's names is on a receiver that
- * nothing was found for. Nobody looks at what every subscript is on, since
- * a few of them are always unread. `counts` leaves out the files that
- * weren't read for this function, so that what else a run has read makes
- * no difference.
+ * nothing was found for, or on a class whose own method the rules don't
+ * take it to. Nobody looks at what every subscript is on, since a few of
+ * them are always unread. `counts` leaves out the files that weren't read
+ * for this function, so that what else a run has read makes no difference.
  */
 export function mayHaveUnreadCallers(
   db: Database,
@@ -112,8 +137,22 @@ export function mayHaveUnreadCallers(
         .lookup("wantedCalledOn", 0, name)
         .map(([, receiver]) => String(receiver))
         .some(
-          (receiver) => counts(fileOfKey(receiver)) && !isKnown(db, receiver),
+          (receiver) =>
+            counts(fileOfKey(receiver)) &&
+            (!isKnown(db, receiver) || isClassReadPlainly(db, receiver, name)),
         ),
+  );
+}
+
+/** Whether the receiver is a class with the member `name` of its own, and is only read by the plain name. A bare call in a class body reads both. */
+function isClassReadPlainly(
+  db: Database,
+  receiver: string,
+  name: string,
+): boolean {
+  return (
+    db.has("wantedReceiverClass", [receiver, name]) &&
+    !db.lookup("readsProperty", 1, receiver).some(([, , read]) => read === name)
   );
 }
 

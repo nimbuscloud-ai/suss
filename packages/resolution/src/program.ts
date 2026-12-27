@@ -57,7 +57,6 @@ export const ASKING_RELATIONS: readonly string[] = [
   "wantedType",
   "wantedUses",
   "wantedHolders",
-  "wantedFurtherHolders",
   "wantedSource",
   "wantedInputRead",
   "wantedMembers",

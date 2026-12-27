@@ -21,7 +21,9 @@ export {
 } from "./compileRequests.js";
 export { configuredSends } from "./configuredSends.js";
 export { discoverDeclared, discoverEntryObject } from "./discovery.js";
+export { EnvironmentReads } from "./environmentFilledIn.js";
 export { examplesMissing, runExamples } from "./example.js";
+export { filledInByCallers, readsFilledIn } from "./filledIn.js";
 export { httpRequests, verbs } from "./httpRequests.js";
 export { messageReceives } from "./messageReceives.js";
 export { messageSends } from "./messageSends.js";
@@ -248,7 +250,15 @@ export type {
   NamedBy,
   RunsFound,
 } from "./discovery.js";
+export type { EnvironmentSource } from "./environmentFilledIn.js";
 export type { RanExample, RunOverCode } from "./example.js";
+export type {
+  Blank,
+  CallerSource,
+  ChainEnd,
+  FilledIn,
+  FoundByCallers,
+} from "./filledIn.js";
 export type {
   BaseUrlPick,
   HttpRequests,
@@ -270,6 +280,7 @@ export type {
   DeclaredBy,
   Decoded,
   ElementOps,
+  FilledRead,
   Global,
   HandedBy,
   HandedIn,
@@ -284,7 +295,6 @@ export type {
   ReturnedBy,
   RuntimeObject,
   Spelled,
-  SuppliedKey,
   Typed,
   UnsettledName,
   ValueEntry,

@@ -1908,6 +1908,18 @@
                           "$ref": "#/$defs/__schema1"
                         }
                       },
+                      "unread": {
+                        "type": "string",
+                        "enum": [
+                          "handedOver",
+                          "spreadArguments",
+                          "boundArguments",
+                          "noCaller",
+                          "tooManyCallers",
+                          "unreadValue",
+                          "unreadCaller"
+                        ]
+                      },
                       "containerByConstruction": {
                         "type": "object",
                         "propertyNames": {

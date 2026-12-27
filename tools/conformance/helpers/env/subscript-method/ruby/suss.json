@@ -1,0 +1,9 @@
+{
+  "modules": [
+    {
+      "name": "app",
+      "root": ".",
+      "public": "main.rb"
+    }
+  ]
+}

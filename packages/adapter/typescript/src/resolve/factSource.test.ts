@@ -795,7 +795,7 @@ describe("the fact source's read members", () => {
     expect(read.defaulted()).toBe(true);
     expect(read.fallback()?.evaluated?.()).toBe("localhost");
     expect(read.objectPath(["settings", "process"])).toBe("settings");
-    expect(read.keysSuppliedTo(global("process.env"))).toEqual([]);
+    expect(read.readsFilledIn(global("process.env"))).toEqual([]);
   });
 
   it("reads no entry at a call, and nothing is off it", () => {
@@ -841,8 +841,8 @@ function environmentStore(project: Project): ResolutionStore {
   return store;
 }
 
-describe("the keys a helper call supplies", () => {
-  function keysAt(source: string, file: string, call: string, path: string) {
+describe("the reads a helper's call decides the key of", () => {
+  function readsAt(source: string, file: string, call: string, path: string) {
     const project = createTestProject();
     const sourceFile = project.createSourceFile(file, source);
     const store = environmentStore(project);
@@ -852,38 +852,40 @@ describe("the keys a helper call supplies", () => {
     if (node === undefined) {
       throw new Error(`no call ${call}`);
     }
-    return (readOpsAt(node, store).keysSuppliedTo(global(path)) ?? []).map(
-      (key) => [
-        key.at,
-        key.value.evaluated?.() ?? null,
-        key.forwarded,
-        key.sites.map((site) => site.objectPath([path])),
-      ],
+    return (readOpsAt(node, store).readsFilledIn(global(path)) ?? []).map(
+      ({ entries, site }) => [entries, site.objectPath([path])],
     );
   }
 
-  it("finds the argument a helper's parameter takes a read's key from, off the object the site reads", () => {
-    expect(keysAt(HELPERS, "/env.ts", 'need("G")', "process.env")).toEqual([
-      [0, "G", false, ["process.env"]],
+  it("takes the key from the argument, off the object the site reads", () => {
+    expect(readsAt(HELPERS, "/env.ts", 'need("G")', "process.env")).toEqual([
+      [["G"], "process.env"],
     ]);
-    expect(keysAt(HELPERS, "/env.ts", 'need("G")', "import.meta.env")).toEqual(
+    expect(readsAt(HELPERS, "/env.ts", 'need("G")', "import.meta.env")).toEqual(
       [],
     );
     expect(
-      keysAt(HELPERS, "/env.ts", 'viteNeed("V")', "import.meta.env"),
-    ).toEqual([[0, "V", false, ["import.meta.env"]]]);
+      readsAt(HELPERS, "/env.ts", 'viteNeed("V")', "import.meta.env"),
+    ).toEqual([[["V"], "import.meta.env"]]);
   });
 
-  it("says a key the caller's own parameter forwards belongs to the caller's callers", () => {
-    expect(keysAt(HELPERS, "/env.ts", "need(key)", "process.env")).toEqual([
-      [0, null, true, ["process.env"]],
+  it("leaves a key the caller's own parameter passes on to the caller's callers, unread when nobody says it", () => {
+    expect(readsAt(HELPERS, "/env.ts", "need(key)", "process.env")).toEqual([]);
+    expect(readsAt(HELPERS, "/env.ts", "forward(key)", "process.env")).toEqual([
+      [null, "process.env"],
     ]);
   });
 
-  it("finds no key through a factory's helper that builds the key, a callee nothing defines, or a call that passes none", () => {
+  it("puts the key together through a helper that a factory made", () => {
+    expect(readsAt(HELPERS, "/env.ts", 'read("Y")', "process.env")).toEqual([
+      [["X_Y"], "process.env"],
+    ]);
+  });
+
+  it("finds none at a call of something nothing defines, or one that leaves the key out", () => {
     expect(
-      ['read("Y")', 'unknown("Z")', "need()"].flatMap((call) =>
-        keysAt(HELPERS, "/env.ts", call, "process.env"),
+      ['unknown("Z")', "need()"].flatMap((call) =>
+        readsAt(HELPERS, "/env.ts", call, "process.env"),
       ),
     ).toEqual([]);
   });
@@ -897,8 +899,13 @@ describe("the keys a helper call supplies", () => {
       const runs = envInt("FUZZ_RUNS", 60);
     `;
     expect(
-      keysAt(knobs, "/knobs.test.ts", 'envInt("FUZZ_RUNS", 60)', "process.env"),
-    ).toEqual([[0, "FUZZ_RUNS", false, ["process.env"]]]);
+      readsAt(
+        knobs,
+        "/knobs.test.ts",
+        'envInt("FUZZ_RUNS", 60)',
+        "process.env",
+      ),
+    ).toEqual([[["FUZZ_RUNS"], "process.env"]]);
   });
 });
 

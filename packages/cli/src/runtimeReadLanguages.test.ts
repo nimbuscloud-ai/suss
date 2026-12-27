@@ -62,7 +62,6 @@ import type {
   FactSource,
   ReadOps,
   RuntimeObject,
-  SuppliedKey,
   UnitSpec,
 } from "@suss/extractor";
 import type { DeclaredUnit } from "@suss/recognize";
@@ -221,7 +220,6 @@ function raise(message: string): never {
 function readingsOf(sites: Sites, spelled: (entry: string) => string) {
   const plain = sites.at(spelled("A"));
   const withFallback = sites.at(spelled("F"));
-  const [key] = sites.at('need("G")').keysSuppliedTo(sites.object) ?? [];
   return {
     plain: {
       entry: plain.entry(),
@@ -236,23 +234,21 @@ function readingsOf(sites: Sites, spelled: (entry: string) => string) {
     },
     assigned:
       sites.at(spelled("W")).assigned()?.evaluated?.() ?? "nothing assigned",
-    helper:
-      key === undefined
-        ? null
-        : {
-            at: key.at,
-            name: key.value.evaluated?.() ?? null,
-            forwarded: key.forwarded,
-            siteEntries: key.sites.map((site) => site.entry()),
-          },
+    helper: filledAt(sites, 'need("G")'),
   };
+}
+
+/** What each read that the call decides takes, and what the read itself says it takes. */
+function filledAt(sites: Sites, call: string) {
+  const filled = sites.at(call).readsFilledIn(sites.object) ?? [];
+  return filled.map(({ entries, site }) => [entries, site.entry()]);
 }
 
 const EVERY_LANGUAGE = {
   plain: { entry: "A", isOff: true, defaulted: false, fallback: null },
   withFallback: { entry: "F", defaulted: true, fallback: "y" },
   assigned: "1",
-  helper: { at: 0, name: "G", forwarded: false, siteEntries: [null] },
+  helper: [[["G"], null]],
 };
 
 /** A config read's name, whether it is defaulted, and what it falls back to. */
@@ -398,9 +394,9 @@ describe("the read ops, in every language", () => {
     ).toEqual([["ENV.B", "B", true, "d"]]);
   });
 
-  it("find no key at a call that passes none to a helper", () => {
+  it("find no read decided anywhere but at a helper's call", () => {
     const { sites } = typescriptSites();
-    expect(sites.at("process.env.A").keysSuppliedTo(sites.object)).toEqual([]);
+    expect(filledAt(sites, "process.env.A")).toEqual([]);
   });
 });
 
@@ -765,24 +761,9 @@ describe("a read chain over a mapping, in every language", () => {
     ]).toEqual([false, false, false, false]);
   });
 
-  it("finds a helper's key by position in TypeScript and Ruby, with no keyword", async () => {
-    const { sites } = typescriptSites();
-    const ruby = await rubySites();
-    const keyOf = (keys: readonly SuppliedKey[] | null) =>
-      (keys ?? []).map((key) => [key.at, key.keyword]);
-    expect([
-      keyOf(sites.at('need("G")').keysSuppliedTo(sites.object)),
-      keyOf(ruby.sites.at('need("G")').keysSuppliedTo(ruby.sites.object)),
-    ]).toEqual([[[0, undefined]], [[0, undefined]]]);
-  });
-
   it("finds a Ruby helper's key by keyword", async () => {
-    const ruby = await rubySites(MAPPING_RUBY);
-    expect(
-      (
-        ruby.sites.at('need(name: "H")').keysSuppliedTo(ruby.sites.object) ?? []
-      ).map((key) => [key.at, key.keyword, key.value.evaluated?.()]),
-    ).toEqual([[-1, "name", "H"]]);
+    const { sites } = await rubySites(MAPPING_RUBY);
+    expect(filledAt(sites, 'need(name: "H")')).toEqual([[["H"], null]]);
   });
 });
 

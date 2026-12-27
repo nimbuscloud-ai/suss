@@ -41,7 +41,13 @@ import {
   type Try,
 } from "./language.js";
 import { join, joinAll, sameValue, widen } from "./lattice.js";
-import { type RecordContent, spreadOnto, withField } from "./operations.js";
+import { OpenReadCounter } from "./openReads.js";
+import {
+  memberIn,
+  type RecordContent,
+  spreadOnto,
+  withField,
+} from "./operations.js";
 import { COUNTS_NOTHING, type Kept, type ReadCounter } from "./reads.js";
 import {
   askedOfEnvironment,
@@ -49,7 +55,6 @@ import {
   concat,
   constant,
   deferred,
-  entryOf,
   float,
   force,
   hole,
@@ -57,15 +62,14 @@ import {
   inPlaceOf,
   type KeyKind,
   keepingMark,
+  keyTextOf,
   mayChangeWhenAsked,
-  mayHaveUnread,
   namesOpenTo,
   openOnlyTo,
   overUnread,
   overUnreadFrom,
   readOffHole,
   setEntry,
-  takenOverUnread,
   text,
   unaskedHole,
   unbounded,
@@ -90,7 +94,12 @@ const NEVER_ANSWERED = (): boolean => false;
  */
 const UNDER_SITE = "under site";
 const CONTEXT_FREE = "context free";
-type OuterAsk = typeof UNDER_SITE | typeof CONTEXT_FREE;
+/** Under the site, but for what some caller passes, since a chain of calls says which one that is. */
+const NOT_FROM_CALLER = "not from a caller";
+type OuterAsk =
+  | typeof UNDER_SITE
+  | typeof CONTEXT_FREE
+  | typeof NOT_FROM_CALLER;
 
 /**
  * Whether an outer read is about a name or member read, or about a
@@ -138,22 +147,26 @@ interface StateAround {
 }
 
 /** A try the run is inside, for whatever ends early or fails there. */
-type Trying<N> =
-  | {
-      readonly kind: "handled";
-      readonly handlers: readonly Handler<N>[];
-      /** Where each handler starts, by its place in the list. */
-      readonly starts: Record<Failing, State | null>[];
-      readonly outer: Trying<N> | null;
-    }
-  | {
-      readonly kind: "cleaned";
-      /** The state at each place the run left the try from, which the cleanup starts from. */
-      readonly left: State[];
-      /** Whether one of those places failed, so that an error goes on after the cleanup. */
-      failed: boolean;
-      readonly outer: Trying<N> | null;
-    };
+type Trying<N> = Handled<N> | Cleaned<N>;
+
+interface Handled<N> {
+  readonly kind: "handled";
+  readonly handlers: readonly Handler<N>[];
+  /** Where each handler starts, by its place in the list. */
+  readonly starts: Record<Failing, State | null>[];
+  readonly outer: Trying<N> | null;
+}
+
+interface Cleaned<N> {
+  readonly kind: "cleaned";
+  /** The state at each place the run left the try from, which the cleanup starts from. */
+  readonly left: State[];
+  /** Whether one of those places failed, so that an error goes on after the cleanup. */
+  failed: boolean;
+  /** Whether a caller of the open function may decide about one of those places. */
+  callerDecides: boolean;
+  readonly outer: Trying<N> | null;
+}
 
 /** What a run that takes arms knows on the way to its target. */
 interface Picks {
@@ -259,6 +272,9 @@ interface OpenMemo {
   readonly memo: Memo;
 }
 
+/** The part of a call that says what it passes. */
+type ArgumentsWritten<N> = Pick<CallExpression<N>, "args" | "spreadsNames">;
+
 /** Where a member or an index reads or writes: the key's text, and what kind of key it is when the lowering says. */
 interface Key {
   readonly name: string;
@@ -274,6 +290,12 @@ interface Arguments {
    * it may land on a different parameter than its index says.
    */
   readonly placed: boolean;
+  /** The first position that such a spread leaves unknown. */
+  readonly unplacedFrom: number;
+  /** What a parameter from there on is worth, when there is such a spread. */
+  readonly unplaced?: Value | undefined;
+  /** What a parameter is worth that the call may fill by a name that nothing says. Unset when it can't. */
+  readonly unreadName?: Value | undefined;
 }
 
 export interface EvaluateOptions<N = unknown> {
@@ -310,6 +332,48 @@ export interface EvaluateOptions<N = unknown> {
   readonly openParameters?: N;
 }
 
+/** One call on the way to an expression, and the function that it runs. */
+export interface CallInto<N> {
+  readonly call: N;
+  readonly runs: N;
+  /** Set when the function was bound to other arguments first, so the ones in the call are not where the parameters say. */
+  readonly argumentsMoved?: boolean;
+  /** The allocation site that made the receiver, as in `EvaluateOptions`. */
+  readonly site?: string;
+}
+
+export interface ThroughOptions<N> {
+  /** The function whose parameters nothing fills yet. */
+  readonly open?: N;
+  /** The functions around that one. Their parameters are unread as well, and `readsOpen` doesn't count them. */
+  readonly around?: readonly N[];
+}
+
+/** What an expression is worth when its function runs from a particular chain of calls. */
+export interface ValueThrough {
+  readonly value: Value;
+  /** Whether the value needs a parameter of the function left open, so a caller of that function could change it. */
+  readonly readsOpen: boolean;
+}
+
+/** A run through a chain of calls, while one is running. */
+interface Through {
+  /** What the chain passes each function it runs, by `idOf`, then by parameter. */
+  readonly filled: Map<unknown, ReadonlyMap<string, Value>>;
+  /** The functions of `ThroughOptions.around`, by `idOf`. */
+  readonly around: ReadonlySet<unknown>;
+  /** The value of each parameter that the chain fills or leaves open, as a state binds it. */
+  readonly passed: WeakSet<Value>;
+  /** The same values with the objects in them as allocations, for the ones something read. */
+  readonly allocated: WeakMap<Value, Value>;
+  /** Each hole in place of what a caller passes, or of something read off that. */
+  readonly holes: WeakSet<Value>;
+  /** Whether what the run is working out needs the function left open. */
+  readonly reads: OpenReadCounter;
+  /** The allocations whose fields or items can't be told without the function left open. */
+  readonly openObjects: Set<number>;
+}
+
 export interface EvaluatorOptions {
   /** How many statements one `evaluate` call may run before it stops. */
   readonly statementBudget?: number;
@@ -332,9 +396,10 @@ export class Evaluator<N extends object> {
   private givenById: ReadonlyMap<unknown, Value> | undefined;
   /** The function whose own parameters the current `evaluate` call reads as unwritten. */
   private openParameters: N | undefined;
+  private through: Through | undefined;
   private readonly statementBudget: number;
   private readonly sound: boolean;
-  private readonly reads: ReadCounter;
+  private reads: ReadCounter;
   /** Whether the current `evaluate` call ran out of statements. */
   private exhausted = false;
   /** The memo every run without open parameters shares. */
@@ -546,34 +611,263 @@ export class Evaluator<N extends object> {
   ): ReadonlyMap<string, Value> | null {
     this.statements = 0;
     const shape = this.lowering.expression(call);
-    const fn = this.lowering.callable(call);
-    const callee = fn === null ? null : this.lowering.functionOf(fn);
-    if (shape.kind !== "call" || callee === null) {
+    const runs = this.lowering.callable(call);
+    const callee = runs === null ? null : this.lowering.functionOf(runs);
+    if (shape.kind !== "call" || runs === null || callee === null) {
       return null;
     }
     return this.withGiven(options.given, () => {
-      const site = this.lowering.siteOf(call);
       const outer =
         options.bindings === undefined || options.bindings.size === 0
           ? null
           : options.bindings;
-      const state = site === null ? emptyState() : this.stateAt(site, outer, 0);
-      const args = this.argumentsOf(shape.args, state, 0);
-      const inner: State = {
-        bindings: new Map(),
-        heap: state.heap,
-        parameters: new Set(),
-        madeFrom: this.nextAllocation,
-        around: fn === null ? null : this.stateAround(fn, call, state),
-        picks: null,
-      };
-      this.bindParameters(callee, args, inner, 0);
+      const inner = this.boundAt({ call, runs }, shape, callee, outer);
       const bound = new Map<string, Value>();
       for (const [name, value] of inner.bindings) {
         bound.set(name, forcedThrough(this.materialize(value, inner)));
       }
       return bound;
     });
+  }
+
+  /** The state a function starts in when this call runs it. */
+  private boundAt(
+    { call, runs }: CallInto<N>,
+    written: ArgumentsWritten<N>,
+    callee: FunctionShape<N>,
+    outer: ReadonlyMap<string, Value> | null,
+  ): State {
+    const { args: passed, spreadsNames = [] } = written;
+    // What runs before the call can't change a literal, so none of it has to
+    // run. A run with given values needs it for a default that reads a name
+    // written outside the function.
+    const site =
+      this.givenById === undefined && this.passesLiterals(written)
+        ? null
+        : this.lowering.siteOf(call);
+    const state = site === null ? emptyState() : this.stateAt(site, outer, 0);
+    const args = this.withSpreadNames(
+      this.argumentsOf(passed, state, 0),
+      spreadsNames,
+      state,
+    );
+    const inner: State = {
+      bindings: new Map(),
+      heap: state.heap,
+      parameters: new Set(),
+      madeFrom: this.nextAllocation,
+      around: this.stateAround(runs, call, state),
+      picks: null,
+    };
+    this.bindParameters(callee, args, inner, 0);
+    return inner;
+  }
+
+  private passesLiterals({
+    args,
+    spreadsNames = [],
+  }: ArgumentsWritten<N>): boolean {
+    return (
+      spreadsNames.length === 0 &&
+      args.every(
+        ({ kind, node }) =>
+          kind !== "spread" &&
+          this.lowering.expression(node).kind === "literal",
+      )
+    );
+  }
+
+  /**
+   * What an expression is worth when the functions around it run from one
+   * chain of calls, innermost call first. Each call's arguments are read
+   * where they are written, with the calls after it in the chain already
+   * filled in. A name that a closure captures from a function in the chain
+   * gets that call's value too. No value of the run is kept for another.
+   */
+  valueThrough(
+    node: N,
+    calls: readonly CallInto<N>[],
+    options: ThroughOptions<N> = {},
+  ): ValueThrough {
+    this.statements = 0;
+    this.exhausted = false;
+    const reads = new OpenReadCounter(this.reads);
+    const through: Through = {
+      filled: new Map(),
+      around: new Set(options.around?.map((fn) => this.idOf(fn))),
+      passed: new WeakSet(),
+      allocated: new WeakMap(),
+      holes: new WeakSet(),
+      reads,
+      openObjects: new Set(),
+    };
+    return this.throughChain(through, options, () => {
+      // A call is written in the function that the next one runs, so its
+      // arguments see the receiver of the next one.
+      let around: string | undefined;
+      for (const one of [...calls].reverse()) {
+        const passed = reads.apart(() => this.passedAt(one, around));
+        through.filled.set(this.idOf(one.runs), passed.value);
+        around = one.site;
+      }
+      const { value, open } = reads.apart(() =>
+        this.under(around, () => forcedThrough(this.valueAt(node))),
+      );
+      // The statements that a run out of budget skipped may have needed it.
+      return { value, readsOpen: open || this.exhausted };
+    });
+  }
+
+  /**
+   * What `work` gives, as a value that counts as needing the open
+   * function each time something uses it. Nothing around it counts that,
+   * since a statement or a call may never use the value. An allocation
+   * says it about its own fields, so only one whose names or length can't
+   * be told is marked.
+   */
+  private keepingOpen<T extends Value | undefined>(work: () => T): T | Value {
+    const { through } = this;
+    if (through === undefined) {
+      return work();
+    }
+    const { value, open } = through.reads.apart(work);
+    if (!open || value === undefined) {
+      return value;
+    }
+    if (value.kind === "ref") {
+      through.openObjects.add(value.id);
+      return value;
+    }
+    return this.deferred(() => {
+      through.reads.open = true;
+      return force(value);
+    });
+  }
+
+  private neededFromCaller(value: Value): Value {
+    const { through } = this;
+    return this.keepingOpen(() => {
+      if (through !== undefined) {
+        through.reads.open = true;
+      }
+      return value;
+    });
+  }
+
+  /** Nothing says what an unread result depends on, so it needs everything that it was made from. */
+  private madeOf(
+    result: Value,
+    sources: readonly (Value | null)[],
+    state: State,
+  ): Value {
+    if (this.through !== undefined && force(result).kind === "hole") {
+      for (const source of sources) {
+        if (source !== null) {
+          forcedThrough(this.materialize(source, state));
+        }
+      }
+    }
+    return result;
+  }
+
+  /** The same for what an allocation contains. */
+  private contentKeepingOpen(id: number, work: () => Value): Value {
+    const { through } = this;
+    if (through === undefined) {
+      return work();
+    }
+    const { value, open } = through.reads.apart(work);
+    if (open) {
+      through.openObjects.add(id);
+    }
+    return value;
+  }
+
+  private under<T>(site: string | undefined, run: () => T): T {
+    const previous = this.underSite;
+    this.underSite = site;
+    try {
+      return run();
+    } finally {
+      this.underSite = previous;
+    }
+  }
+
+  /** The functions an expression is written in, innermost first. */
+  functionsAround(node: N): readonly N[] {
+    const around: N[] = [];
+    let root = this.lowering.siteOf(node)?.root ?? null;
+    while (root !== null) {
+      const outside = this.lowering.siteOf(root);
+      if (outside === null) {
+        break;
+      }
+      around.push(root);
+      root = outside.root;
+    }
+    return around;
+  }
+
+  private throughChain<T>(
+    through: Through,
+    { open }: ThroughOptions<N>,
+    run: () => T,
+  ): T {
+    const { openParameters, memo, reads } = this;
+    this.through = through;
+    this.openParameters = open;
+    this.memo = emptyMemo();
+    this.reads = through.reads;
+    try {
+      return run();
+    } finally {
+      this.through = undefined;
+      this.openParameters = openParameters;
+      this.memo = memo;
+      this.reads = reads;
+    }
+  }
+
+  /**
+   * What one call of a chain passes, each value left until something reads
+   * it. `around` made the receiver of the function the call is written in.
+   */
+  private passedAt(
+    { call, runs, argumentsMoved }: CallInto<N>,
+    around: string | undefined,
+  ): ReadonlyMap<string, Value> {
+    const written = argumentsWritten(this.lowering.expression(call));
+    const callee = this.lowering.functionOf(runs);
+    const passed = new Map<string, Value>();
+    if (written === null || callee === null) {
+      return passed;
+    }
+    const inner = this.under(around, () =>
+      this.boundAt({ call, runs }, written, callee, null),
+    );
+    for (const { name } of callee.parameters) {
+      const value = inner.bindings.get(name);
+      passed.set(
+        name,
+        value === undefined || argumentsMoved === true
+          ? hole(name)
+          : this.deferred(
+              () =>
+                this.under(around, () =>
+                  this.forcedApart(this.materialize(value, inner)),
+                ),
+              name,
+            ),
+      );
+    }
+    return passed;
+  }
+
+  /** `forcedThrough`, where a field that needs the open function says so by itself, and not for the whole object. */
+  private forcedApart(value: Value): Value {
+    return forcedThrough(value, (inside) =>
+      this.keepingOpen(() => this.forcedApart(inside)),
+    );
   }
 
   private withGiven<T>(
@@ -617,8 +911,111 @@ export class Evaluator<N extends object> {
 
   /** A hole for a parameter of the function the current run reads with its parameters open. */
   private openParameter(root: N, name: string): Value | undefined {
-    const open = this.openParameters;
-    return open !== undefined && this.same(root, open) ? hole(name) : undefined;
+    const { openParameters, through } = this;
+    const isOpen =
+      openParameters !== undefined && this.same(root, openParameters);
+    if (through === undefined) {
+      return isOpen ? hole(name) : undefined;
+    }
+    if (!isOpen && !through.around.has(this.idOf(root))) {
+      return undefined;
+    }
+    // Left lazy, so only a value that uses the parameter counts as reading it.
+    const value = this.deferred(() => {
+      through.reads.open ||= isOpen;
+      return this.callersHole(hole(name));
+    }, name);
+    through.passed.add(value);
+    return value;
+  }
+
+  /** Remembers a hole as one in place of what a caller passes. Any other value is left as it is. */
+  private callersHole(value: Value): Value {
+    if (value.kind === "hole") {
+      this.through?.holes.add(value);
+    }
+    return value;
+  }
+
+  /** What the current chain of calls passes for a parameter of this function. */
+  private passedParameter(
+    root: N,
+    name: string,
+    state: State,
+  ): Value | undefined {
+    const { through } = this;
+    const passed = through?.filled.get(this.idOf(root))?.get(name);
+    if (through === undefined || passed === undefined) {
+      return undefined;
+    }
+    const value = this.deferred(
+      () =>
+        this.callersHole(
+          this.unlessNestedWrite(root, name, force(passed), state),
+        ),
+      name,
+    );
+    through.passed.add(value);
+    return value;
+  }
+
+  /**
+   * What a name is bound to. An object the chain passed becomes an
+   * allocation the first time something reads the name, so a write to it
+   * is seen under every other name.
+   */
+  private boundTo(name: string, state: State): Value | undefined {
+    const bound = state.bindings.get(name);
+    const { through } = this;
+    if (
+      bound === undefined ||
+      through === undefined ||
+      !through.passed.has(bound)
+    ) {
+      return bound;
+    }
+    const known = through.allocated.get(bound);
+    if (known !== undefined) {
+      return known;
+    }
+    const allocated = this.objectsAllocated(bound, through);
+    through.allocated.set(bound, allocated);
+    return allocated;
+  }
+
+  /** The value with each object in it as an allocation. */
+  private objectsAllocated(value: Value, through: Through): Value {
+    return this.keepingOpen(() => {
+      const forced = force(value);
+      const content = this.membersAllocated(forced, through);
+      if (content === null) {
+        return forced;
+      }
+      const id = this.nextAllocation++;
+      this.allocatedByDeferredCalls.set(id, {
+        content: keepingMark(forced, content),
+        madeBy: this.deferredCalls,
+      });
+      return { kind: "ref", id };
+    });
+  }
+
+  private membersAllocated(object: Value, through: Through): Value | null {
+    const allocated = (item: Item): Item => ({
+      ...item,
+      value: this.objectsAllocated(item.value, through),
+    });
+    if (object.kind === "record") {
+      const fields = new Map<string, Item>();
+      for (const [name, item] of object.fields) {
+        fields.set(name, allocated(item));
+      }
+      return { ...object, fields };
+    }
+    if (object.kind === "sequence") {
+      return { ...object, items: object.items.map(allocated) };
+    }
+    return object.kind === "unbounded" ? object : null;
   }
 
   private evaluateUnderSite(node: N, options: EvaluateOptions<N>): Value {
@@ -734,7 +1131,9 @@ export class Evaluator<N extends object> {
     }
     for (const { name } of shape?.parameters ?? []) {
       const supplied =
-        bindings?.get(name) ?? this.openParameter(site.root, name);
+        bindings?.get(name) ??
+        this.passedParameter(site.root, name, state) ??
+        this.openParameter(site.root, name);
       if (supplied === undefined) {
         state.parameters.add(name);
       } else {
@@ -1001,10 +1400,11 @@ export class Evaluator<N extends object> {
     root: N,
     depth: number,
   ): { tried: Outcome; atCleanup: State; failed: boolean } {
-    const trying: Trying<N> = {
+    const trying: Cleaned<N> = {
       kind: "cleaned",
       left: [],
       failed: false,
+      callerDecides: false,
       outer: this.trying,
     };
     const tried = this.within(trying, () =>
@@ -1017,6 +1417,7 @@ export class Evaluator<N extends object> {
         : this.metAfterFailing(
             first,
             tried.completes ? [state, ...rest] : rest,
+            trying.callerDecides,
           );
     return { tried, atCleanup, failed: trying.failed };
   }
@@ -1026,9 +1427,13 @@ export class Evaluator<N extends object> {
    * value. Reading a name without one fails, so it keeps the value the
    * other states have.
    */
-  private metAfterFailing(first: State, rest: readonly State[]): State {
+  private metAfterFailing(
+    first: State,
+    rest: readonly State[],
+    callerDecides = false,
+  ): State {
     const joined = rest.reduce(
-      (acc, other) => this.joinedStates(acc, other),
+      (acc, other) => this.joinedStates(acc, other, callerDecides),
       first,
     );
     if (this.sound || joined === first) {
@@ -1045,13 +1450,18 @@ export class Evaluator<N extends object> {
     return joined;
   }
 
-  /** Has the cleanup of the innermost try with one start from here, for a return. */
-  private leave(state: State): void {
+  /** The innermost try the run is inside that has a cleanup. */
+  private cleanedAround(): Cleaned<N> | null {
     let trying = this.trying;
     while (trying !== null && trying.kind === "handled") {
       trying = trying.outer;
     }
-    trying?.left.push(cloneState(state));
+    return trying;
+  }
+
+  /** Has the cleanup of the innermost try with one start from here, for a return. */
+  private leave(state: State): void {
+    this.cleanedAround()?.left.push(cloneState(state));
   }
 
   /**
@@ -1079,7 +1489,7 @@ export class Evaluator<N extends object> {
 
   /** Whether one of the handlers surely takes the error. */
   private startHandlers(
-    { handlers, starts }: Extract<Trying<N>, { kind: "handled" }>,
+    { handlers, starts }: Handled<N>,
     thrown: N | null,
     from: Failing,
     state: State,
@@ -1158,7 +1568,12 @@ export class Evaluator<N extends object> {
    */
   private execute(stmt: N, state: State, root: N, depth: number): Outcome {
     this.escapeNamesIn(stmt, state);
-    const outcome = this.perform(stmt, state, root, depth);
+    const perform = () => this.perform(stmt, state, root, depth);
+    // What it reads says nothing about the expression that comes later.
+    const outcome =
+      this.through === undefined
+        ? perform()
+        : this.through.reads.apart(perform).value;
     this.escapeNamesIn(stmt, state);
     return outcome;
   }
@@ -1183,14 +1598,9 @@ export class Evaluator<N extends object> {
       }
     }
     if (shape.kind === "declare") {
+      const wholes = new Map<N, Value>();
       for (const binding of shape.bindings) {
-        const value =
-          binding.value === null
-            ? this.declaredHole(binding)
-            : this.named(
-                this.expression(binding.value, state, depth),
-                binding.name,
-              );
+        const value = this.declared(binding, wholes, state, depth);
         state.bindings.set(
           binding.name,
           this.unlessNestedWrite(root, binding.name, value, state),
@@ -1259,6 +1669,57 @@ export class Evaluator<N extends object> {
   }
 
   /**
+   * What a declaration gives one name. `wholes` has the values that
+   * several names of the statement take entries of, so each runs once.
+   */
+  private declared(
+    binding: Declaration<N>,
+    wholes: Map<N, Value>,
+    state: State,
+    depth: number,
+  ): Value {
+    const { name, value, takes = [] } = binding;
+    if (value === null || (takes.length > 0 && this.sound)) {
+      return this.declaredHole(binding);
+    }
+    const whole = wholes.get(value) ?? this.expression(value, state, depth);
+    wholes.set(value, whole);
+    return this.keepingOpen(() =>
+      this.named(this.entryAlong(whole, takes, state), name),
+    );
+  }
+
+  /** The entry that a pattern's steps lead to, or a hole when the value doesn't say what is there. */
+  private entryAlong(
+    whole: Value,
+    steps: readonly string[],
+    state: State,
+  ): Value {
+    if (steps.length === 0) {
+      return whole;
+    }
+    if (whole.kind === "deferred") {
+      // An object read from outside this function has no heap to follow.
+      return this.deferred(() => this.entryAlong(force(whole), steps, state));
+    }
+    const [step = "", ...further] = steps;
+    const content = this.contentOf(whole, state);
+    if (content.kind === "hole") {
+      const entry = this.readOffUnread(content, hole(step));
+      return this.through?.holes.has(content) === true
+        ? this.callersHole(entry)
+        : entry;
+    }
+    const entry = memberIn(content, step);
+    if (entry === "missing") {
+      return constant(undefined);
+    }
+    return entry === "unread" || entry === null
+      ? hole(step)
+      : this.entryAlong(entry, further, state);
+  }
+
+  /**
    * A name some nested function writes to is unknown from its
    * declaration on, since that function can run at any point after. A
    * sound run reads only a name the lowering says it sees every write to.
@@ -1280,7 +1741,9 @@ export class Evaluator<N extends object> {
     if (!this.lowering.mutatedInNestedFunction(root, name)) {
       return value;
     }
-    return this.named(widenAway(force(this.materialize(value, state))), name);
+    return this.keepingOpen(() =>
+      this.named(widenAway(force(this.materialize(value, state))), name),
+    );
   }
 
   /**
@@ -1290,15 +1753,66 @@ export class Evaluator<N extends object> {
    */
   private afterLoop(before: State, after: State): State {
     if (!this.sound) {
-      return widenState(before, after, this.allocatedByDeferredCalls);
+      return this.combinedStates(before, after, widen);
     }
-    return combineStates(
+    return this.combinedStates(
       before,
       after,
       (left, right) => (sameValue(left, right) ? left : hole("value")),
-      this.allocatedByDeferredCalls,
       (left, right) => (sameValue(left, right) ? left : widenAway(right)),
     );
+  }
+
+  /**
+   * A state with no heap entry for an allocation a deferred call made
+   * still reaches it, with the content the call left, so the join takes
+   * that content for its side.
+   */
+  private combinedStates(
+    a: State,
+    b: State,
+    combine: (left: Value, right: Value) => Value,
+    combineContent: (left: Value, right: Value) => Value = combine,
+  ): State {
+    const bindings = new Map<string, Value>();
+    for (const name of new Set([...a.bindings.keys(), ...b.bindings.keys()])) {
+      const left = a.bindings.get(name);
+      const right = b.bindings.get(name);
+      if (left === undefined || right === undefined) {
+        bindings.set(name, hole(name));
+        continue;
+      }
+      // A copy wouldn't be known as what the call passes any more.
+      const isPassed = left === right && this.through?.passed.has(left);
+      bindings.set(
+        name,
+        isPassed === true ? left : this.keepingOpen(() => combine(left, right)),
+      );
+    }
+    const heap = new Map<number, Value>();
+    for (const id of new Set([...a.heap.keys(), ...b.heap.keys()])) {
+      const left = this.allocationIn(a, id);
+      const right = this.allocationIn(b, id);
+      const only = left ?? right;
+      if (left === undefined || right === undefined) {
+        if (only !== undefined) {
+          heap.set(id, only);
+        }
+        continue;
+      }
+      heap.set(
+        id,
+        this.contentKeepingOpen(id, () => combineContent(left, right)),
+      );
+    }
+    return {
+      bindings,
+      heap,
+      parameters: a.parameters,
+      madeFrom: a.madeFrom,
+      around: a.around,
+      picks: meetPicks(a.picks, b.picks),
+    };
   }
 
   /** Every object this state can reach, widened, since code nobody can see may have changed it. */
@@ -1316,10 +1830,7 @@ export class Evaluator<N extends object> {
     root: N,
     depth: number,
   ): Outcome {
-    const settled =
-      condition === null
-        ? null
-        : this.truthOf(this.expression(condition, state, depth), state);
+    const { settled, callerDecides } = this.decided(condition, state, depth);
     if (settled !== null && arms.length === 2) {
       const arm = arms[settled ? 0 : 1] ?? [];
       return this.run(arm, state, root, depth);
@@ -1333,20 +1844,33 @@ export class Evaluator<N extends object> {
     const completing: State[] = [];
     const completingArms: number[] = [];
     const ended: State[] = [];
+    const cleaned = this.cleanedAround();
+    const leftBefore = cleaned?.left.length ?? 0;
     arms.forEach((arm, index) => {
       const armState = openArm(state);
       const outcome = this.run(arm, armState, root, depth);
-      returns.push(...outcome.returns);
+      returns.push(
+        ...(callerDecides
+          ? outcome.returns.map((value) => this.neededFromCaller(value))
+          : outcome.returns),
+      );
       (outcome.completes ? completing : ended).push(armState);
       if (outcome.completes) {
         completingArms.push(index);
       }
     });
+    if (callerDecides && cleaned !== null && cleaned.left.length > leftBefore) {
+      cleaned.callerDecides = true;
+    }
+
     const [first, ...rest] = completing;
     const joined =
       first === undefined
         ? state
-        : rest.reduce((acc, other) => this.joinedStates(acc, other), first);
+        : rest.reduce(
+            (acc, other) => this.joinedStates(acc, other, callerDecides),
+            first,
+          );
     this.keepWhatEnded(joined, ended);
     if (first === undefined) {
       return { returns, completes: false };
@@ -1520,7 +2044,7 @@ export class Evaluator<N extends object> {
           id,
           kept === undefined || sameValue(kept, content)
             ? content
-            : join(kept, content),
+            : this.contentKeepingOpen(id, () => join(kept, content)),
         );
       }
     }
@@ -1548,9 +2072,39 @@ export class Evaluator<N extends object> {
     return this.lowering.truthiness(this.contentOf(value, state));
   }
 
-  /** The state where two arms meet. */
-  private joinedStates(a: State, b: State): State {
-    const joined = joinStates(a, b, this.allocatedByDeferredCalls);
+  /**
+   * Whether a branch's condition is true, or null when nothing says, and
+   * whether a caller of the open function may say it then.
+   */
+  private decided(
+    condition: N | null,
+    state: State,
+    depth: number,
+  ): { settled: boolean | null; callerDecides: boolean } {
+    const truth = () =>
+      condition === null
+        ? null
+        : this.truthOf(this.expression(condition, state, depth), state);
+    if (this.through === undefined) {
+      return { settled: truth(), callerDecides: false };
+    }
+    const { value: settled, open } = this.through.reads.apart(truth);
+    return { settled, callerDecides: settled === null && open };
+  }
+
+  /** The state where two arms meet. Where the arms left different values, one that a caller decides between needs that caller. */
+  private joinedStates(a: State, b: State, callerDecides: boolean): State {
+    const { through } = this;
+    const joined = this.combinedStates(
+      a,
+      b,
+      through === undefined || !callerDecides
+        ? join
+        : (left, right) => {
+            through.reads.open ||= !sameValue(left, right);
+            return join(left, right);
+          },
+    );
     if (!this.sound) {
       return joined;
     }
@@ -1637,18 +2191,23 @@ export class Evaluator<N extends object> {
     root: N,
     depth: number,
   ): Value {
-    const written = this.expression(valueNode, state, depth);
-    const assigned = operator === null ? written : hole("value");
+    const given = this.expression(valueNode, state, depth);
     const shape = this.lowering.expression(target);
+    const isField = shape.kind === "member" || shape.kind === "element";
+    // A sound run doesn't read fields, so a field has nothing to combine with.
+    const isUncombined = operator !== null && isField && this.sound;
+    const written =
+      operator === null || isUncombined
+        ? given
+        : this.operator(
+            operator,
+            [this.expression(target, state, depth), given],
+            state,
+          );
+    const assigned = isUncombined ? hole("value") : written;
     if (shape.kind === "name") {
       const value =
-        operator === null
-          ? this.named(written, shape.text)
-          : this.operator(
-              operator,
-              [this.expression(target, state, depth), written],
-              state,
-            );
+        operator === null ? this.named(written, shape.text) : written;
       state.bindings.set(
         shape.text,
         this.unlessNestedWrite(root, shape.text, value, state),
@@ -1679,7 +2238,7 @@ export class Evaluator<N extends object> {
   /** The key an index or a computed field is, or null when it did not evaluate to one value. */
   private keyOf(node: N, state: State, depth: number): Key | null {
     const value = force(this.expression(node, state, depth));
-    const name = literalOfValue(value);
+    const name = keyTextOf(value);
     return name === null
       ? null
       : { name, keyKind: this.lowering.keyKindOf?.(node, value) };
@@ -1737,6 +2296,12 @@ export class Evaluator<N extends object> {
   }
 
   private expression(node: N, state: State, depth: number): Value {
+    return this.through === undefined
+      ? this.worthOf(node, state, depth)
+      : this.keepingOpen(() => this.worthOf(node, state, depth));
+  }
+
+  private worthOf(node: N, state: State, depth: number): Value {
     const given = this.givenById?.get(this.idOf(node));
     if (given !== undefined) {
       return given;
@@ -1752,7 +2317,7 @@ export class Evaluator<N extends object> {
       );
     }
     if (shape.kind === "name") {
-      const bound = state.bindings.get(shape.text);
+      const bound = this.boundTo(shape.text, state);
       if (bound !== undefined) {
         return bound;
       }
@@ -1840,6 +2405,9 @@ export class Evaluator<N extends object> {
 
   /** What an allocation contains in this state, or undefined when this state cannot reach it. */
   private allocationIn(state: State, id: number): Value | undefined {
+    if (this.through?.openObjects.has(id) === true) {
+      this.through.reads.open = true;
+    }
     return state.heap.get(id) ?? this.allocatedByDeferredCalls.get(id)?.content;
   }
 
@@ -1960,7 +2528,7 @@ export class Evaluator<N extends object> {
         const content = this.contentOf(object, state);
         return (
           this.memberOf(content, key, node) ??
-          this.readOffUnread(content, this.outerValue(node))
+          this.readOffUnread(content, this.outerValueOn(content, node))
         );
       });
     }
@@ -1993,40 +2561,18 @@ export class Evaluator<N extends object> {
   }
 
   /** What a record, a sequence or an unbounded list has under a key, or null when it is none of those. */
-  private memberOf(content: Value, key: Key, node: N): Value | null {
-    if (content.kind === "record") {
-      return this.fieldOf(content, key, node);
-    }
-    const { name } = key;
-    if (content.kind === "sequence") {
-      if (name === "length") {
-        return constant(content.items.length);
-      }
-      const item = content.items[Number(name)];
-      return item === undefined ? this.unwritten(node) : item.value;
-    }
-    if (content.kind === "unbounded" && Number.isInteger(Number(name))) {
-      return content.element;
-    }
-    return null;
-  }
-
-  private fieldOf(
-    content: Extract<Value, { kind: "record" }>,
+  private memberOf(
+    content: Value,
     { name, keyKind }: Key,
     node: N,
-  ): Value {
-    const item = entryOf(content.fields, name, keyKind);
-    // A record that is a default taken over an unread value may have
-    // other fields than these, or none of them.
-    const unread = takenOverUnread(content);
-    if (item !== undefined) {
-      return unread ? overUnread(item.value) : item.value;
+  ): Value | null {
+    const member = memberIn(content, name, keyKind);
+    if (member === "missing" && this.lowering.raisesOnMissingKey !== true) {
+      return constant(undefined);
     }
-    const raises = this.lowering.raisesOnMissingKey === true;
-    return raises || unread || mayHaveUnread(content, name)
+    return member === "missing" || member === "unread"
       ? this.unwritten(node)
-      : constant(undefined);
+      : member;
   }
 
   /**
@@ -2069,7 +2615,7 @@ export class Evaluator<N extends object> {
       const state =
         this.linkTo(parent.root, calledFrom)?.state ??
         this.stateAt(parent, null, 0);
-      const bound = state.bindings.get(name);
+      const bound = this.boundTo(name, state);
       if (
         state.parameters.has(name) &&
         (bound === undefined || this.parameterBefore(node) === null)
@@ -2085,6 +2631,17 @@ export class Evaluator<N extends object> {
       root = parent.root;
     }
     return this.outerValue(node);
+  }
+
+  /**
+   * `outerValue` for a member of `object`, which the engine found nothing
+   * in. When a caller passes the object, the chain of calls says which
+   * caller, and the facts would take any caller's.
+   */
+  private outerValueOn(object: Value, node: N): Value {
+    return this.through?.holes.has(object) === true
+      ? this.callersHole(force(this.outerValue(node, NOT_FROM_CALLER)))
+      : this.outerValue(node);
   }
 
   /** The value of the expression a name, a member or a call was written as. */
@@ -2120,14 +2677,19 @@ export class Evaluator<N extends object> {
     ask: OuterAsk,
     shape: OuterShape,
   ): Value {
-    const site = ask === UNDER_SITE ? this.underSite : undefined;
+    const site = ask === CONTEXT_FREE ? undefined : this.underSite;
     const left = this.leftUnasked(node, id, site);
     if (left !== null) {
       return left;
     }
 
     const written = this.answerTo(node, site);
-    if (written === null) {
+    const fromCaller =
+      ask === NOT_FROM_CALLER &&
+      site === undefined &&
+      this.lowering.isTakenFromCaller?.(this.parameterBefore(node) ?? node) ===
+        true;
+    if (written === null || fromCaller) {
       const declared = shape === A_READ ? this.declaredFor(node) : null;
       return declared ?? this.nothingFor(node, id);
     }
@@ -2356,10 +2918,20 @@ export class Evaluator<N extends object> {
         ? state
         : { ...state, bindings: new Map(state.bindings) };
     const returned = (): Value => {
-      const value = this.inlineOrEscape(node, argValues, atCall, depth);
-      return receiver !== null && this.methodRows.has(callee.name ?? "")
-        ? this.readOffUnread(this.contentOf(receiver, state), value)
-        : value;
+      const value = this.inlineOrEscape(
+        node,
+        argValues,
+        atCall,
+        depth,
+        receiver,
+      );
+      if (receiver === null || !this.methodRows.has(callee.name ?? "")) {
+        return value;
+      }
+      const content = this.contentOf(receiver, state);
+      return this.through?.holes.has(content) === true
+        ? this.callersHole(force(value))
+        : this.readOffUnread(content, value);
     };
     if (touchesHeap) {
       this.escapeCallbacks(args, state);
@@ -2413,7 +2985,7 @@ export class Evaluator<N extends object> {
     argValues: Arguments,
     state: State,
     depth: number,
-    receiver: Value | null = null,
+    receiver: Value | null,
   ): Value {
     const inlined = this.inline(node, argValues, state, depth);
     if (inlined !== null) {
@@ -2429,7 +3001,12 @@ export class Evaluator<N extends object> {
     // The lowering may resolve the call to a value, as for a declared
     // wrapper that passes one argument through. Like `Object.assign`, it
     // can still change what it is given.
-    const written = this.outerValue(node, UNDER_SITE, A_CALL);
+    const ask = this.through === undefined ? UNDER_SITE : NOT_FROM_CALLER;
+    const written = this.madeOf(
+      this.outerValue(node, ask, A_CALL),
+      [receiver, ...allArguments(argValues)],
+      state,
+    );
     for (const value of this.changeable(node, argValues)) {
       this.escape(value, state);
     }
@@ -2458,7 +3035,8 @@ export class Evaluator<N extends object> {
   ): Arguments {
     const positional: Value[] = [];
     const named = new Map<string, Value>();
-    let placed = true;
+    let unplacedFrom = Number.POSITIVE_INFINITY;
+    let unplaced: Value | undefined;
     for (const arg of args) {
       const value = this.expression(arg.node, state, depth);
       if (arg.kind === "named") {
@@ -2469,17 +3047,67 @@ export class Evaluator<N extends object> {
         positional.push(value);
         continue;
       }
-      const spread = this.contentOf(value, state);
-      if (spread.kind === "sequence") {
-        positional.push(...spread.items.map((item) => item.value));
-        placed =
-          placed && spread.items.every((item) => item.presence === "one");
+      const { content, unread } = this.spreadContent(value, state);
+      if (content.kind === "sequence") {
+        const unsure = content.items.findIndex(
+          (item) => item.presence !== "one",
+        );
+        if (unsure !== -1) {
+          unplacedFrom = Math.min(unplacedFrom, positional.length + unsure);
+          unplaced ??= unread;
+        }
+        positional.push(...content.items.map((item) => item.value));
         continue;
       }
-      positional.push(hole("value"));
-      placed = false;
+      unplacedFrom = Math.min(unplacedFrom, positional.length);
+      unplaced ??= unread;
+      positional.push(unread);
     }
-    return { positional, named, placed };
+    return {
+      positional,
+      named,
+      placed: unplacedFrom === Number.POSITIVE_INFINITY,
+      unplacedFrom,
+      unplaced,
+    };
+  }
+
+  /** What a spread contains, and what a parameter is worth that it may fill without saying so. */
+  private spreadContent(
+    spread: Value,
+    state: State,
+  ): { readonly content: Value; readonly unread: Value } {
+    let content = hole("value");
+    const unread = this.keepingOpen(() => {
+      content = this.contentOf(spread, state);
+      return hole("value");
+    });
+    return { content, unread };
+  }
+
+  /** The same arguments with what each object in `spreads` passes by name. */
+  private withSpreadNames(
+    args: Arguments,
+    spreads: readonly N[],
+    state: State,
+  ): Arguments {
+    const named = new Map(args.named);
+    let unreadName: Value | undefined;
+    for (const node of spreads) {
+      const spread = this.expression(node, state, 0);
+      const { content, unread } = this.spreadContent(spread, state);
+      if (content.kind !== "record") {
+        unreadName ??= unread;
+        continue;
+      }
+      if (content.open) {
+        unreadName ??= unread;
+      }
+      for (const [name, item] of content.fields) {
+        named.set(name, item.presence === "one" ? item.value : hole(name));
+      }
+    }
+    return { ...args, named, unreadName };
   }
 
   private applyRow(
@@ -2634,7 +3262,12 @@ export class Evaluator<N extends object> {
       around: this.stateAround(lowered.node, written.node, state),
       picks: null,
     };
-    const passed = { positional: [...given], named: new Map(), placed: true };
+    const passed: Arguments = {
+      positional: [...given],
+      named: new Map(),
+      placed: true,
+      unplacedFrom: Number.POSITIVE_INFINITY,
+    };
     this.bindParameters(shape, passed, inner, depth);
     return this.valueReturned(lowered.node, shape, inner, depth);
   }
@@ -2700,12 +3333,19 @@ export class Evaluator<N extends object> {
   /** Bound in order, so a default can read a parameter before it. */
   private bindParameters(
     shape: FunctionShape<N>,
-    args: Arguments,
+    written: Arguments,
     inner: State,
     depth: number,
   ): void {
+    const args = shape.namesArriveTogether
+      ? this.withNamesTogether(written, inner)
+      : written;
     for (const parameter of shape.parameters) {
-      const passed = this.argumentFor(parameter, args, inner, depth);
+      const passed = this.keepingOpen(() =>
+        parameter.rest === undefined
+          ? this.argumentFor(parameter, args, inner, depth)
+          : this.allocate(restOf(parameter, shape.parameters, args), inner),
+      );
       const bound =
         passed ??
         (parameter.default === null
@@ -2715,6 +3355,20 @@ export class Evaluator<N extends object> {
     }
   }
 
+  private withNamesTogether(args: Arguments, inner: State): Arguments {
+    if (args.named.size === 0 && args.unreadName === undefined) {
+      return args;
+    }
+    const together = this.keepingOpen(() =>
+      this.allocate(recordByName(args, new Set()), inner),
+    );
+    return {
+      ...args,
+      positional: [...args.positional, together],
+      named: new Map(),
+    };
+  }
+
   /** The argument a call passes for a parameter, or undefined when the call leaves it out. */
   private argumentFor(
     parameter: Parameter<N>,
@@ -2722,9 +3376,18 @@ export class Evaluator<N extends object> {
     state: State,
     depth: number,
   ): Value | undefined {
-    const argument = args.positional[parameter.position];
+    const unread = (value: Value | undefined) =>
+      value === undefined ? undefined : this.named(value, parameter.name);
+    const argument = isUnplaced(parameter, args)
+      ? unread(args.unplaced ?? hole(parameter.name))
+      : argumentAt(parameter, args);
+    if (parameter.byPositionOnly === true) {
+      return argument;
+    }
     if (parameter.path === undefined) {
-      return args.named.get(parameter.name) ?? argument;
+      return (
+        args.named.get(parameter.name) ?? argument ?? unread(args.unreadName)
+      );
     }
     const whole =
       argument ??
@@ -2786,7 +3449,7 @@ export class Evaluator<N extends object> {
   ): Value {
     const row = this.operatorRows.get(`${operator}/${operands.length}`);
     if (row === undefined) {
-      return hole("value");
+      return this.madeOf(hole("value"), operands, state);
     }
     return row.apply(operands, (value) => this.contentOf(value, state));
   }
@@ -2956,6 +3619,81 @@ function readsAsArmLeft(made: number, arm: State, target: State): boolean {
   return true;
 }
 
+/**
+ * What an expression that runs a function passes to it, or null when its
+ * form doesn't say. A bare name can run a method in Ruby, with no
+ * arguments, and a subscript runs one with its key.
+ */
+function argumentsWritten<N>(shape: Expression<N>): ArgumentsWritten<N> | null {
+  if (shape.kind === "call") {
+    return shape;
+  }
+  if (shape.kind === "element") {
+    return { args: [{ kind: "value", node: shape.index }] };
+  }
+  return shape.kind === "name" ? { args: [] } : null;
+}
+
+/** Where a parameter's argument is in the list. A negative position counts from the end. */
+function indexOf<N>(
+  { position }: Parameter<N>,
+  { positional }: Arguments,
+): number {
+  return position < 0 ? positional.length + position : position;
+}
+
+/** Whether a spread left it unknown which argument the parameter gets. */
+function isUnplaced<N>(parameter: Parameter<N>, args: Arguments): boolean {
+  return (
+    indexOf(parameter, args) >= args.unplacedFrom ||
+    (parameter.position < 0 && !args.placed)
+  );
+}
+
+/** The argument at a parameter's position, for one that isn't unplaced. */
+function argumentAt<N>(
+  parameter: Parameter<N>,
+  args: Arguments,
+): Value | undefined {
+  return args.positional[indexOf(parameter, args)];
+}
+
+/** What the parameter that takes the rest gets from a call. */
+function restOf<N>(
+  { rest, position }: Parameter<N>,
+  parameters: readonly Parameter<N>[],
+  args: Arguments,
+): Value {
+  const others = parameters.filter((one) => one.rest === undefined);
+  if (rest === "byName") {
+    const byName = others.filter((one) => one.byPositionOnly !== true);
+    return recordByName(args, new Set(byName.map(({ name }) => name)));
+  }
+  const after = others.filter((one) => one.position < 0).length;
+  const items = args.positional.slice(position, args.positional.length - after);
+  return args.placed
+    ? {
+        kind: "sequence",
+        items: items.map((value) => ({ value, presence: "one" })),
+      }
+    : unbounded(joinAll([...items, force(args.unplaced ?? hole("value"))]));
+}
+
+function recordByName(args: Arguments, taken: ReadonlySet<string>): Value {
+  const fields = new Map<string, Item>();
+  for (const [name, value] of args.named) {
+    if (!taken.has(name)) {
+      fields.set(name, { value, presence: "one" });
+    }
+  }
+  const { unreadName } = args;
+  if (unreadName !== undefined) {
+    // Which names the record has needs whatever the spread needs.
+    force(unreadName);
+  }
+  return { kind: "record", fields, open: unreadName !== undefined };
+}
+
 /** The values a record or a list keeps, one level down. */
 function valuesInside(content: Value): Value[] {
   if (content.kind === "record") {
@@ -2967,14 +3705,17 @@ function valuesInside(content: Value): Value[] {
   return content.kind === "unbounded" ? [content.element] : [];
 }
 
-/** The value with every deferral inside it computed, however deep. */
-function forcedThrough(value: Value): Value {
+/** The value with every deferral inside it computed, however deep. `inside` computes a field or an item. */
+function forcedThrough(
+  value: Value,
+  inside: (value: Value) => Value = (item) => forcedThrough(item),
+): Value {
   const forced = force(value);
   if (forced.kind === "record") {
     const fields = new Map<string, Item>();
     for (const [name, item] of forced.fields) {
       fields.set(name, {
-        value: forcedThrough(item.value),
+        value: inside(item.value),
         presence: item.presence,
         keyKind: item.keyKind,
       });
@@ -2985,13 +3726,13 @@ function forcedThrough(value: Value): Value {
     return keepingMark(forced, {
       kind: "sequence",
       items: forced.items.map((item) => ({
-        value: forcedThrough(item.value),
+        value: inside(item.value),
         presence: item.presence,
       })),
     });
   }
   if (forced.kind === "unbounded") {
-    return keepingMark(forced, unbounded(forcedThrough(forced.element)));
+    return keepingMark(forced, unbounded(inside(forced.element)));
   }
   return forced;
 }
@@ -3006,25 +3747,6 @@ function literalValue<N>({
   return typeof value === "number" && isFloat === true
     ? float(value)
     : constant(value);
-}
-
-function literalOfValue(value: Value): string | null {
-  const forced = force(value);
-  if (forced.kind === "constant" && forced.options.length === 1) {
-    return String(forced.options[0]);
-  }
-  if (forced.kind !== "string") {
-    return null;
-  }
-  const only = forced.pieces[0];
-  if (forced.pieces.length === 0) {
-    return "";
-  }
-  return forced.pieces.length === 1 &&
-    only?.kind === "text" &&
-    only.options.length === 1
-    ? (only.options[0] ?? null)
-    : null;
 }
 
 /** The lists of statements inside one: the arms of a branch, or the body of a loop or a block. */
@@ -3164,70 +3886,6 @@ function newForkRun<N>(arms: ReadonlyMap<string, number>): ForkRun<N> {
 /** This fork's arm for an arm of its key, the two swapped for a negated condition. */
 function ownArm(test: ForkTest, keyArm: number, count: number): number {
   return test.negated && count === 2 ? 1 - keyArm : keyArm;
-}
-
-type DeferredAllocations = ReadonlyMap<number, AllocatedByDeferredCall>;
-
-function joinStates(
-  a: State,
-  b: State,
-  allocatedByDeferredCalls: DeferredAllocations,
-): State {
-  return combineStates(a, b, join, allocatedByDeferredCalls);
-}
-
-function widenState(
-  before: State,
-  after: State,
-  allocatedByDeferredCalls: DeferredAllocations,
-): State {
-  return combineStates(before, after, widen, allocatedByDeferredCalls);
-}
-
-/**
- * A state with no heap entry for an allocation a deferred call made
- * still reaches it, with the content the call left, so the join takes
- * that content for its side.
- */
-function combineStates(
-  a: State,
-  b: State,
-  combine: (left: Value, right: Value) => Value,
-  allocatedByDeferredCalls: DeferredAllocations,
-  combineContent: (left: Value, right: Value) => Value = combine,
-): State {
-  const bindings = new Map<string, Value>();
-  for (const name of new Set([...a.bindings.keys(), ...b.bindings.keys()])) {
-    const left = a.bindings.get(name);
-    const right = b.bindings.get(name);
-    bindings.set(
-      name,
-      left === undefined || right === undefined
-        ? hole(name)
-        : combine(left, right),
-    );
-  }
-  const heap = new Map<number, Value>();
-  for (const id of new Set([...a.heap.keys(), ...b.heap.keys()])) {
-    const left = a.heap.get(id) ?? allocatedByDeferredCalls.get(id)?.content;
-    const right = b.heap.get(id) ?? allocatedByDeferredCalls.get(id)?.content;
-    const only = left ?? right;
-    if (left === undefined || right === undefined) {
-      if (only !== undefined) {
-        heap.set(id, only);
-      }
-      continue;
-    }
-    heap.set(id, combineContent(left, right));
-  }
-  return {
-    bindings,
-    heap,
-    parameters: a.parameters,
-    madeFrom: a.madeFrom,
-    around: a.around,
-    picks: meetPicks(a.picks, b.picks),
-  };
 }
 
 function groupBy<T>(

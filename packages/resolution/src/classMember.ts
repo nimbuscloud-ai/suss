@@ -24,3 +24,19 @@ export function classMemberOf(name: string): string | null {
     ? name.slice(CLASS_MEMBER_PREFIX.length)
     : null;
 }
+
+/**
+ * What to state about the name a class records a member under, each as a
+ * relation and its row. A class's own member is stated with its plain
+ * name too: `kind.read(key)` reads `read`, and `kind` may be the class.
+ */
+export function memberNameFacts(
+  name: string,
+  { overridable }: { readonly overridable: boolean },
+): readonly (readonly [string, ...string[]])[] {
+  const plain = classMemberOf(name);
+  return [
+    ...(overridable ? [["dispatchedName", name] as const] : []),
+    ...(plain === null ? [] : [["classSpelling", name, plain] as const]),
+  ];
+}

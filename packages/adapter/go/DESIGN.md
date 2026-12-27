@@ -890,7 +890,7 @@ follows a name to the call it is the first result of.
 
 | Member | Why Go leaves it out |
 |---|---|
-| `keysSupplied`, `globalsReaching`, `handedReaching` | These follow a helper such as `getEnv(key, fallback)` to the keys its callers pass, and follow the output streams. Go doesn't state them yet, so an environment read inside such a helper has no variable name. |
+| `readsFilledIn`, `globalsReaching`, `handedReaching` | These follow a helper such as `getEnv(key, fallback)` to the keys its callers pass, and follow the output streams. Go doesn't state them yet, so an environment read inside such a helper has no variable name. |
 | `positionalCount` | Go has no keyword arguments, so every argument is positional and the ops' own count is right. |
 | `runtimePathOf` | The ops' default reads the path off `importedFrom` and the member reads, which `spellsGlobal` already spells. |
 | `classNameOf`, `classKeyOf`, `classBodyCalls` | Go has no class body. A struct's methods are written outside it. |

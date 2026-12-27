@@ -212,9 +212,10 @@ export const call = (
   extra: Partial<TestNode> & {
     origin?: { module: string; name: string };
     constructs?: boolean;
+    spreadsNames?: TestNode[];
   } = {},
 ): TestNode => {
-  const { origin, constructs, ...rest } = extra;
+  const { origin, constructs, spreadsNames, ...rest } = extra;
   return node(
     {
       kind: "call",
@@ -233,6 +234,7 @@ export const call = (
         return { kind: "value", node: arg };
       }),
       constructs: constructs ?? false,
+      ...(spreadsNames === undefined ? {} : { leavesOut: true, spreadsNames }),
     },
     rest,
   );
@@ -240,7 +242,10 @@ export const call = (
 export const fn = (
   parameterList: (string | Parameter<TestNode>)[],
   body: TestNode[] | TestNode,
-  extra: Partial<TestNode> = {},
+  {
+    namesArriveTogether,
+    ...extra
+  }: Partial<TestNode> & { namesArriveTogether?: true } = {},
 ): TestNode => {
   // A plain name's position is its index in this list. A Parameter the
   // caller built keeps the position it was given.
@@ -249,9 +254,11 @@ export const fn = (
       ? parameter<TestNode>(entry, null, position)
       : entry,
   );
-  const shape: FunctionShape<TestNode> = Array.isArray(body)
-    ? { parameters, body }
-    : { parameters, body: { expression: body } };
+  const shape: FunctionShape<TestNode> = {
+    parameters,
+    body: Array.isArray(body) ? body : { expression: body },
+    ...(namesArriveTogether === undefined ? {} : { namesArriveTogether }),
+  };
   return node(
     { kind: "function", node: null as unknown as TestNode },
     {
@@ -270,6 +277,13 @@ export const declare = (bindings: Record<string, TestNode | null>): TestNode =>
       value,
     })),
   });
+/** `const { a: [found] } = value`, with the entries that lead to the name. */
+export const takenApart = (
+  text: string,
+  value: TestNode,
+  takes: readonly string[],
+): TestNode =>
+  node({ kind: "declare", bindings: [{ name: text, value, takes }] });
 export const assign = (
   target: TestNode,
   value: TestNode,
@@ -367,6 +381,7 @@ function childrenOf(n: TestNode): TestNode[] {
         ? [
             ...(shape.callee.receiver === null ? [] : [shape.callee.receiver]),
             ...shape.args.map((a) => a.node),
+            ...(shape.spreadsNames ?? []),
           ]
         : [],
     operator: () => (shape.kind === "operator" ? [...shape.operands] : []),

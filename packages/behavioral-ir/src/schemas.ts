@@ -88,6 +88,24 @@ export const OpaqueReasonSchema = z.enum([
   "unsupportedSyntax",
 ]);
 
+/** Why suss couldn't read a value that a function takes from its callers. */
+export const UnreadReasonSchema = z.enum([
+  /** The call passes the function to code that isn't in the run, which decides what to call it with. */
+  "handedOver",
+  /** The call spreads a list or a dictionary, and what is in it wasn't read. */
+  "spreadArguments",
+  /** The function was bound to some arguments before the call. */
+  "boundArguments",
+  /** The value comes from a parameter of the function that makes the call, and nothing calls that one. */
+  "noCaller",
+  /** More calls lead to the function than suss follows. */
+  "tooManyCallers",
+  /** The call passes something that suss couldn't work out. */
+  "unreadValue",
+  /** Something is called by the function's name, and suss couldn't tell what object the call is on. */
+  "unreadCaller",
+]);
+
 export const FindingKindSchema = z.enum([
   "unhandledProviderCase",
   /** A consumer path reads a field a response it runs on does not include. */
@@ -689,6 +707,11 @@ export const EffectSchema = z.discriminatedUnion("type", [
       /** All the effects from one call site share this id. */
       groupId: z.string().optional(),
       preconditions: z.array(PredicateSchema).optional(),
+      /**
+       * Set at a call of a function that makes this access with a value
+       * from its callers, when suss couldn't read what the call gives it.
+       */
+      unread: UnreadReasonSchema.optional(),
       /**
        * The container this access reaches when the unit runs on an object
        * made at each construction, keyed `file:line:column`. Set when the

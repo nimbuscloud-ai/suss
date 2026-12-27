@@ -32,6 +32,7 @@ import {
   constructionSites,
   evaluatedAsOf,
   evaluatedAsUnder,
+  evaluatedFromCaller,
   resolveValues,
   settledFunction,
   writtenOrFallbackOf,
@@ -617,7 +618,8 @@ export function methodDefinitionsIn(
   return found;
 }
 
-function evaluatorFor(
+/** The evaluator over `db`, or one that reads the node's own file when no project has been bound. */
+export function evaluatorFor(
   node: RbNode,
   db: Database | undefined,
 ): Evaluator<RbNode> {
@@ -686,6 +688,13 @@ function contextOver(db: Database, nodes: ProjectNodes): EvaluationContext {
     parameterWrittenAgain: (read) => {
       const file = read.type === "identifier" ? fileOf(read) : null;
       return file === null ? null : parameterWrittenAgain(file, read);
+    },
+    isTakenFromCaller: (node) => {
+      const file = fileOf(node);
+      return (
+        file !== null &&
+        evaluatedFromCaller(db, readKey(file, node, enclosingDefinition(node)))
+      );
     },
     callable: (call) => {
       const file = fileOf(call);

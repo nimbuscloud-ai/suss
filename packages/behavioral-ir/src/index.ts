@@ -43,6 +43,7 @@ import {
   type SummaryDiffSchema,
   type TransitionSchema,
   type UnreachableSchema,
+  type UnreadReasonSchema,
   type ValueRefSchema,
 } from "./schemas.js";
 import { disambiguateSummaryIds } from "./summaryId.js";
@@ -474,6 +475,7 @@ export type {
 export type CodeUnitKind = z.infer<typeof CodeUnitKindSchema>;
 export type ComparisonOp = z.infer<typeof ComparisonOpSchema>;
 export type OpaqueReason = z.infer<typeof OpaqueReasonSchema>;
+export type UnreadReason = z.infer<typeof UnreadReasonSchema>;
 export type FindingKind = z.infer<typeof FindingKindSchema>;
 
 /**

@@ -968,11 +968,20 @@ describe("a helper that takes any number of arguments", () => {
     ]);
   });
 
+  it.each<[string, string, string | null]>([
+    ["shift", "args.shift", "C"],
+    ["a method that ends in a bang", "args.reverse!", null],
+    ["an append", 'args << "B"', "A"],
+    ["a write to an entry", 'args[0] = "B"', "B"],
+  ])("reads what an entry is after %s", async (_name, change, name) => {
+    expect(
+      await fileReads(
+        `def pull(*args)\n  ${change}\n  ENV[args[0]]\nend\nVALUE = pull("A", "C")\n`,
+      ),
+    ).toEqual([{ name, defaulted: false }]);
+  });
+
   it.each<[string, string]>([
-    ["shift", "args.shift"],
-    ["a method that ends in a bang", "args.reverse!"],
-    ["an append", 'args << "B"'],
-    ["a write to an entry", 'args[0] = "B"'],
     ["another list", 'args = ["B"]'],
     ["a name taken out of the list", "first, *args = args"],
   ])("says nothing about an entry after %s", async (_name, change) => {
@@ -1011,42 +1020,78 @@ describe("a helper that takes any number of arguments", () => {
     ).toEqual([{ name: "KEY", defaulted: false }]);
   });
 
-  it.each<[string, string]>([
-    ["a write to it", 'options[:key] = "B"'],
-    ["a default it sets", 'options[:key] ||= "B"'],
-    ["a merge that changes the hash", 'options.merge!(key: "B")'],
-    ["an update", 'options.update(key: "B")'],
-    ["another hash", 'options = { key: "B" }'],
-  ])("says nothing about a keyword after %s", async (_name, change) => {
+  it.each(["options", "**options"])(
+    "reads a hash that %s gets from a pair whose key is text",
+    async (parameter) => {
+      expect(
+        await fileReads(
+          `def pull(${parameter})\n  ENV[options["key"]]\nend\nVALUE = pull("key" => "KEY")\n`,
+        ),
+      ).toEqual([{ name: "KEY", defaulted: false }]);
+    },
+  );
+
+  it.each<[string, string, string]>([
+    ["a write to it", 'options[:key] = "B"', "B"],
+    ["a default it sets", 'options[:key] ||= "B"', "A"],
+    ["a merge that changes the hash", 'options.merge!(key: "B")', "B"],
+    ["an update", 'options.update(key: "B")', "B"],
+  ])("reads what a keyword is after %s", async (_name, change, name) => {
     expect(
       await fileReads(
         `def pull(**options)\n  ${change}\n  ENV[options[:key]]\nend\nVALUE = pull(key: "A")\n`,
       ),
-    ).toEqual([]);
+    ).toEqual([{ name, defaulted: false }]);
   });
 
-  it("says nothing about a string key, which no keyword is under", async () => {
+  it("takes the default a helper sets for a keyword the call leaves out", async () => {
     expect(
       await fileReads(
-        'def pull(**options)\n  ENV[options["key"]]\nend\nVALUE = pull(key: "A")\n',
+        'def pull(**options)\n  options[:key] ||= "B"\n  ENV[options[:key]]\nend\nVALUE = pull(other: "A")\n',
+      ),
+    ).toEqual([{ name: "B", defaulted: false }]);
+  });
+
+  it("says nothing at the call when the helper reads a hash of its own", async () => {
+    expect(
+      await fileReads(
+        'def pull(**options)\n  options = { key: "B" }\n  ENV[options[:key]]\nend\nVALUE = pull(key: "A")\n',
       ),
     ).toEqual([]);
   });
 
-  it("doesn't pass a hash of keywords to a parameter by position", async () => {
+  it("fills a parameter that isn't a keyword by its position only", async () => {
     expect(
       await fileReads(
         'def pull(first = "A", key = "B", **options)\n  ENV[key]\nend\nVALUE = pull("C", **{ "D" => 1 })\nOTHER = pull(**rest, key: "E")\n',
       ),
-    ).toEqual([{ name: "E", defaulted: false }]);
+    ).toEqual([
+      { name: "B", defaulted: false },
+      { name: "B", defaulted: false },
+    ]);
   });
 
-  it("gives no position to a parameter after the list, or to an argument after a spread", async () => {
+  it("counts from the last argument for a parameter after the list, and through a list written in the call", async () => {
     expect(
       await fileReads(
         'def pull(*rest, key)\n  ENV[key]\nend\ndef second(first, key, last)\n  ENV[key]\nend\nA = pull("B", "C", "D")\nE = second(*["F", "G"], "H")\n',
       ),
-    ).toEqual([]);
+    ).toEqual([
+      { name: "D", defaulted: false },
+      { name: "G", defaulted: false },
+    ]);
+  });
+
+  it("reads no name for a parameter after a list it can't read", async () => {
+    expect(
+      await fileReads(
+        'def pull(*rest, key)\n  ENV[key]\nend\ndef second(first, key)\n  ENV[key]\nend\nA = pull(*names)\nB = second(*names, "H")\nC = pull(*names, "D")\n',
+      ),
+    ).toEqual([
+      { name: null, defaulted: false },
+      { name: null, defaulted: false },
+      { name: null, defaulted: false },
+    ]);
   });
 });
 
@@ -1285,6 +1330,83 @@ describe("a name handed to a project helper", () => {
     ).toEqual([{ name: "REDIS_URL", defaulted: false }]);
   });
 
+  it.each<[string, string, string]>([
+    [
+      "alias",
+      "class Settings\n  def setting(key)\n    ENV.fetch(key)\n  end\n  alias read setting\nend\n",
+      'URL = Settings.new.read("SEARCH_URL")\n',
+    ],
+    [
+      "alias_method",
+      "class Settings\n  def setting(key)\n    ENV.fetch(key)\n  end\n  alias_method :read, :setting\nend\n",
+      'URL = Settings.new.read("SEARCH_URL")\n',
+    ],
+    [
+      "alias_method on the class itself",
+      "class Settings\n  class << self\n    def setting(key)\n      ENV.fetch(key)\n    end\n    alias_method :read, :setting\n  end\nend\n",
+      'URL = Settings.read("SEARCH_URL")\n',
+    ],
+    [
+      "an alias of an alias",
+      "class Settings\n  def setting(key)\n    ENV.fetch(key)\n  end\n  alias_method :fetch, :setting\n  alias_method :read, :fetch\nend\n",
+      'URL = Settings.new.read("SEARCH_URL")\n',
+    ],
+    [
+      "a method object in a variable",
+      SETTINGS,
+      'read = Settings.method(:setting)\nURL = read.call("SEARCH_URL")\n',
+    ],
+  ])(
+    "follows a helper called under the name of %s",
+    async (_, settings, use) => {
+      const reads = [
+        ...(await projectReads({ "settings.rb": settings, "use.rb": use })),
+        ...(await projectReads({ "use.rb": `${settings}${use}` })),
+      ];
+      expect(new Set(reads.map(({ name }) => name))).toEqual(
+        new Set(["SEARCH_URL"]),
+      );
+    },
+  );
+
+  it("follows a helper called under the name of a parameter it is passed as", async () => {
+    const files = {
+      "settings.rb": SETTINGS,
+      "use.rb":
+        'def url(read)\n  read.call("SEARCH_URL")\nend\n\nURL = url(Settings.method(:setting))\n',
+    };
+    expect(await projectMethodReads(files, "url")).toEqual([
+      { name: "SEARCH_URL", defaulted: false },
+    ]);
+  });
+
+  it.each<[string, string]>([
+    [
+      "takes the default of the name",
+      'def setting(name = "REGION")\n  ENV[name]\nend\n',
+    ],
+    [
+      "runs a default that reads the variable",
+      'def setting(value = ENV["REGION"])\n  value\nend\n',
+    ],
+  ])("reads at a call written as a bare name, which %s", async (_, method) => {
+    const source = `${method}\ndef region\n  setting\nend\n\ndef local\n  setting = "eu"\n  setting\nend\n`;
+    expect(await methodReads(source, "region")).toEqual([
+      { name: "REGION", defaulted: false },
+    ]);
+    expect(await methodReads(source, "local")).toEqual([]);
+  });
+
+  it("keeps an alias with the method it was given when the method is defined again", async () => {
+    expect(
+      await projectReads({
+        "settings.rb":
+          'class Settings\n  def setting(key)\n    ENV.fetch(key)\n  end\n  alias_method :read, :setting\n\n  def setting(key)\n    ENV.fetch("NEW_#{key}")\n  end\nend\n',
+        "use.rb": 'URL = Settings.new.read("SEARCH_URL")\n',
+      }),
+    ).toEqual([{ name: "SEARCH_URL", defaulted: false }]);
+  });
+
   it("reads a name passed to a lambda a constant holds", async () => {
     expect(
       await projectReads({
@@ -1452,13 +1574,13 @@ describe("a name handed to a project helper", () => {
     ).toEqual([]);
   });
 
-  it("says nothing when the argument is not a string the run can read", async () => {
+  it("records a read with no name when the argument is not a string the run can read", async () => {
     expect(
       await projectReads({
         "settings.rb": SETTINGS,
         "use.rb": "URL = Settings.setting(whatever)\n",
       }),
-    ).toEqual([]);
+    ).toEqual([{ name: null, defaulted: false }]);
   });
 
   it("calls no object the environment in a project whose every read is a literal", async () => {
@@ -1497,6 +1619,72 @@ describe("a name handed to a project helper", () => {
     expect(
       db.facts("readsKeyed").map((row) => [String(row[1]), String(row[2])]),
     ).toEqual([[String(object[0]), `${funcKey[0]}#key`]]);
+  });
+});
+
+describe("a method that calls find by its name", () => {
+  const CLASSES = [
+    "class Settings",
+    "  def load(key)",
+    "    ENV[key]",
+    "  end",
+    "end",
+    "",
+    "class Cache",
+    "  def load(key)",
+    "    key",
+    "  end",
+    "end",
+    "",
+    "def region",
+    '  Settings.new.load("REGION")',
+    "end",
+    "",
+    "def cached",
+    '  Cache.new.load("CACHED")',
+    "end",
+    "",
+  ];
+
+  /** What the method reads, each with the reason it has no name. */
+  async function readsIn(source: readonly string[], name: string) {
+    const files = { "use.rb": source.join("\n") };
+    return (await projectMethodEffects(files, name)).flatMap(({ effect }) =>
+      effect.type === "interaction" &&
+      effect.interaction.class === "config-read"
+        ? [[effect.interaction.name, effect.unread]]
+        : [],
+    );
+  }
+
+  it("gets the calls on its own class and none on another one", async () => {
+    expect(await readsIn(CLASSES, "region")).toEqual([["REGION", undefined]]);
+    expect(await readsIn(CLASSES, "cached")).toEqual([]);
+    expect(await readsIn(CLASSES, "load")).toEqual([[null, undefined]]);
+  });
+
+  it("says that a caller may be missing when one is on something unread", async () => {
+    const handed = ["def handed(source)", '  source.load("HANDED")', "end"];
+    const source = [...CLASSES, ...handed];
+
+    expect(await readsIn(source, "region")).toEqual([["REGION", undefined]]);
+    expect(await readsIn(source, "handed")).toEqual([]);
+    expect(await readsIn(source, "load")).toEqual([[null, "unreadCaller"]]);
+  });
+
+  it.each([
+    "Settings.new.send(:load, KEY)",
+    "Settings.new.public_send(:load, KEY)",
+    'Settings.new.public_send("load", KEY)',
+    "Settings.new.method(:load).call(KEY)",
+  ])("never takes the name of the method for the key in %s", async (call) => {
+    const sent = ["def sent", `  ${call.replace("KEY", '"SENT"')}`, "end"];
+    const names = (await readsIn([...CLASSES, ...sent], "sent")).map(
+      ([name]) => name,
+    );
+
+    expect(names).toHaveLength(1);
+    expect(["SENT", null]).toContain(names[0]);
   });
 });
 

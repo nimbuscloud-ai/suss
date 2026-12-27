@@ -34,7 +34,7 @@ import { evaluatedValue, forksAt } from "../values/evaluator.js";
 import { readSitesOf } from "../values/readSites.js";
 import { typedAsExported, typedAsInheriting } from "../values/receiverType.js";
 import { propertyTakenBy } from "../walk/bindingPattern.js";
-import { fallbackOf, isDefaultedAt } from "../walk/defaulted.js";
+import { copesWithMissing, fallbackOf } from "../walk/defaulted.js";
 import { writesUndefined } from "../walk/undefinedValue.js";
 import { climbSyntax, peelValue } from "../walk/unwrap.js";
 import {
@@ -58,13 +58,13 @@ import {
   type OriginatesFrom,
 } from "./invocationEffects.js";
 import { readName } from "./readName.js";
-import { keysSuppliedAt } from "./suppliedKeys.js";
 
 import type {
   AstCapableValueOps,
   CallForks,
   CallOps,
   FactSource,
+  ReadFilledIn,
   ReadOps,
   RuntimeObject,
   ValueOps,
@@ -359,8 +359,10 @@ export function factSourceFor(
         const fallback = fallbackOf(node);
         return fallback === null ? null : hold(fallback);
       }),
-    keysSupplied: (call, object) =>
-      at(call, [], (node) => keysSuppliedAt(node, object, store, hold)),
+    readsFilledIn: (call, object) =>
+      at(call, [], (node) => filledInAt(node, object, store)),
+    unreadCallersOf: (site) =>
+      at(site, null, (node) => store.unreadCallersOf(node)),
     callAt: (key) =>
       at(key, null, (node) =>
         Node.isCallExpression(node) ? deferredCallOps(node, reading) : null,
@@ -494,12 +496,24 @@ function readsUnvisitedOff(value: Node): Node[] {
     .filter((element) => propertyTakenBy(element) !== null);
 }
 
-/** A binding's own default covers a missing value the way `??` does after a read. */
-function copesWithMissing(site: Node): boolean {
-  if (Node.isBindingElement(site) && site.getInitializer() !== undefined) {
-    return true;
+/**
+ * The reads off the object whose key the call decides. A read whose
+ * object is spelled as another environment is left to that one's chain.
+ */
+function filledInAt(
+  call: Node,
+  object: RuntimeObject,
+  store: ResolutionStore,
+): ReadFilledIn[] {
+  if (object.origin !== "global") {
+    return [];
   }
-  return isDefaultedAt(site);
+  const { nodeOf } = store.factAccess();
+  return store.environmentReadsFilledIn(call).filter(({ site }) => {
+    const read = nodeOf(site);
+    const off = read === undefined ? null : objectReadOff(read);
+    return object.paths.includes(store.environmentReadOff(off));
+  });
 }
 
 /**
