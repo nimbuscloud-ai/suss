@@ -3300,6 +3300,19 @@ describe("what a route table asks of the facts", () => {
     expect(factValueOps("build", source()).callers?.()).toBeNull();
   });
 
+  it("lists what a function sets its parameter to again, and nothing for a name that is no parameter", () => {
+    const facts = source();
+    (facts.db as Database).add("binds", ["read", "router"]);
+    (facts.db as Database).add("setAgain", ["router", "put"]);
+    const again = (key: string) =>
+      factValueOps(key, facts)
+        .setAgainTo?.()
+        .map((value) => value.asCall?.()?.site?.());
+
+    expect(again("read")).toEqual(["put"]);
+    expect(again("client")).toEqual([]);
+  });
+
   it("lists each call a function returns for a call to it, and none when it returns one", () => {
     const returning = (...calls: string[]) =>
       factValueOps(

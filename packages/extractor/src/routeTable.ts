@@ -486,11 +486,16 @@ export interface ScopesRole {
  * there included. Routes made before it don't get them. With
  * `children`, entries made on what it returns, as in
  * `r.Use(auth).GET(..)`, are read under the wrappers too.
+ *
+ * With `covers: "earlier"`, for the links of a chain, it runs around the
+ * links before it in place of the ones after, as axum's `layer` does. A
+ * later one runs outside an earlier one.
  */
 export interface WrapsRole {
   readonly role: "wraps";
   readonly wrappers: { readonly from: number };
   readonly children?: ChildrenIn;
+  readonly covers?: "earlier";
 }
 
 /** A block such as `member do` that chooses the base an entry inside an expansion starts from. */

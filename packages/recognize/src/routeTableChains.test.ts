@@ -18,6 +18,7 @@ import type {
   RouteTableDeclaration,
   ServesRole,
   ValueOps,
+  WrapsRole,
 } from "@suss/extractor";
 
 let written = 0;
@@ -315,6 +316,49 @@ describe("an axum router written as a chain of calls", () => {
         at: "",
         through: [root],
       },
+    ]);
+  });
+
+  it("puts a wrapper that covers the links before it around those alone, a later one outside", () => {
+    const users = link(
+      link(call({ name: "Router", file: USERS }), "route", [
+        path("/users"),
+        methods(USERS, ["get", "list"]),
+      ]),
+      "layer",
+      [name("signedIn")],
+      USERS,
+    );
+    const early = link(call({ name: "Router" }), "route", [
+      path("/early"),
+      methods(MAIN, ["get", "early"], ["layer", "cached"], ["post", "add"]),
+    ]);
+    const nested = link(early, "nest", [path("/api"), built(users)]);
+    const logged = link(nested, "layer", [name("logged")]);
+    const traced = link(logged, "layer", [name("traced")]);
+    link(traced, "route", [path("/late"), methods(MAIN, ["get", "late"])]);
+
+    const layer = { role: "wraps", wrappers: { from: 0 }, covers: "earlier" };
+    const { outcomes } = composeAppRoutes(
+      {
+        ...AXUM_ROUTES,
+        roles: { ...AXUM_ROUTES.roles, layer: layer as WrapsRole },
+      },
+      [MAIN, USERS].map((file) => module(file, AXUM_NAMES)),
+    );
+
+    const around = outcomes.flatMap((one) =>
+      one.kind === "route"
+        ? [
+            `${one.method} ${one.path}: ${(one.wrappers ?? []).map((value) => value.source?.()).join(" ")}`,
+          ]
+        : [],
+    );
+    expect(around.sort()).toEqual([
+      "GET /api/users: traced logged signedIn",
+      "GET /early: traced logged cached",
+      "GET /late: ",
+      "POST /early: traced logged",
     ]);
   });
 

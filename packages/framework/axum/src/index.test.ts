@@ -15,6 +15,7 @@ import {
   bindingIs,
   readRefusedInputs,
   readServedBesideMetadata,
+  readWrapperMetadata,
 } from "@suss/behavioral-ir";
 
 import { axumFramework } from "./index.js";
@@ -39,6 +40,7 @@ const MANIFEST = [
   'serde = "1"',
   'serde_json = "1"',
   'sqlx = "0.8"',
+  'tower = "0.5"',
   'tower-http = "0.6"',
   'utoipa = "5"',
   'utoipa-axum = "0.2"',
@@ -110,6 +112,28 @@ function sentBy(
     summaries.map((one) => [routeOf(one), statuses(one)]),
   );
 }
+
+/** The layers each route says run around it, outermost first: the statuses one may send, or `?` for one suss didn't read. */
+function layers(
+  summaries: readonly BehavioralSummary[],
+): Record<string, string[]> {
+  return Object.fromEntries(
+    summaries.map((one) => [
+      routeOf(one),
+      (readWrapperMetadata(one)?.applied ?? []).map(
+        ({ name, library }) =>
+          `${name} ${library?.mayAlso?.statuses?.join() ?? "?"}`,
+      ),
+    ]),
+  );
+}
+
+const LAYER_USES = [
+  "use axum::{extract::{DefaultBodyLimit, Request}, middleware::{self, from_fn, Next}, Extension};",
+  "use tower::ServiceBuilder;",
+  "use tower_http::{cors::CorsLayer, limit::RequestBodyLimitLayer, timeout::TimeoutLayer, trace::TraceLayer};",
+  "async fn auth(request: Request, next: Next) -> Response { next.run(request).await }",
+];
 
 const HANDLERS = ["at", "list", "show", "create", "remove"].map(
   (name) => `async fn ${name}() {}`,
@@ -570,5 +594,122 @@ describe("what a route sends", () => {
       [["requestBody"], undefined],
       [["requestBody"], undefined],
     ]);
+  });
+});
+
+describe("the layers around an axum route", () => {
+  it("are on the routes added before them, the outermost first", async () => {
+    const found = await summariesOf([
+      ...LAYER_USES,
+      ...HANDLERS,
+      "fn orders(state: App) -> Router {",
+      "    Router::new()",
+      '        .route("/", get(list))',
+      "        .route_layer(middleware::from_fn_with_state(state, signed_in))",
+      "}",
+      "fn app(state: App) -> Router {",
+      "    Router::new()",
+      '        .route("/early", get(at))',
+      '        .nest("/orders", orders(state))',
+      '        .merge(Router::new().route("/merged", get(at)))',
+      "        .layer(from_fn(auth))",
+      "        .layer(Limited)",
+      '        .route("/late", get(at).layer(from_fn(auth)).post(create))',
+      "}",
+    ]);
+
+    expect(layers(found)).toEqual({
+      "GET /early": ["Limited ?", "from_fn(auth) ?"],
+      "GET /orders": [
+        "Limited ?",
+        "from_fn(auth) ?",
+        "middleware::from_fn_with_state(state, signed_in) ?",
+      ],
+      "GET /merged": ["Limited ?", "from_fn(auth) ?"],
+      "GET /late": ["from_fn(auth) ?"],
+      "POST /late": [],
+    });
+    expect(found[0]?.gaps).toMatchObject([
+      { type: "unfollowedCall" },
+      { type: "unfollowedCall" },
+    ]);
+  });
+
+  it("aren't mentioned when they never respond, and have their statuses when the pack lists them", async () => {
+    const found = await summariesOf([
+      ...LAYER_USES,
+      ...HANDLERS,
+      "fn cors() -> CorsLayer { CorsLayer::new() }",
+      "fn app() -> Router {",
+      "    let trace = TraceLayer::new_for_http().make_span_with(span);",
+      '    let quiet = Router::new().route("/quiet", get(at))',
+      "        .layer(Extension(1)).layer(trace.clone()).layer(cors())",
+      "        .layer(CorsLayer::permissive().allow_origin(origins));",
+      '    let listed = Router::new().route("/listed", get(at))',
+      "        .layer(DefaultBodyLimit::max(4))",
+      "        .layer((TraceLayer::new_for_http(), TimeoutLayer::new(LIMIT)))",
+      "        .layer(TimeoutLayer::with_status_code(StatusCode::GATEWAY_TIMEOUT, LIMIT));",
+      '    let built = Router::new().route("/built", get(at)).layer(',
+      "        ServiceBuilder::new().layer(TraceLayer::new_for_http()).clone()",
+      "            .trace_for_http()",
+      "            .layer(from_fn(auth))",
+      "            .load_shed()",
+      "            .layer(RequestBodyLimitLayer::new(4)),",
+      "    );",
+      "    Router::new().merge(quiet).merge(listed).merge(built)",
+      "}",
+    ]);
+
+    expect(layers(found)).toEqual({
+      "GET /quiet": [],
+      "GET /listed": [
+        "TimeoutLayer::with_status_code(..., LIMIT) ?",
+        "TimeoutLayer::new(LIMIT) 408",
+        "DefaultBodyLimit::max(4) 413",
+      ],
+      "GET /built": [
+        "from_fn(auth) ?",
+        "load_shed ?",
+        "RequestBodyLimitLayer::new(4) 413",
+      ],
+    });
+    expect(found[0]?.gaps).toEqual([]);
+  });
+
+  it("are read when the router is given a layer in another statement or function", async () => {
+    const found = await summariesOf([
+      ...LAYER_USES,
+      ...HANDLERS,
+      "fn secured(inner: Router) -> Router { inner.layer(from_fn(auth)) }",
+      "fn app(open: bool) -> Router {",
+      '    let mut one = Router::new().route("/one", get(at));',
+      "    one = one.layer(from_fn(auth));",
+      "    let two = Router::new();",
+      '    let two = two.route("/two", get(at));',
+      "    let two = two.layer(from_fn(auth));",
+      '    let three = secured(Router::new().route("/three", get(at)));',
+      '    let mut four = Router::new().route("/four", get(at));',
+      "    if !open { four = four.layer(from_fn(auth)); }",
+      '    let five = limited(Router::new().route("/five", get(at)), open);',
+      "    Router::new().merge(one).merge(two).merge(three).merge(four).merge(five)",
+      "}",
+      "fn limited(mut router: Router, open: bool) -> Router {",
+      "    if !open { router = router.layer(from_fn(auth)); }",
+      '    router = router.route("/six", get(at));',
+      "    router.layer(middleware::from_fn_with_state(Limits { most: 4, each: 2 }, limits::slow_down))",
+      "}",
+    ]);
+
+    expect(layers(found)).toEqual({
+      "GET /one": ["from_fn(auth) ?"],
+      "GET /two": ["from_fn(auth) ?"],
+      "GET /three": ["from_fn(auth) ?"],
+      "GET /four": ["from_fn(auth) ?"],
+      "GET /five": [
+        "middleware::from_fn_with_state(..., limits::slow_down) ?",
+        "from_fn(auth) ?",
+      ],
+      "GET /six": ["middleware::from_fn_with_state(..., limits::slow_down) ?"],
+    });
   });
 });

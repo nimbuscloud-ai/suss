@@ -31,6 +31,7 @@ import type { Effect } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
 import type {
   CallScope,
+  LibraryWrapper,
   ModuleOps,
   OtherMethods,
   RegistrationUnread,
@@ -70,10 +71,32 @@ export interface RustPack extends DeclaredPack {
   readonly extractors?: readonly RustExtractor[];
   /** The links of a router whose handler gets every request no route takes, as axum's `fallback` does. */
   readonly fallbacks?: readonly string[];
+  /** The layers a router's routes can run behind. */
+  readonly layers?: LayerWords;
   /** The methods a route serves beside its own, such as HEAD for GET. */
   readonly otherMethods?: OtherMethods;
   /** Types of other crates that make a router of the library, with calls the pack doesn't read. A run lists each file that makes one. */
   readonly unreadRouters?: readonly ExportedTypes[];
+}
+
+/** What a library says about the layers around its routes. */
+export interface LayerWords {
+  /** What the library calls one, for the gap a route has: "layer". */
+  readonly kind: string;
+  /** What the published layers send, by the path of their type: `tower_http::trace` and `TraceLayer`. A layer that isn't here is unread on every route it runs around. */
+  readonly listed: readonly LibraryWrapper[];
+  /** The builders that put several layers into one. */
+  readonly builders: readonly LayerBuilder[];
+}
+
+/** A builder such as `ServiceBuilder::new().layer(a).layer(b)`. Any other method on it is a layer suss doesn't read. */
+export interface LayerBuilder {
+  /** The paths of the function it starts with. */
+  readonly starts: readonly string[];
+  /** The methods whose argument is one more layer inside the ones before it. */
+  readonly adds: readonly string[];
+  /** The methods that add nothing that sends a response. */
+  readonly handsOn: readonly string[];
 }
 
 /** Types by the modules that export them. */

@@ -1607,6 +1607,15 @@ class FactValue implements ValueOps {
     return calls.every((call) => call !== null) ? calls : [];
   }
 
+  setAgainTo(): readonly ValueOps[] {
+    const { db } = this.facts;
+    return declaredAs(this.key, this.facts).flatMap((name) =>
+      db
+        .lookup("setAgain", 0, name)
+        .map((row) => factValueOps(String(row[1]), this.facts)),
+    );
+  }
+
   nothing(): boolean {
     return (
       !isLocal(this.key, this.facts) &&
@@ -1891,17 +1900,18 @@ function parameterName(
   return row === undefined ? null : String(row[1]);
 }
 
+/** A name written at a key, with where it's declared. */
+function declaredAs(key: string, { db }: FactSource): string[] {
+  return [key, ...db.lookup("binds", 0, key).map((row) => String(row[1]))];
+}
+
 function parameterPosition(
   key: string,
   func: string,
   source: FactSource,
 ): number | null {
-  const declared = [
-    key,
-    ...source.db.lookup("binds", 0, key).map((row) => String(row[1])),
-  ];
   const parameters = new Set(
-    declared.flatMap((declaration) => [
+    declaredAs(key, source).flatMap((declaration) => [
       declaration,
       ...source.db
         .lookup("restOf", 0, declaration)

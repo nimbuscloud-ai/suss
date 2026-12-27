@@ -675,8 +675,20 @@ branch with the status the library sends: a `Path<u32>` for a path with
 text in it, or a `Json<NewOrder>` for a body that isn't one. An
 extractor in an `Option` or a `Result` hands the failure to the handler.
 A type of the project that implements `FromRequestParts` has the role of
-no extractor, and what it sends when it fails is left out. So is what a
-layer around the router sends.
+no extractor, and what it sends when it fails is left out.
+
+### The layers around a route
+
+```rust
+Router::new().route("/orders", get(list)).layer(from_fn(signed_in))
+```
+
+`layer` runs around the routes the router has by then, so the pack
+declares it as a wrapper that covers the links before it. suss doesn't
+read what `signed_in` sends. The unit has the layer as a wrapper that
+went unread, with a gap, and a finding about a status that a layer may
+send has low confidence. A layer that the pack lists has the statuses
+the pack gives it, or isn't mentioned when it never responds itself.
 
 ### What a handler sends
 

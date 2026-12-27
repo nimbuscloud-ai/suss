@@ -1913,7 +1913,24 @@ function emitWrites(db: Database, key: string, entry: LocalEntry): void {
     db.add("endsHolding", [key, settled]);
     return;
   }
+
+  if (given) {
+    emitSetAgain(db, key, writes);
+  }
   emitCandidates(db, key, writes);
+}
+
+/** Each value a parameter is set to in its function. One that narrows it counts, `router = router.layer(auth)`, since the links are on the way. */
+function emitSetAgain(
+  db: Database,
+  key: string,
+  writes: readonly LocalWrite[],
+): void {
+  for (const { value } of writes) {
+    if (value !== null) {
+      db.add("setAgain", [key, value]);
+    }
+  }
 }
 
 /**
