@@ -15,9 +15,11 @@ description: The languages, project layouts and frameworks suss reads today, and
 | JavaScript | Yes |
 | Python | Yes: `suss extract --lang python` |
 | Ruby | Yes: `suss extract --lang ruby` |
-| Go | Yes, with [limits](#go): `suss extract --lang go` |
-| Rust | The routes of axum servers and the requests sent with reqwest, with [limits](#rust): `suss extract --lang rust` |
+| Go | Preview, with [limits](#go): `suss extract --lang go` |
+| Rust | Preview. The routes of axum servers and the requests sent with reqwest, with [limits](#rust): `suss extract --lang rust` |
 | Anything else | No |
+
+A language in preview works in every command, but suss reads less of it than of the others. What its summaries contain can still change from one minor release to the next.
 
 The Python, Ruby, Go and Rust adapters parse with tree-sitter compiled to WASM. You don't need an interpreter, or the Go or Rust toolchain installed. A directory with a `pyproject.toml`, a `Gemfile.lock`, a `go.mod` or a `Cargo.toml` in it is recognized without the flag.
 

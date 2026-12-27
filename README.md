@@ -2,7 +2,7 @@
 
 suss runs beside your coding agent and shows what each change does to the code around it.
 
-See which callers a change breaks before it merges, with the file and line on both sides. suss reads TypeScript, Python, Ruby, Go and Rust on your machine, and the same code gives the same answer every run.
+See which callers a change breaks before it merges, with the file and line on both sides. suss reads TypeScript, Python and Ruby on your machine, and Go and Rust in [preview](docs/reference/compatibility.md#languages). The same code gives the same answer every run.
 
 ## Check a project
 
