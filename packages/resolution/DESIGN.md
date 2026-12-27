@@ -3553,7 +3553,10 @@ that needs more rows than that still gets its whole answer.
 
 The limit weighs time against memory. A smaller group derives the same
 rows more often, and a larger one keeps rows that nobody asks about any
-more. For most projects it's `GROUP_ROWS`.
+more. For most projects it's `GROUP_ROWS`. A heap whose eighth is less
+than that, below about 1.6 GB, gets its eighth instead, so a CI
+container with a small heap closes groups sooner rather than running
+out of memory.
 
 A project may have a question that needs about as many rows as that by
 itself. In the TypeScript adapter, the functions that walk a syntax tree

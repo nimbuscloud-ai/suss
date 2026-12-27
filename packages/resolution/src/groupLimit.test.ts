@@ -1,3 +1,5 @@
+import v8 from "node:v8";
+
 import { describe, expect, it } from "vitest";
 
 import { GROUP_ROWS, groupLimit } from "./groupLimit.js";
@@ -25,13 +27,23 @@ describe("groupLimit", () => {
     expect(groupLimit(10_000_000, 2 * GB)).toBeLessThan(most / 3);
   });
 
-  it("doesn't go below the usual limit in a small heap", () => {
-    expect(groupLimit(10_000_000, GB / 4)).toBe(GROUP_ROWS);
+  it("stays within its share of a heap too small for the usual limit", () => {
+    for (const heap of [GB / 4, GB / 2, GB]) {
+      for (const largest of [0, 1_000, 10_000_000]) {
+        expect(groupLimit(largest, heap)).toBeLessThan(GROUP_ROWS);
+        expect(groupLimit(largest, heap) * 400).toBeLessThanOrEqual(heap / 8);
+      }
+    }
+  });
+
+  it("keeps the usual limit once a heap has room for it", () => {
+    expect(groupLimit(0, 2 * GB)).toBe(GROUP_ROWS);
   });
 
   it("asks this process for its heap when nobody says how large it is", () => {
-    expect(groupLimit(Number.MAX_SAFE_INTEGER)).toBeGreaterThanOrEqual(
-      GROUP_ROWS,
+    const heap = v8.getHeapStatistics().heap_size_limit;
+    expect(groupLimit(Number.MAX_SAFE_INTEGER)).toBe(
+      groupLimit(Number.MAX_SAFE_INTEGER, heap),
     );
   });
 });
