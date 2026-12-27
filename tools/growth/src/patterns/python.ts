@@ -1,3 +1,5 @@
+import { CIRCLE_CLIENTS, circleSize } from "./circle.js";
+
 import type { Pattern } from "../types.js";
 
 function range(n: number): number[] {
@@ -471,6 +473,34 @@ export const PYTHON_PATTERNS: readonly Pattern[] = [
           "",
         );
       }
+      return { "main.py": `${lines.join("\n")}\n` };
+    },
+  },
+  {
+    id: "circle-of-callers/python",
+    family: "circle-of-callers",
+    language: "python",
+    description:
+      "Twelve clients whose options go through functions that call each other in a circle, with N times as many pairs of them.",
+    packs: ["httpx"],
+    baseN: 50,
+    expects: () => ({ clients: CIRCLE_CLIENTS }),
+    generate: (n) => {
+      const size = circleSize(n, 22);
+      const steps = range(size).flatMap((i) => [
+        `def step_${i}(options, depth):`,
+        "    if depth == 0:",
+        "        return options",
+        `    return step_${(i + 1) % size}(options, depth - 1)`,
+        "",
+      ]);
+      const clients = range(CIRCLE_CLIENTS).flatMap((i) => [
+        `def load_${i}():`,
+        `    options = step_${i}({"url": "https://api.example.com/items"}, ${i})`,
+        '    return httpx.get(options["url"])',
+        "",
+      ]);
+      const lines = ["import httpx", "", ...steps, ...clients];
       return { "main.py": `${lines.join("\n")}\n` };
     },
   },

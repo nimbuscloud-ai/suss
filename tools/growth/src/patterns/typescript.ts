@@ -1,3 +1,5 @@
+import { CIRCLE_CLIENTS, circleSize } from "./circle.js";
+
 import type { Files, Pattern } from "../types.js";
 
 const TSCONFIG = `${JSON.stringify(
@@ -574,6 +576,38 @@ export const TYPESCRIPT_PATTERNS: readonly Pattern[] = [
         "export default app;",
       ];
       return tsProject({ "src/main.ts": `${lines.join("\n")}\n` });
+    },
+  },
+  {
+    id: "circle-of-callers/typescript",
+    family: "circle-of-callers",
+    language: "typescript",
+    description:
+      "Twelve clients whose options go through functions that call each other in a circle, with N times as many pairs of them.",
+    packs: ["fetch"],
+    baseN: 50,
+    expects: () => ({
+      clients: CIRCLE_CLIENTS,
+      clientsWithPath: CIRCLE_CLIENTS,
+    }),
+    generate: (n) => {
+      const size = circleSize(n, 17);
+      const steps = range(size).flatMap((i) => [
+        `function step${i}(options: any, depth: number): any {`,
+        "  if (depth === 0) {",
+        "    return options;",
+        "  }",
+        `  return step${(i + 1) % size}(options, depth - 1);`,
+        "}",
+      ]);
+      const clients = range(CIRCLE_CLIENTS).flatMap((i) => [
+        `export function load${i}() {`,
+        `  return fetch("https://api.example.com/item/${i}", step${i}({ method: "POST" }, ${i}));`,
+        "}",
+      ]);
+      return tsProject({
+        "src/main.ts": `${[...steps, ...clients].join("\n")}\n`,
+      });
     },
   },
 ];
