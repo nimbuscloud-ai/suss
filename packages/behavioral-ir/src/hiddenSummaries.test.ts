@@ -6,7 +6,9 @@ import {
   alreadyHidden,
   beforeHiding,
   hideSecrets,
+  hideSecretsInRecord,
   markCopy,
+  recordFromCache,
 } from "./hiddenSummaries.js";
 import { secretsUnder, withSecrets } from "./secretsRead.js";
 
@@ -559,6 +561,32 @@ describe("a second walk", () => {
       }),
     ]);
     expect(hideSecrets(stored)).toBe(stored);
+  });
+
+  it("looks at the new parts of a record only, unless one has something to hide", () => {
+    const old = { units: [call("log", text(MADE_UP))], walked: { key: "one" } };
+    recordFromCache(old);
+    const same = { units: [...old.units], walked: old.walked, facts: "" };
+    expect(hideSecretsInRecord(same)).toBe(same);
+
+    const added = { ...same, facts: { API_KEY: MADE_UP } };
+    expect(JSON.stringify(hideSecretsInRecord(added))).not.toContain(MADE_UP);
+  });
+
+  it("skips a copy of a summary that a record from the cache has", () => {
+    const summary = summaryWith({ effects: [password(MADE_UP)] });
+    recordFromCache({ units: [{ dedup: "one", summary }] });
+    const copy = markCopy(
+      { ...summary, transitions: [...summary.transitions] },
+      summary,
+    );
+    expect(hideSecrets(copy)).toBe(copy);
+  });
+
+  it("hides the same as ever in a record without a part from the cache", () => {
+    const record = { units: [password(MADE_UP)] };
+    expect(hideSecretsInRecord(record)).toEqual(hideSecrets(record));
+    expect(JSON.stringify(hideSecretsInRecord(record))).not.toContain(MADE_UP);
   });
 
   it("gives two summaries that share a type definition a hidden one, and leaves the shared one alone", () => {

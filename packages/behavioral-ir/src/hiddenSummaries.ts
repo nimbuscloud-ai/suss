@@ -13,7 +13,14 @@
 
 import { type BoundaryBinding, boundaryKey } from "@suss/ir-core";
 
-import { canHaveText, hintsIn, type Marks, marksFor } from "./hiddenHints.js";
+import {
+  canHaveText,
+  hintsIn,
+  type Marks,
+  marksFor,
+  newPartsOf,
+  partsFromCache,
+} from "./hiddenHints.js";
 import {
   hiddenInText,
   isSecret,
@@ -679,6 +686,30 @@ export function hideSecrets<T>(value: T): T {
       ? changedItems(value, (item) => hiding.one(item))
       : hiding.one(value)
   ) as T;
+}
+
+/** Says that nothing in a record that a cache read is left to hide, and nothing in the summaries of its units. */
+export function recordFromCache(record: unknown): void {
+  for (const part of partsFromCache(record)) {
+    for (const value of [part, ...Object.values(part)]) {
+      if (isSummary(value)) {
+        alreadyHidden([value as unknown as Marked]);
+      }
+    }
+  }
+}
+
+/**
+ * A cache's record of one file with its values hidden. A part that came
+ * from the cache is only looked at when a new one has something to hide,
+ * since a text from the new one can be in the others too.
+ */
+export function hideSecretsInRecord<T>(record: T): T {
+  const added =
+    typeof record === "object" && record !== null ? newPartsOf(record) : null;
+  return added !== null && hideSecrets(added) === added
+    ? record
+    : hideSecrets(record);
 }
 
 /**

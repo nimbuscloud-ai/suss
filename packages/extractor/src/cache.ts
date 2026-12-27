@@ -18,7 +18,12 @@ import { readdirSync, statSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 
-import { alreadyHidden, hideSecrets } from "@suss/behavioral-ir";
+import {
+  alreadyHidden,
+  hideSecrets,
+  hideSecretsInRecord,
+  recordFromCache,
+} from "@suss/behavioral-ir";
 import { documentPieces, writeFileAtomically } from "@suss/behavioral-ir/files";
 
 import {
@@ -558,7 +563,7 @@ export function createCacheLayer<Meta = unknown, UnitData = unknown>(
         return null;
       }
       await markUsed(place);
-      return buildPlan(manifest, records, summaries, run);
+      return buildPlan(manifest, records, alreadyHidden(summaries), run);
     },
     async write(
       input: CacheInput,
@@ -606,7 +611,7 @@ export function createCacheLayer<Meta = unknown, UnitData = unknown>(
         attribution === undefined
           ? null
           : encodeAttribution(attribution, outside, (meta) =>
-              writeRecord(entryDir, hideSecrets(meta), paths),
+              writeRecord(entryDir, hideSecretsInRecord(meta), paths),
             );
       makeIgnoredDirectory(cacheDir);
       // The records, shards and index go first, so a manifest on disk
@@ -862,6 +867,7 @@ function storedRecords<Meta, UnitData>(
     if (record === null) {
       return null;
     }
+    recordFromCache(record.meta);
     records.set(rootPath, record.meta);
   }
   return records;
