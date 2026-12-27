@@ -963,13 +963,22 @@ export const FIXTURE_INPUTS = [
 ];
 
 /**
- * Five of suss's own packages, read from the main build's checkout, and
+ * Six of suss's own packages, read from the main build's checkout, and
  * the checker's vitest tests, which no other input reads outside the
- * fixtures.
+ * fixtures. One question about the TypeScript adapter needs more rows
+ * than any question about the field apps, so a change to the value rules
+ * can make suss slow there and nowhere else.
  */
 export const SELF_INPUTS = [
-  ...["cli", "mcp", "checker", "datalog", "behavioral-ir"].map((pkg) => ({
-    name: `@suss/${pkg}`,
+  ...[
+    "cli",
+    "mcp",
+    "checker",
+    "datalog",
+    "behavioral-ir",
+    "adapter/typescript",
+  ].map((pkg) => ({
+    name: `@suss/${pkg.replace("/", "-")}`,
     group: "self",
     args: [
       ...project(`packages/${pkg}/tsconfig.json`),
