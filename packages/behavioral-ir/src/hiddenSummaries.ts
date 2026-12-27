@@ -550,8 +550,12 @@ function nameInPair(items: unknown): Name {
   const texts = Array.isArray(items) ? items.map(passedText) : [];
   const [first = null, second = null] = texts;
   const isPair = texts.length === 2 && second !== null && canBeValue(second);
-  return isPair ? secretAmong([nameOf(first)]) : null;
+  return isPair ? nameInFirst(first) : null;
 }
+
+/** The name of a secret that the text before a value is, and null for a URL's path such as `/token`. */
+const nameInFirst = (first: string | null): Name =>
+  first !== null && BARE_NAME.test(first) ? secretAmong([nameOf(first)]) : null;
 
 /** An object with options, or Python's and Ruby's named arguments, after the values of a call. */
 const isOptions = (argument: unknown): boolean =>
@@ -571,8 +575,7 @@ function secretOfCall(
   }
 
   const [first = null, second = null] = texts;
-  const isNamed = first !== null && BARE_NAME.test(first);
-  const name = isNamed ? secretAmong([nameOf(first)]) : null;
+  const name = nameInFirst(first);
   return name !== null && givesValue(callee, second) ? { at: 1, name } : null;
 }
 

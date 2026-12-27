@@ -66,6 +66,7 @@ These texts stay readable although the name beside them has the word for a secre
 | `next_page_token`, `pageToken`, `continuation-token` | Up to 32 characters | It says which page comes next. An access token in `PAGE_TOKEN` is longer. |
 | `max_tokens`, `tokens_per_minute` | A number of up to seven digits | It says how many tokens there are. |
 | `TOKENS_TABLE`, `tokenType`, `TOKEN_TTL` | Any | The last word says it's about a secret. `NON_SECRET_SUFFIXES` lists these words. |
+| `AuthorizationError`, `authorizationSurface` | Any | It's about permissions. The header has the word at the end of its name, and `authorizationCode` is a secret too. |
 | `token` | `string`, `base64`, `${token}`, `arn:...` | It's a type, an encoding, a place for a value or the address of a secret. |
 
 A text with a known form, such as `Bearer` and a credential, is hidden under all of these names too. A phrase with a common word in it stays readable, and a label in another language can be hidden.

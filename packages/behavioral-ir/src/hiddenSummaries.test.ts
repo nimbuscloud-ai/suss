@@ -169,10 +169,16 @@ describe("arguments", () => {
     expect(hiddenArgs(callee, ...args)).toEqual(hidden);
   });
 
-  it("keeps a user's name, and a list of two names", () => {
+  it("keeps a user's name", () => {
     const user = [text("app-1"), { kind: "identifier", name: "None" }];
     expect(hiddenArgs("request.basic_auth", ...user)).toEqual(user);
-    const names = [list(text("password1"), text("password2"))];
+  });
+
+  it.each([
+    ["password1", "password2"],
+    ["/token", "/update-user"],
+  ])("keeps a list of two names or paths, %s and %s", (first, second) => {
+    const names = [list(text(first), text(second))];
     expect(hiddenArgs("form.fields", ...names)).toEqual(names);
   });
 

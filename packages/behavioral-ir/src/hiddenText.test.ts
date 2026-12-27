@@ -147,6 +147,7 @@ describe("hideSecretsInText", () => {
     'vault.set_secret("orders-db-1", value)',
     'session.set_token_type("jwt-2")',
     '["password1", "password2"]',
+    'disabledPaths: ["/token", "/update-user"]',
     'if name in ("token", "id-2")',
     'params["token", "id-2"]',
   ])("keeps %s", (source) => {
