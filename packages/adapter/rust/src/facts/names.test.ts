@@ -947,6 +947,33 @@ describe("items in a block", () => {
   });
 });
 
+describe("a parameter its function sets again", () => {
+  it("has each value it's set to, one that starts at the parameter among them, and a local has none", async () => {
+    const app = await project({
+      "src/main.rs": lines(
+        "fn more(mut total: Sum, other: Sum) -> Sum {",
+        "    let mut left = other.half();",
+        "    left = left.half();",
+        "    if left.any() { total = total.add(left); }",
+        "    total = other;",
+        "    total",
+        "}",
+      ),
+    });
+    const main = "src/main.rs";
+
+    expect(
+      app.rows("setAgain", app.key(main, "total: Sum", "identifier")),
+    ).toEqual([
+      app.key(main, "total.add(left)", "call_expression"),
+      app.key(main, "other;", "identifier"),
+    ]);
+    expect(
+      app.rows("setAgain", app.key(main, "left = other", "identifier")),
+    ).toEqual([]);
+  });
+});
+
 describe("block scope", () => {
   it("starts a new name at each let, so a shadowing let reads the one before it", async () => {
     const app = await project({

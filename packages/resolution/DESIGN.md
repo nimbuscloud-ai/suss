@@ -204,6 +204,10 @@ writesAllStated(x)          every write to x states a value, so the
 writesUnstated(x)           a write to x states no value at all. The
                             value readers in this package read it, and
                             no rule does
+setAgain(x, y)              x is a parameter, and its function sets it to
+                            y, r in r = r.layer(auth) among them. Rust
+                            states it, for a router that a function adds
+                            to. No rule reads it
 builtAgain(x, y)            x and y are two writes to one name that
                             build the same thing, y the later one. When
                             both are answers, answersFor sets x aside,

@@ -12,6 +12,8 @@
 
 import { imported } from "@suss/recognize";
 
+import { AXUM_LAYER_BUILDERS, AXUM_LAYERS } from "./layers.js";
+
 import type {
   RustExtractor,
   RustPack,
@@ -24,6 +26,7 @@ import type {
   RouteTableDeclaration,
   ScopesRole,
   ServesRole,
+  WrapsRole,
 } from "@suss/extractor";
 import type { PackDeclaration } from "@suss/ir-core";
 
@@ -31,7 +34,7 @@ import type { PackDeclaration } from "@suss/ir-core";
  * What the extraction cache keys this pack's results on. Bump it on any
  * change to the units it finds or what it reads into them.
  */
-const VERSION = "3";
+const VERSION = "4";
 
 const ROUTING = [
   "axum",
@@ -91,6 +94,13 @@ const PASSES = [
   "without_v07_checks",
   "handle_error",
 ];
+
+/** `layer(auth)`, which runs around the routes the router has so far. */
+const LAYER: WrapsRole = {
+  role: "wraps",
+  wrappers: { from: 0 },
+  covers: "earlier",
+};
 
 /** `route(path, methods)`, whose second argument lists the methods at the path. */
 const ROUTE: ScopesRole = {
@@ -168,6 +178,8 @@ export const AXUM_ROUTES: RouteTableDeclaration = {
     nest_api_service: NESTS,
     merge: { role: "mount", table: [{ at: 0 }], at: [], prefix: "inFront" },
     routes: DOCUMENTED,
+    layer: LAYER,
+    route_layer: LAYER,
   },
 };
 
@@ -305,6 +317,11 @@ export function axumFramework(): RustPack {
     routes: [{ table: AXUM_ROUTES }],
     responses: AXUM_RESPONSES,
     extractors: AXUM_EXTRACTORS,
+    layers: {
+      kind: "layer",
+      listed: AXUM_LAYERS,
+      builders: AXUM_LAYER_BUILDERS,
+    },
     fallbacks: ["fallback", "fallback_service", "method_not_allowed_fallback"],
     unreadRouters: [
       { from: ["loco_rs::prelude", "loco_rs::controller"], named: ["Routes"] },

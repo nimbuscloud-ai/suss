@@ -68,7 +68,11 @@ class ChainsBehind {
   of(value: ValueOps, within: Within): Read {
     const taken = takenBy(value, within.body);
     if (taken !== null) {
-      return this.passedFor(taken, within);
+      return this.withLaterWrites(
+        this.passedFor(taken, within),
+        value.setAgainTo?.() ?? [],
+        within,
+      );
     }
     const call = value.asCall?.({ follow: "names" }) ?? null;
     const named = call === null ? (value.callsNamed?.() ?? []) : [call];
@@ -76,6 +80,29 @@ class ChainsBehind {
     return written.length === 0
       ? null
       : joined(written.map((one) => this.endingIn(one, within)));
+  }
+
+  /** The chains passed for a parameter, with the links the function adds where it sets the parameter again. A write that doesn't read adds none, since the routes that were passed are on the router either way. */
+  private withLaterWrites(
+    passed: Read,
+    writes: readonly ValueOps[],
+    within: Within,
+  ): Read {
+    const keys = writes.map((value) =>
+      ["again", value.site?.(), ...sitesOf(within.into)].join("<"),
+    );
+    const added = writes.map((value, at) => {
+      // The parameter in a write has what the writes before it left.
+      const later = keys.slice(at).filter((key) => !this.open.has(key));
+      if (keys[at] !== later[0]) {
+        return [];
+      }
+      later.forEach((key) => this.open.add(key));
+      const read = this.of(value, within);
+      later.forEach((key) => this.open.delete(key));
+      return read ?? [];
+    });
+    return passed === null ? null : joined([passed, ...added]);
   }
 
   /** What each caller passes for a parameter, or only the call the reading came through. */

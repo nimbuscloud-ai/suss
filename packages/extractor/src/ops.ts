@@ -627,6 +627,8 @@ export interface ValueOps {
   earlierCalls?(): readonly CallOps[];
   /** Each call the source sets this name to, through other names alone. None when it is set to anything else as well. */
   callsNamed?(): readonly CallOps[];
+  /** For a parameter, each value the function sets it to again, as `router = router.layer(auth)` does. Empty for any other value. */
+  setAgainTo?(): readonly ValueOps[];
   /** Whether the source writes the language's literal for no value here: `None`, `nil`, `null` or `undefined`. */
   nothing?(): boolean;
   /**

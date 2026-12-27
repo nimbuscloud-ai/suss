@@ -63,10 +63,21 @@ axum sends some statuses before the handler runs:
 
 An extractor in an `Option` or a `Result` hands the failure to the handler, and then none of these are sent.
 
+A layer runs around the routes the router has when `layer` or `route_layer` is called, and around the routes nested and merged into it by then. suss knows these ones, on their own or in tower's `ServiceBuilder`:
+
+| Layer | What it can send |
+|---|---|
+| `Extension`, tower's `ConcurrencyLimitLayer`, and tower-http's `TraceLayer`, `CorsLayer`, `CompressionLayer` and the ones that set, copy or hide headers | nothing of its own |
+| The layers of axum-prometheus, axum-tracing-opentelemetry, sentry-tower and tower-cookies | nothing of its own |
+| `DefaultBodyLimit`, `RequestBodyLimitLayer` | 413 |
+| `RequestDecompressionLayer` | 415 |
+| `TimeoutLayer::new` | 408 |
+| `CatchPanicLayer::new` | 500 |
+
 ## What it can't read
 
 - The paths of the routes on loco's `Routes`. suss lists each file that makes one under what it didn't read, with the line.
-- A layer. A `from_fn` layer that sends 401 is left out, and so is a tower layer.
+- What a layer sends, for one the project wrote and for one this pack doesn't list. Each route the layer runs around has a gap that says which layer it is. If a client handles a status that nothing else on the route sends, the finding about it has low confidence.
 - A link this pack doesn't know, such as `on(MethodFilter::PUT, h)`. suss lists it as a route without a path and says which call it is.
 - A handler in `routes!(..)` that has no `utoipa::path` attribute suss can read, as when a macro of the project writes it. suss lists the handler without a path.
 - The path of a route on a router that is kept in a struct's field, as in `self.router = self.router.route("/a", get(h))`, or on a parameter of a function that nothing in the project calls. suss lists the route with its handler and says that it doesn't know where the router is served.

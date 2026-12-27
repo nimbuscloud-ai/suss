@@ -151,7 +151,7 @@ const CLONES: readonly string[] = [
  * `Option` one with the same value inside. A library's, such as anyhow's
  * `context`, are its pack's to declare.
  */
-const RETURNS_RECEIVER: readonly string[] = [
+export const RETURNS_RECEIVER: readonly string[] = [
   "clone",
   "cloned",
   "to_owned",

@@ -3059,7 +3059,9 @@ function routersReturned(
 
 /** Whether some entry covers the entries after it, so the order they run in changes what they mean. */
 function wrapsAsItGoes(table: RouteTableDeclaration): boolean {
-  return Object.values(table.roles).some((role) => role.role === "wraps");
+  return Object.values(table.roles).some(
+    (role) => role.role === "wraps" && role.covers === undefined,
+  );
 }
 
 function returnsItsRouter(role: RouteRole | undefined): boolean {
@@ -4377,6 +4379,7 @@ function walkEntries(
   if (walk.sources.routerFlow !== undefined) {
     return walkInFlow(items, scope, walk.sources.routerFlow, walk);
   }
+  const under = scopesUnderLaterLinks(items, scope, walk);
   let current = scope;
   for (const item of items) {
     if (item.form === "rebuilt") {
@@ -4384,9 +4387,46 @@ function walkEntries(
       continue;
     }
 
+    const covered = under.get(item);
+    if (covered !== undefined) {
+      readItem(item, covered, walk);
+      continue;
+    }
     current = readItem(item, current, walk);
   }
   return current;
+}
+
+/** The scope of each link that a later link of its chain runs around, as `layer` in axum does. */
+function scopesUnderLaterLinks(
+  items: readonly Walked[],
+  scope: Scope,
+  walk: Walk,
+): ReadonlyMap<Walked, Scope> {
+  const under = new Map<Walked, Scope>();
+  let outside = scope;
+  for (const item of [...items].reverse()) {
+    if (item.form !== "link") {
+      continue;
+    }
+
+    if (outside !== scope) {
+      under.set(item, outside);
+    }
+    const { name, role } = roleOfLink(item, walk);
+    if (role?.role !== "wraps" || role.covers !== "earlier" || name === null) {
+      continue;
+    }
+
+    const written = linkScope(item, outside);
+    const { wrappers, wrappersUnread } = withRegistered(
+      written,
+      linkEntry(item, name, written, walk),
+      role.wrappers.from,
+    );
+    outside = { ...outside, wrappers, wrappersUnread };
+  }
+  return under;
 }
 
 /** What an entry put around the ones after it, and the item it is. */
@@ -4840,29 +4880,47 @@ function reachedBy(into: CallInto | null, scope: Scope): Scope {
  */
 function readLink(item: LinkItem, around: Scope, walk: Walk): void {
   walk.linked.add(keyOf(item.call));
-  const scope = item.into === undefined ? around : reachedBy(item.into, around);
-  const name = item.first ? builtName(item.call, walk) : item.call.method();
-  const role =
-    name !== null && Object.hasOwn(walk.table.roles, name)
-      ? walk.table.roles[name]
-      : undefined;
+  const scope = linkScope(item, around);
+  const { name, role } = roleOfLink(item, walk);
   if (role !== undefined && name !== null) {
-    readAs(
-      role,
-      {
-        source: { form: "call", call: item.call },
-        name,
-        args: callArgs(item.call, walk.keywords, scope.defaults),
-      },
-      scope,
-      walk,
-    );
+    readAs(role, linkEntry(item, name, scope, walk), scope, walk);
     return;
   }
   if (name !== null && handsOn(name, item, walk)) {
     return;
   }
   sayLinkUnread(item.call, name ?? item.call.calleeText(), scope, walk);
+}
+
+function linkScope(item: LinkItem, around: Scope): Scope {
+  return item.into === undefined ? around : reachedBy(item.into, around);
+}
+
+function roleOfLink(
+  item: LinkItem,
+  walk: Walk,
+): { readonly name: string | null; readonly role: RouteRole | undefined } {
+  const name = item.first ? builtName(item.call, walk) : item.call.method();
+  return {
+    name,
+    role:
+      name !== null && Object.hasOwn(walk.table.roles, name)
+        ? walk.table.roles[name]
+        : undefined,
+  };
+}
+
+function linkEntry(
+  { call }: LinkItem,
+  name: string,
+  scope: Scope,
+  walk: Walk,
+): Entry {
+  return {
+    source: { form: "call", call },
+    name,
+    args: callArgs(call, walk.keywords, scope.defaults),
+  };
 }
 
 function sayLinkUnread(

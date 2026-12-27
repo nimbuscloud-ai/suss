@@ -23,6 +23,7 @@ import {
   rawParameters,
   refusalBranches,
 } from "./extractors.js";
+import { layerReferences } from "./layers.js";
 import { pathParametersOf, routePathOf } from "./paths.js";
 
 import type { ServedBesideEntry } from "@suss/behavioral-ir";
@@ -142,6 +143,20 @@ function callOf(entry: EntrySource): CallOps | null {
 }
 
 function unitOf(
+  outcome: RouteOutcome,
+  table: RouteTableDeclaration,
+  building: Building,
+): RustRouteUnit | null {
+  const unit = unitWithoutLayers(outcome, table, building);
+  const { pack, run, shownPath } = building;
+  const layers = "wrappers" in outcome ? (outcome.wrappers ?? []) : [];
+  const wrappers = layerReferences(layers, pack, run.db, shownPath);
+  return unit === null || wrappers.length === 0
+    ? unit
+    : { ...unit, structure: { ...unit.structure, wrappers } };
+}
+
+function unitWithoutLayers(
   outcome: RouteOutcome,
   table: RouteTableDeclaration,
   building: Building,

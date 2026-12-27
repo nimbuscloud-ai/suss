@@ -71,6 +71,23 @@ describe("the links behind a router", () => {
     expect(read(router, {}, logged)).toBeNull();
   });
 
+  it("are what a function adds to a parameter as well, where it sets the parameter again", () => {
+    const limited: ValueOps = fn("limited");
+    const router = parameterOf(() => limited, 0);
+    const [route, layer] = ["route", "layer"].map((name) =>
+      madeBy(call(name, { in: limited, on: router })),
+    );
+    const unread = { read: () => null } as unknown as ValueOps;
+    Object.assign(router, { setAgainTo: () => [route, layer, unread] });
+    Object.assign(limited, { returns: () => [router] });
+
+    const made = call("limited()", {
+      runs: limited,
+      args: [madeBy(call("new"))],
+    });
+    expect(read(madeBy(made))).toEqual(["new route layer"]);
+  });
+
   it("go through a project's own method to what it is called on", () => {
     const secured: ValueOps = fn("secured");
     const layer = call("layer", { in: secured, on: receiverOf(() => secured) });

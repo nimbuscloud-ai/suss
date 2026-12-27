@@ -127,6 +127,8 @@ export type {
 export type {
   ErrorReturn,
   ErrorReturningMacro,
+  LayerBuilder,
+  LayerWords,
   RustDeclaredUnit,
   RustPack,
   RustPackFile,
