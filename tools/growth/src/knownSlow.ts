@@ -9,7 +9,7 @@ import type { KnownSlow } from "./types.js";
  */
 export const KNOWN_SLOW: Readonly<Record<string, KnownSlow>> = {
   "two-helpers-reassign/typescript": {
-    factor: 13.7,
+    factor: 11.1,
     cause:
       "Quadratic growth when two helpers wrap one reassigned local (`options = withDefaults(withHeaders(options))`) across N callers; present since 0.42.3.",
   },
