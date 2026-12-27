@@ -42,8 +42,8 @@ import {
   calleeKeyOf,
   localWithValue,
   nodeId,
-  parameterWrittenAgain,
   readKey,
+  writesBehind,
 } from "../facts/values.js";
 import { argumentsLeftAloneIn } from "./argumentsLeftAlone.js";
 import { forkTests } from "./forks.js";
@@ -685,9 +685,9 @@ function contextOver(db: Database, nodes: ProjectNodes): EvaluationContext {
       answerFor(node, site, writtenOrFallbackOf) ?? localsValue(node),
     evaluatedAs: (node, site) =>
       localsValue(node) ?? answerFor(node, site, evaluatedAsOf),
-    parameterWrittenAgain: (read) => {
+    writesBehind: (read) => {
       const file = read.type === "identifier" ? fileOf(read) : null;
-      return file === null ? null : parameterWrittenAgain(file, read);
+      return file === null ? null : writesBehind(file, read);
     },
     isTakenFromCaller: (node) => {
       const file = fileOf(node);

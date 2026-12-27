@@ -31,8 +31,8 @@ import {
 import {
   localWithValue,
   parameterShapes,
-  parameterWrittenAgain,
   readKey,
+  writesBehind,
 } from "../facts/values.js";
 import { bindModule } from "../scope.js";
 import { HTTP_STATUS } from "../stdlib/httpStatus.js";
@@ -665,9 +665,9 @@ function projectOver(
           ? evaluatedAsOf(db, key)
           : evaluatedAsUnder(db, key, site),
       ),
-    parameterWrittenAgain: (read) => {
+    writesBehind: (read) => {
       const file = read.type === "identifier" ? fileOf(read) : null;
-      return file === null ? null : parameterWrittenAgain(file, read);
+      return file === null ? null : writesBehind(file, read);
     },
     isTakenFromCaller: (node) => {
       const key = keyOf(node);

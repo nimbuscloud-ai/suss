@@ -1,3 +1,9 @@
+/**
+ * The lowering here doesn't say which writes are behind a read of a name.
+ * Go's is the only one left like that, so these tests can move over to
+ * `writesBehind` once Go's lowering has it.
+ */
+
 import { describe, expect, it } from "vitest";
 
 import { Evaluator } from "./engine.js";
@@ -2829,74 +2835,6 @@ describe("Evaluator", () => {
         holePiece("route"),
         textPiece(["/x"]),
       ]);
-    });
-
-    it.each<
-      [string, readonly string[], (use: TestNode, write: TestNode) => TestNode]
-    >([
-      [
-        "what callers pass, before the write",
-        ["/passed"],
-        (use, write) => fn(["route"], [expr(use), assign(write, lit("/x"))]),
-      ],
-      [
-        "what callers pass, before an `if` that may write it",
-        ["/passed"],
-        (use, write) =>
-          fn(
-            ["route"],
-            [
-              expr(use),
-              block([
-                loop([]),
-                branch(name("c"), [assign(write, lit("/x"))], []),
-              ]),
-            ],
-          ),
-      ],
-      [
-        "the written value, in a function made after the write",
-        ["/x"],
-        (use, write) =>
-          fn(
-            ["route"],
-            [assign(write, lit("/x")), ret(fn([], [ret(fn([], [ret(use)]))]))],
-          ),
-      ],
-      [
-        "the value of any write, in a function made before the write",
-        ["/any"],
-        (use, write) =>
-          fn(
-            ["route"],
-            [
-              declare({ later: fn([], [ret(use)]) }),
-              assign(write, lit("/x")),
-              ret(null),
-            ],
-          ),
-      ],
-      [
-        "the value of any write, when a write isn't a statement",
-        ["/any"],
-        (use, write) =>
-          fn(["route"], [expr(op("+", write, lit("/x"))), ret(use)]),
-      ],
-    ])("gives a parameter written again %s", (_, options, written) => {
-      const write = name("route");
-      const use = name("route", lit("/any"));
-      const root = written(use, write);
-      use.rewritten = {
-        root,
-        parameter: name("route", lit("/passed")),
-        writes: [write],
-      };
-      module([expr(root)]);
-
-      const found = piecesOf(evaluate(use)).flatMap((piece) =>
-        piece.kind === "text" ? piece.options : [piece.kind],
-      );
-      expect([...found].sort()).toEqual(options);
     });
   });
 

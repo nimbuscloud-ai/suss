@@ -47,7 +47,6 @@ export const FAILURE_CAUSES: readonly FailureCause[] = [
           "field of a shared object, read in a called function",
           "field of a shared object, passed as a path",
           "field of a shared object that a function gives back",
-          "shared name that gets an object from a function",
         ],
         seeds: [28, 41, 82, 90],
       },
@@ -77,9 +76,6 @@ export const FAILURE_CAUSES: readonly FailureCause[] = [
       "Field writes on an object returned by a function are ignored, so suss keeps the returned literal's field value.",
     example: "a function gives the same object each time",
     byLanguage: {
-      javascript: {
-        cases: ["a function gives the same object each time"],
-      },
       ruby: {
         cases: ["a function gives the same object each time"],
       },
@@ -134,12 +130,6 @@ export const FAILURE_CAUSES: readonly FailureCause[] = [
       "A call between writing and reading a shared name or class field overwrites it, but suss keeps the write before the call.",
     example: "shared name, then a call that writes it",
     byLanguage: {
-      javascript: {
-        cases: ["shared name, then a call that writes it"],
-      },
-      python: {
-        cases: ["shared name, then a call that writes it"],
-      },
       ruby: {
         cases: [
           "shared name, then a call that writes it",
@@ -164,23 +154,6 @@ export const FAILURE_CAUSES: readonly FailureCause[] = [
     },
   },
   {
-    id: "closed-over-write-after-store",
-    summary:
-      "A local or parameter changes after a callback that reads it was stored, but suss keeps the value from before the change.",
-    example: "local that changes after a function was stored",
-    byLanguage: {
-      javascript: {
-        cases: ["local that changes after a function was stored"],
-      },
-      python: {
-        cases: ["local that changes after a function was stored"],
-      },
-      ruby: {
-        cases: ["local that changes after a function was stored"],
-      },
-    },
-  },
-  {
     id: "copy-treated-as-alias",
     summary:
       "Writing a field on a shallow copy makes suss attribute that field value to the original object.",
@@ -188,39 +161,6 @@ export const FAILURE_CAUSES: readonly FailureCause[] = [
     byLanguage: {
       ruby: {
         cases: ["field of a copy"],
-      },
-    },
-  },
-  {
-    id: "inner-variable-with-an-outer-name",
-    summary:
-      "A block or a loop has its own variable with the name of one around it, and suss takes the two for one variable.",
-    example: "a loop gives each element the name",
-    byLanguage: {
-      javascript: {
-        cases: [
-          "a block has its own variable with the name",
-          "a branch has its own variable with the name",
-          "a switch has its own variable with the name",
-          "a case in braces has its own variable with the name",
-          "a try has its own variable with the name",
-          "a catch has its own variable with the name",
-          "a loop gives each element the name",
-        ],
-      },
-      python: {
-        cases: ["a loop gives each element the name"],
-      },
-    },
-  },
-  {
-    id: "variable-written-by-a-loop",
-    summary:
-      "A Python loop gives its elements to a variable from before the loop, and suss keeps the value from before.",
-    example: "a block writes the variable around it",
-    byLanguage: {
-      python: {
-        cases: ["a block writes the variable around it"],
       },
     },
   },

@@ -36,6 +36,7 @@ import {
   VALUE_ENTRY,
   valueLeftByWrites,
   type WrittenEntry,
+  writesBehindRead,
   writesRunInOrder,
 } from "@suss/resolution";
 import { BY_NAME_ONLY } from "@suss/values";
@@ -49,6 +50,7 @@ import {
   FUNCTION_TYPES,
   field,
   fields,
+  isBesideItsBody,
   isFunction,
   LATER_BODY_TYPES,
   parameterIdentifier,
@@ -90,7 +92,7 @@ import {
 import type { Database } from "@suss/datalog";
 import type { Splats } from "@suss/extractor";
 import type { ChainReads, NameReads, NameWrite } from "@suss/resolution";
-import type { Parameter, RewrittenParameter } from "@suss/values";
+import type { Parameter, WritesBehind } from "@suss/values";
 import type { PyNode } from "../parser.js";
 
 /**
@@ -162,7 +164,7 @@ export function readKey(
     return nodeId(filePath, node);
   }
   return (
-    loopVariableKey(filePath, node) ??
+    innerKey(filePath, node) ??
     rewrittenReadKey(filePath, node) ??
     nameKeyIn(filePath, scopeOfName(node, enclosing), node.text)
   );
@@ -171,47 +173,125 @@ export function readKey(
 /** The key every mention of one name shares, for a caller that asks whether two mentions are of the same name. */
 export function sharedNameKey(filePath: string, name: PyNode): string {
   return (
-    loopVariableKey(filePath, name) ??
+    innerKey(filePath, name) ??
     ownedKey(filePath, functionBinding(name), name.text)
   );
 }
 
 /**
- * The key a read of a `for` loop's variable inside the loop's body joins
- * on, or null for any other name. Python gives a function one variable
- * per name, so two loops over `namespace` in one function would otherwise
- * each read as either loop's items.
+ * The key of a name that a loop or a class body around it has for itself,
+ * or null for a name of a function or the module. Python gives a
+ * function one variable per name, so two loops over `namespace` in one
+ * function would otherwise each read as either loop's items.
  */
-function loopVariableKey(filePath: string, name: PyNode): string | null {
-  const loop = loopBinding(name);
-  return loop === null ? null : loopKey(filePath, loop, name.text);
-}
-
-function loopKey(filePath: string, loop: PyNode, name: string): string {
-  return `${nodeId(filePath, loop)}#${name}`;
+function innerKey(filePath: string, name: PyNode): string | null {
+  const around = innerBinding(name);
+  if (around === null) {
+    return null;
+  }
+  // Until a class body has written a name, Python looks for it in the module,
+  // even when a function around the class has one.
+  return isClass(around) && isBeforeFirstWrite(around, name)
+    ? nameId(filePath, name.text)
+    : ownedKey(filePath, around, name.text);
 }
 
 /**
  * The nearest `for` loop in the same function whose body the name is
  * read in and whose target is the name, when that body writes the name
  * nowhere else. A write in the body would leave the reads after it
- * holding something other than the element.
+ * holding something other than the element. In a class body it's also the
+ * class, when the body writes the name, or a comprehension with the name
+ * as its variable.
  */
-function loopBinding(name: PyNode): PyNode | null {
+function innerBinding(name: PyNode): PyNode | null {
   let child = name;
+  const comprehensions: PyNode[] = [];
   for (let parent = name.parent; parent !== null; parent = parent.parent) {
-    if (FUNCTION_TYPES.has(parent.type) || parent.type === "class_definition") {
+    if (FUNCTION_TYPES.has(parent.type) && !isBesideItsBody(name, parent)) {
       return null;
+    }
+    if (isClass(parent) && field(parent, "body")?.id === child.id) {
+      const inside = comprehensions.filter(
+        (one) => !isInFirstSource(name, one),
+      );
+      return inside.length === 0 && classWritesOf(parent).has(name.text)
+        ? parent
+        : (inside.find((one) => hasVariable(one, name.text)) ?? null);
     }
     if (
       loopVariable(parent) === name.text &&
-      field(parent, "body")?.id === child.id
+      field(parent, "body")?.id === child.id &&
+      !bodyWrites(parent).has(name.text)
     ) {
-      return bodyWrites(parent).has(name.text) ? null : parent;
+      return parent;
+    }
+    if (COMPREHENSION_TYPES.has(parent.type)) {
+      comprehensions.push(parent);
     }
     child = parent;
   }
   return null;
+}
+
+const isClass = ({ type }: PyNode): boolean => type === "class_definition";
+
+const hasVariable = (comprehension: PyNode, name: string): boolean =>
+  children(comprehension)
+    .filter(({ type }) => type === "for_in_clause")
+    .flatMap((clause) => targetNames(field(clause, "left") ?? clause))
+    .some(({ text }) => text === name);
+
+/** Whether a name is in the first `in` of a comprehension, which Python works out before the comprehension starts. */
+function isInFirstSource(name: PyNode, comprehension: PyNode): boolean {
+  const first = children(comprehension).find(
+    ({ type }) => type === "for_in_clause",
+  );
+  const source = first === undefined ? null : field(first, "right");
+  return source !== null && isWithin(name, source);
+}
+
+const isWithin = (inner: PyNode, outer: PyNode): boolean =>
+  inner.startIndex >= outer.startIndex && inner.endIndex <= outer.endIndex;
+
+const classWritesByTree: RememberedByTree<
+  ReadonlyMap<string, readonly RawWrite[]>
+> = new WeakMap();
+
+/** The writes a class body makes to names of its own. A comprehension in it has variables of its own. */
+function classWritesOf(cls: PyNode): ReadonlyMap<string, readonly RawWrite[]> {
+  return rememberedFor(classWritesByTree, cls, () => {
+    const { writes, locals } = readScope(field(cls, "body"), []);
+    const own = new Map<string, readonly RawWrite[]>();
+    for (const [name, all] of writes) {
+      const some = all.filter((write) => !isOfComprehension(write));
+      if (some.length > 0 && locals.has(name)) {
+        own.set(name, some);
+      }
+    }
+    return own;
+  });
+}
+
+const LOOP_STATEMENTS = new Set(["for_statement", "while_statement"]);
+
+/** Whether a class body gets to this read before the first write of the name. In a loop the order in the source doesn't say. */
+function isBeforeFirstWrite(cls: PyNode, name: PyNode): boolean {
+  const [first] = classWritesOf(cls).get(name.text) ?? [];
+  if (first === undefined || first.target.id === name.id) {
+    return false;
+  }
+  const { at, target } = first;
+  for (let up = at.parent; up !== null && up.id !== cls.id; up = up.parent) {
+    if (LOOP_STATEMENTS.has(up.type)) {
+      return false;
+    }
+  }
+  const source = at.type === "for_statement" ? field(at, "right") : at;
+  return (
+    name.startIndex < target.startIndex ||
+    (source !== null && isWithin(name, source))
+  );
 }
 
 /** The name a `for` statement's target is, or null when it takes the element apart or the node is no `for` statement. */
@@ -336,19 +416,29 @@ export function parametersWithRest(fn: PyNode, skip = 0): Parameter<PyNode>[] {
       continue;
     }
     const splat = splatPatternOf(param);
-    const name = parameterIdentifier(splat ?? param)?.text;
-    const at = onlyByName ? BY_NAME_ONLY : position - skip;
+    const at = parameterIdentifier(splat ?? param);
+    const filledBy = onlyByName ? BY_NAME_ONLY : position - skip;
     if (splat !== null) {
       const isList = splat.type === "list_splat_pattern";
       onlyByName ||= isList;
-      if (name !== undefined) {
-        const rest = isList ? "byPosition" : "byName";
-        declared.push({ name, default: null, position: at, rest });
+      if (at !== null) {
+        declared.push({
+          name: at.text,
+          default: null,
+          position: filledBy,
+          rest: isList ? "byPosition" : "byName",
+          at,
+        });
       }
       continue;
     }
-    if (name !== undefined && (onlyByName || position >= skip)) {
-      declared.push({ name, default: field(param, "value"), position: at });
+    if (at !== null && (onlyByName || position >= skip)) {
+      declared.push({
+        name: at.text,
+        default: field(param, "value"),
+        position: filledBy,
+        at,
+      });
     }
     position += 1;
   }
@@ -558,7 +648,7 @@ function nameKey(
   return nameId(filePath, name);
 }
 
-/** The key of a name that belongs to `owner`, or to the module for null. */
+/** The key of a name that belongs to `owner`, a function, a loop or a class, or to the module for null. */
 function ownedKey(
   filePath: string,
   owner: PyNode | null,
@@ -839,7 +929,7 @@ function valueKey(emitter: Emitter, value: PyNode): string {
     return nodeId(emitter.filePath, value);
   }
   return (
-    loopVariableKey(emitter.filePath, value) ??
+    innerKey(emitter.filePath, value) ??
     rewrittenReadKey(emitter.filePath, value) ??
     nameKey(emitter.filePath, emitter.enclosing, value.text)
   );
@@ -1431,7 +1521,7 @@ function emitElementVariables(emitter: Emitter, clause: PyNode): void {
     // The loop writes the variable with no value of its own, as it does
     // the function's name for it, so a call on an item nothing settles
     // is still reported as a value the rules could not settle.
-    const key = loopKey(emitter.filePath, clause, name);
+    const key = ownedKey(emitter.filePath, clause, name);
     add(emitter, "elementOf", key, valueKey(emitter, over));
     add(emitter, "writesUnstated", key);
   }
@@ -2541,8 +2631,62 @@ function emitClassFacts(emitter: Emitter, cls: PyNode): string {
     }
   }
   emitBodyCallPositions(emitter, classKey, statements);
+  emitClassNames(emitter, cls);
 
   return classKey;
+}
+
+/**
+ * What the rest of a class body gets when it reads a name the body wrote.
+ * A name written twice has every value, since nothing here knows which
+ * write a read comes after. Most names of a class have no such read.
+ */
+function emitClassNames(emitter: Emitter, cls: PyNode): void {
+  const all = classWritesOf(cls);
+  const targets = [...all.values()].flat().map(({ target }) => target.id);
+  const mentioned = namesOutsideFunctions(cls, new Set(targets));
+  for (const [name, writes] of all) {
+    if (!mentioned.has(name)) {
+      continue;
+    }
+    const key = ownedKey(emitter.filePath, cls, name);
+    const [first] = writes;
+    const value =
+      first?.direct === true && writes.length === 1
+        ? describeWrite(emitter, first, name).value
+        : null;
+    if (value !== null) {
+      add(emitter, "binds", key, value);
+      continue;
+    }
+    emitCandidates(emitter, key, name, writes);
+    const isAlwaysWritten = writes.some(({ direct }) => direct);
+    if (!isAlwaysWritten && emitter.moduleNames().has(name)) {
+      add(emitter, "mayHold", key, nameId(emitter.filePath, name));
+    }
+  }
+}
+
+/** The names a class body has in it, apart from these nodes and what a function or a class in it runs later. */
+function namesOutsideFunctions(
+  cls: PyNode,
+  apartFrom: ReadonlySet<number>,
+): ReadonlySet<string> {
+  const names = new Set<string>();
+  const visit = (node: PyNode): void => {
+    if (node.type === "identifier" && !apartFrom.has(node.id)) {
+      names.add(node.text);
+    }
+    const opensScope = FUNCTION_TYPES.has(node.type) || isClass(node);
+    const body = opensScope ? field(node, "body") : null;
+    for (const child of children(node)) {
+      if (child.id !== body?.id) {
+        visit(child);
+      }
+    }
+  };
+  children(field(cls, "body")).forEach(visit);
+  return names;
 }
 
 /**
@@ -2742,9 +2886,17 @@ interface ScopeReading {
 /** Reading a function costs a walk of its body, and every caller asking for a key inside it wants the same answer. */
 const readingsByTree: RememberedByTree<ScopeReading> = new WeakMap();
 
-/** The function whose scope a name read here belongs to, or null for the module's. */
+/** The function whose scope a name read here belongs to, or null for the module's and for one of a class body. */
 export function functionBinding(name: PyNode): PyNode | null {
-  return functionOwning(name.text, scopeOfName(name));
+  return classBinding(name) === null
+    ? functionOwning(name.text, scopeOfName(name))
+    : null;
+}
+
+/** The class whose body has the name read here for itself, or the comprehension in that body, or null. */
+function classBinding(name: PyNode): PyNode | null {
+  const around = innerBinding(name);
+  return around?.type === "for_statement" ? null : around;
 }
 
 /** The nearest function that has the name for its own, from `scope` outwards, or null for the module. */
@@ -3026,33 +3178,47 @@ function rewrittenReadKey(filePath: string, name: PyNode): string | null {
     : null;
 }
 
-/** The parameter a name reads and where its function writes it again, or null for a name that isn't one of those. */
-export function parameterWrittenAgain(
+/**
+ * Where a read may have got its value, for a name written more than once,
+ * as `Lowering.writesBehind` asks. A write that no run goes through is
+ * given as the read itself, such as the one a comprehension makes.
+ */
+export function writesBehind(
   filePath: string,
   name: PyNode,
-): RewrittenParameter<PyNode> | null {
+): WritesBehind<PyNode> | null {
+  // No run goes through the statements of a class.
+  if (classBinding(name) !== null) {
+    return { writes: [name], parameter: null };
+  }
   const rewritten = rewrittenNamesOf(filePath, name.tree);
   if (rewritten?.texts.has(name.text) !== true) {
     return null;
   }
-  const key = rewritten.reads.nameOf(nodeId(filePath, name));
-  const found = key === null ? undefined : rewritten.names.get(key);
-  return found === undefined ||
-    found.owner === null ||
-    found.parameter === null ||
-    found.inComprehensions.some(({ at }) => isWithin(name, at.parent))
-    ? null
-    : {
-        root: found.owner,
-        parameter: found.parameter,
-        writes: found.writes.map((write) => write.target),
-      };
+  const read = nodeId(filePath, name);
+  const { names, reads } = rewritten;
+  const found = names.get(reads.nameOf(read) ?? "");
+  const points = writesBehindRead(reads.points, read) ?? [];
+  if (found === undefined || points.length === 0) {
+    return null;
+  }
+
+  const targets = new Map(
+    found.writes.map(({ target }) => [nodeId(filePath, target), target]),
+  );
+  // What a caller passes is a write with the name's own key.
+  const { key, parameter } = found;
+  return {
+    writes: points
+      .filter((point) => point !== key)
+      .map((point) => targets.get(point) ?? name),
+    parameter: points.includes(key) ? parameter : null,
+  };
 }
 
-const isWithin = (node: PyNode, around: PyNode | null): boolean =>
-  around !== null &&
-  around.startIndex <= node.startIndex &&
-  node.endIndex <= around.endIndex;
+/** The class, the function or the module that a name belongs to. */
+export const ownerOfName = (name: PyNode): PyNode =>
+  classBinding(name) ?? functionBinding(name) ?? name.tree.rootNode;
 
 const isOfComprehension = ({ at }: RawWrite): boolean =>
   at.type === "for_in_clause";

@@ -417,6 +417,18 @@ describe("the method a request sends", () => {
     ]);
   });
 
+  it("is unread when a short circuit writes the options", async () => {
+    expect(
+      await requestsIn(`
+        export async function shortCircuit(removing: boolean) {
+          let options: RequestInit = { method: "GET" };
+          removing && (options = { method: "DELETE" });
+          return fetch("/orders/short-circuit", options);
+        }
+      `),
+    ).toEqual(["shortCircuit: ? /orders/short-circuit"]);
+  });
+
   it("keeps a method the module states once and passes along", async () => {
     expect(
       await requestsIn(
@@ -554,18 +566,6 @@ describe("writes the reader doesn't follow yet", () => {
         }
       `),
     ).toEqual(["inCondition: DELETE /orders/in-condition"]);
-  });
-
-  it.fails("reads a name written in a short circuit", async () => {
-    expect(
-      await requestsIn(`
-        export async function shortCircuit(removing: boolean) {
-          let options: RequestInit = { method: "GET" };
-          removing && (options = { method: "DELETE" });
-          return fetch("/orders/short-circuit", options);
-        }
-      `),
-    ).toEqual(["shortCircuit: ? /orders/short-circuit"]);
   });
 
   it.fails("reads a field written in a short circuit", async () => {

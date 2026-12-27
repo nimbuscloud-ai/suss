@@ -94,7 +94,8 @@ class Pass {
       ]);
       return state;
     }
-    if (line.kind === "mention" || line.kind === "passed") {
+    // This pass lets a function run anywhere, which is too much and never wrong.
+    if (line.kind !== "write") {
       return state;
     }
     const next = copyOf(state);
@@ -215,12 +216,14 @@ class Pass {
     loop: ({ body, startsNew }, { state, inside, throws }) => {
       let start = without(state, startsNew);
       for (;;) {
+        const made = this.made.size;
         const ways = this.block(body, start, inside, throws);
         const next = join([
           start,
           ways.out === null ? null : without(ways.out, startsNew),
         ]) as State;
-        if (sizeOf(next) === sizeOf(start)) {
+        // A function made in this round sees what the next one writes.
+        if (sizeOf(next) === sizeOf(start) && this.made.size === made) {
           return { out: null, exits: ways.exits };
         }
         start = next;

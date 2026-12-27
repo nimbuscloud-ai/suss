@@ -110,9 +110,9 @@ describe("a read of a local written more than once", () => {
       ["g", "h"],
     ],
     [
-      "what a function writes, once the function exists",
-      "let x = f; function set() { x = g; } set(); x = h; see(x);",
-      ["g", "h"],
+      "what a function writes, once it may have run",
+      "let x = f; function set() { x = g; } set(); see(x);",
+      ["f", "g"],
     ],
     ["a value no source writes out", "let x = 1; x += 1; see(x);", ["?"]],
     [
@@ -142,6 +142,48 @@ describe("a read of a local written more than once", () => {
     ],
   ])("has %s", (_what, source, expected) => {
     expect(seenIn(source)).toEqual(expected);
+  });
+
+  /** `see(x)` after a write of `h`, with a stored function that writes `g` to `x`. */
+  const withBetween = (between: string): string =>
+    `async function* run(a, b, row, rows) { let x = f; keep(() => { x = g; }); x = h; ${between} see(x); }`;
+
+  it.each([
+    "",
+    "const one = 1;",
+    "const one = a;",
+    "const one = [1, a];",
+    "const one = { a: 1, b };",
+    "const one = () => row.id();",
+  ])("has the write alone when only `%s` comes in between", (between) => {
+    expect(seenIn(withBetween(between))).toEqual(["h"]);
+  });
+
+  it.each([
+    "other();",
+    "new Other();",
+    "tag`a`;",
+    "await a;",
+    "yield a;",
+    "row.id;",
+    "row.id = 1;",
+    "delete row.id;",
+    "rows[a];",
+    "const one = a in row;",
+    "const one = a + b;",
+    "const one = a < b;",
+    "const one = `${a}`;",
+    "const one = { [a]: 1 };",
+    "const one = [...rows];",
+    "const one = { ...row };",
+    "const { id } = row;",
+    "const [one] = rows;",
+    "for (const one of rows) {}",
+    "class Page extends Base {}",
+    "try { b = 1; } finally { other(); }",
+    "while (a) { try { break; } finally { other(); } }",
+  ])("has what the function writes too after `%s`", (between) => {
+    expect(seenIn(withBetween(between))).toEqual(["g", "h"]);
   });
 
   it("keeps every write for a read no path gets to", () => {

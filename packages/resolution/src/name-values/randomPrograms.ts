@@ -12,7 +12,7 @@ import { type Body, type Line, partsOf, type Statement } from "./statements.js";
 type Plan =
   | { readonly kind: "read" | "write" | "passed"; readonly name: number }
   | { readonly kind: "leave"; readonly to: number }
-  | { readonly kind: "return" | "throw" }
+  | { readonly kind: "return" | "throw" | "others" }
   | {
       readonly kind: "function" | "loop";
       readonly hasOwn: boolean;
@@ -103,6 +103,10 @@ function plansWith({ functions, cleanups }: Extras): fc.Arbitrary<Plan[]> {
           body: inside,
         }),
       });
+      nested.push({
+        weight: 6,
+        arbitrary: fc.record({ kind: fc.constant("others" as const) }),
+      });
     }
     return {
       body: fc.array(tie("plan"), { maxLength: 5 }),
@@ -162,6 +166,7 @@ class Builder {
     },
     return: () => [{ kind: "return" }],
     throw: () => [{ kind: "throw" }],
+    others: () => [{ kind: "line", line: { kind: "others" } }],
     either: ({ arms: [left, right] }, names, labels) => [
       {
         kind: "either",
@@ -321,9 +326,9 @@ class Run {
     }
   }
 
-  /** A function may run between any two statements, once the program got to it. */
+  /** Runs some of the functions that the program got to. */
   private mayCall(): void {
-    while (this.calls < 3 && this.made.length > 0 && this.random() < 0.3) {
+    while (this.calls < 3 && this.made.length > 0 && this.random() < 0.6) {
       const next = this.made[
         Math.floor(this.random() * this.made.length)
       ] as (typeof this.made)[number];
@@ -359,16 +364,17 @@ class Run {
 
   private block(statements: readonly Statement[]): void {
     for (const statement of statements) {
-      this.mayCall();
       const run = this.runs[statement.kind] as (one: Statement) => void;
       run(statement);
-      this.mayCall();
     }
   }
 
   private line(one: Line): void {
     if (++this.steps > 300) {
       throw TOO_LONG;
+    }
+    if (one.kind === "others") {
+      this.mayCall();
     }
     if (this.tries > 0 && this.random() < 0.08) {
       throw new Leave("throw");
@@ -377,7 +383,7 @@ class Run {
       this.made.push({ body: one.body, variables: this.variables });
       return;
     }
-    if (one.kind === "mention") {
+    if (one.kind === "mention" || one.kind === "others") {
       return;
     }
     if (one.kind === "write") {
@@ -492,11 +498,21 @@ function namesIn(statements: readonly Statement[]): string[] {
     }
     return one.line.kind === "function"
       ? namesIn(one.line.body.statements)
-      : one.line.kind === "mention"
-        ? []
-        : [one.line.name];
+      : "key" in one.line
+        ? [one.line.name]
+        : [];
   });
 }
+
+function shownLine(line: Line, indent: string): string {
+  if (line.kind === "function") {
+    return `${indent}function {\n${shown(line.body.statements, `${indent}  `)}${indent}}\n`;
+  }
+  const words = [line.kind, "name" in line ? line.name : "", keyIn(line)];
+  return `${indent}${words.filter((one) => one !== "").join(" ")}\n`;
+}
+
+const keyIn = (line: Line): string => ("key" in line ? line.key : "");
 
 /** The program as text, for a failing test. */
 export function shown(statements: readonly Statement[], indent = ""): string {
@@ -504,10 +520,7 @@ export function shown(statements: readonly Statement[], indent = ""): string {
   return statements
     .map((one) => {
       if (one.kind === "line") {
-        const { line: own } = one;
-        return own.kind === "function"
-          ? `${indent}function {\n${shown(own.body.statements, inner)}${indent}}\n`
-          : `${indent}${own.kind} ${own.name}${own.kind === "mention" ? "" : ` ${own.key}`}\n`;
+        return shownLine(one.line, indent);
       }
       const label = "label" in one ? ` ${one.label}` : "";
       return `${indent}${one.kind}${label}\n${partsOf(one)

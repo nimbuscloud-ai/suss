@@ -30,7 +30,7 @@ import {
   type FunctionShape,
   type Handler,
   type Lowering,
-  listsOfTry,
+  listsIn,
   type Parameter,
   type Row,
   type Site,
@@ -39,8 +39,20 @@ import {
   type Takes,
   type TemplatePart,
   type Try,
+  type WritesBehind,
 } from "./language.js";
 import { join, joinAll, sameValue, widen } from "./lattice.js";
+import {
+  afterWrite,
+  EMPTY_TRAIL,
+  missingIn,
+  type NameWrites,
+  NOT_WRITTEN,
+  type Trail,
+  trailWhereMet,
+  trailWith,
+  writesWhereMet,
+} from "./nameWrites.js";
 import { OpenReadCounter } from "./openReads.js";
 import {
   memberIn,
@@ -117,8 +129,17 @@ const TARGET = "target";
 const ELSEWHERE = "elsewhere";
 type Reading = typeof TARGET | typeof ELSEWHERE;
 
+/** What a run has for a name. */
+interface Bound {
+  readonly value: Value;
+  /** Where it has the value from, for a lowering that lists the writes behind a read. */
+  readonly writes: NameWrites;
+}
+
 interface State {
-  readonly bindings: Map<string, Value>;
+  readonly bindings: Map<string, Bound>;
+  /** The statements of every arm that a condition ruled out, by `idOf`. */
+  ruledOut: Trail;
   readonly heap: Map<number, Value>;
   /** Parameters no call site filled; a read of one goes to the lowering. */
   readonly parameters: Set<string>;
@@ -144,6 +165,8 @@ interface StateAround {
   /** The function the state is of, by `idOf`. */
   readonly root: unknown;
   readonly state: State;
+  /** The statements of that function around the call it is making, by `idOf`. */
+  readonly calledAt: readonly unknown[];
 }
 
 /** A try the run is inside, for whatever ends early or fails there. */
@@ -227,6 +250,13 @@ interface FirstRun {
   usedReplaceable: boolean;
 }
 
+type Assignment<N> = Extract<Statement<N>, { kind: "assign" }>;
+
+/** A name a statement gives a value. */
+interface WrittenName<N> extends Pick<Declaration<N>, "variable" | "at"> {
+  readonly text: string;
+}
+
 interface AllocatedByDeferredCall {
   readonly content: Value;
   /** The number of the deferred call whose content this is. */
@@ -252,13 +282,10 @@ interface Memo {
   readonly writtenByNode: Map<unknown, Kept<Value>>;
   /** The nodes among those that neither the lowering nor a declared type had a value for. */
   readonly nothingFound: Set<unknown>;
-  /** For each function asked about, its statements with their place in it. */
-  readonly orderByRoot: Map<unknown, ReadonlyMap<unknown, number>>;
 }
 
 function emptyMemo(): Memo {
   return {
-    orderByRoot: new Map(),
     stateAfterStatement: new Map(),
     outerByNode: new Map(),
     writtenByNode: new Map(),
@@ -439,6 +466,10 @@ export class Evaluator<N extends object> {
   private readonly forkTests = new Map<unknown, ForkTest | null>();
   /** The names each function reads from its enclosing scopes, by `idOf`, worked out once. */
   private readonly freeNames = new Map<unknown, readonly string[]>();
+  /** What the variables of inner blocks go by, by their text. */
+  private readonly innerVariables = new Map<string, Set<string>>();
+  /** What names had after a run that gave them a value and may have missed another write. */
+  private readonly missedWrites = new WeakSet<Value>();
   private readonly methodRows: ReadonlyMap<
     string,
     readonly Extract<Row, { kind: "method" }>[]
@@ -623,7 +654,7 @@ export class Evaluator<N extends object> {
           : options.bindings;
       const inner = this.boundAt({ call, runs }, shape, callee, outer);
       const bound = new Map<string, Value>();
-      for (const [name, value] of inner.bindings) {
+      for (const [name, { value }] of inner.bindings) {
         bound.set(name, forcedThrough(this.materialize(value, inner)));
       }
       return bound;
@@ -651,14 +682,7 @@ export class Evaluator<N extends object> {
       spreadsNames,
       state,
     );
-    const inner: State = {
-      bindings: new Map(),
-      heap: state.heap,
-      parameters: new Set(),
-      madeFrom: this.nextAllocation,
-      around: this.stateAround(runs, call, state),
-      picks: null,
-    };
+    const inner = this.stateOfCall(state, this.stateAround(runs, call, state));
     this.bindParameters(callee, args, inner, 0);
     return inner;
   }
@@ -846,7 +870,7 @@ export class Evaluator<N extends object> {
       this.boundAt({ call, runs }, written, callee, null),
     );
     for (const { name } of callee.parameters) {
-      const value = inner.bindings.get(name);
+      const value = inner.bindings.get(name)?.value;
       passed.set(
         name,
         value === undefined || argumentsMoved === true
@@ -962,22 +986,17 @@ export class Evaluator<N extends object> {
    * allocation the first time something reads the name, so a write to it
    * is seen under every other name.
    */
-  private boundTo(name: string, state: State): Value | undefined {
-    const bound = state.bindings.get(name);
+  private valueBound({ value }: Bound): Value {
     const { through } = this;
-    if (
-      bound === undefined ||
-      through === undefined ||
-      !through.passed.has(bound)
-    ) {
-      return bound;
+    if (through === undefined || !through.passed.has(value)) {
+      return value;
     }
-    const known = through.allocated.get(bound);
+    const known = through.allocated.get(value);
     if (known !== undefined) {
       return known;
     }
-    const allocated = this.objectsAllocated(bound, through);
-    through.allocated.set(bound, allocated);
+    const allocated = this.objectsAllocated(value, through);
+    through.allocated.set(value, allocated);
     return allocated;
   }
 
@@ -1127,7 +1146,8 @@ export class Evaluator<N extends object> {
     if (picking) {
       state.picks = emptyPicks();
     }
-    for (const { name } of shape?.parameters ?? []) {
+    for (const parameter of shape?.parameters ?? []) {
+      const { name } = parameter;
       const supplied =
         bindings?.get(name) ??
         this.passedParameter(site.root, name, state) ??
@@ -1135,7 +1155,7 @@ export class Evaluator<N extends object> {
       if (supplied === undefined) {
         state.parameters.add(name);
       } else {
-        state.bindings.set(name, supplied);
+        this.fill(parameter, supplied, state);
       }
     }
     const body = shape === null ? [] : statementsOf(shape.body);
@@ -1363,6 +1383,15 @@ export class Evaluator<N extends object> {
     depth: number,
   ): Outcome {
     const { tried, starts } = this.runSteps(shape, state, root, depth);
+    const neverStarts = shape.handlers.filter(
+      (_handler, index) => (starts[index] ?? null) === null,
+    );
+    for (const from of [state, ...starts]) {
+      this.ruleOut(
+        neverStarts.flatMap(({ steps }) => steps),
+        from,
+      );
+    }
     const after = tried.completes
       ? this.run(shape.otherwise, state, root, depth)
       : { returns: [], completes: false };
@@ -1442,7 +1471,10 @@ export class Evaluator<N extends object> {
     for (const [name] of joined.bindings) {
       const given = states.flatMap((one) => one.bindings.get(name) ?? []);
       if (given.length < states.length) {
-        joined.bindings.set(name, joinAll(given));
+        joined.bindings.set(name, {
+          value: joinAll(given.map(({ value }) => value)),
+          writes: given.map(({ writes }) => writes).reduce(writesWhereMet),
+        });
       }
     }
     return joined;
@@ -1599,22 +1631,12 @@ export class Evaluator<N extends object> {
       const wholes = new Map<N, Value>();
       for (const binding of shape.bindings) {
         const value = this.declared(binding, wholes, state, depth);
-        state.bindings.set(
-          binding.name,
-          this.unlessNestedWrite(root, binding.name, value, state),
-        );
+        this.bind(state, root, { ...binding, text: binding.name }, value);
       }
       return completes;
     }
     if (shape.kind === "assign") {
-      const assigned = this.assign(
-        shape.target,
-        shape.operator,
-        shape.value,
-        state,
-        root,
-        depth,
-      );
+      const assigned = this.assign(shape, state, root, depth);
       if (shape.isResult !== true) {
         return completes;
       }
@@ -1664,6 +1686,38 @@ export class Evaluator<N extends object> {
       return { returns: [hole("value")], completes: true };
     }
     return completes;
+  }
+
+  /** Gives a name a value, and notes the write at `at` as the one it has the value from. */
+  private bind(
+    state: State,
+    root: N,
+    { text, variable, at }: WrittenName<N>,
+    value: Value,
+  ): void {
+    const key = variable ?? text;
+    if (variable !== undefined) {
+      const inner = this.innerVariables.get(text) ?? new Set();
+      this.innerVariables.set(text, inner.add(variable));
+    }
+    this.set(key, this.unlessNestedWrite(root, text, value, state), at, state);
+  }
+
+  /** Gives a parameter what a call passes for it, which is the first write of its name. */
+  private fill({ name, at }: Parameter<N>, value: Value, state: State): void {
+    this.set(name, value, at, state);
+  }
+
+  private set(
+    key: string,
+    value: Value,
+    at: N | undefined,
+    { bindings }: State,
+  ): void {
+    const before = bindings.get(key)?.writes ?? NOT_WRITTEN;
+    const isNoted = at !== undefined && this.lowering.writesBehind;
+    const writes = isNoted ? afterWrite(before, this.idOf(at)) : before;
+    bindings.set(key, { value, writes });
   }
 
   /**
@@ -1751,7 +1805,10 @@ export class Evaluator<N extends object> {
    */
   private afterLoop(before: State, after: State): State {
     if (!this.sound) {
-      return this.combinedStates(before, after, widen);
+      const joined = this.combinedStates(before, after, widen);
+      // A condition the first round settled can go the other way in a later one.
+      joined.ruledOut = before.ruledOut;
+      return joined;
     }
     return this.combinedStates(
       before,
@@ -1772,20 +1829,27 @@ export class Evaluator<N extends object> {
     combine: (left: Value, right: Value) => Value,
     combineContent: (left: Value, right: Value) => Value = combine,
   ): State {
-    const bindings = new Map<string, Value>();
+    const combined = (left: Value, right: Value): Value => {
+      // A copy wouldn't be known as what the call passes any more.
+      const isPassed = left === right && this.through?.passed.has(left);
+      return isPassed === true
+        ? left
+        : this.keepingOpen(() => combine(left, right));
+    };
+    const bindings = new Map<string, Bound>();
     for (const name of new Set([...a.bindings.keys(), ...b.bindings.keys()])) {
       const left = a.bindings.get(name);
       const right = b.bindings.get(name);
-      if (left === undefined || right === undefined) {
-        bindings.set(name, hole(name));
-        continue;
-      }
-      // A copy wouldn't be known as what the call passes any more.
-      const isPassed = left === right && this.through?.passed.has(left);
-      bindings.set(
-        name,
-        isPassed === true ? left : this.keepingOpen(() => combine(left, right)),
-      );
+      bindings.set(name, {
+        value:
+          left === undefined || right === undefined
+            ? hole(name)
+            : combined(left.value, right.value),
+        writes: writesWhereMet(
+          left?.writes ?? NOT_WRITTEN,
+          right?.writes ?? NOT_WRITTEN,
+        ),
+      });
     }
     const heap = new Map<number, Value>();
     for (const id of new Set([...a.heap.keys(), ...b.heap.keys()])) {
@@ -1805,6 +1869,7 @@ export class Evaluator<N extends object> {
     }
     return {
       bindings,
+      ruledOut: trailWhereMet(a.ruledOut, b.ruledOut),
       heap,
       parameters: a.parameters,
       madeFrom: a.madeFrom,
@@ -1830,12 +1895,12 @@ export class Evaluator<N extends object> {
   ): Outcome {
     const { settled, callerDecides } = this.decided(condition, state, depth);
     if (settled !== null && arms.length === 2) {
-      const arm = arms[settled ? 0 : 1] ?? [];
+      const arm = this.onlyArm(arms, settled ? 0 : 1, state);
       return this.run(arm, state, root, depth);
     }
     const taken = this.armTaken(stmt, arms.length, state);
     if (taken !== null) {
-      const arm = arms[taken.arm] ?? [];
+      const arm = this.onlyArm(arms, taken.arm, state);
       return this.underTaken(taken, () => this.run(arm, state, root, depth));
     }
     const returns: Value[] = [];
@@ -1879,6 +1944,24 @@ export class Evaluator<N extends object> {
       this.leftOpen(stmt, arms.length, completingArms, differ, state);
     }
     return { returns, completes: true };
+  }
+
+  /** The arm a run goes into, with what the other arms do ruled out. */
+  private onlyArm(
+    arms: readonly (readonly N[])[],
+    taken: number,
+    state: State,
+  ): readonly N[] {
+    this.ruleOut(arms.filter((_arm, index) => index !== taken).flat(), state);
+    return arms[taken] ?? [];
+  }
+
+  /** Notes that nothing in these statements runs on the way to where this state is. */
+  private ruleOut(statements: readonly N[], state: State | null): void {
+    if (state !== null) {
+      const ids = statements.map((stmt) => this.idOf(stmt));
+      state.ruledOut = trailWith(state.ruledOut, ids);
+    }
   }
 
   /**
@@ -2106,10 +2189,12 @@ export class Evaluator<N extends object> {
     if (!this.sound) {
       return joined;
     }
-    for (const [name, left] of a.bindings) {
+    for (const [name, bound] of joined.bindings) {
+      const left = a.bindings.get(name);
       const right = b.bindings.get(name);
-      if (right !== undefined) {
-        joined.bindings.set(name, this.joinedValues(left, right, joined));
+      if (left !== undefined && right !== undefined) {
+        const value = this.joinedValues(left.value, right.value, joined);
+        joined.bindings.set(name, { ...bound, value });
       }
     }
     return joined;
@@ -2171,7 +2256,10 @@ export class Evaluator<N extends object> {
       const forced = force(value);
       return forced.kind === "ref" && forced.id === id;
     };
-    if (bindingsLive && [...state.bindings.values()].some(refersHere)) {
+    if (
+      bindingsLive &&
+      [...state.bindings.values()].some(({ value }) => refersHere(value))
+    ) {
       return true;
     }
     return [...state.heap].some(
@@ -2182,9 +2270,7 @@ export class Evaluator<N extends object> {
 
   /** Runs an assignment and gives what the whole of it evaluates to. */
   private assign(
-    target: N,
-    operator: string | null,
-    valueNode: N,
+    { target, operator, value: valueNode, inPlace }: Assignment<N>,
     state: State,
     root: N,
     depth: number,
@@ -2206,10 +2292,8 @@ export class Evaluator<N extends object> {
     if (shape.kind === "name") {
       const value =
         operator === null ? this.named(written, shape.text) : written;
-      state.bindings.set(
-        shape.text,
-        this.unlessNestedWrite(root, shape.text, value, state),
-      );
+      const name = inPlace === true ? shape : { ...shape, at: target };
+      this.bind(state, root, name, value);
       return value;
     }
     if (shape.kind === "member") {
@@ -2315,14 +2399,7 @@ export class Evaluator<N extends object> {
       );
     }
     if (shape.kind === "name") {
-      const bound = this.boundTo(shape.text, state);
-      if (bound !== undefined) {
-        return bound;
-      }
-      if (this.sound) {
-        return this.unwritten(node);
-      }
-      return this.outer(node, shape.text, state);
+      return this.nameRead(node, shape.text, shape.variable, state);
     }
     if (this.sound && (shape.kind === "member" || shape.kind === "element")) {
       // A getter, a prototype or a write through another name can each
@@ -2526,7 +2603,7 @@ export class Evaluator<N extends object> {
         const content = this.contentOf(object, state);
         return (
           this.memberOf(content, key, node) ??
-          this.readOffUnread(content, this.outerValueOn(content, node))
+          this.readOffUnread(content, this.memberAsWritten(content, node))
         );
       });
     }
@@ -2535,6 +2612,22 @@ export class Evaluator<N extends object> {
       this.memberOf(content, key, node) ??
       this.readOffUnread(content, this.declaredValue(node))
     );
+  }
+
+  /**
+   * What the lowering says a member was written as. It goes by what each
+   * object was made with, so it has no say about an object that the run
+   * saw a write to and may have missed another one. When a caller passes
+   * the object, the chain of calls says which caller, and the lowering
+   * would take any caller's.
+   */
+  private memberAsWritten(object: Value, node: N): Value {
+    if (this.missedWrites.has(object)) {
+      return this.declaredValue(node);
+    }
+    return this.through?.holes.has(object) === true
+      ? this.callersHole(force(this.outerValue(node, NOT_FROM_CALLER)))
+      : this.outerValue(node);
   }
 
   /**
@@ -2574,81 +2667,242 @@ export class Evaluator<N extends object> {
   }
 
   /**
-   * A name not bound in this function, read where the function is
-   * written. An unfilled parameter skips the enclosing scopes, since
-   * only a call site can supply its value.
+   * The value of a name where the run has got to. The run's own value
+   * counts when it went through every write the read may have it from.
+   * Otherwise the lowering says what the name was written as.
    */
-  private outer(node: N, name: string, state: State): Value {
+  private nameRead(
+    node: N,
+    name: string,
+    variable: string | undefined,
+    state: State,
+  ): Value {
+    const key = variable ?? name;
+    const bound = state.bindings.get(key);
+    if (this.sound) {
+      return bound === undefined
+        ? this.unwritten(node)
+        : this.valueBound(bound);
+    }
+    const behind = this.lowering.writesBehind?.(node) ?? null;
+    if (bound !== undefined) {
+      return behind === null || this.wentThrough(behind, bound, state)
+        ? this.valueBound(bound)
+        : this.withWriteMissed(
+            this.outer(node, name, () =>
+              this.askedInstead(node, bound, state, CONTEXT_FREE),
+            ),
+          );
+    }
+    if (state.parameters.has(key)) {
+      const asked = this.unwrittenParameter(behind, state) ?? node;
+      return this.outer(asked, name, () => this.askedFor(node, asked));
+    }
+    return this.outer(node, name, () =>
+      this.outerName(node, name, key, behind, state.around),
+    );
+  }
+
+  /** What the lowering says about a name or a parameter, which no allocation site changes. */
+  private askedFor(node: N, asked: N = node): Value {
+    return this.outerValue(node, CONTEXT_FREE, A_READ, asked);
+  }
+
+  /**
+   * What the lowering says about a name when the run may have missed a
+   * write to it. A run through a chain of calls doesn't take what some
+   * other call passes.
+   */
+  private askedInstead(
+    node: N,
+    { value }: Bound,
+    state: State,
+    ask: OuterAsk,
+  ): Value {
+    const isAnyCallers =
+      this.through !== undefined &&
+      this.lowering.isTakenFromCaller?.(node) === true;
+    const written = isAnyCallers
+      ? this.unwritten(node)
+      : this.outerValue(node, ask);
+    return this.madeOf(written, [value], state);
+  }
+
+  /**
+   * Whether what the run has for a variable is what a read of it gets.
+   * The run went through each write that may be behind the read, or a
+   * condition ruled that write out, and has its value from nowhere else.
+   * With a caller, the read is in a function it is calling, so what
+   * comes after that call hasn't run yet.
+   */
+  private wentThrough(
+    { writes, parameter }: WritesBehind<N>,
+    { writes: { last, ran } }: Bound,
+    state: State,
+    caller: StateAround | null = null,
+  ): boolean {
+    const listed = new Set(writes.map((write) => this.idOf(write)));
+    const passed = parameter === null ? null : this.idOf(parameter);
+    if (!last.every((one) => one === passed || listed.has(one))) {
+      return false;
+    }
+    const ids = new Map(writes.map((write) => [write, [this.idOf(write)]]));
+    const missing = [...missingIn(ran, ids)].filter(
+      (write) => caller === null || !this.isAfterCall(write, caller),
+    );
+    return this.areRuledOut(missing, state);
+  }
+
+  /**
+   * Whether the function that is making a call only gets to a write once
+   * the call is over. In a loop around both, an earlier round can have
+   * done the write.
+   */
+  private isAfterCall(write: N, { root, calledAt }: StateAround): boolean {
+    const site = this.lowering.siteOf(write);
+    if (site === null || this.idOf(site.root) !== root) {
+      return false;
+    }
+
+    const shape = this.lowering.functionOf(site.root);
+    let lists = shape === null ? [] : [statementsOf(shape.body)];
+    for (const [level, stmt] of site.path.entries()) {
+      const at = this.idOf(stmt);
+      const other = calledAt[level];
+      if (at !== other) {
+        return lists.some((list) => {
+          const ids = list.map((one) => this.idOf(one));
+          return ids.includes(other) && ids.indexOf(other) < ids.indexOf(at);
+        });
+      }
+
+      const around = this.lowering.statement(stmt);
+      if (around.kind === "loop") {
+        return false;
+      }
+      lists = [...listsIn(around)];
+    }
+    return false;
+  }
+
+  /** Whether each of these writes is in an arm that a condition ruled out. */
+  private areRuledOut(writes: readonly N[], { ruledOut }: State): boolean {
+    if (writes.length === 0 || ruledOut === EMPTY_TRAIL) {
+      return writes.length === 0;
+    }
+    const around = new Map(
+      writes.map((write) => [
+        write,
+        (this.lowering.siteOf(write)?.path ?? []).map((at) => this.idOf(at)),
+      ]),
+    );
+    return missingIn(ruledOut, around).size === 0;
+  }
+
+  /** The parameter a read has what a caller passed from, when conditions ruled out every write to it. */
+  private unwrittenParameter(
+    behind: WritesBehind<N> | null,
+    state: State,
+  ): N | null {
+    return behind !== null && this.areRuledOut(behind.writes, state)
+      ? behind.parameter
+      : null;
+  }
+
+  /** `withoutContents`, marked as what a name has after a run that gave it a value and may have missed another write. */
+  private withWriteMissed(value: Value): Value {
+    return this.deferred(() => {
+      const left = force(this.withoutContents(value));
+      this.missedWrites.add(left);
+      return left;
+    });
+  }
+
+  /** A list or an object the run hasn't followed from where it was made may have changed since. */
+  private withoutContents(value: Value): Value {
+    return this.deferred(() => {
+      const known = force(value);
+      return known.kind === "string" || known.kind === "constant"
+        ? known
+        : this.callersHole(widenAway(known));
+    });
+  }
+
+  /** A value worked out outside the run, kept for the next read of the same node. */
+  private outer(node: N, name: string, compute: () => Value): Value {
     const id = this.idOf(node);
     const cached = this.remembers() ? this.memo.outerByNode.get(id) : undefined;
     if (cached !== undefined) {
       return cached;
     }
-    const throughScopes = !state.parameters.has(name);
-    const value = this.deferred(
-      () =>
-        throughScopes
-          ? this.outerName(node, name, state.around)
-          : this.outerValue(node, CONTEXT_FREE),
-      name,
-    );
+    const value = this.deferred(compute, name);
     if (this.remembers()) {
       this.memo.outerByNode.set(id, value);
     }
     return value;
   }
 
+  /** A name not bound in this function, read where the function is written. */
   private outerName(
     node: N,
     name: string,
+    key: string,
+    behind: WritesBehind<N> | null,
     calledFrom: StateAround | null,
   ): Value {
-    const site = this.lowering.siteOf(node);
-    let root = site?.root ?? null;
-    while (root !== null) {
+    const owner = this.lowering.ownerOf?.(node) ?? null;
+    let root = this.lowering.siteOf(node)?.root ?? null;
+    while (root !== null && (owner === null || !this.same(root, owner))) {
       const parent = this.lowering.siteOf(root);
       if (parent === null) {
         break;
       }
-      const state =
-        this.linkTo(parent.root, calledFrom)?.state ??
-        this.stateAt(parent, null, 0);
-      const bound = this.boundTo(name, state);
-      if (
-        state.parameters.has(name) &&
-        (bound === undefined || this.parameterBefore(node) === null)
-      ) {
-        break;
-      }
-      if (bound !== undefined) {
-        const value = this.materialize(bound, state);
-        return this.lowering.mutatedInNestedFunction(parent.root, name)
-          ? widenAway(force(value))
-          : value;
-      }
       root = parent.root;
+      if (owner !== null && !this.same(root, owner)) {
+        continue;
+      }
+
+      const caller = this.linkTo(root, calledFrom);
+      const state = caller?.state ?? this.stateAt(parent, null, 0);
+      const bound = state.bindings.get(key);
+      const isParameter = state.parameters.has(key);
+      if (bound === undefined && isParameter) {
+        const parameter = this.unwrittenParameter(behind, state);
+        return this.outerValue(node, UNDER_SITE, A_READ, parameter ?? node);
+      }
+      if (bound === undefined) {
+        continue;
+      }
+
+      const isKnown =
+        behind === null
+          ? !isParameter
+          : this.wentThrough(behind, bound, state, caller);
+      if (!isKnown) {
+        return this.withoutContents(
+          this.askedInstead(node, bound, state, UNDER_SITE),
+        );
+      }
+      const value = this.materialize(this.valueBound(bound), state);
+      return this.lowering.mutatedInNestedFunction(root, name)
+        ? widenAway(force(value))
+        : value;
     }
     return this.outerValue(node);
   }
 
   /**
-   * `outerValue` for a member of `object`, which the engine found nothing
-   * in. When a caller passes the object, the chain of calls says which
-   * caller, and the facts would take any caller's.
+   * The value of the expression a name, a member or a call was written
+   * as. A parameter nothing has written to is asked about in place of
+   * the name that reads it.
    */
-  private outerValueOn(object: Value, node: N): Value {
-    return this.through?.holes.has(object) === true
-      ? this.callersHole(force(this.outerValue(node, NOT_FROM_CALLER)))
-      : this.outerValue(node);
-  }
-
-  /** The value of the expression a name, a member or a call was written as. */
   private outerValue(
     node: N,
     ask: OuterAsk = UNDER_SITE,
     shape: OuterShape = A_READ,
+    asked: N = node,
   ): Value {
-    const id = this.idOf(node);
+    const id = this.idOf(asked);
     if (this.computing.has(id)) {
       return this.unwritten(node);
     }
@@ -2660,10 +2914,10 @@ export class Evaluator<N extends object> {
       return cached.value;
     }
     if (!this.remembers()) {
-      return this.writtenValue(node, id, ask, shape);
+      return this.writtenValue(node, asked, ask, shape);
     }
     const kept = this.reads.noted(() =>
-      this.writtenValue(node, id, ask, shape),
+      this.writtenValue(node, asked, ask, shape),
     );
     this.memo.writtenByNode.set(id, kept);
     return kept.value;
@@ -2671,22 +2925,22 @@ export class Evaluator<N extends object> {
 
   private writtenValue(
     node: N,
-    id: unknown,
+    asked: N,
     ask: OuterAsk,
     shape: OuterShape,
   ): Value {
+    const id = this.idOf(asked);
     const site = ask === CONTEXT_FREE ? undefined : this.underSite;
-    const left = this.leftUnasked(node, id, site);
+    const left = this.leftUnasked(node, asked, site);
     if (left !== null) {
       return left;
     }
 
-    const written = this.answerTo(node, site);
+    const written = this.answerTo(asked, site);
     const fromCaller =
       ask === NOT_FROM_CALLER &&
       site === undefined &&
-      this.lowering.isTakenFromCaller?.(this.parameterBefore(node) ?? node) ===
-        true;
+      this.lowering.isTakenFromCaller?.(asked) === true;
     if (written === null || fromCaller) {
       const declared = shape === A_READ ? this.declaredFor(node) : null;
       return declared ?? this.nothingFor(node, id);
@@ -2771,10 +3025,11 @@ export class Evaluator<N extends object> {
    */
   private leftUnasked(
     node: N,
-    id: unknown,
+    asked: N,
     site: string | undefined,
   ): Value | null {
     const run = this.firstRun;
+    const id = this.idOf(asked);
     const kept = this.memo.writtenByNode.get(id);
     if (
       run === undefined ||
@@ -2785,97 +3040,13 @@ export class Evaluator<N extends object> {
     }
     this.reads.again(kept.reads);
     run.leftUnasked = true;
-    return this.unasked(node, () => this.answerTo(node, site) !== null);
+    return this.unasked(node, () => this.answerTo(asked, site) !== null);
   }
 
   /** What the lowering finds for a node, or null when that is nothing or the node itself. */
   private answerTo(node: N, site: string | undefined): N | null {
-    const written = this.lowering.writtenTo(
-      this.parameterBefore(node) ?? node,
-      site,
-    );
+    const written = this.lowering.writtenTo(node, site);
     return written === null || this.same(written, node) ? null : written;
-  }
-
-  /**
-   * The parameter a name is as long as no write to it has run, or null
-   * when a run doesn't go through each write before it gets to the name.
-   */
-  private parameterBefore(read: N): N | null {
-    const rewritten = this.lowering.parameterWrittenAgain?.(read) ?? null;
-    if (rewritten === null) {
-      return null;
-    }
-    const { root, parameter, writes } = rewritten;
-    const order = this.statementsInOrder(root);
-    const end = this.closureAround(read, root, order);
-    const isMet = (write: N): boolean => {
-      const statement = this.statementWriting(write);
-      const at =
-        statement === null ? undefined : order.get(this.idOf(statement));
-      return at !== undefined && at < end;
-    };
-    return writes.every(isMet) ? parameter : null;
-  }
-
-  /** Where in `root` the function around a name is written, or past the end for a name in `root` itself. */
-  private closureAround(
-    read: N,
-    root: N,
-    order: ReadonlyMap<unknown, number>,
-  ): number {
-    let site = this.lowering.siteOf(read);
-    if (site !== null && this.same(site.root, root)) {
-      return Number.POSITIVE_INFINITY;
-    }
-    while (site !== null && !this.same(site.root, root)) {
-      site = this.lowering.siteOf(site.root);
-    }
-    const places = (site?.path ?? []).map(
-      (statement) => order.get(this.idOf(statement)) ?? -1,
-    );
-    return Math.max(-1, ...places);
-  }
-
-  /** The statement that is an assignment to this name, or null when the name is written any other way. */
-  private statementWriting(write: N): N | null {
-    const statement = this.lowering.siteOf(write)?.path.at(-1);
-    const shape =
-      statement === undefined ? null : this.lowering.statement(statement);
-    if (statement === undefined || shape?.kind !== "assign") {
-      return null;
-    }
-    const written = this.lowering.expression(write);
-    const target = this.lowering.expression(shape.target);
-    return written.kind === "name" &&
-      target.kind === "name" &&
-      target.text === written.text
-      ? statement
-      : null;
-  }
-
-  /** Every statement a run of `root` goes through, numbered in the order it is written. */
-  private statementsInOrder(root: N): ReadonlyMap<unknown, number> {
-    const id = this.idOf(root);
-    const known = this.memo.orderByRoot.get(id);
-    if (known !== undefined) {
-      return known;
-    }
-    const order = new Map<unknown, number>();
-    const visit = (statements: readonly N[]): void => {
-      for (const statement of statements) {
-        order.set(this.idOf(statement), order.size);
-        for (const inner of innerStatements(
-          this.lowering.statement(statement),
-        )) {
-          visit(inner);
-        }
-      }
-    };
-    const shape = this.lowering.functionOf(root);
-    visit(shape === null ? [] : statementsOf(shape.body));
-    this.memo.orderByRoot.set(id, order);
-    return order;
   }
 
   private call(
@@ -3193,26 +3364,13 @@ export class Evaluator<N extends object> {
     if (fn === null || shape === null || this.containsLoop(shape.body)) {
       return null;
     }
-    const inner: State = {
-      bindings: new Map(),
-      heap: state.heap,
-      parameters: new Set(),
-      madeFrom: this.nextAllocation,
-      around: this.stateAround(fn, node, state),
-      picks: null,
-    };
+    const inner = this.stateOfCall(state, this.stateAround(fn, node, state));
     this.bindParameters(shape, args, inner, depth);
     if (this.sound) {
       for (const { name } of shape.parameters) {
-        inner.bindings.set(
-          name,
-          this.unlessNestedWrite(
-            fn,
-            name,
-            inner.bindings.get(name) ?? hole(name),
-            inner,
-          ),
-        );
+        const passed = inner.bindings.get(name)?.value ?? hole(name);
+        const value = this.unlessNestedWrite(fn, name, passed, inner);
+        this.set(name, value, undefined, inner);
       }
     }
     return this.valueReturned(fn, shape, inner, depth);
@@ -3252,13 +3410,10 @@ export class Evaluator<N extends object> {
     // A function written in the call reads the names in sight there. One
     // given by its name was written in another scope.
     const inSight = this.same(lowered.node, written.node);
+    const around = this.stateAround(lowered.node, written.node, state);
     const inner: State = {
-      bindings: new Map(inSight ? state.bindings : []),
-      heap: state.heap,
-      parameters: new Set(inSight ? state.parameters : []),
-      madeFrom: this.nextAllocation,
-      around: this.stateAround(lowered.node, written.node, state),
-      picks: null,
+      ...this.stateOfCall(state, around),
+      ...(inSight ? namesOf(state) : {}),
     };
     const passed: Arguments = {
       positional: [...given],
@@ -3278,17 +3433,20 @@ export class Evaluator<N extends object> {
    */
   private stateAround(fn: N, at: N, caller: State): StateAround | null {
     const writtenIn = this.lowering.siteOf(fn)?.root;
-    const calledIn = this.lowering.siteOf(at)?.root;
+    const call = this.lowering.siteOf(at);
     if (
       this.givenById === undefined ||
       writtenIn === undefined ||
-      calledIn === undefined
+      call === null
     ) {
       return null;
     }
 
-    const from = { root: this.idOf(calledIn), state: caller };
-    return this.linkTo(writtenIn, from);
+    return this.linkTo(writtenIn, {
+      root: this.idOf(call.root),
+      state: caller,
+      calledAt: call.path.map((stmt) => this.idOf(stmt)),
+    });
   }
 
   /** The nearest state of a function among the one given and those around it. */
@@ -3328,6 +3486,16 @@ export class Evaluator<N extends object> {
     );
   }
 
+  /** What a function starts with when a call runs it. It shares every object with its caller. */
+  private stateOfCall(caller: State, around: StateAround | null): State {
+    return {
+      ...emptyState(),
+      heap: caller.heap,
+      madeFrom: this.nextAllocation,
+      around,
+    };
+  }
+
   /** Bound in order, so a default can read a parameter before it. */
   private bindParameters(
     shape: FunctionShape<N>,
@@ -3349,7 +3517,7 @@ export class Evaluator<N extends object> {
         (parameter.default === null
           ? constant(undefined)
           : this.expression(parameter.default, inner, depth + 1));
-      inner.bindings.set(parameter.name, bound);
+      this.fill(parameter, bound, inner);
     }
   }
 
@@ -3434,16 +3602,10 @@ export class Evaluator<N extends object> {
   private containsLoop(body: FunctionBody<N>): boolean {
     return statementsOf(body).some((stmt) => {
       const shape = this.lowering.statement(stmt);
-      if (shape.kind === "loop") {
-        return true;
-      }
-      if (shape.kind === "branch") {
-        return shape.arms.some((arm) => this.containsLoop(arm));
-      }
-      if (shape.kind === "try") {
-        return listsOfTry(shape).some((list) => this.containsLoop(list));
-      }
-      return shape.kind === "block" && this.containsLoop(shape.body);
+      return (
+        shape.kind === "loop" ||
+        listsIn(shape).some((list) => this.containsLoop(list))
+      );
     });
   }
 
@@ -3490,9 +3652,11 @@ export class Evaluator<N extends object> {
 
   private escapeNames(names: readonly string[], state: State): void {
     for (const name of names) {
-      const bound = state.bindings.get(name);
-      if (bound !== undefined) {
-        this.escape(bound, state);
+      for (const key of [name, ...(this.innerVariables.get(name) ?? [])]) {
+        const bound = state.bindings.get(key);
+        if (bound !== undefined) {
+          this.escape(bound.value, state);
+        }
       }
     }
   }
@@ -3778,17 +3942,10 @@ function literalValue<N>({
     : constant(value);
 }
 
-/** The lists of statements inside one: the arms of a branch, or the body of a loop or a block. */
-function innerStatements<N>(shape: Statement<N>): readonly (readonly N[])[] {
-  if (shape.kind === "branch") {
-    return shape.arms;
-  }
-  return shape.kind === "loop" || shape.kind === "block" ? [shape.body] : [];
-}
-
 function emptyState(): State {
   return {
     bindings: new Map(),
+    ruledOut: EMPTY_TRAIL,
     heap: new Map(),
     parameters: new Set(),
     madeFrom: 0,
@@ -3804,11 +3961,25 @@ function allArguments(args: Arguments): Value[] {
 function cloneState(state: State): State {
   return {
     bindings: new Map(state.bindings),
+    ruledOut: state.ruledOut,
     heap: new Map(state.heap),
     parameters: state.parameters,
     madeFrom: state.madeFrom,
     around: state.around,
     picks: state.picks === null ? null : copyPicks(state.picks),
+  };
+}
+
+/** What the names are here, for a function written here that has some of its own as well. */
+function namesOf({
+  bindings,
+  ruledOut,
+  parameters,
+}: State): Pick<State, "bindings" | "ruledOut" | "parameters"> {
+  return {
+    bindings: new Map(bindings),
+    ruledOut,
+    parameters: new Set(parameters),
   };
 }
 
@@ -3838,9 +4009,10 @@ function loopPass(state: State): State {
  */
 function replaceState(target: State, source: State): void {
   target.bindings.clear();
-  for (const [name, value] of source.bindings) {
-    target.bindings.set(name, value);
+  for (const [name, bound] of source.bindings) {
+    target.bindings.set(name, bound);
   }
+  target.ruledOut = source.ruledOut;
   target.heap.clear();
   for (const [id, value] of source.heap) {
     target.heap.set(id, value);
@@ -3862,18 +4034,23 @@ function replaceState(target: State, source: State): void {
 
 /** Whether two arms left every binding and every allocation as the same value, compared without forcing anything. */
 function sameState(a: State, b: State): boolean {
-  return sameEntries(a.bindings, b.bindings) && sameEntries(a.heap, b.heap);
+  return (
+    sameEntries(a.bindings, b.bindings, ({ value }) => value) &&
+    sameEntries(a.heap, b.heap, (content) => content)
+  );
 }
 
-function sameEntries<K>(
-  a: ReadonlyMap<K, Value>,
-  b: ReadonlyMap<K, Value>,
+function sameEntries<K, Entry>(
+  a: ReadonlyMap<K, Entry>,
+  b: ReadonlyMap<K, Entry>,
+  valueIn: (entry: Entry) => Value,
 ): boolean {
   if (a.size !== b.size) {
     return false;
   }
-  for (const [key, value] of a) {
-    if (b.get(key) !== value) {
+  for (const [key, left] of a) {
+    const right = b.get(key);
+    if (right === undefined || valueIn(right) !== valueIn(left)) {
       return false;
     }
   }

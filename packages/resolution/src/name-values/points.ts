@@ -7,9 +7,10 @@
  * so the whole answer is a graph with one step for each edge. Following
  * it is left to the caller.
  *
- * A function may run at any time after it is made. It starts with what a
- * name had then, or with any write that comes later, and a write in it to
- * a name from outside may land after any other write.
+ * A function may run at each `others` line after it is made. It starts
+ * with what a name had then, or with any write that comes later. A write
+ * in it to a name from outside may land at each of those lines too, so a
+ * read gets one write alone when none of them comes between the two.
  */
 
 import { groupsLeadingToEachOther } from "./groups.js";
@@ -17,6 +18,7 @@ import {
   type Body,
   type FunctionLine,
   type Line,
+  letsOthersRun,
   type PassedLine,
   partsOf,
   type StartsNew,
@@ -73,16 +75,27 @@ export function writesWithTests(
   return new Points(statements, "join").withTests();
 }
 
+const writesByPoint = new WeakMap<NamePoints, Map<Point, readonly Point[]>>();
+
 /** The writes that may have given a read its value, in the order of their keys, or null when no path gets to the read. */
-export function writesBehind(
-  { reads, joins }: NamePoints,
+export function writesBehindRead(
+  points: NamePoints,
   read: string,
-): Point[] | null {
-  const point = reads.get(read);
-  if (point === undefined || point === null) {
-    return point === null ? [] : null;
+): readonly Point[] | null {
+  const from = points.reads.get(read);
+  if (from === undefined || from === null) {
+    return from === null ? [] : null;
   }
-  const found = new Set([point]);
+  const known = writesByPoint.get(points) ?? new Map();
+  writesByPoint.set(points, known);
+  const found = known.get(from) ?? withJoinsApart(points, from);
+  known.set(from, found);
+  return found;
+}
+
+function withJoinsApart({ joins }: NamePoints, from: Point): Point[] {
+  const found = new Set([from]);
+  // A set takes what is added while it is being read.
   for (const one of found) {
     joins.get(one)?.forEach((input) => found.add(input));
   }
@@ -92,8 +105,10 @@ export function writesBehind(
 interface State {
   /** The point each name has its value from. */
   readonly at: Map<string, Point>;
-  /** Names a function made on the way here writes, so its write may land after any other. */
+  /** Names a function made on the way here writes, so its write may land at the next `others`. */
   readonly loosened: Set<string>;
+  /** The ones of those whose point may not have the functions' writes yet. */
+  readonly fresh: Set<string>;
 }
 
 /** How paths leave a list of statements. */
@@ -205,6 +220,7 @@ class Points {
     const merged: State = {
       at: new Map(),
       loosened: new Set(some.flatMap((one) => [...one.loosened])),
+      fresh: new Set(some.flatMap((one) => [...one.fresh])),
     };
     for (const name of new Set(some.flatMap((one) => [...one.at.keys()]))) {
       const point = this.join(some.map((one) => one.at.get(name)));
@@ -265,10 +281,33 @@ class Points {
     }
     if (line.kind === "write") {
       this.write(line.key, line.name, state, place);
+      return;
     }
     if (line.kind === "passed") {
       this.pass(line, state, place);
+      return;
     }
+    if (line.kind === "others") {
+      this.othersRun(state);
+    }
+  }
+
+  /** From here on a name may have what any function wrote to it. */
+  private othersRun(state: State): void {
+    for (const name of state.fresh) {
+      state.at.set(name, this.orLoose(name, state.at.get(name)));
+    }
+    state.fresh.clear();
+  }
+
+  private orLoose(name: string, point: Point | undefined): Point {
+    const loose = this.looseOf(name);
+    // Behind a test, the functions' writes are the ones that passed it.
+    const hasThem =
+      point !== undefined &&
+      !this.passed.has(point) &&
+      this.inputs.get(point)?.has(loose) === true;
+    return hasThem ? point : (this.join([point, loose]) ?? loose);
   }
 
   private write(key: Point, name: string, state: State, place: Place): void {
@@ -280,13 +319,10 @@ class Points {
     if (isFromOutside(name, place)) {
       this.gets(this.looseOf(name), key);
     }
-    this.putNow(key, name, state, place);
-  }
-
-  /** Puts a point for a name, with what a function may have written to it by the next line. */
-  private putNow(point: Point, name: string, state: State, place: Place): void {
-    const loose = state.loosened.has(name) ? this.looseOf(name) : undefined;
-    this.put(name, this.join([point, loose]), state, place);
+    if (state.loosened.has(name)) {
+      state.fresh.add(name);
+    }
+    this.put(name, key, state, place);
   }
 
   /** In a function, other code can write a name from outside right after the test. */
@@ -298,20 +334,16 @@ class Points {
     const point = this.open();
     this.gets(point, from);
     this.passed.set(point, key);
-    this.putNow(point, name, state, place);
+    // The test may have run a function that wrote the name after the test read it.
+    const othersRan = state.loosened.has(name) && !state.fresh.has(name);
+    this.put(name, othersRan ? this.orLoose(name, point) : point, state, place);
   }
 
   private functionMade(line: FunctionLine, state: State, place: Place): void {
     const { captured, loosened } = this.usesOfFunction(line);
     for (const name of loosened) {
-      state.loosened.add(name);
+      loosen(state, name);
       place.touched?.loosened.add(name);
-      this.put(
-        name,
-        this.join([state.at.get(name), this.looseOf(name)]),
-        state,
-        place,
-      );
     }
     const start = emptyState();
     for (const name of captured) {
@@ -465,6 +497,9 @@ class Points {
         [...captured].map((name) => [name, this.laterOf(name)]),
       );
       const start = copyOf(state);
+      if (letsOthersRun(body)) {
+        this.othersRun(start);
+      }
       const heads = new Map<string, Point>();
       for (const name of new Set([...writes, ...loosened])) {
         if (startsNew(name)) {
@@ -474,7 +509,7 @@ class Points {
 
         const head = this.open();
         heads.set(name, head);
-        this.gets(head, state.at.get(name));
+        this.gets(head, start.at.get(name));
         start.at.set(name, head);
         if (loosened.has(name)) {
           this.gets(head, this.looseOf(name));
@@ -531,21 +566,48 @@ class Points {
     if (out === null) {
       return last;
     }
+    const othersMayRun = letsOthersRun(cleanup);
+    const through = (from: State): State =>
+      this.throughCleanup(from, entry, out, othersMayRun);
     const kept: Ways = {
-      out: ways.out === null ? null : throughCleanup(ways.out, entry, out),
+      out: ways.out === null ? null : through(ways.out),
       exits: last.exits,
     };
     ways.exits.forEach((states, how) =>
-      addExits(
-        kept,
-        how,
-        states.map((one) => throughCleanup(one, entry, out)),
-      ),
+      addExits(kept, how, states.map(through)),
     );
     return kept;
   }
 
-  /** The state somewhere in statements that started with this one. */
+  /**
+   * One way into a cleanup, after it. A name the cleanup leaves alone
+   * keeps what it had on that way, or what a function that ran in the
+   * cleanup wrote.
+   */
+  private throughCleanup(
+    from: State,
+    entry: State,
+    out: State,
+    othersMayRun: boolean,
+  ): State {
+    const after = copyOf(out);
+    for (const [name, point] of entry.at) {
+      const had = from.at.get(name);
+      if (had === undefined || after.at.get(name) !== point) {
+        continue;
+      }
+
+      // The cleanup may also have made the function that writes the name.
+      const mayBeWritten = othersMayRun && out.loosened.has(name);
+      after.at.set(name, mayBeWritten ? this.orLoose(name, had) : had);
+      if (from.fresh.has(name) && !othersMayRun) {
+        after.fresh.add(name);
+      }
+    }
+    return after;
+  }
+
+  /** The state somewhere in statements that started with this one. Whatever stopped them there may have run other functions. */
   private anywhereIn(start: State, touched: Touched): State {
     const state = copyOf(start);
     for (const [name, points] of touched.points) {
@@ -553,8 +615,12 @@ class Points {
       if (point !== undefined) {
         state.at.set(name, point);
       }
+      if (state.loosened.has(name)) {
+        state.fresh.add(name);
+      }
     }
-    touched.loosened.forEach((name) => state.loosened.add(name));
+    touched.loosened.forEach((name) => loosen(state, name));
+    this.othersRun(state);
     return state;
   }
 
@@ -641,12 +707,23 @@ const inBoth = (known: Passed | undefined, more: Passed): Passed =>
     ? more
     : new Set([...known].filter((one) => more.has(one)));
 
-const emptyState = (): State => ({ at: new Map(), loosened: new Set() });
+const emptyState = (): State => ({
+  at: new Map(),
+  loosened: new Set(),
+  fresh: new Set(),
+});
 
 const copyOf = (state: State): State => ({
   at: new Map(state.at),
   loosened: new Set(state.loosened),
+  fresh: new Set(state.fresh),
 });
+
+/** Some function that exists from here on writes the name. */
+function loosen(state: State, name: string): void {
+  state.loosened.add(name);
+  state.fresh.add(name);
+}
 
 const waysOut = (out: State | null): Ways => ({ out, exits: new Map() });
 
@@ -669,18 +746,6 @@ function arriving(ways: Ways, how: string): State[] {
   const states = ways.exits.get(how) ?? [];
   ways.exits.delete(how);
   return states;
-}
-
-/** One way into a cleanup, after it. A name the cleanup leaves alone keeps what it had on that way. */
-function throughCleanup(from: State, entry: State, out: State): State {
-  const after = copyOf(out);
-  for (const [name, point] of entry.at) {
-    const had = from.at.get(name);
-    if (had !== undefined && after.at.get(name) === point) {
-      after.at.set(name, had);
-    }
-  }
-  return after;
 }
 
 const untouched = (): Touched => ({ points: new Map(), loosened: new Set() });

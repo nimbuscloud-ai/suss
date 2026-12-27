@@ -31,6 +31,7 @@ import {
   VALUE_ENTRY,
   valueLeftByWrites,
   type WrittenEntry,
+  writesBehindRead,
 } from "@suss/resolution";
 
 import {
@@ -124,7 +125,7 @@ import {
 
 import type { Database } from "@suss/datalog";
 import type { ChainReads, NameWrite } from "@suss/resolution";
-import type { RewrittenParameter } from "@suss/values";
+import type { WritesBehind } from "@suss/values";
 import type { BodyBlocks } from "../ast.js";
 import type { RbNode, RbTree } from "../parser.js";
 import type { HandedBlock } from "./handedBlocks.js";
@@ -389,33 +390,29 @@ function rewrittenReadKey(
     : null;
 }
 
-/**
- * The parameter a name reads and where its method or block writes it
- * again, or null for a name that isn't one of those. Two blocks can share
- * a name's facts, and then nothing says which one's parameter it is.
- */
-export function parameterWrittenAgain(
+/** Where a read may have got its value, for a name written more than once, as `Lowering.writesBehind` asks. */
+export function writesBehind(
   filePath: string,
   name: RbNode,
-): RewrittenParameter<RbNode> | null {
+): WritesBehind<RbNode> | null {
   const rewritten = rewrittenNamesOf(filePath, name.tree);
   if (rewritten?.texts.has(name.text) !== true) {
     return null;
   }
-  const key = rewritten.reads.nameOf(nodeId(filePath, name));
-  const found = key === null ? undefined : rewritten.names.get(key);
-  const [parameter, ...others] = (found?.writes ?? []).filter(
-    (write) => write.fromParameter,
-  );
-  if (!found?.owner || parameter === undefined || others.length > 0) {
+  const { reads, given } = rewritten;
+  const points = writesBehindRead(reads.points, nodeId(filePath, name)) ?? [];
+  if (points.length === 0) {
     return null;
   }
+
+  const behind = points.map((point) => given.get(point)?.write);
   return {
-    root: found.owner,
-    parameter: parameter.target,
-    writes: found.writes.flatMap((write) =>
-      write.fromParameter ? [] : [write.target],
-    ),
+    // A write that isn't known is listed as the read, which no run goes through as a write.
+    writes: behind
+      .filter((write) => write?.fromParameter !== true)
+      .map((write) => write?.target ?? name),
+    parameter:
+      behind.find((write) => write?.fromParameter === true)?.target ?? null,
   };
 }
 

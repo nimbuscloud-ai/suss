@@ -9,7 +9,12 @@
  */
 
 /** One thing a statement does to a name, in the order it happens. */
-export type Line = NameLine | PassedLine | FunctionLine | MentionLine;
+export type Line =
+  | NameLine
+  | PassedLine
+  | FunctionLine
+  | MentionLine
+  | OthersLine;
 
 /** A read of a name, or a write to one. */
 export interface NameLine {
@@ -26,7 +31,7 @@ export interface PassedLine {
   readonly name: string;
 }
 
-/** A function made here, which may run at any point from now on. */
+/** A function made here, which may run at each `others` from now on and once the body is done. */
 export interface FunctionLine {
   readonly kind: "function";
   readonly body: Body;
@@ -38,6 +43,11 @@ export interface FunctionLine {
 export interface MentionLine {
   readonly kind: "mention";
   readonly name: string;
+}
+
+/** A place where any function that exists by now may run, such as a call. */
+export interface OthersLine {
+  readonly kind: "others";
 }
 
 /** Which names a run of a function, or a round of a loop, starts with new ones of. */
@@ -112,10 +122,25 @@ export function partsOf(
   return parts(statement);
 }
 
-/** Whether running these does anything to a name, or may run a function that does. */
-export function hasLines(statements: readonly Statement[]): boolean {
+const isOthers = (statement: Statement): boolean =>
+  statement.kind === "line" && statement.line.kind === "others";
+
+/** Whether these do nothing, apart from letting other functions run. */
+export function isIdle(statements: readonly Statement[]): boolean {
+  return statements.every(isOthers);
+}
+
+/** Whether some statement in these lets other functions run. */
+export function letsOthersRun(statements: readonly Statement[]): boolean {
   return statements.some(
-    (one) => one.kind === "line" || partsOf(one).some(hasLines),
+    (one) => isOthers(one) || partsOf(one).some(letsOthersRun),
+  );
+}
+
+/** Whether running these does anything to a name, or mentions or makes a function that does. */
+export function hasLines(statements: readonly Statement[]): boolean {
+  return statements.some((one) =>
+    one.kind === "line" ? !isOthers(one) : partsOf(one).some(hasLines),
   );
 }
 

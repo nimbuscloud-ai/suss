@@ -1119,10 +1119,15 @@ it is hidden.
 - A `catch` starts with a join of every value a name had in the `try`,
   since a call anywhere in there may throw. What a `finally` leaves alone
   has the value from the way into it.
-- A function can run at any time once it exists. It starts with what a
-  name had where the function was made and with every write after that.
-  What it writes to a name from outside can land after any other write,
-  so each later read of the name lists it. A function with a name exists
+- Once a function exists, it can run wherever the body does anything but
+  read a name, write one, or make a literal, a list, a record or another
+  function. A call, a wait and a getter can run it, and so can an
+  operator on an object. It starts with what a name had where the
+  function was made and with every write after that. What it writes to a
+  name from outside can land at each of those places, so a read lists it
+  unless none of them comes between the read and the write before it.
+  Threads aren't counted, and neither is a `__del__` that runs because a
+  write replaced the last use of an object. A function with a name exists
   from the first statement of its scope that mentions the name, since
   nothing can call it sooner. In Python and Ruby a `try` or a loop isn't
   a scope, and code after it can call a function made in it. Such a

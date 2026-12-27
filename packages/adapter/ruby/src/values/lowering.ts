@@ -38,7 +38,7 @@ import {
   UNNAMED_KEYWORDS,
   UNNAMED_REST,
 } from "../facts/languageWords.js";
-import { paramNameOf } from "../facts/locals.js";
+import { ownerOfName, paramNameOf } from "../facts/locals.js";
 import {
   namedRestNameIn,
   restNameIn,
@@ -63,10 +63,10 @@ import type {
   Lowering,
   Origin,
   Parameter,
-  RewrittenParameter,
   Row,
   Site,
   Statement,
+  WritesBehind,
 } from "@suss/values";
 import type { RbNode } from "../parser.js";
 
@@ -80,8 +80,8 @@ export interface EvaluationContext {
   writtenTo(node: RbNode, site?: string): RbNode | null;
   /** `writtenTo` for the evaluator, which runs a call itself, so a name set to one comes to the call. */
   evaluatedAs(node: RbNode, site?: string): RbNode | null;
-  /** The parameter a name reads, for one its method or block writes again, as `Lowering.parameterWrittenAgain` asks. */
-  parameterWrittenAgain(read: RbNode): RewrittenParameter<RbNode> | null;
+  /** Where a read of a name may have got its value, as `Lowering.writesBehind` asks. */
+  writesBehind(read: RbNode): WritesBehind<RbNode> | null;
   /** Whether `evaluatedAs` without a site gives what some call passes to a parameter. */
   isTakenFromCaller(node: RbNode): boolean;
   /** The method definition a call's callee resolves to, or null. */
@@ -191,8 +191,14 @@ export function rubyLowering(options: LoweringOptions): Lowering<RbNode> {
     functionOf,
     writtenTo: (node, site) =>
       context === null ? null : context.evaluatedAs(node, site),
-    parameterWrittenAgain: (read) =>
-      context === null ? null : context.parameterWrittenAgain(peelValue(read)),
+    writesBehind: (read) =>
+      context === null ? null : context.writesBehind(peelValue(read)),
+    ownerOf: (read) => {
+      const name = peelValue(read);
+      return name.type === "identifier"
+        ? ownerOfName(name, name.text, enclosingDefinition(name))
+        : null;
+    },
     isTakenFromCaller: (node) => context?.isTakenFromCaller(node) === true,
     callable,
     mutatedInNestedFunction: (root, name) => {
@@ -719,7 +725,15 @@ function appendingStatement(node: RbNode): Statement<RbNode> | null {
   if (left === null || !NAME_TYPES.has(left.type)) {
     return null;
   }
-  return assigning(node, left, null, node);
+  const isResult = isTailExpression(node);
+  return {
+    kind: "assign",
+    target: left,
+    operator: null,
+    value: node,
+    isResult,
+    inPlace: true,
+  };
 }
 
 /** `a = b` is an assignment; `a, b = c` declares each name with nothing readable behind it. */
@@ -775,7 +789,14 @@ function namesTakenOut(
     const from = isCounted ? value : null;
     const takes = [...before, String(position)];
     return isName
-      ? [{ name: part.text, value: from, takes }]
+      ? [
+          {
+            name: part.text,
+            value: from,
+            takes,
+            ...(from === null ? {} : { at: part }),
+          },
+        ]
       : namesTakenOut(part, from, takes);
   });
 }
@@ -1077,6 +1098,8 @@ function parametersOf(written: readonly RbNode[]): Parameter<RbNode>[] {
     const position = pastRest ? index - placed.length : index;
     const rest = restNameIn(parameter);
     const namedRest = namedRestNameIn(parameter);
+    const name = paramNameOf(parameter);
+    const at = name === null ? {} : { at: name };
     if (rest !== null || namedRest !== null) {
       return [
         ...(rest === null
@@ -1087,6 +1110,7 @@ function parametersOf(written: readonly RbNode[]): Parameter<RbNode>[] {
                 default: null,
                 position,
                 rest: "byPosition" as const,
+                ...at,
               },
             ]),
         ...(namedRest === null
@@ -1097,16 +1121,17 @@ function parametersOf(written: readonly RbNode[]): Parameter<RbNode>[] {
                 default: null,
                 position: BY_NAME_ONLY,
                 rest: "byName" as const,
+                ...at,
               },
             ]),
       ];
     }
-    const name = paramNameOf(parameter)?.text;
-    return name === undefined
+    return name === null
       ? []
       : [
           {
-            name,
+            name: name.text,
+            ...at,
             default: field(parameter, "value"),
             ...(index === -1
               ? { position: BY_NAME_ONLY }

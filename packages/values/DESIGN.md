@@ -14,6 +14,8 @@ interface Lowering<N> {
   siteOf(node: N): Site<N> | null;
   functionOf(node: N): FunctionShape<N> | null;
   writtenTo(node: N): N | null;
+  writesBehind?(read: N): WritesBehind<N> | null;
+  ownerOf?(read: N): N | null;
   callable(node: N): N | null;
   mutatedInNestedFunction(root: N, name: string): boolean;
   freeNamesOf(fn: N): readonly string[];
@@ -83,6 +85,41 @@ function with no parameters. Anything the lowering cannot express is
 The engine calls `writtenTo` and `callable` only when it needs them, so
 an adapter can back them with its resolution facts and pay nothing for
 nodes nobody asks about.
+
+A name can be written more than once, and the engine doesn't decide
+which of those writes a read may get its value from. The rules already
+work that out, and `writesBehind` passes it on. The engine knows what
+each write gave in this run, which one ran last, and which ones are in
+an arm that a condition ruled out. When the run has been through every
+write the lowering lists, it uses its own value. For any other read it
+asks `writtenTo`.
+
+```python
+path = "/a"
+for path in rows:
+    send(path)
+```
+
+The engine doesn't give a loop's variable a value. `writesBehind` lists
+that write for the `path` in `send(path)`, and the run hasn't been
+through it, so the engine doesn't take `"/a"` for the answer. No list of
+the writes it can't do is needed. A parameter is the first write of its
+name when a call passes something for it. A parameter that no call has
+filled is a write the run hasn't been through.
+
+A list or an object the run made keeps what was added to it since. One
+that `writtenTo` leads to may have changed on the way to the read, so
+its contents aren't known.
+
+`ownerOf` says which function a name belongs to, so a read inside a
+nested function gets the value from there and not from the nearest
+function with a name spelled the same. A lowering can also give a name a
+`variable` when an inner block declares its own, as `const` does in
+TypeScript. A callback in that block reads the block's variable too, so
+the lowering gives its read the same one.
+
+Go's lowering doesn't have `writesBehind` yet. Without it the engine
+uses the value it has, whichever write that came from.
 
 When `writtenTo` finds nothing for a name or a member read, the engine
 calls `declaredValueOf` before it falls back to a hole. A parameter

@@ -732,6 +732,95 @@ describe("a value through a chain of calls", () => {
     });
   });
 
+  describe("a name with a write that the run may have missed", () => {
+    const anyCaller = new Evaluator({
+      ...testLowering,
+      isTakenFromCaller: (node) =>
+        node.shape.kind === "name" && node.writtenTo !== undefined,
+    });
+
+    /** A read of `key` that `written` may be behind, as well as what a caller passes. */
+    function readAfterAnother(written: TestNode) {
+      const at = name("key");
+      const target = name("key", written);
+      target.behind = { writes: [name("key")], parameter: at };
+      return { target, parameters: [{ ...positioned("key", 0), at }] };
+    }
+
+    it("doesn't get what another call passes", () => {
+      const { target, parameters } = readAfterAnother(lit("PORT"));
+      const setting = fn(parameters, [ret(target)]);
+      const passed = call(null, "setting", [lit("REGION")]);
+      module([expr(setting), expr(passed)]);
+
+      const { value } = anyCaller.valueThrough(target, [
+        { call: passed, runs: setting },
+      ]);
+      expect(piecesOf(value)).toEqual([
+        { kind: "hole", name: "key", range: "one" },
+      ]);
+    });
+
+    it("doesn't get it in a closure either", () => {
+      const { target, parameters } = readAfterAnother(lit("PORT"));
+      const closure = fn([], [ret(target)]);
+      const setting = fn(parameters, [ret(closure)]);
+      const passed = call(null, "setting", [lit("REGION")]);
+      module([expr(setting), expr(passed)]);
+
+      const { value } = anyCaller.valueThrough(target, [
+        { call: passed, runs: setting },
+      ]);
+      expect(literalOf(value)).toBeNull();
+    });
+
+    it("doesn't take a field off what another call passes", () => {
+      const { target, parameters } = readAfterAnother(
+        record({ url: lit("/other") }),
+      );
+      const field = member(target, "url");
+      field.writtenTo = lit("/other");
+      const setting = fn(parameters, [ret(field)]);
+      const passed = call(null, "setting", [record({ url: lit("/mine") })]);
+      module([expr(setting), expr(passed)]);
+
+      const { value } = anyCaller.valueThrough(field, [
+        { call: passed, runs: setting },
+      ]);
+      expect(literalOf(value)).toBeNull();
+    });
+
+    it("gets the one value that the lowering has when no call passes it", () => {
+      const { target, parameters } = readAfterAnother(lit("PORT"));
+      const setting = fn(parameters, [ret(target)]);
+      const passed = call(null, "setting", [lit("REGION")]);
+      module([expr(setting), expr(passed)]);
+
+      expect(through(target, [{ call: passed, runs: setting }]).text).toBe(
+        "PORT",
+      );
+    });
+
+    it("needs the open function when that one passes it", () => {
+      const { target, parameters } = readAfterAnother(lit("PORT"));
+      const setting = fn(parameters, [ret(target)]);
+      const forwards = call(null, "setting", [name("which")]);
+      const settled = call(null, "setting", [lit("REGION")]);
+      const middle = fn(
+        [positioned("which", 0)],
+        [expr(settled), ret(forwards)],
+      );
+      module([expr(setting), expr(middle)]);
+
+      const readsOpen = (from: TestNode) =>
+        anyCaller.valueThrough(target, [{ call: from, runs: setting }], {
+          open: middle,
+        }).readsOpen;
+      expect(readsOpen(forwards)).toBe(true);
+      expect(readsOpen(settled)).toBe(false);
+    });
+  });
+
   it("keeps nothing of one chain for the next read", () => {
     const { target, setting } = twoParameters();
     const orders = call(null, "setting", [lit("ORDERS"), lit("HOST")]);

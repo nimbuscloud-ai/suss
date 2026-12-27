@@ -370,8 +370,11 @@ key and a `binds` for each local and for each of those reads
   gives it a value, since the walk doesn't list imports as writes.
 - A comprehension's variable isn't the function's, even when they have
   the same name. Each of its reads gets an element of its own loop.
-- A name that a class body writes belongs to the class, so reads of it
-  aren't the function's either.
+- A name that a class body writes belongs to the class, and the rest of
+  the body reads what the class wrote, also in the default of a method.
+  A read before the first write gets the module's, even when a function
+  around the class has one, because that's where Python looks. When the
+  class writes a name more than once, a read has every value.
 - What another file imports is still the name as a whole: the last write
   when every write is a statement of the module, and any of them when one
   is in a branch.

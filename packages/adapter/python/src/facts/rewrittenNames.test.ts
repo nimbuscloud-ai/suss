@@ -10,6 +10,9 @@ import type { PyNode } from "../parser.js";
 
 const FILE = "mod.py";
 
+/** The facts of a `for` and a `with`, which give a name something the source doesn't write as a value. */
+const GIVEN_BY_STATEMENT = new Set(["elementOf", "elementPartOf", "entersAs"]);
+
 /** What the argument of `see` can be, as the source writes each value, and `?` for one it doesn't write. */
 async function seenIn(...lines: string[]): Promise<string[]> {
   const { rootNode } = await parsePython(`${lines.join("\n")}\n`);
@@ -25,6 +28,7 @@ async function seenIn(...lines: string[]): Promise<string[]> {
       "endsHolding",
       "mayHold",
       "elementOf",
+      "elementPartOf",
       "entersAs",
     ].flatMap((relation) =>
       db.lookup(relation, 0, key).map((row) => ({
@@ -33,7 +37,7 @@ async function seenIn(...lines: string[]): Promise<string[]> {
       })),
     );
     for (const one of next) {
-      if (one.relation === "elementOf" || one.relation === "entersAs") {
+      if (GIVEN_BY_STATEMENT.has(one.relation)) {
         values.add(`${one.relation} ${textOf(rootNode, one.key)}`);
         continue;
       }
@@ -220,6 +224,56 @@ describe("a read of a name written more than once", () => {
     expect(await seenIn(...source)).toEqual(expected);
   });
 
+  /** `see(x)` after a write of `h`, with a stored function that writes `g` to `x`. */
+  const withBetween = (between: readonly string[]): string[] => [
+    "async def run(a, b, row, rows, opened):",
+    "  x = f",
+    "  def set():",
+    "    nonlocal x",
+    "    x = g",
+    "  keep(set)",
+    "  x = h",
+    ...between.map((line) => `  ${line}`),
+    "  see(x)",
+  ];
+
+  it.each([
+    ["nothing", []],
+    ["a number", ["one = 1"]],
+    ["another name", ["one = a"]],
+    ["a list", ["one = [1, a]"]],
+    ["a dictionary", ['one = {"a": 1}']],
+    ["a function", ["one = lambda: row.id()"]],
+  ])("has the write alone when %s comes in between", async (_, between) => {
+    expect(await seenIn(...withBetween(between))).toEqual(["h"]);
+  });
+
+  it.each([
+    ["a call", ["other()"]],
+    ["a wait", ["await a"]],
+    ["a yield", ["yield a"]],
+    ["a field", ["row.id"]],
+    ["a field written", ["row.id = 1"]],
+    ["an entry", ["rows[a]"]],
+    ["a `del`", ["del row"]],
+    ["an `in`", ["one = a in row"]],
+    ["a sum", ["one = a + b"]],
+    ["a comparison", ["one = a == b"]],
+    ["a condition", ["if a: pass"]],
+    ["a text with a value in it", ['one = f"{a}"']],
+    ["a list with another one in it", ["one = [*rows]"]],
+    ["a list taken apart", ["one, two = rows"]],
+    ["a loop", ["for one in rows: pass"]],
+    ["a comprehension", ["one = [two for two in rows]"]],
+    ["a `with`", ["with opened: pass"]],
+    ["the end of a `with`", ["while a:", "  with opened: break"]],
+    ["a decorator", ["@wrap", "def one(): pass"]],
+    ["a class", ["class Page(Base): pass"]],
+    ["a `finally`", ["try: b = 1", "finally: other()"]],
+  ])("has what the function writes too after %s", async (_, between) => {
+    expect(await seenIn(...withBetween(between))).toEqual(["g", "h"]);
+  });
+
   it("says that the last branch builds what an earlier one built", async () => {
     const { rootNode } = await parsePython(
       "if a:\n  x = make(1)\nelse:\n  x = make(1)\nsee(x)\n",
@@ -264,14 +318,20 @@ describe("a read of a name written more than once", () => {
   });
 
   it.each([
-    ["a list", "ids = [see(x) for x in xs]"],
-    ["a generator", "total = sum(see(x) for x in xs)"],
-    ["one of two in a function", "ids = [x for x in ys], [see(x) for x in xs]"],
-  ])("has the element in a comprehension that makes %s", async (_, line) => {
-    expect(await seenIn("for x in first:", "  pass", line)).toEqual([
+    ["a list", "ids = [see(x) for x in xs]", "elementOf xs"],
+    ["a generator", "total = sum(see(x) for x in xs)", "elementOf xs"],
+    [
+      "one of two in a function",
+      "ids = [x for x in ys], [see(x) for x in xs]",
       "elementOf xs",
-    ]);
-  });
+    ],
+    ["a list of pairs", "ids = [see(x) for x, y in xs]", "elementPartOf xs"],
+  ])(
+    "has the element in a comprehension that makes %s",
+    async (_, line, given) => {
+      expect(await seenIn("for x in first:", "  pass", line)).toEqual([given]);
+    },
+  );
 
   it.each([
     ["a comparison with a side missing", "h", ["if x <:", "  see(x)"]],
@@ -285,10 +345,108 @@ describe("a read of a name written more than once", () => {
     expect(await seenIn("x = f", "x = h", ...lines)).toContain(value);
   });
 
-  it("isn't mixed up with a field of a class", async () => {
-    expect(
-      await seenIn("x = f", "x = g", "class A:", "  x = h", "  see(x)"),
-    ).not.toContain("h");
+  it.each<[string, string[], string[]]>([
+    ["the class's own value", ["class A:", "  x = h", "  see(x)"], ["h"]],
+    [
+      "the class's own value inside a function",
+      ["def run():", "  x = g", "  class A:", "    x = h", "    see(x)"],
+      ["h"],
+    ],
+    [
+      "the module's value before the class writes it",
+      ["class A:", "  see(x)", "  x = h"],
+      ["f"],
+    ],
+    [
+      "the module's value before the class writes it, also inside a function",
+      ["def run():", "  x = g", "  class A:", "    see(x)", "    x = h"],
+      ["f"],
+    ],
+    [
+      "the module's value in what the class writes first",
+      ["class A:", "  x = see(x)"],
+      ["f"],
+    ],
+    [
+      "the module's value too when the class may not have written it",
+      ["class A:", "  if c: x = h", "  see(x)"],
+      ["f", "h"],
+    ],
+    [
+      "the module's value too in a loop that writes it further down",
+      ["class A:", "  for y in ys:", "    see(x)", "    x = h"],
+      ["f", "h"],
+    ],
+    [
+      "every value of a class that writes it twice",
+      ["class A:", "  x = g", "  x = h", "  see(x)"],
+      ["g", "h"],
+    ],
+    [
+      "a value no source writes out",
+      ["class A:", "  x, y = row", "  see(x)"],
+      ["?"],
+    ],
+    [
+      "the element of a loop in the class",
+      ["class A:", "  for x in xs:", "    see(x)"],
+      ["elementOf xs"],
+    ],
+    [
+      "a method of the class",
+      ["class A:", "  def x(self): pass", "  y = see(x)"],
+      ["def x(self): pass"],
+    ],
+    [
+      "the class's value in the default of a method",
+      ["class A:", "  x = h", "  def run(self, y=see(x)): pass"],
+      ["h"],
+    ],
+    [
+      "the class's value in a decorator",
+      ["class A:", "  x = h", "  @see(x)", "  def run(self): pass"],
+      ["h"],
+    ],
+    [
+      "the module's value in a method",
+      ["class A:", "  x = h", "  def run(self): see(x)"],
+      ["f"],
+    ],
+    [
+      "the module's value in a class inside the class",
+      ["class A:", "  x = h", "  class B:", "    see(x)"],
+      ["f"],
+    ],
+    [
+      "the module's value in a comprehension",
+      ["class A:", "  x = h", "  ys = [see(x) for y in ys]"],
+      ["f"],
+    ],
+    [
+      "the class's value in the first `in` of a comprehension",
+      ["class A:", "  x = h", "  ys = [y for y in see(x)]"],
+      ["h"],
+    ],
+    [
+      "the module's value when only a comprehension in the class has the name",
+      ["class A:", "  ys = [x for x in ys]", "  see(x)"],
+      ["f"],
+    ],
+    [
+      "the element in a comprehension of the class",
+      ["class A:", "  x = h", "  ys = [see(x) for y in ys for x in y]"],
+      ["elementOf y"],
+    ],
+    [
+      "both values of a loop in the class that writes its variable again",
+      ["class A:", "  for x in xs:", "    x = h", "    see(x)"],
+      ["elementOf xs", "f", "h"],
+    ],
+  ])("has %s", async (_what, source, expected) => {
+    expect(await seenIn("x = f", ...source)).toEqual(expected);
+    // A second write in the module takes another way to the same answer.
+    const again = expected.map((one) => (one === "f" ? "i" : one)).sort();
+    expect(await seenIn("x = f", "x = i", ...source)).toEqual(again);
   });
 
   it("keeps every write for a read no path gets to", async () => {
