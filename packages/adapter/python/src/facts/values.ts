@@ -2879,6 +2879,8 @@ interface ScopeReading {
   locals: Set<string>;
   /** Names a `global` statement sends to the module scope. */
   globals: Set<string>;
+  /** Names an import in this scope sets, which `writes` leaves out. */
+  imports: ReadonlySet<string>;
   /** `cache[key] = value` writes through `cache`: the names written through, each with where. */
   writesThrough: Map<string, PyNode[]>;
 }
@@ -3187,8 +3189,8 @@ export function writesBehind(
   filePath: string,
   name: PyNode,
 ): WritesBehind<PyNode> | null {
-  // No run goes through the statements of a class.
-  if (classBinding(name) !== null) {
+  // No run goes through the statements of a class, or through an import.
+  if (classBinding(name) !== null || isImportOverVariable(name)) {
     return { writes: [name], parameter: null };
   }
   const rewritten = rewrittenNamesOf(filePath, name.tree);
@@ -3214,6 +3216,31 @@ export function writesBehind(
       .map((point) => targets.get(point) ?? name),
     parameter: points.includes(key) ? parameter : null,
   };
+}
+
+/**
+ * Whether a name is one that a function around it imports, over a variable
+ * of the module with the same text. The facts have one key for both, so
+ * they can't say which of the two a read gets. A name that the function
+ * assigns as well, as in a `try` around the import, isn't counted.
+ */
+export function isImportOverVariable(name: PyNode): boolean {
+  if (
+    name.type !== "identifier" ||
+    !moduleReadingOf(name.tree.rootNode).writes.has(name.text)
+  ) {
+    return false;
+  }
+  for (let fn = scopeOfName(name); fn !== null; fn = scopeOfName(fn)) {
+    const { globals, imports, locals } = scopeReadingOf(fn);
+    if (globals.has(name.text) || locals.has(name.text)) {
+      return false;
+    }
+    if (imports.has(name.text)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** The class, the function or the module that a name belongs to. */
@@ -3302,6 +3329,16 @@ interface WriteSink {
   recordThrough: (target: PyNode, at: PyNode) => void;
   globals: Set<string>;
   nonlocals: Set<string>;
+  imports: Set<string>;
+}
+
+function readImport(node: PyNode, sink: WriteSink): void {
+  for (const one of fields(node, "name")) {
+    const name = field(one, "alias") ?? children(one)[0];
+    if (name !== undefined) {
+      sink.imports.add(name.text);
+    }
+  }
 }
 
 function readAssignment(node: PyNode, sink: WriteSink): void {
@@ -3467,6 +3504,8 @@ const WRITE_READERS: Record<string, (node: PyNode, sink: WriteSink) => void> = {
   named_expression: readWalrus,
   global_statement: readGlobalStatement,
   nonlocal_statement: readNonlocalStatement,
+  import_statement: readImport,
+  import_from_statement: readImport,
 };
 
 /**
@@ -3482,6 +3521,7 @@ function readScope(
   const writes = new Map<string, RawWrite[]>();
   const globals = new Set<string>();
   const nonlocals = new Set<string>();
+  const imports = new Set<string>();
 
   const record = (name: string, write: RawWrite): void => {
     const existing = writes.get(name);
@@ -3501,6 +3541,7 @@ function readScope(
     bodyOwner,
     globals,
     nonlocals,
+    imports,
     record,
     recordThrough,
   };
@@ -3541,7 +3582,7 @@ function readScope(
     addParameterWrite(writes.get(name), name);
   }
 
-  return { bodyOwner, writes, locals, globals, writesThrough };
+  return { bodyOwner, writes, locals, globals, imports, writesThrough };
 }
 
 /** The name a target writes through: `cache` in `cache[key].hits = 1`, and each one in a pattern. */

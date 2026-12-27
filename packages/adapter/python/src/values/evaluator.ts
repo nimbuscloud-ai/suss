@@ -29,6 +29,7 @@ import {
   writtenValuesOf,
 } from "../facts/resolve.js";
 import {
+  isImportOverVariable,
   localWithValue,
   parameterShapes,
   readKey,
@@ -631,7 +632,7 @@ function projectOver(
     node: PyNode,
     read: (key: string) => string | null,
   ): PyNode | null => {
-    const key = keyOf(node);
+    const key = isImportOverVariable(node) ? null : keyOf(node);
     const answer = key === null ? null : read(key);
     if (answer === null) {
       return null;

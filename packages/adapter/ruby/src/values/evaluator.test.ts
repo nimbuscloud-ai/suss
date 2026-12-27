@@ -2318,6 +2318,41 @@ describe("a local written more than once", () => {
   ])("isn't sure when it's written %s", async (_how, body) => {
     expect(await sent(body)).toBeNull();
   });
+
+  it.each([
+    "for path in rows do transmit(path) end",
+    "for path in rows do flag end\ntransmit(path)",
+    "for one, path in rows do transmit(path) end",
+    "rows.each { |one, path| transmit(path) }",
+    "rows.each { |(one, path), two| transmit(path) }",
+    "rows.each { |*path| transmit(path) }",
+    "rows.each { |one; path| transmit(path) }",
+    "begin\n  rows.load\nrescue => path\n  transmit(path)\nend",
+    "one, (two, path) = rows\ntransmit(path)",
+    "one, *path = rows\ntransmit(path)",
+    "one = path = rows.first\ntransmit(path)",
+    "path &&= rows.first\ntransmit(path)",
+    "if (path = rows.first) then transmit(path) end",
+    "while path = rows.shift do transmit(path) end",
+    "rows.push(path = rows.first)\ntransmit(path)",
+    "case rows\nin path then transmit(path)\nend",
+    "case rows\nin [one, path] then transmit(path)\nend",
+    "case rows\nin {one: path} then transmit(path)\nend",
+    "case rows\nin {path:} then transmit(path)\nend",
+    "rows => path\ntransmit(path)",
+    "rows => {path:}\ntransmit(path)",
+    "rows in path\ntransmit(path)",
+    "/(?<path>.)/ =~ rows.first\ntransmit(path)",
+  ])("doesn't take the value from above after `%s`", async (form) => {
+    expect(await sent(['path = "/a"', ...form.split("\n")])).toBeNull();
+  });
+
+  it.each([
+    "path ||= rows.first\ntransmit(path)",
+    "rows.each { |path| flag }\ntransmit(path)",
+  ])("still has the value from above after `%s`", async (form) => {
+    expect(await sent(['path = "/a"', ...form.split("\n")])).toEqual(["/a"]);
+  });
 });
 
 describe("a parameter its own method writes again", () => {

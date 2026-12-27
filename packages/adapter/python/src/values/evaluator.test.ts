@@ -1354,6 +1354,69 @@ describe("a name written more than once", () => {
   });
 
   it.each([
+    "for path in rows: send(path)",
+    "for path in rows: pass\nsend(path)",
+    "for [one, path] in rows: send(path)",
+    "for one, *path in rows: send(path)",
+    "async for path in rows: send(path)",
+    "with rows as path: pass\nsend(path)",
+    "with rows as (one, path): send(path)",
+    "try: rows()\nexcept E as path: send(path)",
+    "while (path := rows[0]): send(path)",
+    "rows((path := rows[0]))\nsend(path)",
+    "[path := one for one in rows]\nsend(path)",
+    "[one, path] = rows\nsend(path)",
+    "(one, (two, path)) = rows\nsend(path)",
+    "one, *path = rows\nsend(path)",
+    "one = path = rows[0]\nsend(path)",
+    "path: str = rows[0]\nsend(path)",
+    "def path(): pass\nsend(path)",
+    "class path: pass\nsend(path)",
+    "match rows:\n    case path: send(path)",
+    "match rows:\n    case [one, path]: send(path)",
+    "match rows:\n    case E(x=path): send(path)",
+    "match rows:\n    case E() as path: send(path)",
+  ])("doesn't take the value from above after `%s`", async (form) => {
+    const body = form.split("\n");
+    expect(await sent(['path = "/a"', ...body])).toBeNull();
+
+    const below = body.map((line) => `    ${line}`);
+    expect(
+      await givenToSend(['path = "/a"', "def go(rows):", ...below]),
+    ).toBeNull();
+  });
+
+  it.each([
+    "import path",
+    "import rows.one as path",
+    "from rows import path",
+    "from rows import one as path",
+  ])(
+    "doesn't take the module's value where a function has `%s`",
+    async (line) => {
+      const go = ["def go():", `    ${line}`, "    send(path)"];
+      expect(await givenToSend(['path = "/a"', ...go])).toBeNull();
+    },
+  );
+
+  it.each([
+    ["from os import path", "def go():", '    path = "/a"', "    send(path)"],
+    [
+      "def go():",
+      "    try:",
+      "        from rows import path",
+      "    except ImportError:",
+      '        path = "/a"',
+      "    send(path)",
+    ],
+  ])(
+    "still has the value that a function gives a name in\n%s\n%s\n%s\n%s",
+    async (...lines) => {
+      expect(await givenToSend(lines)).toEqual(["/a"]);
+    },
+  );
+
+  it.each([
     [
       "in the rest of the body",
       ["class Client:", '    URL = "/b"', '    send(URL + "/x")'],

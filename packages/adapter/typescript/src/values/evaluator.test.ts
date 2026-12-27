@@ -1045,6 +1045,42 @@ describe("a variable written more than once", () => {
   ])("isn't sure what %s sends", (body) => {
     expect(sent(body)).toBeNull();
   });
+
+  it.each([
+    "for (path of rows) {} send(path);",
+    "for (const path of rows) { send(path); }",
+    "for (const [one, path] of rows) { send(path); }",
+    "for (const path in rows) { send(path); }",
+    "for (let path = rows.next(); ; path = rows.next()) { send(path); }",
+    "for (; ; path = rows.next()) { send(path); }",
+    "if ((path = rows.next())) { send(path); }",
+    "while ((path = rows.next())) { send(path); }",
+    "rows.push((path = rows.next())); send(path);",
+    "one = path = rows.next(); send(path);",
+    "[one, path] = rows; send(path);",
+    "{ const path = rows.next(); send(path); }",
+    "{ const { path } = rows; send(path); }",
+    "try { rows.next(); } catch (path) { send(path); }",
+    "rows.map((path: any) => send(path));",
+    "{ class path {} send(path); }",
+    "path++; send(path);",
+    "out: { path = rows.next(); } send(path);",
+  ])("doesn't take the value from above after %s", (form) => {
+    expect(sent(`let one: any; let path: any = "/a"; ${form}`)).toBeNull();
+    expect(
+      givenToSend(
+        `let one: any; let path: any = "/a"; function go() { ${form} }`,
+      ),
+    ).toBeNull();
+  });
+
+  it.each([
+    "for (const path of rows) {} send(path);",
+    "{ const path = rows.next(); } send(path);",
+    "path ??= rows.next(); send(path);",
+  ])("still has the value from above after %s", (form) => {
+    expect(sent(`let path: any = "/a"; ${form}`)).toEqual(["/a"]);
+  });
 });
 
 describe("a field of a name that may have several objects", () => {
