@@ -18,6 +18,7 @@ import { TypeShapeSchema } from "@suss/ir-core";
 
 import { CaughtClassesSchema } from "./caughtBy.js";
 import { LibraryOutcomesSchema } from "./libraryWrapper.js";
+import { RefusedInputsSchema } from "./refusedInputs.js";
 import { PredicateSchema } from "./schemas.js";
 
 import type { BehavioralSummary, Transition } from "./index.js";
@@ -334,6 +335,12 @@ const WrapperReferenceSchema = z.object({
    * summary for one, so without this its outcomes are unread.
    */
   library: LibraryOutcomesSchema.optional(),
+  /**
+   * The parts of the request whose values go through the wrapper, for
+   * one that runs on a handler's parameters. What it refuses, it refuses
+   * because of one of them.
+   */
+  checkedInputs: RefusedInputsSchema.optional(),
   /** Set when suss couldn't read all that the wrapper does. The unit then has a gap for it. */
   unread: UnreadWrapperSchema.optional(),
 });

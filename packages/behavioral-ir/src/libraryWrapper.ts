@@ -11,6 +11,7 @@
 import { z } from "zod";
 
 import { RaisedClassSchema } from "./caughtBy.js";
+import { refusedFor } from "./refusedInputs.js";
 
 import type {
   BehavioralSummary,
@@ -68,6 +69,7 @@ export function librarySummaryOf({
   file,
   name,
   library,
+  checkedInputs,
 }: WrapperReference): BehavioralSummary | undefined {
   if (library === undefined) {
     return undefined;
@@ -78,7 +80,9 @@ export function librarySummaryOf({
     location: { file, range: NOWHERE, exportName: null },
     identity: { name, exportPath: null, boundaryBinding: null },
     inputs: [],
-    transitions: refuses.map((refusal) => refused(refusal, name)),
+    transitions: refuses.map((refusal) =>
+      refusedFor(refused(refusal, name), checkedInputs),
+    ),
     gaps:
       mayAlso === undefined || mayAlso.statuses !== undefined
         ? []

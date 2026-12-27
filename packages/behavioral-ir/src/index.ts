@@ -316,6 +316,12 @@ export {
   shapeWhereSent,
 } from "./neededReads.js";
 export {
+  eitherInputs,
+  readRefusedInputs,
+  refusedFor,
+  UNREAD_INPUT,
+} from "./refusedInputs.js";
+export {
   goesThroughRelation,
   type Interaction,
   interactionDetail,

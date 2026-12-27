@@ -136,6 +136,7 @@ export function refusalBranches(
     const refuses = extractor?.refuses;
     const inside = argumentsOf(type);
     if (
+      extractor === null ||
       refuses === undefined ||
       optional ||
       (refuses.takesText === true && inside.length > 0 && inside.every(isText))
@@ -169,6 +170,7 @@ export function refusalBranches(
         },
         effects: [],
         location,
+        refusedInputs: [extractor.role],
         isDefault: false,
       },
     ];

@@ -14,9 +14,12 @@
 
 import {
   BOUNDARY_ROLE,
+  eitherInputs,
   exchangesHttpResponses,
   readHttpMetadata,
+  readRefusedInputs,
   readWrapperMetadata,
+  refusedFor,
   unfollowedCallGap,
   withAppliedWrappers,
   withinScope,
@@ -643,6 +646,7 @@ function thrownBy(
         exception: exceptionOf(t),
         sure: !mayBeCaught(t),
         from: raisedIn(t),
+        refusedInputs: readRefusedInputs(t),
         ...(doubt === undefined ? {} : { doubt }),
       },
     ];
@@ -712,7 +716,10 @@ function outcomesThrough(
   wrapper: ResolvedWrapper,
   catching: readonly { one: Throw; by: ReadonlyMap<ResolvedWrapper, Catch> }[],
 ): Transition[] {
-  const kept = new Map<string, Transition>();
+  const kept = new Map<
+    string,
+    { outcome: Transition; inputs: string[] | undefined }
+  >();
   wrapper.summary.transitions.forEach((path, at) => {
     for (const { one, by } of catching) {
       const how = catchBySummary(by, wrapper.summary);
@@ -732,12 +739,21 @@ function outcomesThrough(
       );
       const key = `${at} ${JSON.stringify(settled.output)}`;
       const before = kept.get(key);
-      if (before === undefined || doubts(settled) < doubts(before)) {
-        kept.set(key, settled);
-      }
+      kept.set(key, {
+        outcome:
+          before === undefined || doubts(settled) < doubts(before.outcome)
+            ? settled
+            : before.outcome,
+        inputs:
+          before === undefined
+            ? one.refusedInputs
+            : eitherInputs(before.inputs, one.refusedInputs),
+      });
     }
   });
-  return [...kept.values()];
+  return [...kept.values()].map(({ outcome, inputs }) =>
+    refusedFor(outcome, inputs),
+  );
 }
 
 /** How many reasons there are to doubt an outcome happens as written. */

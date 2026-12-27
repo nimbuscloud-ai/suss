@@ -19,6 +19,7 @@ import {
   foldRepeatedEffects,
   isUnsettledJob,
   normalizeCalleeText,
+  refusedFor,
   stableJson,
   unfollowedCallGap,
   withGraphqlMetadata,
@@ -766,6 +767,12 @@ export interface RawBranch {
   handedOn?: true;
   /** In a function that runs in front of many routes, the test of the request's path this branch depends on, as written. */
   testsRequestPath?: string;
+  /**
+   * On a branch where the framework refuses the request, the parts of it
+   * that can cause that, by the role an input has, with `unread` for
+   * anything suss couldn't read that may cause it too.
+   */
+  refusedInputs?: readonly string[];
   isDefault: boolean;
   /** The fields a consumer reads off a response inside this branch. */
   expectedInput?: TypeShape | null;
@@ -1324,7 +1331,7 @@ export function assembleSummary(
     if (why !== undefined) {
       transition.confidence = lowConfidence(why);
     }
-    return [transition];
+    return [refusedFor(transition, branch.refusedInputs)];
   });
 
   const gaps = detectGaps(raw, transitions, options);

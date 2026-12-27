@@ -10,6 +10,8 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { readRefusedInputs } from "@suss/behavioral-ir";
+
 import {
   fastapiTestRoutes,
   fastapiTestWrappers,
@@ -42,7 +44,7 @@ const validating: PythonPack = {
         narrowTypes: ["checks.Email"],
         pathConverters: { int: ["integer"] },
         dependencyKeyword: "dependency",
-        checkedDependencies: ["fastapi.security.LoginForm"],
+        checkedDependencies: { "fastapi.security.LoginForm": "requestBody" },
         uncheckedDependencyModules: ["fastapi.security"],
       },
       wrappers: fastapiTestWrappers(),
@@ -124,6 +126,7 @@ async function refusalIn(written: readonly string[]) {
     refused:
       refused === undefined ? null : (refused.confidence?.reason ?? "certain"),
     gaps: route?.gaps.map((gap) => gap.description),
+    inputs: refused === undefined ? undefined : readRefusedInputs(refused),
   };
 }
 
@@ -226,6 +229,30 @@ describe("the response a library sends when an input doesn't validate", () => {
       "certain",
     );
   });
+
+  it.each([
+    ["id: int", ["pathParams"]],
+    ["id: int, q: str = 'a'", ["pathParams"]],
+    ["id: int, db=Depends(search)", ["pathParams"]],
+    ["id: str, q: int", ["queryParams"]],
+    ["id: str, name: str = Body('a')", ["requestBody"]],
+    ["id: int, q: int = 1", ["pathParams", "queryParams"]],
+    ["id: int, name: str = Body('a')", ["pathParams", "requestBody"]],
+    ["id: int, q=Depends(nested)", ["pathParams", "queryParams"]],
+    ["id: int, form: LoginForm = Depends()", ["pathParams", "requestBody"]],
+    ["id: Other", ["unread"]],
+    ["id: int, q: Other = 'a'", ["pathParams", "unread"]],
+    ["id: int, x=Depends(outside)", ["pathParams", "unread"]],
+    [
+      "id: int, x=Depends(outside), q=Depends(nested)",
+      ["pathParams", "unread", "queryParams"],
+    ],
+  ])(
+    "says which parts of the request can cause it, and that suss couldn't read one: %s",
+    async (signature, inputs) => {
+      expect((await refusalOf(signature, '"/x/{id}"')).inputs).toEqual(inputs);
+    },
+  );
 
   it("leaves self out of a class-based view, and has low confidence for what the class itself takes", async () => {
     const view = [

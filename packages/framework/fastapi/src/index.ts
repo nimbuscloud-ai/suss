@@ -436,13 +436,14 @@ const REQUEST_CHECKS: RequestChecks = {
     uuid: ["uuid.UUID"],
   },
   dependencyKeyword: "dependency",
-  checkedDependencies: [
-    "OAuth2PasswordRequestForm",
-    "OAuth2PasswordRequestFormStrict",
-  ].flatMap((name) => [
-    `fastapi.security.${name}`,
-    `fastapi.security.oauth2.${name}`,
-  ]),
+  checkedDependencies: Object.fromEntries(
+    ["OAuth2PasswordRequestForm", "OAuth2PasswordRequestFormStrict"].flatMap(
+      (name) => [
+        [`fastapi.security.${name}`, "requestBody"],
+        [`fastapi.security.oauth2.${name}`, "requestBody"],
+      ],
+    ),
+  ),
   // These send a 401 or a 403 of their own.
   uncheckedDependencyModules: [
     "fastapi.security",

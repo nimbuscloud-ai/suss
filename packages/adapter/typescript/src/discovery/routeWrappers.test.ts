@@ -311,6 +311,47 @@ describe("a library's check of a class", () => {
   });
 });
 
+describe("the parts of the request a library's check is for", () => {
+  it.each([
+    ["one part", '@Param("id", WholeNumber) id: number', ["pathParams"]],
+    [
+      "two for one check on both",
+      '@Param("id", WholeNumber) id: number, @Body(WholeNumber) cat: number',
+      ["pathParams", "requestBody"],
+    ],
+    [
+      "unread for a project's own parameter decorator",
+      "@User(WholeNumber) user: number",
+      ["unread"],
+    ],
+    [
+      "that of a class with a rule",
+      "@Body(ShapeCheck) cat: Named",
+      ["requestBody"],
+    ],
+    [
+      "unread for a class that may not be checked",
+      "@Body(ShapeCheck) cat: Named | null",
+      ["unread"],
+    ],
+    [
+      "unread too with an option suss doesn't read",
+      "@Body(new ShapeCheck({ shape: Named })) cat: Named",
+      ["requestBody", "unread"],
+    ],
+    [
+      "none for a check of the project's own",
+      '@Param("id", Trim) id: string',
+      undefined,
+    ],
+  ])("are %s", (_, parameters, expected) => {
+    const route = routeWith(`@Post() go(${parameters}) {}`);
+    expect(
+      route?.routeWrappers?.map(({ checkedInputs }) => checkedInputs),
+    ).toEqual([expected]);
+  });
+});
+
 describe("what an application puts around every route", () => {
   const GO = "@Get() @Gates(RoleGate) go(@Param() id: string) {}";
 

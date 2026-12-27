@@ -128,6 +128,7 @@ Confidence never changes a severity. A low finding is still reported. You decide
 | Part of the consumer | It may handle the status there. |
 | What a middleware sets, when a path depends on it | The path may never run on this route. |
 | Whether one of the provider's outcomes happens, such as a 401 from a middleware that may be registered after the route | The provider may never send what the finding is about. |
+| Which values a client puts in the path, when the framework refuses one that doesn't fit the route's type | The client may never send one the framework refuses. |
 | A wrapper, or a throw suss couldn't follow | It may send a status the summary doesn't show. |
 | The queue or topic a send goes to, when it's a variable nothing in the run sets for that code | It may be a queue the run declares. This covers the send's own finding, and a consumer or a queue on the same bus that seems to get no messages. |
 | One side of a queue, topic or other message bus | The sender or the consumer may be in another repository, or in code suss didn't read. |

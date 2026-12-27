@@ -88,8 +88,8 @@ import { askFileSources, slotProvenance } from "./provenance.js";
 import { ownerClassOf } from "./reach/resolveCallee.js";
 import {
   routeVerdict,
-  strictest,
   unreadDependency,
+  wholeRequest,
 } from "./requestValidation.js";
 import { isSentThroughModel } from "./returnedModel.js";
 import { scopeAt } from "./scope.js";
@@ -156,7 +156,7 @@ import type { EffectAt } from "./paths/effects.js";
 import type {
   DeclaredInput,
   FilledParameters,
-  Verdict,
+  RequestVerdict,
 } from "./requestValidation.js";
 import type { RouteModel } from "./returnedModel.js";
 import type {
@@ -2032,7 +2032,7 @@ const NO_REQUEST_CHECKS: RequestChecks = {
   narrowTypes: [],
   pathConverters: {},
   dependencyKeyword: "",
-  checkedDependencies: [],
+  checkedDependencies: {},
   uncheckedDependencyModules: [],
 };
 
@@ -2041,10 +2041,10 @@ function requestVerdict(
   options: BuildRouteUnitOptions,
   parameters: readonly ReadParameter[],
   reading: ParameterReading,
-): Verdict {
+): RequestVerdict {
   const { wrapperIndex, pattern, facts } = options;
   if (pattern.validationFailureStatus === undefined) {
-    return { kind: "accepts" };
+    return wholeRequest([]);
   }
   const route = filledParameters(parameters, reading);
   const verdict = routeVerdict(
@@ -2070,7 +2070,7 @@ function requestVerdict(
   const viewName = view === null ? undefined : field(view, "name")?.text;
   return viewName === undefined
     ? verdict
-    : strictest([verdict, unreadDependency(viewName)]);
+    : wholeRequest([verdict, unreadDependency(viewName)]);
 }
 
 /** The route's reading of its parameters, for a function in any file. The types it reads stay out of the route's summary. */
@@ -2111,7 +2111,7 @@ function filledParameters(
  */
 function validationFailureBranches(
   { pattern, facts }: BuildRouteUnitOptions,
-  verdict: Verdict,
+  { verdict, inputs }: RequestVerdict,
   range: SourceRange,
 ): RawBranch[] {
   const { validationFailureStatus: status, validationFailureRaises: raises } =
@@ -2129,6 +2129,7 @@ function validationFailureBranches(
         },
         range,
       ),
+      refusedInputs: inputs,
       ...(raises === undefined
         ? {}
         : { raised: raisedToRefuse(raises, status, facts) }),

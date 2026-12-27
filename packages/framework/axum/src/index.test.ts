@@ -11,7 +11,11 @@ import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { discoverRustProject, extractRustProject } from "@suss/adapter-rust";
-import { bindingIs, readServedBesideMetadata } from "@suss/behavioral-ir";
+import {
+  bindingIs,
+  readRefusedInputs,
+  readServedBesideMetadata,
+} from "@suss/behavioral-ir";
 
 import { axumFramework } from "./index.js";
 
@@ -496,6 +500,16 @@ describe("what a route sends", () => {
     });
     expect(found[0]?.inputs).toMatchObject([
       { name: "id", role: "pathParams", field: "id" },
+    ]);
+    expect(
+      found.map(({ transitions }) => transitions.map(readRefusedInputs)),
+    ).toEqual([
+      [["pathParams"], undefined, undefined, undefined],
+      [["requestBody"], undefined],
+      [undefined],
+      [["queryParams"], undefined],
+      [["requestBody"], undefined],
+      [["requestBody"], undefined],
     ]);
   });
 });

@@ -9,6 +9,8 @@
  * can be refused whatever its type, because it may not parse.
  */
 
+import { UNREAD_INPUT } from "@suss/behavioral-ir";
+
 import {
   aliasValueOf,
   annotationTarget,
@@ -55,8 +57,34 @@ export type Verdict =
   | { kind: "refuses" }
   | { kind: "unread"; why: string };
 
+/** Whether a request can be refused, and because of what. */
+export interface RequestVerdict {
+  verdict: Verdict;
+  /** The parts of the request that can cause it, by the role an input has, and `unread` for whatever suss couldn't read. */
+  inputs: string[];
+}
+
 const ACCEPTS: Verdict = { kind: "accepts" };
 const REFUSES: Verdict = { kind: "refuses" };
+
+/** One verdict for the whole request, out of one for each of its inputs. */
+export function wholeRequest(
+  verdicts: readonly RequestVerdict[],
+): RequestVerdict {
+  return {
+    verdict: strictest(verdicts.map(({ verdict }) => verdict)),
+    inputs: [...new Set(verdicts.flatMap(({ inputs }) => inputs))],
+  };
+}
+
+/** The verdict on something the library fills from one part of the request, by the role that part has. */
+function forInput(verdict: Verdict, role: string | null): RequestVerdict {
+  if (verdict.kind === "accepts") {
+    return { verdict, inputs: [] };
+  }
+  const known = verdict.kind === "refuses" ? role : null;
+  return { verdict, inputs: [known ?? UNREAD_INPUT] };
+}
 
 /** Types outside the project whose constructor refuses some text. */
 const NARROW_TYPES: ReadonlySet<string> = new Set([
@@ -102,24 +130,25 @@ export interface DependencyLookup {
 /**
  * Whether the library can refuse a request to a route, from the route's
  * own inputs, then those of the dependencies registered around it and of
- * the ones each of them takes in turn. It stops at the first input that
- * can be refused.
+ * the ones each of them takes in turn. It reads all of them, so the
+ * verdict has every part of the request that can cause a refusal.
  */
 export function routeVerdict(
   route: FilledParameters,
   registered: readonly PyNode[],
   checks: RequestChecks,
   lookup: DependencyLookup,
-): Verdict {
+): RequestVerdict {
   const seen = new Set<number>();
   const waiting = [...registered];
+  const found: RequestVerdict[] = [];
   let read: FilledParameters | null = route;
-  let verdict: Verdict = ACCEPTS;
   while (read !== null) {
-    verdict = strictest([
-      verdict,
-      ...read.inputs.map((input) => verdictOn(input, checks)),
-    ]);
+    found.push(
+      ...read.inputs.map((input) =>
+        forInput(verdictOn(input, checks), input.role),
+      ),
+    );
     for (const dependency of read.dependencies) {
       const run = runBy(dependency, checks, lookup);
       if (run.kind === "function") {
@@ -127,16 +156,13 @@ export function routeVerdict(
       }
 
       if (run.kind === "settled") {
-        verdict = strictest([verdict, run.verdict]);
+        found.push(run.verdict);
       }
-    }
-    if (verdict.kind === "refuses") {
-      return verdict;
     }
     const next = nextUnseen(waiting, seen);
     read = next === null ? null : lookup.parametersOf(next);
   }
-  return verdict;
+  return wholeRequest(found);
 }
 
 function nextUnseen(waiting: PyNode[], seen: Set<number>): PyNode | null {
@@ -152,7 +178,7 @@ function nextUnseen(waiting: PyNode[], seen: Set<number>): PyNode | null {
 type DependencyRun =
   | { kind: "function"; definition: PyNode }
   /** Nothing further to read: a dependency the library ships, a model's constructor, or one suss couldn't read. */
-  | { kind: "settled"; verdict: Verdict };
+  | { kind: "settled"; verdict: RequestVerdict };
 
 /** What a dependency runs: the function it's handed, or the constructor of the class. */
 function runBy(
@@ -184,26 +210,24 @@ function runBy(
 }
 
 /** A dependency suss couldn't read, as the source writes it, may take an input that can be refused. */
-export function unreadDependency(written: string): Verdict {
-  return {
-    kind: "unread",
-    why: `suss couldn't read which inputs the dependency \`${written}\` takes from the request`,
-  };
+export function unreadDependency(written: string): RequestVerdict {
+  const why = `suss couldn't read which inputs the dependency \`${written}\` takes from the request`;
+  return forInput({ kind: "unread", why }, null);
 }
 
 function verdictOnLibraryCode(
   written: PyNode,
   checks: RequestChecks,
   facts: Database | undefined,
-): Verdict | null {
-  const outside = originPath(written);
-  if (outside !== null && checks.checkedDependencies.includes(outside)) {
-    return REFUSES;
+): RequestVerdict | null {
+  const filledFrom = checks.checkedDependencies[originPath(written) ?? ""];
+  if (filledFrom !== undefined) {
+    return forInput(REFUSES, filledFrom);
   }
   const built = constructionBehind(written, facts);
   return built.type === "oneCall" &&
     checks.uncheckedDependencyModules.includes(built.construction.origin.module)
-    ? ACCEPTS
+    ? forInput(ACCEPTS, null)
     : null;
 }
 
@@ -211,7 +235,7 @@ function verdictOnLibraryCode(
 function verdictOnModelBuilt(
   written: PyNode,
   { call, scope, ctx }: DeclaredDependency,
-): Verdict | null {
+): RequestVerdict | null {
   const apart = requestContextApart(ctx);
   const shape = shapeFromExpression(
     written,
@@ -231,7 +255,9 @@ function verdictOnModelBuilt(
     scope,
     ctx: apart,
   };
-  return isModel(shape, input) ? verdictOnShape(shape, input) : null;
+  return isModel(shape, input)
+    ? forInput(verdictOnShape(shape, input), input.role)
+    : null;
 }
 
 /** The type an annotation is for, `Paging` in `Annotated[Paging, Depends()]`, through a name for one. */
