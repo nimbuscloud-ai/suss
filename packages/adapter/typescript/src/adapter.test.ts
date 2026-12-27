@@ -3608,13 +3608,18 @@ describe("createTypeScriptAdapter: rethrow enrichment", () => {
     expect(sources.map((s) => s.message)).toEqual(["a-err", "b-err"]);
   });
 
-  it("enriches each rethrow independently when a function has multiple try-catches", async () => {
+  /** For each throw of a function with two tries, the calls it may come from. */
+  async function sourcesOfTwoRethrows(
+    a: string,
+    b: string,
+  ): Promise<string[][]> {
     const project = createTestProject();
     project.createSourceFile(
       "helpers.ts",
       `
-      export function a() { throw new Error("a-err"); }
-      export function b() { throw new Error("b-err"); }
+      declare const busy: boolean;
+      export function a() { ${a} }
+      export function b() { ${b} }
 
       export function twoRethrows() {
         try { a(); } catch (e) { throw e; }
@@ -3644,29 +3649,33 @@ describe("createTypeScriptAdapter: rethrow enrichment", () => {
     const fn = (await adapter.extractAll()).find(
       (s) => s.identity.name === "twoRethrows",
     );
-    expect(fn).toBeDefined();
+    return (fn?.transitions ?? [])
+      .filter((t) => t.output.type === "throw")
+      .sort((x, y) => x.location.start - y.location.start)
+      .map(({ metadata }) => {
+        const { possibleSources } = metadata?.rethrow as {
+          possibleSources: { via: string; message: string | null }[];
+        };
+        return possibleSources.map(({ via, message }) => `${via} ${message}`);
+      });
+  }
 
-    const throwTransitions = fn?.transitions.filter(
-      (t) => t.output.type === "throw",
-    );
-    expect(throwTransitions).toHaveLength(2);
+  it("enriches each rethrow independently when a function has multiple try-catches", async () => {
+    expect(
+      await sourcesOfTwoRethrows(
+        `if (busy) { throw new Error("a-err"); }`,
+        `if (busy) { throw new Error("b-err"); }`,
+      ),
+    ).toEqual([["a a-err"], ["b b-err"]]);
+  });
 
-    const byLocation = [...(throwTransitions ?? [])].sort(
-      (x, y) => x.location.start - y.location.start,
-    );
-    const firstMeta = byLocation[0].metadata?.rethrow as
-      | { possibleSources: Array<{ via: string; message: string | null }> }
-      | undefined;
-    const secondMeta = byLocation[1].metadata?.rethrow as
-      | { possibleSources: Array<{ via: string; message: string | null }> }
-      | undefined;
-
-    expect(firstMeta?.possibleSources.map((s) => s.via)).toEqual(["a"]);
-    expect(firstMeta?.possibleSources.map((s) => s.message)).toEqual(["a-err"]);
-    expect(secondMeta?.possibleSources.map((s) => s.via)).toEqual(["b"]);
-    expect(secondMeta?.possibleSources.map((s) => s.message)).toEqual([
-      "b-err",
-    ]);
+  it("lists one rethrow, and none after it, when the first call always throws", async () => {
+    expect(
+      await sourcesOfTwoRethrows(
+        `throw new Error("a-err");`,
+        `throw new Error("b-err");`,
+      ),
+    ).toEqual([["a a-err"]]);
   });
 
   it("does NOT enrich a throw of a parameter with no enclosing try-catch", async () => {

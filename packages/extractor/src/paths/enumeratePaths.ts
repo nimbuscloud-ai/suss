@@ -820,9 +820,15 @@ function stepClauses<Cond, Terminal>(
   const unraised =
     stmt.elseBody === null ? tried : enumerateFrom(ctx, stmt.elseBody, tried);
   const catchPath = [...path, catchEntryCond<Cond>(stmt.lines)];
-  const handled = stmt.handlers.flatMap((handler, at) =>
-    enumerateFrom(ctx, handler, [catchPath, ...(caught[at] ?? [])]),
-  );
+  const handled = stmt.handlers.flatMap((handler, at) => {
+    const thrown = caught[at] ?? [];
+    const isCovered = stmt.throwsFirst === true && thrown.length > 0;
+    return enumerateFrom(
+      ctx,
+      handler,
+      isCovered ? thrown : [catchPath, ...thrown],
+    );
+  });
   return [...unraised, ...withoutRepeats(handled)];
 }
 

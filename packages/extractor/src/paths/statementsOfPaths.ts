@@ -894,6 +894,7 @@ class Reading<Cond> {
     const statement: StructuredStatement<Cond> = {
       kind: "try",
       ...(isCaught ? { site: outer.site } : {}),
+      ...(throwsFirst(step, tryBody, outer.site) ? { throwsFirst: true } : {}),
       lines: this.linesOf(step),
       tryBody,
       handlers: handled,
@@ -1466,17 +1467,47 @@ const readsAll = (visitor: () => Visitor): Omit<Visitor, "expression"> => ({
   fragment: () => {},
 });
 
-function hasCalls(step: Step): boolean {
-  let found = false;
+const hasCalls = (step: Step): boolean => callsIn(step) > 0;
+
+/** How many calls and functions are written in a step, without the ones in those functions. */
+function callsIn(step: Step): number {
+  let found = 0;
   const visitor: Visitor = {
     ...readsAll(() => visitor),
     expression: (one) => {
-      found ||= one.kind === "call" || one.kind === "function";
-      if (!found) {
-        visitExpression(one, visitor);
+      if (one.kind === "function") {
+        found += 1;
+        return;
       }
+
+      found += one.kind === "call" ? 1 : 0;
+      visitExpression(one, visitor);
     },
   };
   visitor.step(step);
   return found;
+}
+
+/**
+ * Whether a try body starts with a throw, or with a call that always throws,
+ * into one handler that surely takes it. A second call in that statement
+ * could raise something else before it. The one call may also be the one that
+ * makes the error, as in `throw new Error(text)`.
+ */
+function throwsFirst<Cond>(
+  { steps: [first] }: OfKind<"try">,
+  [made]: StatementBlock<Cond>,
+  site: unknown,
+): boolean {
+  if (first?.isWritten !== true || made?.kind !== "exit") {
+    return false;
+  }
+
+  const [taken] = made.caughtIn ?? [];
+  return (
+    taken?.site === site &&
+    taken.surely &&
+    taken.handlers.length === 1 &&
+    callsIn(first) < 2
+  );
 }
