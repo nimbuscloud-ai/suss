@@ -421,6 +421,16 @@ describe("statementsOfPaths, tries", () => {
       run(call("fail", call("load"))),
       ["catch", "always"],
     ],
+    [
+      "a call that may run a function first",
+      run(
+        call(
+          "fail",
+          fn(() => []),
+        ),
+      ),
+      ["catch", "always"],
+    ],
   ])("goes into the handler of a try that starts with %s", (_, first, log) => {
     const body = bodyOf(() => [
       attempt([first, run("save")], [handler(null, [run("log")])]),

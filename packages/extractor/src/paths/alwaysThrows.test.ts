@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { AlwaysThrows, namesThatMayThrow } from "./alwaysThrows.js";
+import { UnmodeledFlow } from "./enumeratePaths.js";
 
 import type { StructuredStatement } from "./structuredStatement.js";
 
@@ -183,6 +184,20 @@ describe("AlwaysThrows", () => {
     again.length = 0;
     expect(throwers.has("deny")).toBe(true);
     expect(again).toEqual(["deny", "refuse"]);
+  });
+
+  it("takes a function whose paths can't be written down to come back", () => {
+    const jumps: Written = () => {
+      throw new UnmodeledFlow("goto");
+    };
+    expect(throwing({ jumps, refuse: () => [raises] })).toEqual(["refuse"]);
+  });
+
+  it("passes on any other error", () => {
+    const breaks: Written = () => {
+      throw new TypeError("no such node");
+    };
+    expect(() => throwing({ breaks })).toThrow("no such node");
   });
 });
 
