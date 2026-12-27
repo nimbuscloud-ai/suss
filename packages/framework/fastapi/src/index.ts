@@ -37,7 +37,7 @@ import type { CallbackMethod } from "@suss/recognize";
  * What the extraction cache keys this pack's results on. Bump it on any
  * change to the units it finds or what it reads into them.
  */
-const VERSION = "12";
+const VERSION = "13";
 
 /**
  * The CLI checks a `-f fastapi=config.json` file against this schema. A
@@ -125,9 +125,9 @@ export function fastapiRoutes(
   };
 }
 
-/** FastAPI takes the function a dependency runs as `Depends`' and `Security`'s first argument. */
+/** FastAPI takes what a dependency runs as `Depends`' and `Security`'s first argument or `dependency` keyword. */
 const HANDED_FIRST: CallbackMethod = {
-  callback: { written: "callback", at: 0 },
+  callback: { written: "argument", at: 0, keyword: "dependency" },
 };
 
 /**

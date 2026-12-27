@@ -28,7 +28,7 @@ describe("fastapiFramework", () => {
   it("accepts fastapi's own module by default", () => {
     const pack = fastapiFramework();
     expect(pack.name).toBe("fastapi");
-    expect(pack.version).toBe("12");
+    expect(pack.version).toBe("13");
     expect(pack.protocol).toBe("http");
     expect(pack.discovery).toEqual([
       {

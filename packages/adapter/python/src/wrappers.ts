@@ -13,18 +13,31 @@
  * reaches those below it when each router on the way is mounted once.
  */
 
+import path from "node:path";
+
 import { absentReading } from "@suss/extractor";
 import {
   anyOf,
+  type CallbackCallInfo,
+  callbackCalls,
   callbackHandedOver,
-  callbackPositions,
   discoverDeclared,
   namesCalled,
 } from "@suss/recognize";
 import { factCallOps } from "@suss/recognize/ops";
-import { noteKeyRead, noteLookup } from "@suss/resolution";
+import {
+  fileOfKey,
+  memberOf,
+  noteKeyRead,
+  noteLookup,
+  resolutionProgram,
+} from "@suss/resolution";
 
-import { aliasValueOf } from "./annotations.js";
+import {
+  aliasValueOf,
+  annotationTarget,
+  genericFormOf,
+} from "./annotations.js";
 import {
   children,
   field,
@@ -35,7 +48,11 @@ import {
 } from "./ast.js";
 import { argumentFor } from "./constructions.js";
 import { pythonModuleOps } from "./declaredDiscovery.js";
-import { classifyDecorator, unwrapDecorator } from "./decorators.js";
+import {
+  classifyDecorator,
+  readCallArguments,
+  unwrapDecorator,
+} from "./decorators.js";
 import {
   bodyContentOf,
   recognizedBodyEffects,
@@ -48,8 +65,8 @@ import {
   classesListed,
   classPathsInPack,
 } from "./exceptionClasses.js";
-import { factSourceOf } from "./factSource.js";
-import { callArguments, nameKeyIn } from "./facts/values.js";
+import { factSourceOf, inModule } from "./factSource.js";
+import { callArguments, nameKeyIn, nodeId } from "./facts/values.js";
 import {
   bodyTerminals,
   enumerateBodyBranches,
@@ -61,13 +78,16 @@ import {
   invocationSites,
 } from "./paths/effects.js";
 import { raisedResponses, statusNumberOf } from "./paths/raisedResponses.js";
-import { functionNamed } from "./reach/resolveCallee.js";
+import { functionNamed, reachedFunctionOf } from "./reach/resolveCallee.js";
 import { resolveName, scopeAt } from "./scope.js";
 import {
+  type ImportOrigin,
+  importOriginsOf,
   moduleOf,
   nodeOfResolutionKey,
   resolutionKeyOf,
 } from "./values/evaluator.js";
+import { originOf } from "./values/origin.js";
 
 import type { HandedError, WrapperReference } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
@@ -249,6 +269,8 @@ export class PythonWrapperIndex {
     PythonDiscoveryPattern,
     Map<string, boolean>
   >();
+  /** Top-level module or package names present under any configured project root. */
+  private topPackages: ReadonlySet<string> | null = null;
   /**
    * Told about every registration, a pack's form or a project decorator's
    * closure, so a cache can repeat the ones a file's discovery made.
@@ -362,7 +384,10 @@ export class PythonWrapperIndex {
     declared: FormOf,
     handles?: HandlerRegistration,
   ): void {
-    const registered = this.registered(target, declared, handles);
+    this.registerEntry(covers, this.registered(target, declared, handles));
+  }
+
+  registerEntry(covers: Coverage, registered: Registered): void {
     if (covers.kind === "everyRoute") {
       addTo(this.everyRoute, covers.pack, registered);
       return;
@@ -374,6 +399,170 @@ export class PythonWrapperIndex {
     }
     const { pack, key, isRoot } = covers;
     addTo(this.onRoots, pack, { key, isRoot, registered });
+  }
+
+  /**
+   * What a dependency registration resolves to: a project function or class
+   * `__init__`, null for a validation-only model or library form, or an
+   * unread wrapper reference when suss cannot follow what runs.
+   */
+  resolveDependency(
+    entry: DependencyTarget,
+    declared: FormOf,
+  ): Registered | null {
+    const fn =
+      (entry.name === null
+        ? null
+        : this.functionCalled(entry.file, entry.name)) ??
+      (entry.node === null ? null : this.reachedFunctionBehind(entry.node));
+    if (fn !== null) {
+      return this.registered(namedWrapperTarget(fn), declared);
+    }
+    const bound = this.filesByPath.get(entry.file);
+    if (bound !== undefined && entry.name !== null) {
+      const clsOutcome = this.projectClassDependency(
+        bound,
+        entry.name,
+        declared,
+      );
+      if (clsOutcome !== null) {
+        return clsOutcome.kind === "inert" ? null : clsOutcome.registered;
+      }
+      if (
+        isCheckedLibraryDependency(bound, entry, declared, this.options.facts)
+      ) {
+        return null;
+      }
+    }
+    const displayPath = bound?.displayPath ?? entry.file;
+    return {
+      reference: unreadDependencyReference(displayPath, entry.callee),
+      form: declared.form,
+    };
+  }
+
+  private reachedFunctionBehind(written: PyNode): ReachedFunction | null {
+    const { facts, roots, definitions } = this.options;
+    const key = resolutionKeyOf(written, facts);
+    if (facts === undefined || key === null) {
+      return null;
+    }
+    return functionNamed(key, {
+      filesByPath: this.filesByPath,
+      roots,
+      facts,
+      definitions,
+    });
+  }
+
+  private projectClassIn(
+    bound: BoundPythonFile,
+    name: string,
+  ): { file: BoundPythonFile; node: PyNode } | null {
+    const binding = resolveName(bound.module.moduleScope, name);
+    if (binding?.kind === "classDef") {
+      return { file: bound, node: binding.node };
+    }
+    if (binding?.kind !== "import" && binding?.kind !== "importFrom") {
+      return null;
+    }
+    const imported =
+      this.options.importedDefinition?.(bound.module.moduleScope, name) ?? null;
+    if (imported === null || imported.node.type !== "class_definition") {
+      return null;
+    }
+    const clsFile = this.filesByPath.get(imported.file);
+    return clsFile === undefined
+      ? null
+      : { file: clsFile, node: imported.node };
+  }
+
+  private projectClassDependency(
+    bound: BoundPythonFile,
+    name: string,
+    declared: FormOf,
+  ): { kind: "followed"; registered: Registered } | { kind: "inert" } | null {
+    const { facts, definitions } = this.options;
+    const cls = facts === undefined ? null : this.projectClassIn(bound, name);
+    if (cls === null || facts === undefined) {
+      return null;
+    }
+    noteKeyRead(facts, cls.file.file);
+    const bases =
+      "models" in declared.pattern && declared.pattern.models !== undefined
+        ? declared.pattern.models.bases
+        : [];
+    if (this.hasUnreadExternalBase(cls, new Set(bases), new Set())) {
+      return null;
+    }
+    const initKey = memberOf(
+      facts,
+      nodeId(cls.file.file, cls.node),
+      "__init__",
+      resolutionProgram(),
+    );
+    if (initKey === null) {
+      return { kind: "inert" };
+    }
+    const initNode = definitions.get(initKey);
+    const initFile = this.filesByPath.get(fileOfKey(initKey));
+    if (initNode === undefined || initFile === undefined) {
+      return null;
+    }
+    noteKeyRead(facts, initFile.file);
+    return {
+      kind: "followed",
+      registered: this.registered(
+        namedWrapperTarget(reachedFunctionOf(initFile, initNode)),
+        declared,
+      ),
+    };
+  }
+
+  private hasUnreadExternalBase(
+    cls: { file: BoundPythonFile; node: PyNode },
+    modelBases: ReadonlySet<string>,
+    visited: Set<number>,
+  ): boolean {
+    if (visited.has(cls.node.id)) {
+      return false;
+    }
+    visited.add(cls.node.id);
+    if (definesOwnInit(cls.node)) {
+      return false;
+    }
+    const superclasses = field(cls.node, "superclasses");
+    if (superclasses === null) {
+      return false;
+    }
+    for (const arg of children(superclasses)) {
+      if (arg.type === "keyword_argument") {
+        continue;
+      }
+      const base = arg.type === "subscript" ? field(arg, "value") : arg;
+      if (base === null) {
+        continue;
+      }
+      if (base.type === "identifier") {
+        const parent = this.projectClassIn(cls.file, base.text);
+        if (parent !== null) {
+          if (this.hasUnreadExternalBase(parent, modelBases, visited)) {
+            return true;
+          }
+          continue;
+        }
+      }
+      const origin = originOf(base, cls.file.module);
+      const full = origin === null ? null : `${origin.module}.${origin.name}`;
+      if (
+        full !== null &&
+        (INERT_CLASS_BASES.has(full) || modelBases.has(full))
+      ) {
+        continue;
+      }
+      return true;
+    }
+    return false;
   }
 
   /**
@@ -470,18 +659,53 @@ export class PythonWrapperIndex {
 
   /** The project function an expression refers to, `f` in `Depends(f)`, or null for anything else. */
   functionBehind(written: PyNode): PyNode | null {
-    const { facts, roots, definitions } = this.options;
-    const key = resolutionKeyOf(written, facts);
-    if (facts === undefined || key === null) {
-      return null;
-    }
-    const found = functionNamed(key, {
-      filesByPath: this.filesByPath,
-      roots,
-      facts,
-      definitions,
-    });
+    const found = this.reachedFunctionBehind(written);
     return found === null ? null : this.readFrom(found);
+  }
+
+  /** Whether a module path comes from outside every configured project root. */
+  isExternalModule(module: string): boolean {
+    if (module.startsWith(".") || this.filesByPath.has(module)) {
+      return false;
+    }
+    const top = module.split(".")[0] ?? "";
+    return top !== "" && !this.projectTopPackages().has(top);
+  }
+
+  /** Whether a callee expression resolves to a project function or class definition. */
+  isProjectCallee(callee: PyNode): boolean {
+    if (this.functionBehind(callee) !== null) {
+      return true;
+    }
+    const key = resolutionKeyOf(callee, this.options.facts);
+    if (key === null || callee.type !== "identifier") {
+      return false;
+    }
+    const bound = this.filesByPath.get(fileOfKey(key));
+    return (
+      bound !== undefined && this.projectClassIn(bound, callee.text) !== null
+    );
+  }
+
+  private projectTopPackages(): ReadonlySet<string> {
+    if (this.topPackages !== null) {
+      return this.topPackages;
+    }
+    const names = new Set<string>();
+    for (const file of this.filesByPath.keys()) {
+      for (const root of this.options.roots) {
+        const rel = path.relative(root, file);
+        if (rel === "" || rel.startsWith("..") || path.isAbsolute(rel)) {
+          continue;
+        }
+        const [first] = rel.split(path.sep);
+        if (first !== undefined && first !== "") {
+          names.add(first.endsWith(".py") ? first.slice(0, -3) : first);
+        }
+      }
+    }
+    this.topPackages = names;
+    return names;
   }
 
   /** The function's node, for a caller about to read its signature in the file that writes it. */
@@ -524,19 +748,18 @@ export class PythonWrapperIndex {
         continue;
       }
       const targets = [
-        ...dependenciesListed(decorator, declared.form).map((name) => ({
-          file: file.file,
-          name,
-        })),
-        ...parameterDependencies(query.definitionNode, declared.form, {
-          file: file.file,
-          aliasOf: (name) => this.aliasValueOf(file.file, name),
-        }),
+        ...dependenciesListed(decorator, declared.form, file.file, this),
+        ...parameterDependencies(
+          query.definitionNode,
+          declared.form,
+          this,
+          file,
+        ),
       ];
-      for (const { file: writtenIn, name } of targets) {
-        const target = this.functionCalled(writtenIn, name);
-        if (target !== null) {
-          found.push(this.registered(target, declared));
+      for (const entry of targets) {
+        const resolved = this.resolveDependency(entry, declared);
+        if (resolved !== null) {
+          found.push(resolved);
         }
       }
     }
@@ -746,10 +969,15 @@ export class PythonWrapperIndex {
           : (this.ownRoutes.get(hop.parentKey) ?? [])),
       );
       for (const declared of forms) {
-        for (const name of dependenciesListed(hop.mount, declared.form)) {
-          const target = this.functionCalled(hop.file, name);
-          if (target !== null) {
-            found.push(this.registered(target, declared));
+        for (const entry of dependenciesListed(
+          hop.mount,
+          declared.form,
+          hop.file,
+          this,
+        )) {
+          const resolved = this.resolveDependency(entry, declared);
+          if (resolved !== null) {
+            found.push(resolved);
           }
         }
       }
@@ -1042,13 +1270,12 @@ function registerConstructorDependencies({
     if (registrar.covers === "everyRoute") {
       index.recordApp(declared.pack.name, node, file.file);
     }
-    for (const name of dependenciesListed(call, form)) {
-      const target = index.functionCalled(file.file, name);
-      if (target !== null) {
-        index.register(
+    for (const entry of dependenciesListed(call, form, file.file, index)) {
+      const resolved = index.resolveDependency(entry, declared);
+      if (resolved !== null) {
+        index.registerEntry(
           coverageOf(registrar, call, declared.pack),
-          target,
-          declared,
+          resolved,
         );
       }
     }
@@ -1341,35 +1568,205 @@ function builtIn(
   return receiver.form?.() === "name" && construction.file?.() === file.file;
 }
 
+const INERT_CLASS_BASES: ReadonlySet<string> = new Set([
+  "builtins.object",
+  "abc.ABC",
+  "typing.Generic",
+  "typing_extensions.Generic",
+]);
+
+const LONGEST_DEPENDENCY_QUOTE = 120;
+
+function oneLineDependency(text: string): string {
+  return text.replace(/\s+/g, " ").trim().slice(0, LONGEST_DEPENDENCY_QUOTE);
+}
+
+function namedWrapperTarget(target: ReachedFunction): ReachedFunction {
+  return target.exportPath.length > 1
+    ? { ...target, name: target.exportPath.join(".") }
+    : target;
+}
+
+function definesOwnInit(classNode: PyNode): boolean {
+  const scope = moduleOf(classNode).scopeFor.get(classNode.id);
+  return scope?.bindings.get("__init__")?.kind === "functionDef";
+}
+
+function isCheckedLibraryDependency(
+  bound: BoundPythonFile,
+  entry: DependencyTarget,
+  declared: FormOf,
+  facts: Database | undefined,
+): boolean {
+  const checked = declared.pattern.requestChecks?.checkedDependencies;
+  const node = entry.node;
+  if (checked === undefined || node === null) {
+    return false;
+  }
+  const origins = importOriginsOf(node, facts);
+  if (
+    origins.some((origin) =>
+      Object.hasOwn(checked, `${origin.module}.${origin.name}`),
+    )
+  ) {
+    return true;
+  }
+  const origin = originOf(node, bound.module);
+  return (
+    origin !== null && Object.hasOwn(checked, `${origin.module}.${origin.name}`)
+  );
+}
+
+function unreadDependencyReference(
+  file: string,
+  callee: string,
+): WrapperReference {
+  return {
+    file,
+    name: `dependency ${callee}`,
+    unread: { callee, kind: "dependency", runs: "before" },
+  };
+}
+
+/** One dependency expression and the file its names resolve in. */
+interface DependencyTarget {
+  file: string;
+  name: string | null;
+  node: PyNode | null;
+  callee: string;
+}
+
+function astNodeOf(value: ValueOps): PyNode | null {
+  const raw = (value as unknown as { ast?: () => unknown }).ast?.();
+  return (raw as PyNode | undefined) ?? null;
+}
+
+function targetFromValue(handed: ValueOps, file: string): DependencyTarget {
+  const node = astNodeOf(handed);
+  const rawText = handed.source?.() ?? node?.text ?? "Depends()";
+  const name =
+    handed.form?.() === "name" && /^[A-Za-z_]\w*$/.test(rawText.trim())
+      ? rawText.trim()
+      : node?.type === "identifier"
+        ? node.text
+        : null;
+  return {
+    file,
+    name,
+    node,
+    callee: oneLineDependency(rawText),
+  };
+}
+
 /**
- * The functions a list under the form's keyword hands over, `[Depends(a),
- * Security(b)]`, or the one call written there on its own, each read
- * through the pack's callbacks chain.
+ * The dependencies a list under the form's keyword hands over, `[Depends(a),
+ * Security(b)]`, or the one call written there alone, each read through
+ * the pack's callbacks chain.
  */
 function dependenciesListed(
   call: CallOps | null,
   form: PyDependencyForm,
-): string[] {
+  file: string,
+  index: PythonWrapperIndex,
+): DependencyTarget[] {
   const listed = call?.keywordAt?.(form.keyword) ?? null;
-  if (listed === null) {
+  if (listed === null || listed.asArg()?.kind === "null") {
     return [];
   }
+  const info = injectorInfoOf(form);
   const alone = listed.asCall?.() ?? null;
-  const items = alone === null ? listed.items() : [listed];
-  return items.flatMap((item) => {
+  if (alone !== null) {
+    const handed = callbackHandedOver(form.handedTo, alone);
+    if (handed !== null) {
+      return [targetFromValue(handed, file)];
+    }
+    if (isKnownNonPackListCall(listed, alone, info, file, index)) {
+      return [];
+    }
+    return [
+      {
+        file,
+        name: null,
+        node: astNodeOf(listed),
+        callee: oneLineDependency(listed.source?.() ?? form.keyword),
+      },
+    ];
+  }
+  const items = listed.items();
+  if (items.length === 0) {
+    const listType = astNodeOf(listed)?.type;
+    if (listType === "list" || listType === "tuple") {
+      return [];
+    }
+    return [
+      {
+        file,
+        name: null,
+        node: astNodeOf(listed),
+        callee: oneLineDependency(listed.source?.() ?? form.keyword),
+      },
+    ];
+  }
+  return items.flatMap((item): DependencyTarget[] => {
     const handing = item.asCall?.() ?? null;
-    const name = handing === null ? null : functionHandedOver(handing, form);
-    return name === null ? [] : [name];
+    if (handing === null) {
+      return [
+        {
+          file,
+          name: null,
+          node: astNodeOf(item),
+          callee: oneLineDependency(item.source?.() ?? form.keyword),
+        },
+      ];
+    }
+    const handed = callbackHandedOver(form.handedTo, handing);
+    if (handed !== null) {
+      return [targetFromValue(handed, file)];
+    }
+    if (isKnownNonPackListCall(item, handing, info, file, index)) {
+      return [];
+    }
+    return [
+      {
+        file,
+        name: null,
+        node: astNodeOf(item),
+        callee: oneLineDependency(item.source?.() ?? form.keyword),
+      },
+    ];
   });
 }
 
-/** The name of the function a call hands over, `f` in `Depends(f)`, when the chain takes the call and it hands over a name. */
-function functionHandedOver(
+/**
+ * Whether an unhanded call in a `dependencies` list is a `Depends`-like call
+ * whose callee is known to come from another library or a project definition,
+ * rather than from the pack or from an import suss could not resolve.
+ */
+function isKnownNonPackListCall(
+  value: ValueOps,
   call: CallOps,
-  form: PyDependencyForm,
-): string | null {
-  const handed = callbackHandedOver(form.handedTo, call);
-  return handed?.form?.() === "name" ? (handed.source?.() ?? null) : null;
+  info: CallbackCallInfo,
+  file: string,
+  index: PythonWrapperIndex,
+): boolean {
+  if (call.argumentCount() === 0) {
+    return false;
+  }
+  const callNode = astNodeOf(value);
+  const callee = callNode?.type === "call" ? field(callNode, "function") : null;
+  if (callee === null) {
+    return false;
+  }
+  const module = index.filesByPath.get(file)?.module ?? null;
+  const method = call.method() ?? call.calleeText();
+  const origins = injectorOriginsOf(callee, module, index.options.facts);
+  if (
+    !info.methods.has(method) &&
+    !origins.some((origin) => info.methods.has(origin.name))
+  ) {
+    return false;
+  }
+  return classifyInjectorCallee(callee, info, module, index).kind === "none";
 }
 
 /** An expression, and the file it is written in, where the names inside it resolve. */
@@ -1378,40 +1775,161 @@ interface WrittenValue {
   file: string;
 }
 
+const infoByForm = new WeakMap<PyDependencyForm, CallbackCallInfo>();
+
+function injectorInfoOf(form: PyDependencyForm): CallbackCallInfo {
+  const cached = infoByForm.get(form);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const built = callbackCalls(form.handedTo);
+  infoByForm.set(form, built);
+  return built;
+}
+
+type FallbackTypeSource =
+  | {
+      kind: "parameter";
+      annotation: PyNode | null;
+      file: string;
+      index: PythonWrapperIndex;
+    }
+  | { kind: "alias"; alias: WrittenValue };
+
+function resolveFallbackType(source: FallbackTypeSource): WrittenValue | null {
+  return source.kind === "alias"
+    ? aliasTypeTarget(source.alias)
+    : parameterTypeTarget(source.annotation, source.file, source.index);
+}
+
 /**
  * `user: User = Depends(f)`, `user: Annotated[User, Depends(f)]`, and
  * `user: CurrentUser` with `CurrentUser = Annotated[User, Depends(f)]`, in
- * parameter order, each with the file `f` is named in. A parameter's
- * default and annotation state no call facts, so each is read as written,
- * through the chain's methods table.
+ * parameter order, each with the file its expression is written in.
  */
 function parameterDependencies(
   definitionNode: PyNode,
   form: PyDependencyForm,
-  where: { file: string; aliasOf: (name: string) => WrittenValue | null },
-): { file: string; name: string }[] {
-  const handedIn = (node: PyNode): string | null => writtenHandOver(node, form);
-  const foundIn = (
-    written: WrittenValue | null,
-  ): { file: string; name: string }[] => {
-    const name = written === null ? null : firstWithin(written.node, handedIn);
-    return written === null || name === null
-      ? []
-      : [{ file: written.file, name }];
-  };
+  index: PythonWrapperIndex,
+  routeFile: BoundPythonFile,
+): DependencyTarget[] {
+  const info = injectorInfoOf(form);
   return parameterDefaults(definitionNode).flatMap(({ value, annotation }) => {
+    const paramFallback: FallbackTypeSource = {
+      kind: "parameter",
+      annotation,
+      file: routeFile.file,
+      index,
+    };
     if (value !== null) {
-      return foundIn({ node: value, file: where.file });
+      const fromDefault = findParameterInjector(
+        { node: value, file: routeFile.file },
+        info,
+        index,
+        paramFallback,
+      );
+      if (fromDefault !== null) {
+        return [fromDefault];
+      }
     }
-    const written = foundIn(
-      annotation === null ? null : { node: annotation, file: where.file },
-    );
-    if (written.length > 0) {
-      return written;
+    if (annotation !== null) {
+      const fromAnnotation = findParameterInjector(
+        { node: annotation, file: routeFile.file },
+        info,
+        index,
+        paramFallback,
+      );
+      if (fromAnnotation !== null) {
+        return [fromAnnotation];
+      }
     }
-    const alias = aliasNameOf(annotation);
-    return alias === null ? [] : foundIn(where.aliasOf(alias));
+    const aliasName = aliasNameOf(annotation);
+    const alias =
+      aliasName === null ? null : index.aliasValueOf(routeFile.file, aliasName);
+    if (alias === null) {
+      return [];
+    }
+    const fromAlias = findParameterInjector(alias, info, index, {
+      kind: "alias",
+      alias,
+    });
+    return fromAlias === null ? [] : [fromAlias];
   });
+}
+
+function findParameterInjector(
+  written: WrittenValue,
+  info: CallbackCallInfo,
+  index: PythonWrapperIndex,
+  fallback: FallbackTypeSource,
+): DependencyTarget | null {
+  const module = index.filesByPath.get(written.file)?.module ?? null;
+  const matched = firstWithin(written.node, (node) =>
+    writtenInjectorCall(node, info, module, index),
+  );
+  if (matched === null) {
+    return null;
+  }
+  if (matched.unread) {
+    return {
+      file: written.file,
+      name: null,
+      node: null,
+      callee: oneLineDependency(matched.call.text),
+    };
+  }
+  if (matched.handed !== null) {
+    const handed = matched.handed;
+    return {
+      file: written.file,
+      name: handed.type === "identifier" ? handed.text : null,
+      node: handed,
+      callee: oneLineDependency(handed.text),
+    };
+  }
+  const typed = resolveFallbackType(fallback);
+  if (typed !== null) {
+    return {
+      file: typed.file,
+      name: typed.node.type === "identifier" ? typed.node.text : null,
+      node: typed.node,
+      callee: oneLineDependency(typed.node.text),
+    };
+  }
+  return {
+    file: written.file,
+    name: null,
+    node: null,
+    callee: oneLineDependency(matched.call.text),
+  };
+}
+
+function parameterTypeTarget(
+  annotation: PyNode | null,
+  file: string,
+  index: PythonWrapperIndex,
+): WrittenValue | null {
+  if (annotation === null) {
+    return null;
+  }
+  const target = annotationTarget(annotation);
+  if (target === null) {
+    return null;
+  }
+  if (target.type === "identifier") {
+    const alias = index.aliasValueOf(file, target.text);
+    const behind = alias === null ? null : aliasTypeTarget(alias);
+    if (behind !== null) {
+      return behind;
+    }
+  }
+  return { file, node: target };
+}
+
+function aliasTypeTarget(alias: WrittenValue): WrittenValue | null {
+  const form = genericFormOf(alias.node);
+  const first = form?.args[0] ?? null;
+  return first === null ? null : { file: alias.file, node: first };
 }
 
 /** The name an annotation is written as when it is a bare name, `CurrentUser`. */
@@ -1423,41 +1941,98 @@ function aliasNameOf(annotation: PyNode | null): string | null {
   return written?.type === "identifier" ? written.text : null;
 }
 
-/**
- * The name a call written in a parameter's default or annotation hands
- * over, `f` in `Depends(f)`, read as the source writes it: a callee whose
- * last name the chain's methods table lists, and a name at the position
- * that method takes its callback.
- */
-function writtenHandOver(node: PyNode, form: PyDependencyForm): string | null {
+function writtenInjectorCall(
+  node: PyNode,
+  info: CallbackCallInfo,
+  module: ModuleBinding | null,
+  index: PythonWrapperIndex,
+): { call: PyNode; handed: PyNode | null; unread: boolean } | null {
   const callee = node.type === "call" ? field(node, "function") : null;
-  const name =
-    callee?.type === "attribute" ? field(callee, "attribute") : callee;
-  const at =
-    name === null ? undefined : positionsHandedOver(form).get(name.text);
-  const positional = children(field(node, "arguments")).filter(
-    (argument) => argument.type !== "keyword_argument",
-  );
-  const handed = at === undefined ? undefined : positional[at];
-  return handed?.type === "identifier" ? handed.text : null;
+  if (callee === null) {
+    return null;
+  }
+  const classified = classifyInjectorCallee(callee, info, module, index);
+  if (classified.kind === "none") {
+    return null;
+  }
+  if (classified.kind === "unread") {
+    return { call: node, handed: null, unread: true };
+  }
+  const { method } = classified;
+  const { args, keywordArgs } = readCallArguments(field(node, "arguments"));
+  const handed =
+    args[method.at]?.node ??
+    (method.keyword === undefined
+      ? undefined
+      : keywordArgs[method.keyword]?.node) ??
+    null;
+  return { call: node, handed, unread: false };
 }
 
-const positionsByForm = new WeakMap<
-  PyDependencyForm,
-  ReadonlyMap<string, number>
->();
+type InjectorCalleeClassification =
+  | {
+      kind: "injector";
+      method: { readonly at: number; readonly keyword?: string };
+    }
+  | { kind: "unread" }
+  | { kind: "none" };
 
-/** Where each method of the form's chain takes its callback by position, read once per form. */
-function positionsHandedOver(
-  form: PyDependencyForm,
-): ReadonlyMap<string, number> {
-  const known = positionsByForm.get(form);
-  if (known !== undefined) {
-    return known;
+function classifyInjectorCallee(
+  callee: PyNode,
+  info: CallbackCallInfo,
+  module: ModuleBinding | null,
+  index: PythonWrapperIndex,
+): InjectorCalleeClassification {
+  const written = writtenCalleeName(callee);
+  if (info.modules.length === 0) {
+    const method = written === null ? undefined : info.methods.get(written);
+    return method === undefined
+      ? { kind: "none" }
+      : { kind: "injector", method };
   }
-  const positions = callbackPositions(form.handedTo);
-  positionsByForm.set(form, positions);
-  return positions;
+  const origins = injectorOriginsOf(callee, module, index.options.facts);
+  const fromPack = origins.find((origin) =>
+    info.modules.some((mod) => inModule(origin.module, mod)),
+  );
+  if (fromPack !== undefined) {
+    const method = info.methods.get(fromPack.name);
+    return method === undefined
+      ? { kind: "none" }
+      : { kind: "injector", method };
+  }
+  if (
+    origins.some((origin) => index.isExternalModule(origin.module)) ||
+    index.isProjectCallee(callee)
+  ) {
+    return { kind: "none" };
+  }
+  if (
+    (written !== null && info.methods.has(written)) ||
+    origins.some((origin) => info.methods.has(origin.name))
+  ) {
+    return { kind: "unread" };
+  }
+  return { kind: "none" };
+}
+
+function injectorOriginsOf(
+  callee: PyNode,
+  module: ModuleBinding | null,
+  facts: Database | undefined,
+): ImportOrigin[] {
+  if (facts !== undefined) {
+    return importOriginsOf(callee, facts);
+  }
+  const single = module === null ? null : originOf(callee, module);
+  return single === null
+    ? []
+    : [{ ...single, inProject: single.module.startsWith(".") }];
+}
+
+function writtenCalleeName(callee: PyNode): string | null {
+  const name =
+    callee.type === "attribute" ? field(callee, "attribute") : callee;
+  return name?.type === "identifier" ? name.text : null;
 }
 
 /** Each parameter's default, and its annotation when it has no default. */

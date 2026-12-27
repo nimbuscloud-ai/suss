@@ -711,6 +711,358 @@ describe("FastAPI wrappers", () => {
       applied: [{ file: "app/main.py", name: "tag_request" }],
     });
   });
+
+  it("notes an unread dependency on the app, a router, a mount, a decorator or a parameter", async () => {
+    const summaries = await extractWritten({
+      "app/__init__.py": "",
+      "app/deps.py": [
+        "from typing import Annotated",
+        "from fastapi import Depends",
+        "",
+        "class PermissionsDependency:",
+        "    def __init__(self, classes):",
+        "        self.classes = classes",
+        "    def __call__(self, request):",
+        "        pass",
+        "",
+        "class SensitivePermission:",
+        "    pass",
+        "",
+        "SensitiveGuard = Annotated[None, Depends(PermissionsDependency([SensitivePermission]))]",
+        "",
+      ].join("\n"),
+      "app/main.py": [
+        "from typing import Annotated",
+        "from fastapi import APIRouter, Depends, FastAPI, Security",
+        "from app.deps import PermissionsDependency, SensitiveGuard, SensitivePermission",
+        "",
+        "app = FastAPI()",
+        "is_sensitive = PermissionsDependency([SensitivePermission])",
+        "",
+        "router = APIRouter(dependencies=[Depends(PermissionsDependency([SensitivePermission]))])",
+        "",
+        "@router.get('/on-router')",
+        "def on_router():",
+        "    return {'ok': True}",
+        "",
+        "app.include_router(router)",
+        "",
+        "mounted = APIRouter()",
+        "",
+        "@mounted.get('/on-mount')",
+        "def on_mount():",
+        "    return {'ok': True}",
+        "",
+        "app.include_router(mounted, dependencies=[Depends(is_sensitive)])",
+        "",
+        "@app.get('/on-route', dependencies=[Security(PermissionsDependency([SensitivePermission]))])",
+        "def on_route():",
+        "    return {'ok': True}",
+        "",
+        "@app.get('/on-param')",
+        "def on_param(_=Depends(dependency=is_sensitive), __: SensitiveGuard = None):",
+        "    return {'ok': True}",
+        "",
+        "@app.get('/on-bare')",
+        "def on_bare(x=Depends()):",
+        "    return {'ok': True}",
+        "",
+      ].join("\n"),
+    });
+
+    const gapDescriptions = (path: string) =>
+      routeFor(summaries, "GET", path).gaps.map((gap) => gap.description);
+
+    expect(gapDescriptions("/on-router")).toEqual([
+      "The dependency PermissionsDependency([SensitivePermission]) runs before this route's handler and may respond first. suss didn't read it, so any response it sends is missing from this summary",
+    ]);
+    expect(gapDescriptions("/on-mount")).toEqual([
+      "The dependency is_sensitive runs before this route's handler and may respond first. suss didn't read it, so any response it sends is missing from this summary",
+    ]);
+    expect(gapDescriptions("/on-route")).toEqual([
+      "The dependency PermissionsDependency([SensitivePermission]) runs before this route's handler and may respond first. suss didn't read it, so any response it sends is missing from this summary",
+    ]);
+    expect(gapDescriptions("/on-param")).toEqual([
+      "The dependency is_sensitive runs before this route's handler and may respond first. suss didn't read it, so any response it sends is missing from this summary",
+      "The dependency PermissionsDependency([SensitivePermission]) runs before this route's handler and may respond first. suss didn't read it, so any response it sends is missing from this summary",
+    ]);
+    expect(gapDescriptions("/on-bare")).toEqual([
+      "The dependency Depends() runs before this route's handler and may respond first. suss didn't read it, so any response it sends is missing from this summary",
+    ]);
+  });
+
+  it("follows a project class dependency into its __init__ and composes what it raises", async () => {
+    const summaries = await extractWritten({
+      "app/__init__.py": "",
+      "app/perms.py": [
+        "from typing import Annotated, Generic, TypeVar",
+        "from fastapi import HTTPException, Request",
+        "from somewhere import UnreadBase",
+        "",
+        "T = TypeVar('T')",
+        "",
+        "class BasePermission(Generic[T]):",
+        "    def __init__(self, request: Request):",
+        "        if request.headers.get('x-role') != 'owner':",
+        "            raise HTTPException(status_code=403)",
+        "",
+        "class OwnerPermission(BasePermission[str]):",
+        "    pass",
+        "",
+        "OwnerAlias = Annotated[OwnerPermission, 'owner']",
+        "",
+        "class ExternalChild(UnreadBase):",
+        "    pass",
+        "",
+        "class GrandChild(ExternalChild):",
+        "    pass",
+        "",
+      ].join("\n"),
+      "app/main.py": [
+        "from typing import Annotated",
+        "from fastapi import Depends, FastAPI",
+        "from .perms import GrandChild, OwnerAlias, OwnerPermission",
+        "",
+        "app = FastAPI()",
+        "",
+        "@app.get('/guarded')",
+        "def guarded(_: Annotated[OwnerAlias, Depends()]):",
+        "    return {'ok': True}",
+        "",
+        "@app.get('/external-base')",
+        "def external_base(_: GrandChild = Depends()):",
+        "    return {'ok': True}",
+        "",
+      ].join("\n"),
+    });
+
+    const guarded = routeFor(summaries, "GET", "/guarded");
+    expect(statusesOf(guarded)).toEqual([403, 200]);
+    expect(guarded.gaps).toEqual([]);
+
+    const externalBase = routeFor(summaries, "GET", "/external-base");
+    expect(externalBase.gaps.map((g) => g.description)).toEqual([
+      "The dependency GrandChild runs before this route's handler and may respond first. suss didn't read it, so any response it sends is missing from this summary",
+    ]);
+  });
+
+  it("handles bare, empty, non-call, and project-callee dependency defaults and lists", async () => {
+    const summaries = await extractWritten({
+      "app/__init__.py": "",
+      "app/main.py": [
+        "from fastapi import Depends, FastAPI",
+        "from other.lib import Depends as OtherDepends",
+        "from somewhere import dynamic_list",
+        "from .missing import Depends as UnknownDepends",
+        "",
+        "app = FastAPI()",
+        "raw_dep = object()",
+        "",
+        "def make_default():",
+        "    return 1",
+        "",
+        "class LocalValue:",
+        "    pass",
+        "",
+        "@app.get('/empty-list', dependencies=[])",
+        "def empty_list(a=make_default(), b=LocalValue()):",
+        "    return {'ok': True}",
+        "",
+        "@app.get('/other-alone', dependencies=OtherDepends(make_default))",
+        "def other_alone():",
+        "    return {'ok': True}",
+        "",
+        "@app.get('/unknown-alone', dependencies=UnknownDepends(make_default))",
+        "def unknown_alone():",
+        "    return {'ok': True}",
+        "",
+        "@app.get('/dynamic-deps', dependencies=dynamic_list)",
+        "def dynamic_deps():",
+        "    return {'ok': True}",
+        "",
+        "@app.get('/raw-item', dependencies=[raw_dep])",
+        "def raw_item():",
+        "    return {'ok': True}",
+        "",
+      ].join("\n"),
+    });
+
+    expect(routeFor(summaries, "GET", "/empty-list").gaps).toEqual([]);
+    expect(routeFor(summaries, "GET", "/other-alone").gaps).toEqual([]);
+    expect(
+      routeFor(summaries, "GET", "/unknown-alone").gaps.map(
+        (g) => g.description,
+      ),
+    ).toEqual([
+      "The dependency UnknownDepends(make_default) runs before this route's handler and may respond first. suss didn't read it, so any response it sends is missing from this summary",
+    ]);
+    expect(
+      routeFor(summaries, "GET", "/dynamic-deps").gaps.map(
+        (g) => g.description,
+      ),
+    ).toEqual([
+      "The dependency dynamic_list runs before this route's handler and may respond first. suss didn't read it, so any response it sends is missing from this summary",
+    ]);
+    expect(
+      routeFor(summaries, "GET", "/raw-item").gaps.map((g) => g.description),
+    ).toEqual([
+      "The dependency raw_dep runs before this route's handler and may respond first. suss didn't read it, so any response it sends is missing from this summary",
+    ]);
+  });
+
+  it("follows re-exported, aliased, and module-qualified Depends in parameters and notes unresolved Depends imports", async () => {
+    const fastapiWithValidation: PythonPack = {
+      ...fastapiLike,
+      discovery: [
+        {
+          ...(fastapiLike.discovery[0] as DecoratedFunctionRoute),
+          injectedParameterTypes: ["fastapi.Request"],
+          validationFailureStatus: 422,
+          requestChecks: {
+            constraintKeywords: [],
+            defaultKeywords: [],
+            narrowTypes: [],
+            pathConverters: {},
+            dependencyKeyword: "dependency",
+            checkedDependencies: {},
+            uncheckedDependencyModules: [],
+          },
+        },
+      ],
+    };
+
+    const summaries = await extractWritten(
+      {
+        "app/__init__.py": "",
+        "app/common.py": [
+          "from fastapi import Depends, HTTPException, Request",
+          "from somewhere import library_guard",
+          "",
+          "def signed_in(request: Request):",
+          "    if 'x-user' not in request.headers:",
+          "        raise HTTPException(status_code=401)",
+          "",
+          "class Role:",
+          "    def __init__(self, required: str):",
+          "        self.required = required",
+          "    def __call__(self, request: Request):",
+          "        if request.headers.get('x-role') != self.required:",
+          "            raise HTTPException(status_code=403)",
+          "",
+        ].join("\n"),
+        "app/main.py": [
+          "import fastapi",
+          "from fastapi import FastAPI, Depends as D",
+          "from other.lib import Depends as OtherDepends",
+          "from .common import Depends, Role, library_guard, signed_in",
+          "from .missing import Depends as UnknownDepends",
+          "",
+          "app = FastAPI()",
+          "",
+          "@app.get('/reexported-list', dependencies=[Depends(signed_in)])",
+          "def reexported_list():",
+          "    return {'ok': True}",
+          "",
+          "@app.get('/reexported-parameter')",
+          "def reexported_parameter(user=Depends(signed_in)):",
+          "    return {'ok': True}",
+          "",
+          "@app.get('/reexported-unread')",
+          "def reexported_unread(user=Depends(library_guard)):",
+          "    return {'ok': True}",
+          "",
+          "@app.get('/aliased')",
+          "def aliased(user=D(signed_in)):",
+          "    return {'ok': True}",
+          "",
+          "@app.get('/through-the-module')",
+          "def through_the_module(user=fastapi.Depends(Role('admin'))):",
+          "    return {'ok': True}",
+          "",
+          "@app.get('/unread')",
+          "def unread(user=D(library_guard)):",
+          "    return {'ok': True}",
+          "",
+          "@app.get('/unknown-depends-param')",
+          "def unknown_depends_param(user=UnknownDepends(signed_in)):",
+          "    return {'ok': True}",
+          "",
+          "@app.get('/unknown-depends-list', dependencies=[UnknownDepends(signed_in)])",
+          "def unknown_depends_list():",
+          "    return {'ok': True}",
+          "",
+          "@app.get('/other-lib-param')",
+          "def other_lib_param(user=OtherDepends(signed_in)):",
+          "    return {'ok': True}",
+          "",
+        ].join("\n"),
+      },
+      fastapiWithValidation,
+    );
+
+    const checkRoute = (path: string) => {
+      const route = routeFor(summaries, "GET", path);
+      return {
+        statuses: statusesOf(route),
+        low422:
+          route.transitions.find(
+            (t) =>
+              t.output.type === "response" &&
+              t.output.statusCode?.type === "literal" &&
+              t.output.statusCode.value === 422,
+          )?.confidence?.level === "low",
+        gaps: route.gaps.map((g) => g.description),
+      };
+    };
+
+    expect(checkRoute("/reexported-list")).toEqual({
+      statuses: [401, 200],
+      low422: false,
+      gaps: [],
+    });
+    expect(checkRoute("/reexported-parameter")).toEqual({
+      statuses: [401, 200],
+      low422: false,
+      gaps: [],
+    });
+    expect(checkRoute("/aliased")).toEqual({
+      statuses: [401, 200],
+      low422: false,
+      gaps: [],
+    });
+    expect(checkRoute("/reexported-unread")).toEqual({
+      statuses: [422, 200],
+      low422: true,
+      gaps: [
+        "The dependency library_guard runs before this route's handler and may respond first. suss didn't read it, so any response it sends is missing from this summary",
+      ],
+    });
+    expect(checkRoute("/unread")).toEqual({
+      statuses: [422, 200],
+      low422: true,
+      gaps: [
+        "The dependency library_guard runs before this route's handler and may respond first. suss didn't read it, so any response it sends is missing from this summary",
+      ],
+    });
+    expect(checkRoute("/through-the-module")).toEqual({
+      statuses: [422, 200],
+      low422: true,
+      gaps: [
+        "The dependency Role('admin') runs before this route's handler and may respond first. suss didn't read it, so any response it sends is missing from this summary",
+      ],
+    });
+    expect(checkRoute("/unknown-depends-param").gaps).toEqual([
+      "The dependency UnknownDepends(signed_in) runs before this route's handler and may respond first. suss didn't read it, so any response it sends is missing from this summary",
+    ]);
+    expect(checkRoute("/unknown-depends-list").gaps).toEqual([
+      "The dependency UnknownDepends(signed_in) runs before this route's handler and may respond first. suss didn't read it, so any response it sends is missing from this summary",
+    ]);
+    expect(checkRoute("/other-lib-param")).toEqual({
+      statuses: [200],
+      low422: false,
+      gaps: [],
+    });
+  });
 });
 
 describe("decorators written on a route's function", () => {

@@ -11,6 +11,7 @@
  */
 
 import { chainStart } from "./chain.js";
+import { modulesOfChain } from "./compile.js";
 
 import type { CodeUnitKind } from "@suss/behavioral-ir";
 import type {
@@ -67,6 +68,44 @@ export function callbacks(spec: CallbacksSpec): Callbacks {
     ending: { yields: "claims" },
     example: null,
   });
+}
+
+export interface CallbackCallInfo {
+  readonly modules: readonly string[];
+  readonly methods: ReadonlyMap<
+    string,
+    { readonly at: number; readonly keyword?: string }
+  >;
+}
+
+/**
+ * The modules a callbacks chain starts from, and where each of its methods
+ * takes its callback by position and keyword.
+ */
+export function callbackCalls(chain: Chain<CallbackMethod>): CallbackCallInfo {
+  const methods = new Map<
+    string,
+    { readonly at: number; readonly keyword?: string }
+  >();
+  for (const link of chain.links) {
+    if (link.asks !== "methods") {
+      continue;
+    }
+    for (const [method, meaning] of Object.entries(link.table)) {
+      const [first] = [meaning.callback].flat();
+      if (first !== undefined && "at" in first) {
+        const keyword =
+          "keyword" in first && first.keyword !== undefined
+            ? first.keyword
+            : undefined;
+        methods.set(
+          method,
+          keyword === undefined ? { at: first.at } : { at: first.at, keyword },
+        );
+      }
+    }
+  }
+  return { modules: modulesOfChain(chain), methods };
 }
 
 /**
