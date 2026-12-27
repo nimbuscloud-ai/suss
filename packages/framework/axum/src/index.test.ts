@@ -42,6 +42,8 @@ const MANIFEST = [
   'tower-http = "0.6"',
   'utoipa = "5"',
   'utoipa-axum = "0.2"',
+  'aide = "0.15"',
+  'loco-rs = "0.16"',
   "",
 ].join("\n");
 
@@ -51,9 +53,13 @@ const USES = [
   "use axum::routing::{any, delete, get, post};",
 ];
 
-async function summariesOf(
+const summariesOf = async (
   ...files: readonly (readonly string[])[]
-): Promise<BehavioralSummary[]> {
+): Promise<BehavioralSummary[]> => (await extracted(...files)).summaries;
+
+async function extracted(
+  ...files: readonly (readonly string[])[]
+): ReturnType<typeof extractRustProject> {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "suss-axum-"));
   roots.push(root);
   fs.mkdirSync(path.join(root, "src"));
@@ -64,11 +70,10 @@ async function summariesOf(
       [...USES, ...lines, ""].join("\n"),
     );
   });
-  const { summaries } = await extractRustProject({
+  return extractRustProject({
     project: discoverRustProject(root),
     packs: [axumFramework()],
   });
-  return summaries;
 }
 
 /** A route as its method and path, with a `?` for one that has none. */
@@ -348,6 +353,42 @@ describe("the routes of an axum router", () => {
     ]);
   });
 
+  it("are the ones an aide router has, in its documentation or not", async () => {
+    const found = await summariesOf([
+      "use aide::axum::{ApiRouter, routing::{get_with, post}};",
+      ...HANDLERS,
+      "fn show_docs(op: TransformOperation) -> TransformOperation { op }",
+      "fn orders() -> ApiRouter<Db> {",
+      '    let tag = |op: TransformPathItem| op.tag("Orders");',
+      "    ApiRouter::new()",
+      '        .api_route("/", post(create).get_with(list, show_docs))',
+      "        .api_route_with(",
+      '            "/{id}",',
+      "            get_with(show, |op| op.response::<204, ()>()).delete_with(remove, show_docs),",
+      "            tag,",
+      "        )",
+      '        .route("/hidden", axum::routing::get(at))',
+      "}",
+      "async fn main() {",
+      "    let mut api = OpenApi::default();",
+      "    let app = ApiRouter::new()",
+      '        .nest_api_service("/orders", orders().with_state(db))',
+      "        .finish_api(&mut api)",
+      '        .route("/openapi.json", get(at));',
+      "    axum::serve(listener, app.into_make_service()).await.unwrap();",
+      "}",
+    ]);
+
+    expect(routes(found).sort()).toEqual([
+      "DELETE /orders/{id} remove",
+      "GET /openapi.json at",
+      "GET /orders list",
+      "GET /orders/hidden at",
+      "GET /orders/{id} show",
+      "POST /orders create",
+    ]);
+  });
+
   it("don't come from a macro that has the name of a method", async () => {
     const found = await summariesOf([
       "use axum::routing::*;",
@@ -451,6 +492,24 @@ describe("the routes of an axum router", () => {
       { by: "unread", file: "src/main.rs", line: 12, written: "plugged" },
       { by: "unread", file: "src/main.rs", line: 13, written: "fallback" },
     ]);
+  });
+
+  it("have no path on loco's own router, and the run says where one is made", async () => {
+    const { summaries, unread } = await extracted([
+      "use loco_rs::prelude::*;",
+      ...HANDLERS,
+      "pub fn routes() -> Routes {",
+      '    Routes::new().prefix("orders").add("/", get(list))',
+      "}",
+    ]);
+
+    expect(routes(summaries)).toEqual(["GET ? list"]);
+    expect(
+      unread.registrationsUnread.map(
+        ({ written, file, line }) =>
+          `${written} ${path.basename(file)}:${line}`,
+      ),
+    ).toEqual(["loco_rs::prelude::Routes main.rs:11"]);
   });
 });
 

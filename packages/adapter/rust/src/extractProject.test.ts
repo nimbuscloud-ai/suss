@@ -39,7 +39,7 @@ async function reading(
   roots.push(root);
   fs.writeFileSync(
     path.join(root, "Cargo.toml"),
-    `${CARGO_TOML}\n[dependencies]\naxum = "0.8"\nrelay = "1"\n`,
+    `${CARGO_TOML}\n[dependencies]\naxum = "0.8"\nrelay = "1"\nwrap = "1"\n`,
   );
   for (const [name, text] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
@@ -475,6 +475,48 @@ describe("a run over a Rust project", () => {
     ).toEqual([
       ["handler", "GET /shown/{id}", "show"],
       ["client", "GET /orders/{id}", "show"],
+    ]);
+  });
+
+  it("lists the first call in each file that makes a router the pack doesn't read", async () => {
+    const { summaries, unread } = await reading(
+      {
+        "src/main.rs": [
+          "use wrap::web::{self, Router as Wrapped};",
+          "mod orders;",
+          HANDLER,
+          "fn app() -> Wrapped {",
+          '    Wrapped::new().api_route("/", get(show)).merge(web::Router::new())',
+          "}",
+        ],
+        "src/orders.rs": [
+          HANDLER,
+          'fn orders() -> wrap::web::Router { wrap::web::Router::new().api_route("/", get(show)) }',
+          "#[cfg(test)]",
+          "mod tests { fn it() { wrap::web::Router::default(); } }",
+        ],
+        "src/other.rs": ["struct Router;", "fn wrap() { Router::new(); }"],
+        "tests/all.rs": ["fn it() { wrap::web::Router::new(); }"],
+      },
+      {
+        packs: [
+          {
+            ...WEB_PACK,
+            unreadRouters: [{ from: ["wrap::web"], named: ["Router"] }],
+          },
+        ],
+      },
+    );
+
+    expect(summaries.map(routeOf)).toEqual(["GET ?", "GET ?"]);
+    expect(
+      unread.registrationsUnread.map(
+        ({ pack, written, file, line }) =>
+          `${pack} ${path.basename(file)}:${line} ${written}`,
+      ),
+    ).toEqual([
+      "web main.rs:7 wrap::web::Router",
+      "web orders.rs:4 wrap::web::Router",
     ]);
   });
 

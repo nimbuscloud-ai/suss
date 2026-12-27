@@ -41,5 +41,11 @@
   "into_openapi": "utoipa-axum: OpenApiRouter::into_openapi, which gives the document",
   "to_openapi": "utoipa-axum: OpenApiRouter::to_openapi, which gives a copy of the document",
   "get_openapi": "utoipa-axum: OpenApiRouter::get_openapi, which gives the document",
-  "get_openapi_mut": "utoipa-axum: OpenApiRouter::get_openapi_mut, which gives the document to change"
+  "get_openapi_mut": "utoipa-axum: OpenApiRouter::get_openapi_mut, which gives the document to change",
+  "Routes": "loco: loco_rs::controller::Routes, which adds axum routes under a prefix",
+  "finish_api": "aide: ApiRouter::finish_api, which writes the document and gives the axum router",
+  "finish_api_with": "aide: ApiRouter::finish_api_with, the same with a function that changes the document",
+  "api_route_docs": "aide: ApiRouter::api_route_docs, which adds to the document and no route",
+  "api_route_docs_with": "aide: ApiRouter::api_route_docs_with, the same with a function that changes the path's entry",
+  "with_path_items": "aide: ApiRouter::with_path_items, which changes the entries of the routes so far"
 }

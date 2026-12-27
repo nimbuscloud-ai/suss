@@ -37,6 +37,8 @@ async fn list() -> Json<Vec<Order>> { .. }
 
 Two handlers with different paths in one `routes!` both serve both paths, which is what utoipa-axum registers. The statuses still come from what the handler returns. suss doesn't compare them with the ones the attribute lists.
 
+An aide `ApiRouter` is read as well: `api_route` and `api_route_with` register a route the way `route` does, and `get_with(list, docs)` serves `GET` with `list`.
+
 ## Responses
 
 axum turns the value a handler returns into a response. suss reads the status from the value, on each path through the handler:
@@ -63,6 +65,7 @@ An extractor in an `Option` or a `Result` hands the failure to the handler, and 
 
 ## What it can't read
 
+- The paths of the routes on loco's `Routes`. suss lists each file that makes one under what it didn't read, with the line.
 - A layer. A `from_fn` layer that sends 401 is left out, and so is a tower layer.
 - A link this pack doesn't know, such as `on(MethodFilter::PUT, h)`. suss lists it as a route without a path and says which call it is.
 - A handler in `routes!(..)` that has no `utoipa::path` attribute suss can read, as when a macro of the project writes it. suss lists the handler without a path.

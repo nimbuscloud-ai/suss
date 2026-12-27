@@ -29,7 +29,12 @@ import { responseRows } from "./values/responses.js";
 
 import type { Effect } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
-import type { CallScope, ModuleOps, OtherMethods } from "@suss/extractor";
+import type {
+  CallScope,
+  ModuleOps,
+  OtherMethods,
+  RegistrationUnread,
+} from "@suss/extractor";
 import type {
   DeclaredPack,
   DeclaredRoutePattern,
@@ -67,6 +72,14 @@ export interface RustPack extends DeclaredPack {
   readonly fallbacks?: readonly string[];
   /** The methods a route serves beside its own, such as HEAD for GET. */
   readonly otherMethods?: OtherMethods;
+  /** Types of other crates that make a router of the library, with calls the pack doesn't read. A run lists each file that makes one. */
+  readonly unreadRouters?: readonly ExportedTypes[];
+}
+
+/** Types by the modules that export them. */
+export interface ExportedTypes {
+  readonly from: readonly string[];
+  readonly named: readonly string[];
 }
 
 /** A macro that returns an `Err` early. */
@@ -279,6 +292,53 @@ function importedNamesIn(
     }
   }
   return names;
+}
+
+/** The first call in each file that makes a router the pack says it doesn't read. */
+export function rustUnreadRouters(
+  files: readonly RustPackFile[],
+  packs: readonly RustPack[],
+  db: Database,
+): RegistrationUnread[] {
+  return packs.flatMap(({ name: pack, unreadRouters = [] }) => {
+    const types = unreadRouters.flatMap(({ from, named }) =>
+      from.flatMap((module) => named.map((name) => ({ module, name }))),
+    );
+    return files.flatMap(({ parsed }) =>
+      types.flatMap(({ module, name }): RegistrationUnread[] => {
+        const call = firstCallMaking(name, module, parsed, db);
+        return call === null
+          ? []
+          : [
+              {
+                pack,
+                written: `${module}::${name}`,
+                file: parsed.path,
+                line: fileLine(call),
+              },
+            ];
+      }),
+    );
+  });
+}
+
+/** The first call in a file that makes a type a module exports, such as `Router::new()`. */
+function firstCallMaking(
+  type: string,
+  module: string,
+  file: RustParsedFile,
+  db: Database,
+): RustNode | null {
+  if (!writesWord(file.root.text, `${module}::${type}`)) {
+    return null;
+  }
+  const source = factSourceOf(db);
+  const names = importedNamesIn(file, db, [module]);
+  const call = callsIn(db, file.path).all.find((one) => {
+    const callee = calleeKeyOf(db, one);
+    return callee !== null && names.get(source.textOf(callee)) === type;
+  });
+  return call === undefined ? null : rustNodeAt(db, call);
 }
 
 /** The name one of the modules exports the value at the key under, or null for a value from anywhere else. */
