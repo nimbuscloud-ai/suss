@@ -1019,11 +1019,7 @@ function sourcesIn(from: unknown, defined: Set<string>): FromSources {
   const tables = new Map<string, string>();
   const inside: ParsedAccess[] = [];
   let derived = false;
-  for (const entry of Array.isArray(from) ? from : []) {
-    const node = asNode(entry);
-    if (node === null) {
-      continue;
-    }
+  for (const node of entriesOf(from)) {
     const table = stringOf(node.table);
     if (table === null) {
       // The alias refers to the query's own columns, so it is left out
@@ -1040,6 +1036,28 @@ function sourcesIn(from: unknown, defined: Set<string>): FromSources {
     }
   }
   return { tables, inside, derived };
+}
+
+/**
+ * The entries of a `FROM`, with each join in parentheses replaced by the
+ * entries in it, as in `a LEFT JOIN (b JOIN c ON ..) ON ..`.
+ */
+function entriesOf(from: unknown): Node[] {
+  if (Array.isArray(from)) {
+    return from.flatMap(entriesOf);
+  }
+  const node = asNode(from);
+  if (node === null) {
+    return [];
+  }
+  const joined = joinInParentheses(node);
+  return joined === null ? [node] : entriesOf([...joined, node.joins]);
+}
+
+/** The entries of a join in parentheses, which the Postgres grammar puts one level deeper than MySQL's. */
+function joinInParentheses({ expr }: Node): unknown[] | null {
+  const listed = asNode(expr)?.type === "tables" ? asNode(expr)?.expr : expr;
+  return Array.isArray(listed) ? listed : null;
 }
 
 /**

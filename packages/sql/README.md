@@ -120,7 +120,7 @@ readSqlAccess("SELECT `id` FROM `users`", { dialect: "mysql" });
 
 ## What it will not tell you
 
-- **A dialect it does not read returns nothing.** So does a statement it cannot parse. In both cases it does not guess from whatever words the text happens to contain.
+- **A dialect it does not read returns nothing.** So does a statement it cannot parse, such as a join in parentheses, `a LEFT JOIN (b JOIN c ON ...) ON ...`, in SQLite or BigQuery. In both cases it does not guess from whatever words the text happens to contain.
 - **An unqualified field in a join is left out.** `SELECT id FROM users u JOIN orders o ON ...` does not show which table `id` is on, so the field is dropped and not attributed to both. A query written in place of a table counts as one of the sides, since it could have supplied the field too.
 - **An interpolated clause makes a statement unreadable.** ``sql`SELECT * FROM orders ${where}` `` doesn't parse without the clause, so it produces nothing. An interpolated column is left out, and the other columns are kept.
 
