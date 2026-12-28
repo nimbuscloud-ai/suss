@@ -540,18 +540,29 @@ const LOCKING_CLAUSE = new RegExp(
   "gi",
 );
 
+/** A numbered parameter in a `LIMIT` or `OFFSET` clause, which MySQL and SQLite reject after `?` is numbered. */
+const LIMIT_PARAMETER =
+  /\blimit\s+(?:\$\d+(?:\s*,\s*(?:\$\d+|\d+))?|\d+\s*,\s*\$\d+)|\boffset\s+\$\d+/gi;
+
 /**
- * The statement with parameter casts and locking clauses removed. The
- * grammar rejects both, and neither affects which tables are touched.
+ * The statement with parameter casts, locking clauses and numbered
+ * `LIMIT` or `OFFSET` bounds rewritten. The grammar rejects them, and
+ * none of them changes which tables or column placeholders are touched.
  */
 function rewrittenForGrammar(sql: string): string {
   const uncast = replaceInCode(sql, PARAMETER_CAST, castAwayFrom);
-  return replaceInCode(uncast, LOCKING_CLAUSE, nothing);
+  const unlocked = replaceInCode(uncast, LOCKING_CLAUSE, nothing);
+  return replaceInCode(unlocked, LIMIT_PARAMETER, zeroLimit);
 }
 
 /** The parameter a cast was written on, without the cast. */
 function castAwayFrom(match: RegExpMatchArray): string {
   return match[1] ?? "";
+}
+
+/** The `LIMIT` or `OFFSET` clause with each numbered bound replaced by `0`. */
+function zeroLimit(match: RegExpMatchArray): string {
+  return (match[0] ?? "").replace(/\$\d+/g, "0");
 }
 
 /** The replacement for a clause that is removed. */

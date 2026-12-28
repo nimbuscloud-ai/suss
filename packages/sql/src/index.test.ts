@@ -295,6 +295,62 @@ describe("which placeholder gives a column its value", () => {
     ).toEqual(["fields email=1", "selector id=2"]);
   });
 
+  it.each(["mysql", "sqlite"])(
+    "reads LIMIT ? and OFFSET ? in %s while keeping later placeholder numbers right",
+    (dialect) => {
+      expect(
+        readSqlAccess(
+          "SELECT id FROM orders WHERE status = ? LIMIT ? OFFSET ?",
+          { dialect, placeholders: true },
+        ),
+      ).toEqual([
+        {
+          table: "orders",
+          qualifier: [],
+          kind: "read",
+          fields: ["id"],
+          selector: ["status"],
+          placeholders: [
+            { field: "status", clause: "selector", placeholder: 1 },
+          ],
+        },
+      ]);
+
+      expect(
+        readSqlAccess(
+          "SELECT o.id FROM orders o WHERE o.a = ? AND o.id IN (SELECT i.order_id FROM items i WHERE i.state = ? LIMIT ? OFFSET ?) AND o.b = ? LIMIT ?, ?",
+          { dialect, placeholders: true },
+        ),
+      ).toEqual([
+        {
+          table: "orders",
+          qualifier: [],
+          kind: "read",
+          fields: ["id"],
+          selector: ["a", "id", "b"],
+          placeholders: [
+            { field: "a", clause: "selector", placeholder: 1 },
+            { field: "b", clause: "selector", placeholder: 5 },
+          ],
+        },
+        {
+          table: "items",
+          qualifier: [],
+          kind: "read",
+          fields: ["order_id"],
+          selector: ["state"],
+          placeholders: [
+            { field: "state", clause: "selector", placeholder: 2 },
+          ],
+        },
+      ]);
+
+      expect(
+        touched("SELECT id FROM orders WHERE status = ? LIMIT 10, ?", dialect),
+      ).toEqual(["read orders fields=id selector=status"]);
+    },
+  );
+
   it("finds no placeholder in an insert that copies rows from a query", () => {
     expect(
       bound("INSERT INTO archive (id) SELECT id FROM orders WHERE total > $1"),
