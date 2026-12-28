@@ -140,7 +140,7 @@ describe.each(INHERITED)("a body without a field called %s", (name) => {
     });
     const without = transition("t-b", { output: response(400, plain) });
     expect(findDistinguishingLiterals(having, [having, without])).toEqual([
-      { path: [name], value: "x" },
+      { path: [name], value: "x", missingAt: [[name]] },
     ]);
   });
 });

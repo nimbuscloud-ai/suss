@@ -18,6 +18,16 @@ export interface DistinguishingLiteral {
   value: string | number | boolean;
 }
 
+/** A literal that tells one response apart from a sibling. */
+export interface TellingLiteral extends DistinguishingLiteral {
+  /**
+   * The part of the path that each sibling without the literal lacks,
+   * `["next"]` for `next.cursor` where there's no `next`. Null when some
+   * sibling has another value there, so only the value tells them apart.
+   */
+  missingAt: string[][] | null;
+}
+
 export interface DistinguishingField {
   /** Property path from the body root, e.g. ["deletedAt"] */
   path: string[];
@@ -44,29 +54,45 @@ function collectBodyLiterals(
 }
 
 /**
- * What a sibling's body has at `path`: the shape there, "absent" when a
- * record with no spreads lacks it, or null when the body was not read
- * that far.
+ * What a sibling's body has at `path`: the shape there, the part of the
+ * path that's missing when a record with no spreads lacks it, or null
+ * when the body was not read that far.
  */
 function readAtPath(
   sibling: Transition,
   path: string[],
-): TypeShape | "absent" | null {
+): { shape: TypeShape } | { missingAt: string[] } | null {
   if (sibling.output.type !== "response" || sibling.output.body === null) {
     return null;
   }
   let current: TypeShape = sibling.output.body;
-  for (const segment of path) {
+  for (const [step, segment] of path.entries()) {
     if (current.type !== "record") {
       return null;
     }
     const next = ownValue(current.properties, segment);
     if (next === undefined) {
-      return (current.spreads?.length ?? 0) > 0 ? null : "absent";
+      return (current.spreads?.length ?? 0) > 0
+        ? null
+        : { missingAt: path.slice(0, step + 1) };
     }
     current = next;
   }
-  return current;
+  return { shape: current };
+}
+
+/** How `sibling` differs from a response with the literal, or null when it isn't known to. */
+function differenceAt(
+  lit: DistinguishingLiteral,
+  sibling: Transition,
+): { missingAt: string[] } | "otherValue" | null {
+  const found = readAtPath(sibling, lit.path);
+  if (found === null || "missingAt" in found) {
+    return found;
+  }
+  return found.shape.type === "literal" && found.shape.value !== lit.value
+    ? "otherValue"
+    : null;
 }
 
 /**
@@ -77,7 +103,7 @@ function readAtPath(
 export function findDistinguishingLiterals(
   transition: Transition,
   siblings: readonly Transition[],
-): DistinguishingLiteral[] {
+): TellingLiteral[] {
   if (
     transition.output.type !== "response" ||
     transition.output.body === null
@@ -85,20 +111,22 @@ export function findDistinguishingLiterals(
     return [];
   }
 
-  return collectBodyLiterals(transition.output.body).filter((lit) =>
-    siblings.some((sibling) => {
-      if (sibling.id === transition.id) {
-        return false;
-      }
-      const siblingValue = readAtPath(sibling, lit.path);
-      if (siblingValue === "absent") {
-        return true;
-      }
-      return (
-        siblingValue?.type === "literal" && siblingValue.value !== lit.value
-      );
-    }),
-  );
+  const others = siblings.filter(({ id }) => id !== transition.id);
+  return collectBodyLiterals(transition.output.body).flatMap((lit) => {
+    const differences = others.flatMap((sibling) => {
+      const difference = differenceAt(lit, sibling);
+      return difference === null ? [] : [difference];
+    });
+    if (differences.length === 0) {
+      return [];
+    }
+
+    const missing = differences.flatMap((difference) =>
+      difference === "otherValue" ? [] : [difference.missingAt],
+    );
+    const missingAt = missing.length === differences.length ? missing : null;
+    return [{ ...lit, missingAt }];
+  });
 }
 
 /**
@@ -121,11 +149,12 @@ export function findDistinguishingFields(
   return Object.keys(transition.output.body.properties)
     .map((key) => [key])
     .filter((fieldPath) =>
-      siblings.some(
-        (sibling) =>
-          sibling.id !== transition.id &&
-          readAtPath(sibling, fieldPath) === "absent",
-      ),
+      siblings.some((sibling) => {
+        const found = readAtPath(sibling, fieldPath);
+        return (
+          sibling.id !== transition.id && found !== null && "missingAt" in found
+        );
+      }),
     )
     .map((path) => ({ path, present: true }));
 }

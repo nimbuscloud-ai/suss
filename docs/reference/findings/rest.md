@@ -62,6 +62,20 @@ Bodies that match, or one suss couldn't read, don't give the client anything to 
 
 A client whose branches for that status also test a prop, state or a literal still treats the situations the same, because none of those come from the response. When the extra test is of another call's result, such as `useRef(null).current`, suss can't tell whether that value came from the response, and the finding is marked [low confidence](/reference/findings/#confidence) with that reason.
 
+#### A field only some responses send
+
+When two responses with the same status differ in a field, such as a `next` that the last page leaves out, the finding says `has body field next that other transitions lack, but the consumer has no branch that tests for this field`.
+
+A client doesn't need an `if` to handle that. These all work with and without `next`, and none of them gets the finding:
+
+```ts
+return page.next?.cursor ?? null;
+return page.next ? page.next.cursor : null;
+if (page.next !== undefined) { return page.next.cursor; }
+```
+
+`page.get("next", {}).get("cursor")` in Python and `page.dig("next", "cursor")` in Ruby are the same. A client that reads `page.next.cursor` without a test, or before it, still gets the finding.
+
 #### Partly read consumer
 
 The finding stays a warning, marked [low confidence](/reference/findings/#confidence), when part of what it rests on went unread:
