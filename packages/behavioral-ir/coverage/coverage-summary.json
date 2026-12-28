@@ -1,28 +1,28 @@
 {
   "total": {
     "lines": {
-      "total": 3319,
-      "covered": 3313,
-      "skipped": 0,
-      "pct": 99.81
-    },
-    "statements": {
-      "total": 3423,
-      "covered": 3417,
-      "skipped": 0,
-      "pct": 99.82
-    },
-    "functions": {
-      "total": 962,
-      "covered": 960,
+      "total": 3438,
+      "covered": 3431,
       "skipped": 0,
       "pct": 99.79
     },
-    "branches": {
-      "total": 2416,
-      "covered": 2309,
+    "statements": {
+      "total": 3543,
+      "covered": 3536,
       "skipped": 0,
-      "pct": 95.57
+      "pct": 99.8
+    },
+    "functions": {
+      "total": 1000,
+      "covered": 998,
+      "skipped": 0,
+      "pct": 99.8
+    },
+    "branches": {
+      "total": 2539,
+      "covered": 2427,
+      "skipped": 0,
+      "pct": 95.58
     },
     "branchesTrue": {
       "total": 0,
@@ -293,132 +293,132 @@
   },
   "src/hiddenHints.ts": {
     "lines": {
-      "total": 86,
-      "covered": 86,
+      "total": 107,
+      "covered": 106,
       "skipped": 0,
-      "pct": 100
+      "pct": 99.06
     },
     "functions": {
-      "total": 22,
-      "covered": 22,
+      "total": 30,
+      "covered": 30,
       "skipped": 0,
       "pct": 100
     },
     "statements": {
-      "total": 89,
-      "covered": 89,
+      "total": 112,
+      "covered": 111,
       "skipped": 0,
-      "pct": 100
+      "pct": 99.1
     },
     "branches": {
-      "total": 70,
-      "covered": 69,
+      "total": 86,
+      "covered": 83,
       "skipped": 0,
-      "pct": 98.57
+      "pct": 96.51
     }
   },
   "src/hiddenRules.ts": {
     "lines": {
-      "total": 39,
-      "covered": 39,
-      "skipped": 0,
-      "pct": 100
-    },
-    "functions": {
-      "total": 12,
-      "covered": 12,
-      "skipped": 0,
-      "pct": 100
-    },
-    "statements": {
       "total": 40,
       "covered": 40,
       "skipped": 0,
       "pct": 100
     },
-    "branches": {
-      "total": 31,
-      "covered": 30,
+    "functions": {
+      "total": 13,
+      "covered": 13,
       "skipped": 0,
-      "pct": 96.77
+      "pct": 100
+    },
+    "statements": {
+      "total": 41,
+      "covered": 41,
+      "skipped": 0,
+      "pct": 100
+    },
+    "branches": {
+      "total": 33,
+      "covered": 32,
+      "skipped": 0,
+      "pct": 96.96
     }
   },
   "src/hiddenSummaries.ts": {
     "lines": {
-      "total": 253,
-      "covered": 253,
+      "total": 286,
+      "covered": 286,
       "skipped": 0,
       "pct": 100
     },
     "functions": {
-      "total": 85,
-      "covered": 85,
+      "total": 94,
+      "covered": 94,
       "skipped": 0,
       "pct": 100
     },
     "statements": {
-      "total": 258,
-      "covered": 258,
+      "total": 291,
+      "covered": 291,
       "skipped": 0,
       "pct": 100
     },
     "branches": {
-      "total": 229,
-      "covered": 221,
+      "total": 276,
+      "covered": 266,
       "skipped": 0,
-      "pct": 96.5
+      "pct": 96.37
     }
   },
   "src/hiddenText.ts": {
     "lines": {
-      "total": 65,
-      "covered": 65,
+      "total": 59,
+      "covered": 59,
       "skipped": 0,
       "pct": 100
     },
     "functions": {
-      "total": 17,
-      "covered": 17,
+      "total": 16,
+      "covered": 16,
       "skipped": 0,
       "pct": 100
     },
     "statements": {
-      "total": 66,
-      "covered": 66,
+      "total": 60,
+      "covered": 60,
       "skipped": 0,
       "pct": 100
     },
     "branches": {
-      "total": 52,
-      "covered": 48,
+      "total": 47,
+      "covered": 43,
       "skipped": 0,
-      "pct": 92.3
+      "pct": 91.48
     }
   },
   "src/hiddenValues.ts": {
     "lines": {
-      "total": 285,
-      "covered": 285,
+      "total": 290,
+      "covered": 290,
       "skipped": 0,
       "pct": 100
     },
     "functions": {
-      "total": 31,
-      "covered": 31,
+      "total": 33,
+      "covered": 33,
       "skipped": 0,
       "pct": 100
     },
     "statements": {
-      "total": 288,
-      "covered": 288,
+      "total": 293,
+      "covered": 293,
       "skipped": 0,
       "pct": 100
     },
     "branches": {
-      "total": 263,
-      "covered": 252,
+      "total": 271,
+      "covered": 260,
       "skipped": 0,
-      "pct": 95.81
+      "pct": 95.94
     }
   },
   "src/index.ts": {
@@ -527,8 +527,8 @@
   },
   "src/mayHaveSecret.ts": {
     "lines": {
-      "total": 16,
-      "covered": 16,
+      "total": 17,
+      "covered": 17,
       "skipped": 0,
       "pct": 100
     },
@@ -539,8 +539,8 @@
       "pct": 100
     },
     "statements": {
-      "total": 18,
-      "covered": 18,
+      "total": 19,
+      "covered": 19,
       "skipped": 0,
       "pct": 100
     },
@@ -757,6 +757,58 @@
       "covered": 2,
       "skipped": 0,
       "pct": 100
+    }
+  },
+  "src/secretCalls.ts": {
+    "lines": {
+      "total": 43,
+      "covered": 43,
+      "skipped": 0,
+      "pct": 100
+    },
+    "functions": {
+      "total": 7,
+      "covered": 7,
+      "skipped": 0,
+      "pct": 100
+    },
+    "statements": {
+      "total": 43,
+      "covered": 43,
+      "skipped": 0,
+      "pct": 100
+    },
+    "branches": {
+      "total": 41,
+      "covered": 41,
+      "skipped": 0,
+      "pct": 100
+    }
+  },
+  "src/secretsRead.ts": {
+    "lines": {
+      "total": 14,
+      "covered": 14,
+      "skipped": 0,
+      "pct": 100
+    },
+    "functions": {
+      "total": 9,
+      "covered": 9,
+      "skipped": 0,
+      "pct": 100
+    },
+    "statements": {
+      "total": 16,
+      "covered": 16,
+      "skipped": 0,
+      "pct": 100
+    },
+    "branches": {
+      "total": 12,
+      "covered": 11,
+      "skipped": 0,
+      "pct": 91.66
     }
   },
   "src/sharedValues.ts": {
@@ -1021,8 +1073,8 @@
   },
   "src/deployment/deployedNames.ts": {
     "lines": {
-      "total": 24,
-      "covered": 24,
+      "total": 28,
+      "covered": 28,
       "skipped": 0,
       "pct": 100
     },
@@ -1033,40 +1085,40 @@
       "pct": 100
     },
     "statements": {
-      "total": 25,
-      "covered": 25,
+      "total": 29,
+      "covered": 29,
       "skipped": 0,
       "pct": 100
     },
     "branches": {
-      "total": 14,
-      "covered": 12,
+      "total": 20,
+      "covered": 18,
       "skipped": 0,
-      "pct": 85.71
+      "pct": 90
     }
   },
   "src/deployment/deployedRefs.ts": {
     "lines": {
-      "total": 12,
-      "covered": 12,
+      "total": 15,
+      "covered": 15,
       "skipped": 0,
       "pct": 100
     },
     "functions": {
-      "total": 4,
-      "covered": 4,
+      "total": 6,
+      "covered": 6,
       "skipped": 0,
       "pct": 100
     },
     "statements": {
-      "total": 14,
-      "covered": 14,
+      "total": 15,
+      "covered": 15,
       "skipped": 0,
       "pct": 100
     },
     "branches": {
-      "total": 14,
-      "covered": 14,
+      "total": 12,
+      "covered": 12,
       "skipped": 0,
       "pct": 100
     }
@@ -1079,20 +1131,20 @@
       "pct": 100
     },
     "functions": {
-      "total": 4,
-      "covered": 4,
+      "total": 5,
+      "covered": 5,
       "skipped": 0,
       "pct": 100
     },
     "statements": {
-      "total": 14,
-      "covered": 14,
+      "total": 13,
+      "covered": 13,
       "skipped": 0,
       "pct": 100
     },
     "branches": {
-      "total": 12,
-      "covered": 12,
+      "total": 10,
+      "covered": 10,
       "skipped": 0,
       "pct": 100
     }
