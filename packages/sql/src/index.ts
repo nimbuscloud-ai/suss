@@ -117,13 +117,31 @@ export function readSqlAccess(
   if (grammar === undefined) {
     return [];
   }
-  const numbered = grammar.bindsByPosition === true ? numberedBinds(sql) : sql;
+  const withPython = pythonBinds(sql);
+  const numbered =
+    grammar.bindsByPosition === true ? numberedBinds(withPython) : withPython;
   return accessesInSql(numbered, grammar)
     .map(qualified)
     .filter((access): access is SqlAccess => access !== null)
     .map((access) =>
       options.placeholders === true ? access : withoutPlaceholders(access),
     );
+}
+
+/** Python DB-API `%s` and `%(name)s` binds in code, outside strings and comments. */
+const PYTHON_BIND = /(?<![\w)\]]|%)%(?:\(([A-Za-z_]\w*)\))?s(?![\w$])/g;
+
+function pythonBinds(sql: string): string {
+  let count = 0;
+  const rewritten = replaceInCode(sql, PYTHON_BIND, (match) => {
+    const name = match[1];
+    if (name !== undefined) {
+      return `:${name}`;
+    }
+    count += 1;
+    return `$${count}`;
+  });
+  return rewritten === sql ? sql : replaceInCode(rewritten, /%%/g, () => "%");
 }
 
 /** Each bare `?` outside a quoted string or a comment, numbered in the order the statement writes them. */

@@ -351,6 +351,55 @@ describe("which placeholder gives a column its value", () => {
     },
   );
 
+  it.each(["postgresql", "mysql", "sqlite"])(
+    "reads %%s and %%(name)s binds in %s, leaving '%%s' inside quotes as text",
+    (dialect) => {
+      expect(
+        readSqlAccess(
+          "SELECT id FROM orders WHERE name LIKE '%s' AND tenant_id = %s AND status = %s LIMIT %s",
+          { dialect, placeholders: true },
+        ),
+      ).toEqual([
+        {
+          table: "orders",
+          qualifier: [],
+          kind: "read",
+          fields: ["id"],
+          selector: ["name", "tenant_id", "status"],
+          placeholders: [
+            { field: "tenant_id", clause: "selector", placeholder: 1 },
+            { field: "status", clause: "selector", placeholder: 2 },
+          ],
+        },
+      ]);
+
+      expect(
+        readSqlAccess(
+          "SELECT id FROM orders WHERE label LIKE '%(skip)s' AND status = %(status)s AND total %% 2 = 0 LIMIT %(lim)s",
+          { dialect, placeholders: true },
+        ),
+      ).toEqual([
+        {
+          table: "orders",
+          qualifier: [],
+          kind: "read",
+          fields: ["id"],
+          selector: ["label", "status", "total"],
+          placeholders: [
+            { field: "status", clause: "selector", placeholder: "status" },
+          ],
+        },
+      ]);
+
+      expect(
+        touched(
+          "SELECT id FROM orders WHERE total%s = 0 AND a % s = 0",
+          dialect,
+        ),
+      ).toEqual(["read orders fields=id selector=total,s,a"]);
+    },
+  );
+
   it("finds no placeholder in an insert that copies rows from a query", () => {
     expect(
       bound("INSERT INTO archive (id) SELECT id FROM orders WHERE total > $1"),
