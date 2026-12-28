@@ -3021,6 +3021,80 @@ describe("Evaluator", () => {
         ]);
         expect(loadedFrom(target)).toBe("plugins/a.js");
       });
+
+      it("keeps what is given for a parameter out of the other calls", () => {
+        const passed = name("one");
+        const target = load(name("folder"));
+        const make = fn(["one"], [expr(target), ret(passed)]);
+        const made = call(null, "make", [lit("routes/")], { calls: make });
+        module([make, declare({ folder: made }), last]);
+
+        const evaluator = new Evaluator(loading);
+        const value = evaluator.evaluate(target, {
+          given: new Map([[passed, text("plugins/")]]),
+          givenForOneRun: true,
+        });
+        expect(literalOf(value)).toBe("routes/");
+      });
+
+      it("keeps what is given for a construction in the code around a function", () => {
+        const made = call(null, "connect", []);
+        const target = load(name("client"));
+        const send = fn([], [expr(target)]);
+        module([declare({ client: made }), send, last]);
+
+        const evaluator = new Evaluator(loading);
+        const value = evaluator.evaluate(target, {
+          given: new Map([[made, text("orders")]]),
+        });
+        expect(literalOf(value)).toBe("orders");
+      });
+
+      it("keeps what a loop outside every function gives in one pass", () => {
+        const passed = name("one");
+        const target = load(name("current"));
+        const send = fn([], [expr(target)]);
+        module([declare({ current: passed }), send, last]);
+
+        const evaluator = new Evaluator(loading);
+        const value = evaluator.evaluate(target, {
+          given: new Map([[passed, text("a.js")]]),
+          givenForOneRun: true,
+        });
+        expect(literalOf(value)).toBe("a.js");
+      });
+
+      it("runs the code around a function once for all the calls it's asked about", () => {
+        const passed = name("one");
+        const target = load(op("+", name("folder"), passed));
+        const pathOf = fn(["one"], [expr(target)]);
+        module([
+          pathOf,
+          declare({ folder: lit("routes/") }),
+          ...Array.from({ length: 50 }, () => expr(lit("more"))),
+          last,
+        ]);
+
+        let statements = 0;
+        const evaluator = new Evaluator<TestNode>({
+          ...loading,
+          statement: (stmt) => {
+            statements += 1;
+            return loading.statement(stmt);
+          },
+        });
+        const files = Array.from({ length: 20 }, (_, i) => `${i}.js`);
+        const loaded = files.map((one) =>
+          literalOf(
+            evaluator.evaluate(target, {
+              given: new Map([[passed, text(one)]]),
+              givenForOneRun: true,
+            }),
+          ),
+        );
+        expect(loaded).toEqual(files.map((one) => `routes/${one}`));
+        expect(statements).toBeLessThan(200);
+      });
     });
   });
 

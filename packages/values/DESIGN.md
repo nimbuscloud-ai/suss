@@ -437,6 +437,14 @@ run comes into through a call reads the names around it from the caller's
 state, where they are as the program has them at that moment. A function
 from another file has no such state, and the engine runs that file.
 
+With `givenForOneRun`, the caller says that the values are what one call or
+one time through a loop gives. When they all belong to functions, the code
+around those functions doesn't depend on them, so the engine reads the names
+there in a plain run, which is remembered. Otherwise a helper that a long
+file calls a hundred times would have the file run again for each call. A
+caller that marks constructions leaves it out, since a construction is worth
+the same to all of the code.
+
 A function may lead back to itself, by calling itself or through others:
 
 ```ts

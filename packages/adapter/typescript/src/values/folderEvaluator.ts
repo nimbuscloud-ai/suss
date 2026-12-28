@@ -156,7 +156,10 @@ function createEvaluator(
     // The evaluator remembers what it read only when nothing is given.
     valueOf: (node, given) =>
       unlessItThrows(node, hole("value"), () =>
-        evaluator.evaluate(node, given.size === 0 ? {} : { given }),
+        evaluator.evaluate(
+          node,
+          given.size === 0 ? {} : { given, givenForOneRun: true },
+        ),
       ),
     listedSource: () => listedSource,
   };

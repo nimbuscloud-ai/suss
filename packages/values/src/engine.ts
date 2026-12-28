@@ -346,6 +346,11 @@ export interface EvaluateOptions<N = unknown> {
    */
   readonly given?: ReadonlyMap<N, Value>;
   /**
+   * Set when `given` is what one call of a function or one pass through a
+   * loop gives. The code outside that function runs without those values.
+   */
+  readonly givenForOneRun?: boolean;
+  /**
    * The arm to take at each fork in the function the expression is
    * written in whose condition does not settle, by the fork's key from
    * `Lowering.forkTest`. The function's own statements are not memoized
@@ -424,6 +429,8 @@ export class Evaluator<N extends object> {
   private firstRun: FirstRun | undefined;
   /** The current call's `given` values, keyed by `idOf`. */
   private givenById: ReadonlyMap<unknown, Value> | undefined;
+  /** The functions those values are one run of, by `idOf`. Null when the code around them needs the values too. */
+  private oneRunOf: ReadonlySet<unknown> | null = null;
   /** The function whose own parameters the current `evaluate` call reads as unwritten. */
   private openParameters: N | undefined;
   private through: Through | undefined;
@@ -578,7 +585,7 @@ export class Evaluator<N extends object> {
 
   private runWithGiven(node: N, options: EvaluateOptions<N>): Value {
     if (this.sound) {
-      return this.withGiven(options.given, () =>
+      return this.withGiven(options, () =>
         this.withinBudget(() =>
           forcedThrough(this.evaluateUnderSite(node, options)),
         ),
@@ -587,7 +594,7 @@ export class Evaluator<N extends object> {
     if (options.given === undefined) {
       return this.evaluateUnderSite(node, options);
     }
-    return this.withGiven(options.given, () =>
+    return this.withGiven(options, () =>
       forcedThrough(this.evaluateUnderSite(node, options)),
     );
   }
@@ -652,7 +659,7 @@ export class Evaluator<N extends object> {
     if (shape.kind !== "call" || runs === null || callee === null) {
       return null;
     }
-    return this.withGiven(options.given, () => {
+    return this.withGiven(options, () => {
       const outer =
         options.bindings === undefined || options.bindings.size === 0
           ? null
@@ -898,20 +905,72 @@ export class Evaluator<N extends object> {
   }
 
   private withGiven<T>(
-    given: ReadonlyMap<N, Value> | undefined,
+    { given, givenForOneRun = false }: EvaluateOptions<N>,
     run: () => T,
   ): T {
-    if (given === undefined) {
+    // With no values this is the plain run, which can use what others kept.
+    if (given === undefined || given.size === 0) {
       return run();
     }
-    const previous = this.givenById;
+    const { givenById, oneRunOf } = this;
     this.givenById = new Map(
       [...given].map(([node, value]) => [this.idOf(node), value]),
     );
+    this.oneRunOf = givenForOneRun ? this.functionsOf(given.keys()) : null;
     try {
       return run();
     } finally {
-      this.givenById = previous;
+      this.givenById = givenById;
+      this.oneRunOf = oneRunOf;
+    }
+  }
+
+  /** The functions that the nodes are written in, by `idOf`. Null when one is outside every function. */
+  private functionsOf(nodes: Iterable<N>): ReadonlySet<unknown> | null {
+    const functions = new Set<unknown>();
+    for (const node of nodes) {
+      const root = this.lowering.siteOf(node)?.root ?? null;
+      if (root === null || this.lowering.siteOf(root) === null) {
+        return null;
+      }
+      functions.add(this.idOf(root));
+    }
+    return functions;
+  }
+
+  /**
+   * Whether the code around the function `node` is in reads the same without
+   * the given values. It does when they belong to one call of a function that
+   * isn't part of that code, since a call there passes arguments of its own.
+   */
+  private runsApart(node: N): boolean {
+    if (this.oneRunOf === null) {
+      return false;
+    }
+    let around = this.functionAround(node);
+    while (around !== null) {
+      around = this.functionAround(around);
+      if (around !== null && this.oneRunOf.has(this.idOf(around))) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private functionAround(node: N): N | null {
+    return this.lowering.siteOf(node)?.root ?? null;
+  }
+
+  /** Everything in the value is worked out here, since a value left lazy could be read once the given ones are back. */
+  private withoutGiven(run: () => Value): Value {
+    const { givenById, oneRunOf } = this;
+    this.givenById = undefined;
+    this.oneRunOf = null;
+    try {
+      return forcedThrough(run());
+    } finally {
+      this.givenById = givenById;
+      this.oneRunOf = oneRunOf;
     }
   }
 
@@ -2731,9 +2790,12 @@ export class Evaluator<N extends object> {
       const asked = this.unwrittenParameter(behind, state) ?? node;
       return this.outer(asked, name, () => this.askedFor(node, asked));
     }
-    return this.outer(node, name, () =>
-      this.outerName(node, name, key, behind, state.around),
-    );
+    return this.outer(node, name, () => {
+      const read = () => this.outerName(node, name, key, behind, state.around);
+      return state.around === null && this.runsApart(node)
+        ? this.withoutGiven(read)
+        : read();
+    });
   }
 
   /** What the lowering says about a name or a parameter, which no allocation site changes. */

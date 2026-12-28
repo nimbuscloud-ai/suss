@@ -117,7 +117,10 @@ export function loadReaderOf(
     functionOf: (node) => takingItemApart(node, lowering.functionOf(node)),
   });
   const read: LoadReader["read"] = (node, given) =>
-    evaluator.evaluate(node, given.size === 0 ? {} : { given });
+    evaluator.evaluate(
+      node,
+      given.size === 0 ? {} : { given, givenForOneRun: true },
+    );
   return {
     own,
     startsIn: setting.startsIn,
