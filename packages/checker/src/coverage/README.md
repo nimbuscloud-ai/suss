@@ -22,6 +22,7 @@ They emit `unhandledProviderCase`, `misreadProviderResponse` and `lowConfidence`
 - `nullableReads.ts:checkNullableReads` is the entry point for reads off a null.
 - `sentResponses.ts:responsesOnBranch` says which of the provider's responses a consumer branch runs on. The misread and nullable read checks both use it.
 - `rejoinedPaths.ts:branchesToRead` gives the consumer branches a check on reads looks at, with each arm of a closing `if`/`else` in place of the path the arms rejoin into.
+- `unsentFields.ts:withoutField` says what a consumer's branches do when a response leaves a field out: they never read it, cope without it, take it without a test, or read a member off it. Semantic bridging uses it.
 - `responseMatch.ts:extractResponseStatus` pulls a literal status code out of a transition's response output.
 - `responseMatch.ts:consumerExpectedStatuses` collects literal status numbers from consumer predicates.
 - `responseMatch.ts:refLooksLikeStatus` is the heuristic for whether a ValueRef points at something that looks like a status property.
