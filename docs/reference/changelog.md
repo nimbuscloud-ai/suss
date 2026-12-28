@@ -7,6 +7,385 @@ description: What changed in each suss release, newest first.
 
 One section per release, newest first.
 
+## 0.43.0 (2026-12-28)
+
+0.43.0 reads Go and Rust for the first time, both as a preview. It also hides passwords and tokens in everything it writes, follows environment variables and routes to where they're used, and reports fewer errors on code that works.
+
+### Breaking changes
+
+#### `suss check` can fail in a Go or Rust repository
+
+A bare `suss check` used to skip a repository that only has Go or Rust, and exited 0. Now it reads the code, so it can exit with another code:
+
+| What suss finds | 0.42.6 | 0.43.0 |
+|---|---|---|
+| Two sides that disagree, with a finding at error severity | 0 | 1 |
+| Only one side of every boundary | 0 | 3 |
+| No library it has a pack for, such as a server on Echo | 0 | 4 |
+
+Pass `--allow-empty` to turn the 3 into a 0. It doesn't change the 4. If your repository uses a library suss doesn't read yet, take the step out of CI for now.
+
+#### Calls to missing routes that weren't reported before
+
+In Express, one router at a path that suss couldn't read turned off the check for missing routes in the whole service:
+
+```ts
+app.get("/users", listUsers);
+app.use(settings.base, orders); // the deployment sets settings.base
+```
+
+```ts
+export const loadOrders = () => fetch("/api/orders");
+export const loadCustomers = () => fetch("/customers");
+```
+
+0.42.6 has no findings here. Now suss says which call it couldn't compare, and reports the one that no route can take:
+
+```
+1 REST call was not compared, because a route suss couldn't read may take it:
+  GET /{path*}/orders (get at src/server.ts:5): the mount at src/server.ts:9 has a prefix suss couldn't read, so that prefix is missing from this route's path
+    GET /api/orders, from shop::src/client.ts::loadOrders
+
+[ERROR] restMethodOnUnknownPath
+  loadCustomers calls GET /customers, and shop, the service it calls, does not serve that path. Every call gets a 404. Routes nearby: GET /orders, GET /users.
+```
+
+Fastify apps get this error for the first time. If a finding is right and you want to keep the code, add the rule that `suss check` prints under it to `.sussignore.yml` ([#1893](https://github.com/nimbuscloud-ai/suss/pull/1893), [#2052](https://github.com/nimbuscloud-ai/suss/pull/2052)).
+
+#### If you wrote a pack or read the summary JSON
+
+`mayAlso` in a pack's `libraryWrappers` was a sentence, and is now an object that can also list the statuses:
+
+```ts
+mayAlso: "the key store can send another status" // before
+mayAlso: { because: "the key store can send another status", statuses: [403] } // now
+```
+
+A pack that still has the sentence runs, and the reason is missing from the summary. In the summary JSON, `mayAlso` in a wrapper's `library` changes the same way. suss still reads summaries with the sentence ([#2029](https://github.com/nimbuscloud-ai/suss/pull/2029)).
+
+These exports are gone: `KeySupplied`, `SuppliedKey`, `firstLineOfError` and `javascriptLeftOutCheck` from `@suss/extractor`, `SuppliedKey` from `@suss/recognize`, `EnvironmentNamers` and `helperCalleeOf` from `@suss/adapter-typescript`, `noteReads` and `ReadsNoted` from `@suss/datalog`, and `TAKEN_OUT_QUESTION`, `UNDER_ANSWER_RELATIONS` and `resolutionUnderProgram` from `@suss/resolution`. suss used them internally, and there is no replacement.
+
+### Go, in preview
+
+suss reads the routes of `net/http`, chi, Gin and gorilla/mux, with the status and the body each handler sends. It also reads requests sent with `net/http`, and queries through `database/sql`. You don't need Go installed.
+
+```go
+func getOrder(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	total, ok := totals[id]
+	if !ok {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	json.NewEncoder(w).Encode(Order{ID: id, Total: total}) // sends { id, total }
+}
+```
+
+```ts
+export async function loadTotal(id: string): Promise<number | null> {
+  const response = await fetch(`/orders/${id}`);
+  if (!response.ok) {
+    return null;
+  }
+  const order = await response.json();
+  return order.amount;
+}
+```
+
+With the server in `api/` and the page in `web/`, `npx suss check` compares the two:
+
+```
+[ERROR] misreadProviderResponse
+  The consumer's fall-through path reads "amount", but the 200 body the provider sends does not include it, and neither does any other response.
+  provider: main.go::getOrder (main.go:17)
+  consumer: order.ts::loadTotal (order.ts:1)
+  boundary: chi (http) GET /orders/{id}
+```
+
+What suss can't do in Go yet:
+
+- It doesn't know the fields of a body that comes from a call such as `store.Find(id)`. The route then has its status, and the fields aren't compared.
+- When a Go client only checks `err != nil` and never looks at the status, suss doesn't report a field the server doesn't send.
+- When a helper takes the path or the method of a request and has several callers, suss doesn't compare what they request.
+- When a helper takes the name of an environment variable, as in `mustEnv("PORT")`, suss doesn't say which variable its callers read.
+- It has no pack for Echo, Fiber, GORM or sqlx, and it leaves out tests.
+
+([#2036](https://github.com/nimbuscloud-ai/suss/pull/2036), [#2042](https://github.com/nimbuscloud-ai/suss/pull/2042), [#2033](https://github.com/nimbuscloud-ai/suss/pull/2033))
+
+### Rust, in preview
+
+suss reads the routes of axum servers and the requests sent with reqwest. That includes routes written with `utoipa-axum` and aide. You don't need Rust installed.
+
+```rust
+async fn show(Path(id): Path<String>) -> Result<Json<Order>, StatusCode> {
+    match total_of(&id) {
+        Some(total) => Ok(Json(Order { id, total })),
+        None => Err(StatusCode::NOT_FOUND),
+    }
+}
+```
+
+```rust
+pub async fn load_total(client: &Client, id: &str) -> Result<u32, reqwest::Error> {
+    let order: Order = client
+        .get(format!("http://orders/orders/{id}"))
+        .send()
+        .await?
+        .json()
+        .await?;
+    Ok(order.total)
+}
+```
+
+reqwest returns a 404 as a response like any other, so `load_total` tries to read the order from it. `npx suss check` finds that:
+
+```
+[WARNING] unhandledProviderCase
+  Provider produces status 404 but no consumer branch handles it
+  provider: src/main.rs::show (src/main.rs:16)
+  consumer: src/client.rs::load_total (src/client.rs:9)
+  boundary: axum (http) GET /orders/{id}
+```
+
+What suss can't do in Rust yet:
+
+- It doesn't list the functions a handler calls, or its database queries.
+- It doesn't read what a layer of your own sends, such as the 401 from a `from_fn` layer. The summary of each route behind the layer says so, and a finding that a client handles a status the route never sends has low confidence there. suss knows what common library layers such as `TraceLayer`, `CorsLayer` and `TimeoutLayer::new` can send.
+- When a client uses `?` and never looks at the status, suss doesn't report a field the server doesn't send.
+- It doesn't read environment variables, and it doesn't say so in the output.
+- It has no pack for Actix Web, Rocket, warp, sqlx, Diesel or SeaORM, and it leaves out tests.
+
+In both languages, suss reads the whole project again after any edit, and `suss ask` can't say why a name leads to a function. What the summaries contain can still change between minor releases while a language is in preview. The [Go](https://github.com/nimbuscloud-ai/suss/blob/main/docs/reference/compatibility.md#go) and [Rust](https://github.com/nimbuscloud-ai/suss/blob/main/docs/reference/compatibility.md#rust) sections have the other limits ([#2053](https://github.com/nimbuscloud-ai/suss/pull/2053), [#2038](https://github.com/nimbuscloud-ai/suss/pull/2038), [#2084](https://github.com/nimbuscloud-ai/suss/pull/2084)).
+
+### Passwords, tokens and keys are hidden
+
+```python
+API_TOKEN = "made-up-value-1"
+
+db.login(f"v1:{API_TOKEN}")
+db.connect("postgres://app:made-up-value-2@db.example/app")
+```
+
+suss writes `<hidden>` in their place. This is what the summary has for the two calls:
+
+```json
+{ "kind": "string", "value": "v1:<hidden>" }
+{ "kind": "string", "value": "postgres://app:<hidden>@db.example/app" }
+```
+
+suss goes by the name a text has, such as `password`, `apiKey` or `x-admin-token`, and by its form, such as a JSON web token or a key that starts the way a known service's keys do. The same goes for the cache, and for what `suss inspect`, `suss ask`, `suss map` and `suss feedback` print. The checks treat a hidden value as one they couldn't read.
+
+suss can miss a value, for example a password under a name that doesn't say so. [Hidden values](https://github.com/nimbuscloud-ai/suss/blob/main/docs/reference/summary-format.md#hidden-values) lists what it recognizes. Run `suss extract` again to replace summary files that an earlier version wrote. If a `.sussignore.yml` rule has a hidden value in it, such as the path of a webhook, its finding comes back with a new rule to paste ([#2091](https://github.com/nimbuscloud-ai/suss/pull/2091), [#2115](https://github.com/nimbuscloud-ai/suss/pull/2115)).
+
+### Environment variables a helper reads for its callers
+
+```python
+def setting(name: str) -> str:
+    name = f"APP_{name}"
+    return os.environ[name]
+
+
+@app.get("/region")
+def region():
+    return {"region": setting("REGION")}
+```
+
+`suss ask "what does region reach"` gave a variable that this app never reads:
+
+```
+region, 1 summary, reaches 1 boundary:
+  reads runtime-config REGION  through os.environ["REGION"]
+```
+
+suss now follows the name from the helper to each caller:
+
+```
+region, 1 summary, reaches 1 boundary:
+  reads runtime-config APP_REGION  through os.environ["APP_REGION"]
+```
+
+A name that's set again has the value it has at that line. After `name = "FIRST"`, `pick(name)`, `name = "SECOND"` and `pick(name)`, suss lists both variables. This works in TypeScript, Python and Ruby ([#2095](https://github.com/nimbuscloud-ai/suss/pull/2095), [#2015](https://github.com/nimbuscloud-ai/suss/pull/2015), [#2079](https://github.com/nimbuscloud-ai/suss/pull/2079)).
+
+### Fewer errors on code that works
+
+**A field the client tests first.** This client copes with a server that sends `error` and with one that sends `message`:
+
+```ts
+let text = "Something went wrong.";
+if (typeof data.error === "string") {
+  text = data.error;
+} else if (typeof data.message === "string") {
+  text = data.message;
+}
+```
+
+Next to a route that sends a 402 with `{ message }`, `suss check` failed at high confidence:
+
+```
+[ERROR] misreadProviderResponse
+  This consumer branch reads "error", but the 402 body the provider sends does not include it, and neither does any other response.
+```
+
+suss doesn't report that now, in TypeScript, Python or Ruby. It also stops reporting `if (data.page) { show(data.page.next); }` when `page` can be null, and a `data.page?.next` that's kept in a variable first ([#2026](https://github.com/nimbuscloud-ai/suss/pull/2026), [#2023](https://github.com/nimbuscloud-ai/suss/pull/2023)).
+
+**A field that's only sent sometimes.** When a server sends `next` on every page but the last, a client can read it without a branch:
+
+```ts
+return page.next?.cursor ?? null;
+```
+
+suss warned at high confidence that no branch tests for the field, and of the usual ways to write this, only `if (page.next)` was quiet. Now it warns only when the client can't do without the field, as in `page.next.cursor`. The same goes for `page.get("next", {}).get("cursor")` in Python and `page.dig("next", "cursor")` in Ruby ([#2123](https://github.com/nimbuscloud-ai/suss/pull/2123)).
+
+**A variable that's set again.** After `body = body.data`, suss took `body.items` for a field of the whole response. Each read now has the value of its own line ([#2014](https://github.com/nimbuscloud-ai/suss/pull/2014), [#2015](https://github.com/nimbuscloud-ai/suss/pull/2015)).
+
+**One response handler for all calls.** With `fetch(url).then(handle)`, suss said that nobody handles the 404, although `handle` throws for it. It follows `handle` now. When a shared handler tests a status that one of the routes never sends, that isn't reported either ([#2016](https://github.com/nimbuscloud-ai/suss/pull/2016), [#2044](https://github.com/nimbuscloud-ai/suss/pull/2044), [#2012](https://github.com/nimbuscloud-ai/suss/pull/2012)).
+
+**Middleware from a package.** Behind `passport.authenticate("jwt")`, suss told a client that its branch for the 401 never runs. The Express and Hono packs now know what the most used middleware sends. For any other package, the finding has low confidence and says why ([#2029](https://github.com/nimbuscloud-ai/suss/pull/2029)).
+
+### Routes in files that an app loads from a folder
+
+```python
+for found in pkgutil.iter_modules(routers.__path__):
+    module = importlib.import_module(f"app.routers.{found.name}")
+    app.include_router(module.router, prefix=f"/{found.name}")
+```
+
+suss listed the routes of such an app as `GET ?`, so `suss check` couldn't compare them. It now lists the folder and reads each file:
+
+```
+app/routers/orders.py
+└─ GET /orders/{item_id}  (fastapi handler | line 7)
+       -> 200 { id }
+
+app/routers/refunds.py
+└─ GET /refunds/{item_id}  (fastapi handler | line 7)
+       -> 200 { id }
+```
+
+It does the same for a loop over `Dir["config/routes/*.rb"]` in Rails, and for one over `fs.readdirSync(...)` in Express and Fastify. It can't read a folder whose name comes from the environment, or the routes of `@fastify/autoload` ([#2099](https://github.com/nimbuscloud-ai/suss/pull/2099), [#2110](https://github.com/nimbuscloud-ai/suss/pull/2110), [#2065](https://github.com/nimbuscloud-ai/suss/pull/2065)).
+
+### FastAPI dependencies that are objects
+
+```python
+class RoleGuard:
+    def __init__(self, required: str):
+        self.required = required
+
+    def __call__(self, request: Request):
+        if request.headers.get("x-role") != self.required:
+            raise HTTPException(status_code=403)
+
+
+@app.get("/admin", dependencies=[Depends(RoleGuard("admin"))])
+def read_admin():
+    return {"ok": True}
+```
+
+suss left the guard out without saying so, and warned a client that its branch for the 403 never runs. Now the route has the 403:
+
+```
+└─ GET /admin  (fastapi handler | line 16 | wrapped by RoleGuard.__call__ (app.py))
+       from RoleGuard.__call__, before the handler
+         if  request.headers.get("x-role") !== self.required
+           -> 403
+             + request.headers.get
+             + HTTPException
+       from the handler
+         -> 200 { ok }
+```
+
+When suss can't follow a dependency, the route says which one, and findings that depend on it have low confidence ([#2109](https://github.com/nimbuscloud-ai/suss/pull/2109), [#2108](https://github.com/nimbuscloud-ai/suss/pull/2108)).
+
+### Tables that a template passes by reference
+
+```yaml
+Environment:
+  Variables:
+    TABLE_NAME: !Ref OrdersTable
+```
+
+Code that reads `process.env.TABLE_NAME` uses `OrdersTable` here, and suss never compared the two. Now a query with the wrong key gets a finding:
+
+```
+[ERROR] boundarySelectorMismatch
+  ReadOrder.readOrder picks items on OrdersTable by "id", which is not one of its key attributes (orderId). aws.dynamodb refuses a request keyed on anything else, so this fails when it runs.
+```
+
+This works for CloudFormation, Serverless and Terraform ([#2113](https://github.com/nimbuscloud-ai/suss/pull/2113)).
+
+### JavaScript that your tsconfig leaves out
+
+When the server is `server.js` and the tsconfig only includes `src`, suss used to skip the server. It reads the app's JavaScript now, and prints a line about it:
+
+```
+suss reads 1 JavaScript file that tsconfig.json doesn't include, server.js, which package.json points to. To leave it out, add the file to the `exclude` in that tsconfig, or set its `allowJs` to false.
+```
+
+These projects get more summaries, can get more findings, and take longer on the first run ([#2030](https://github.com/nimbuscloud-ai/suss/pull/2030)).
+
+### Speed
+
+When nothing changed since the last run, suss is faster in all four apps we measure. First runs and runs after an edit got a bit slower in most of them, because suss follows more of the code and hides secrets. These are seconds on a MacBook with an M2 Max, from 0.42.6 to 0.43.0:
+
+| App | First run | Nothing changed | After an edit |
+|---|---|---|---|
+| Next.js, the largest | 77.7 → 79.6 | 3.9 → 1.5 | 52.9 → 49.8 |
+| Rails | 20.4 → 20.7 | 1.0 → 0.5 | 7.8 → 8.7 |
+| FastAPI | 18.1 → 14.5 | 0.9 → 0.5 | 5.9 → 6.0 |
+| NestJS | 6.2 → 6.9 | 1.0 → 0.8 | 5.9 → 6.7 |
+
+### Fixes
+
+Routes and responses
+
+- When a TypeScript handler returns something suss doesn't read, such as `return render(order)`, the summary keeps that path with its calls and queries. The status stays unknown ([#2112](https://github.com/nimbuscloud-ai/suss/pull/2112)).
+- A path ends at a call of a function that always throws, such as `refuse("no such team")` ([#2104](https://github.com/nimbuscloud-ai/suss/pull/2104)).
+- suss reads the status that a helper returns from a `catch` or a `finally` ([#2056](https://github.com/nimbuscloud-ai/suss/pull/2056), [#2031](https://github.com/nimbuscloud-ai/suss/pull/2031)).
+- Controllers, resources and jobs that only inherit their methods are listed, in Rails, Flask-RESTX and NestJS ([#2060](https://github.com/nimbuscloud-ai/suss/pull/2060)).
+- Fastify plugins that are registered in a loop over a list keep their prefix ([#2040](https://github.com/nimbuscloud-ai/suss/pull/2040)).
+- An Express route whose path or method suss can't read is listed with a note. Its clients aren't told that they get a 404 ([#1919](https://github.com/nimbuscloud-ai/suss/pull/1919)).
+- suss reads a `next.config` that's passed through functions such as `withSentryConfig` ([#2013](https://github.com/nimbuscloud-ai/suss/pull/2013)).
+- An operation in your OpenAPI file isn't reported as missing when suss didn't read the server that may have it ([#1999](https://github.com/nimbuscloud-ai/suss/pull/1999), [#2052](https://github.com/nimbuscloud-ai/suss/pull/2052)).
+
+Clients
+
+- The 422 that FastAPI sends for a path value of the wrong type is a low confidence finding now, since most clients never send such a value. The same goes for the 400 in NestJS and axum ([#2096](https://github.com/nimbuscloud-ai/suss/pull/2096)).
+- A helper that returns the response itself no longer gives its callers an error for `response.json()` ([#2007](https://github.com/nimbuscloud-ai/suss/pull/2007)).
+- With `const { TENANT = "sales" } = process.env`, suss doesn't take `"sales"` for the only value any more ([#2083](https://github.com/nimbuscloud-ai/suss/pull/2083)).
+- Python and Ruby format strings in a URL come out as the language writes them, so `f"/pages/{page:02d}"` is `/pages/05` ([#2061](https://github.com/nimbuscloud-ai/suss/pull/2061), [#2059](https://github.com/nimbuscloud-ai/suss/pull/2059)).
+
+Calls and queries
+
+- `settings["PORT"]` is a call of the class's own `[]` or `__getitem__` when it has one ([#2043](https://github.com/nimbuscloud-ai/suss/pull/2043)).
+- A method call on a TypeScript union lists the method of each class in it ([#2009](https://github.com/nimbuscloud-ai/suss/pull/2009)).
+- A SQL query on a table whose name suss can't read stays in the summary, and `suss check` lists it as not checked ([#2073](https://github.com/nimbuscloud-ai/suss/pull/2073), [#2078](https://github.com/nimbuscloud-ai/suss/pull/2078)).
+- suss reads SQL with Python's `%s` and `%(name)s`, and with `LIMIT ?` in MySQL and SQLite. These queries were missing from the summaries. A subquery such as `WHERE id IN (SELECT order_id FROM items)` gives its own table, and `order_id` no longer counts as a column of the outer one ([#2124](https://github.com/nimbuscloud-ai/suss/pull/2124)).
+- suss finds the tables of a join in parentheses, `a LEFT JOIN (b JOIN c ON ...) ON ...`, in Postgres and MySQL ([#2120](https://github.com/nimbuscloud-ai/suss/pull/2120)).
+- `suss check` counts fewer calls into other packages as calls without a provider, so the number that `--fail-on-unpaired` compares can go down ([#2086](https://github.com/nimbuscloud-ai/suss/pull/2086)).
+
+Projects
+
+- About 290 TypeScript functions that call each other in a row ended the run with "Maximum call stack size exceeded" ([#2094](https://github.com/nimbuscloud-ai/suss/pull/2094)).
+- suss finds the source behind package entries with a `*`, and behind entries that are built into a folder other than `dist` ([#2054](https://github.com/nimbuscloud-ai/suss/pull/2054)).
+- An entry in `suss.json` can point to a tsconfig outside the folder of `suss.json` ([#2001](https://github.com/nimbuscloud-ai/suss/pull/2001)).
+
+### Known limits
+
+- A client that reads one field when another is missing still gets a wrong error when it's written with a plain `else`, as in `if (data.error) { text = data.error; } else { text = data.message; }`. `data.error ?? data.message` is fine.
+- A client that keeps its test in a variable first, as in `const missing = res.status === 404`, that returns `response.ok`, or that has several branches on one line can still get a wrong finding.
+- A loop over a list of routers written in the code, with `app.include_router(router, prefix=prefix)`, still gives FastAPI routes without a path.
+- Most other limits of [0.42.4](https://github.com/nimbuscloud-ai/suss/releases/tag/v0.42.4) and [0.42.6](https://github.com/nimbuscloud-ai/suss/releases/tag/v0.42.6) still apply. These are fixed: a body that's set to a part of itself, an Express route with a path suss can't read, a NestJS route from a base class, the 401 from Hono's `basicAuth`, and a helper that returns the response itself.
+
+The first run after the upgrade reads everything again, because suss doesn't use a cache that an earlier version wrote.
+
+### Upgrade
+
+```sh
+npm install -D @suss/cli@0.43.0
+```
+
+Or run `npx @suss/cli@0.43.0`. If you use the MCP server, `@suss/mcp` has the same version. If you pin the GitHub action to a release, move it to `@v0.43.0`.
+
 ## 0.42.6 (2026-12-24)
 
 0.42.6 stops suss from reporting an error on correct code that reads `statusText` from a response. It also picks the right error handler in FastAPI and Flask-RESTX, and reads more of CommonJS projects.
