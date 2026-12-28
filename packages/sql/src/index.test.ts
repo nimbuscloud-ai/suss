@@ -635,6 +635,148 @@ describe("a query a FROM writes in place of a table", () => {
   });
 });
 
+describe.each(DIALECTS)(
+  "a subquery in WHERE, SELECT, or EXISTS ($dialect)",
+  (each) => {
+    const { dialect, hole } = each;
+
+    it("reads an IN subquery, keeps outer columns on the outer table, and drops unqualified inner columns", () => {
+      expect(
+        touched(
+          "SELECT id FROM orders WHERE id IN (SELECT order_id FROM items)",
+          dialect,
+        ),
+      ).toEqual([
+        "read orders fields=id selector=id",
+        "read items fields= selector=",
+      ]);
+      expect(
+        touched(
+          "SELECT id FROM orders WHERE id IN (SELECT items.order_id FROM items WHERE items.state = 'paid')",
+          dialect,
+        ),
+      ).toEqual([
+        "read orders fields=id selector=id",
+        "read items fields=order_id selector=state",
+      ]);
+    });
+
+    it("reads a subquery in SELECT and in EXISTS, placing correlated columns on the table their qualifier names", () => {
+      expect(
+        touched(
+          "SELECT o.id, (SELECT count(*) FROM items i WHERE i.order_id = o.total) AS n FROM orders o",
+          dialect,
+        ),
+      ).toEqual([
+        "read orders fields=id selector=total",
+        "read items fields= selector=order_id",
+      ]);
+      expect(
+        touched(
+          "SELECT o.id FROM orders o WHERE EXISTS (SELECT 1 FROM items i WHERE i.order_id = o.id AND status = 'open')",
+          dialect,
+        ),
+      ).toEqual([
+        "read orders fields=id selector=id",
+        "read items fields= selector=order_id",
+      ]);
+    });
+
+    it("reads subqueries inside UPDATE SET, DELETE WHERE, INSERT VALUES, and JOIN ON", () => {
+      expect(
+        touched(
+          `UPDATE orders SET total = (SELECT sum(i.amount) FROM items i WHERE i.order_id = orders.id AND orders.tenant = ${hole}) WHERE id = ${hole}`,
+          dialect,
+        ),
+      ).toEqual([
+        "write orders fields=total selector=id,tenant",
+        "read items fields=amount selector=order_id",
+      ]);
+      expect(
+        touched(
+          "DELETE FROM orders WHERE EXISTS (SELECT 1 FROM refunds r WHERE r.order_id = orders.id)",
+          dialect,
+        ),
+      ).toEqual([
+        "write orders fields= selector=id",
+        "read refunds fields= selector=order_id",
+      ]);
+      expect(
+        touched(
+          "INSERT INTO runs (job_id) VALUES ((SELECT id FROM jobs WHERE active = 1))",
+          dialect,
+        ),
+      ).toEqual([
+        "write runs fields=job_id selector=",
+        "read jobs fields=id selector=active",
+      ]);
+      expect(
+        touched(
+          "SELECT u.id FROM users u JOIN orders o ON o.user_id = u.id AND o.id IN (SELECT i.order_id FROM items i)",
+          dialect,
+        ),
+      ).toEqual([
+        "read users fields=id selector=",
+        "read orders fields= selector=",
+        "read items fields=order_id selector=",
+      ]);
+    });
+  },
+);
+
+describe("placeholders and scoping in expression subqueries", () => {
+  it("keeps placeholders on the table their subquery qualifies, including correlated outer binds", () => {
+    expect(
+      readSqlAccess(
+        "SELECT o.id, (SELECT o.tax FROM items i WHERE i.state = $1 AND o.tenant = $2) FROM orders o WHERE o.id = $3",
+        { placeholders: true },
+      ),
+    ).toEqual([
+      {
+        table: "orders",
+        qualifier: [],
+        kind: "read",
+        fields: ["id", "tax"],
+        selector: ["id", "tenant"],
+        placeholders: [
+          { field: "id", clause: "selector", placeholder: 3 },
+          { field: "tenant", clause: "selector", placeholder: 2 },
+        ],
+      },
+      {
+        table: "items",
+        qualifier: [],
+        kind: "read",
+        fields: [],
+        selector: ["state"],
+        placeholders: [{ field: "state", clause: "selector", placeholder: 1 }],
+      },
+    ]);
+  });
+
+  it("reads an unqualified column in a scalar subquery when the outer select has no FROM", () => {
+    expect(
+      touched(
+        "SELECT (SELECT order_id FROM items WHERE active = $1)",
+        "postgresql",
+      ),
+    ).toEqual(["read items fields=order_id selector=active"]);
+  });
+
+  it("shadows an outer alias when an inner derived table or WITH name reuses it", () => {
+    expect(
+      touched(
+        "WITH o AS (SELECT id FROM refunds) SELECT o.id FROM orders o WHERE EXISTS (SELECT o.code FROM (SELECT code FROM items) o)",
+        "postgresql",
+      ),
+    ).toEqual([
+      "read orders fields=id selector=",
+      "read items fields= selector=",
+      "read refunds fields=id selector=",
+    ]);
+  });
+});
+
 describe.each(DIALECTS)("a table a write reads from ($dialect)", (each) => {
   const { dialect, hole } = each;
 

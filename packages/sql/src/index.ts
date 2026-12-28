@@ -724,11 +724,38 @@ interface Node {
 }
 
 /**
+ * Tables from enclosing statements that a subquery in an expression can
+ * refer to, and where a qualified reference to one of them lands.
+ */
+interface OuterTable {
+  fields: string[];
+  selector: string[];
+  bound: SqlPlaceholder[];
+  written: boolean;
+}
+
+interface EnclosingScope {
+  /** Outer tables in scope, keyed by table name and alias, innermost winning. */
+  tables: ReadonlyMap<string, OuterTable>;
+  /** Whether an enclosing statement already puts a source in scope. */
+  hasOuterSource: boolean;
+}
+
+const EMPTY_SCOPE: EnclosingScope = {
+  tables: new Map(),
+  hasOuterSource: false,
+};
+
+/**
  * `defined` contains every query name from an enclosing `WITH` clause. A
  * read of one of those names is a read of that query, so it is not
  * reported as a table.
  */
-function accessesIn(statement: unknown, defined: Set<string>): ParsedAccess[] {
+function accessesIn(
+  statement: unknown,
+  defined: Set<string>,
+  outer: EnclosingScope = EMPTY_SCOPE,
+): ParsedAccess[] {
   const node = asNode(statement);
   if (node === null) {
     return [];
@@ -736,17 +763,21 @@ function accessesIn(statement: unknown, defined: Set<string>): ParsedAccess[] {
   // An insert, update or delete can start with a `WITH` as well as a
   // select, so the clause is read before looking at the statement type.
   const clause = commonTables(node, defined);
-  return [...ownAccesses(node, clause.names), ...clause.inside];
+  return [...ownAccesses(node, clause.names, outer), ...clause.inside];
 }
 
 /** What the statement itself touches, leaving its `WITH` clause aside. */
-function ownAccesses(node: Node, defined: Set<string>): ParsedAccess[] {
+function ownAccesses(
+  node: Node,
+  defined: Set<string>,
+  outer: EnclosingScope,
+): ParsedAccess[] {
   if (node.type === "select") {
     // The parser links each branch of a set operation after the first
     // through `_next`, and each branch reads its own tables.
     return [
-      ...selectAccesses(node, defined),
-      ...accessesIn(node._next, defined),
+      ...selectAccesses(node, defined, outer),
+      ...accessesIn(node._next, defined, outer),
     ];
   }
   if (node.type === "insert") {
@@ -781,10 +812,23 @@ function insertAccesses(node: Node, defined: Set<string>): ParsedAccess[] {
     selector: conflict.selector,
     bound: boundInRows(columnSlots, node.values),
   };
-  const sources = sourcesIn(node.table, defined);
+  const sources = sourcesIn(node.table, defined, EMPTY_SCOPE);
+  const valueNode = asNode(node.values);
+  const valueQuery = valueNode === null ? null : subqueryOf(valueNode);
+  const fromValues =
+    valueQuery !== null
+      ? accessesIn(valueQuery, defined)
+      : subqueriesIn(node.values).flatMap((sub) => accessesIn(sub, defined));
   return [
-    ...accessesAcross(sources, firstTable(node.table), stated, defined),
-    ...accessesIn(node.values, defined),
+    ...accessesAcross(
+      sources,
+      firstTable(node.table),
+      stated,
+      defined,
+      EMPTY_SCOPE,
+      [node.conflict, node.on_duplicate_update, node.returning],
+    ),
+    ...fromValues,
   ];
 }
 
@@ -800,7 +844,14 @@ function updateAccesses(node: Node, defined: Set<string>): ParsedAccess[] {
     selector: refsIn(node.where),
     bound: [...boundInSet(node.set), ...boundInWhere(node.where)],
   };
-  return accessesAcross(sources, firstTable(node.table), stated, defined);
+  return accessesAcross(
+    sources,
+    firstTable(node.table),
+    stated,
+    defined,
+    EMPTY_SCOPE,
+    [node.set, node.where, node.returning, ...sources.onClauses],
+  );
 }
 
 /**
@@ -814,8 +865,15 @@ function deleteAccesses(node: Node, defined: Set<string>): ParsedAccess[] {
     selector: refsIn(node.where),
     bound: boundInWhere(node.where),
   };
-  const sources = withTable(sourcesIn(node.from, defined), written);
-  return accessesAcross(sources, written, stated, defined);
+  const sources = withTable(
+    sourcesIn(node.from, defined, EMPTY_SCOPE),
+    written,
+  );
+  return accessesAcross(sources, written, stated, defined, EMPTY_SCOPE, [
+    node.where,
+    node.returning,
+    ...sources.onClauses,
+  ]);
 }
 
 /**
@@ -892,114 +950,205 @@ interface Stated {
   bound: BoundRef[];
 }
 
-/** A select reads every table in its `FROM`. */
-function selectAccesses(statement: Node, names: Set<string>): ParsedAccess[] {
+/** A select reads every table in its `FROM`, and any subqueries in its expressions. */
+function selectAccesses(
+  statement: Node,
+  names: Set<string>,
+  outer: EnclosingScope,
+): ParsedAccess[] {
+  const sources = sourcesIn(statement.from, names, outer);
   const stated: Stated = {
     fields: refsIn(statement.columns),
     selector: refsIn(statement.where),
     bound: boundInWhere(statement.where),
   };
-  return accessesAcross(sourcesIn(statement.from, names), null, stated, names);
+  return accessesAcross(sources, null, stated, names, outer, [
+    statement.columns,
+    statement.where,
+    statement.having,
+    statement.orderby,
+    ...sources.onClauses,
+  ]);
 }
 
 /**
  * One access per table the statement reads or writes, with each field
  * on the table it is qualified with. An unqualified field goes on the
- * table being written, or else on the only source. An unqualified
- * selector column goes on the only source. When there is more than one
- * source, such a column could come from any of them, so it is left out.
+ * table being written, or else on the only source in scope. When there
+ * is more than one source, or an enclosing query puts another table in
+ * scope, such a column could come from any of them, so it is left out.
  */
 function accessesAcross(
   sources: FromSources,
   written: string | null,
   stated: Stated,
   defined: Set<string>,
+  outer: EnclosingScope,
+  expressions: readonly unknown[],
 ): ParsedAccess[] {
   const named = [...new Set(sources.tables.values())];
   const only =
-    named.length === 1 && !sources.derived ? (named[0] ?? null) : null;
-  const fields = byTable(stated.fields, sources.tables, written ?? only);
-  const selector = byTable(stated.selector, sources.tables, only);
-  const bound = boundByTable(stated.bound, sources.tables, {
+    !outer.hasOuterSource && named.length === 1 && !sources.derived
+      ? (named[0] ?? null)
+      : null;
+
+  const ownByTable = new Map<string, OuterTable>();
+  for (const table of named) {
+    if (!defined.has(table)) {
+      ownByTable.set(table, {
+        fields: [],
+        selector: [],
+        bound: [],
+        written: table === written,
+      });
+    }
+  }
+
+  placeRefs(
+    stated.fields,
+    "fields",
+    sources,
+    ownByTable,
+    outer,
+    written ?? only,
+  );
+  placeRefs(stated.selector, "selector", sources, ownByTable, outer, only);
+  placeBound(stated.bound, sources, ownByTable, outer, {
     fields: written ?? only,
     selector: only,
   });
-  const own = named
-    .filter((table) => !defined.has(table))
-    .map((table): ParsedAccess => {
-      const placeholders = bound.get(table) ?? [];
-      return {
-        table,
-        qualifier: [],
-        kind: table === written ? "write" : "read",
-        fields: fields.get(table) ?? [],
-        selector: selector.get(table) ?? [],
-        ...(placeholders.length > 0 ? { placeholders } : {}),
-      };
-    });
-  return [...own, ...sources.inside];
+
+  const childTables = new Map(outer.tables);
+  for (const alias of sources.derivedAliases) {
+    childTables.delete(alias);
+  }
+  for (const [name, table] of sources.tables) {
+    const target = ownByTable.get(table);
+    if (target === undefined) {
+      childTables.delete(name);
+    } else {
+      childTables.set(name, target);
+    }
+  }
+  const childScope: EnclosingScope = {
+    tables: childTables,
+    hasOuterSource:
+      outer.hasOuterSource || sources.tables.size > 0 || sources.derived,
+  };
+  const inExpressions = subqueriesIn(expressions).flatMap((sub) =>
+    accessesIn(sub, defined, childScope),
+  );
+
+  const own = [...ownByTable.entries()].map(
+    ([table, collected]): ParsedAccess => ({
+      table,
+      qualifier: [],
+      kind: collected.written ? "write" : "read",
+      fields: collected.fields,
+      selector: collected.selector,
+      ...(collected.bound.length > 0 ? { placeholders: collected.bound } : {}),
+    }),
+  );
+  return [...own, ...sources.inside, ...inExpressions];
+}
+
+function addUnique(list: string[], value: string): void {
+  if (!list.includes(value)) {
+    list.push(value);
+  }
+}
+
+/**
+ * Resolves a field or selector reference to an own table or, when
+ * qualified with a name from an enclosing query, to that outer table.
+ */
+function targetFor(
+  qualifier: string | undefined,
+  only: string | null,
+  sources: FromSources,
+  ownByTable: ReadonlyMap<string, OuterTable>,
+  outer: EnclosingScope,
+): { target: OuterTable; isOuter: boolean } | null {
+  if (qualifier === undefined) {
+    const own = only === null ? undefined : ownByTable.get(only);
+    return own === undefined ? null : { target: own, isOuter: false };
+  }
+  if (sources.derivedAliases.has(qualifier)) {
+    return null;
+  }
+  const ownName = sources.tables.get(qualifier);
+  if (ownName !== undefined) {
+    const own = ownByTable.get(ownName);
+    return own === undefined ? null : { target: own, isOuter: false };
+  }
+  const inherited = outer.tables.get(qualifier);
+  return inherited === undefined ? null : { target: inherited, isOuter: true };
+}
+
+function placeRefs(
+  refs: readonly FieldRef[],
+  clause: "fields" | "selector",
+  sources: FromSources,
+  ownByTable: ReadonlyMap<string, OuterTable>,
+  outer: EnclosingScope,
+  only: string | null,
+): void {
+  for (const ref of refs) {
+    const found = targetFor(ref.table, only, sources, ownByTable, outer);
+    if (found === null) {
+      continue;
+    }
+    // A subquery that reads a column off an outer table being written
+    // picks or computes from it rather than writing that column.
+    const list =
+      clause === "selector" || (found.isOuter && found.target.written)
+        ? found.target.selector
+        : found.target.fields;
+    addUnique(list, ref.field);
+  }
 }
 
 /**
  * The placeholders one statement gives each table's columns. An
- * unqualified column goes where `byTable` would put it for its clause,
+ * unqualified column goes where `placeRefs` puts it for its clause,
  * so a placeholder is never on a column the access does not list.
  */
-function boundByTable(
+function placeBound(
   refs: readonly BoundRef[],
-  tables: ReadonlyMap<string, string>,
+  sources: FromSources,
+  ownByTable: ReadonlyMap<string, OuterTable>,
+  outer: EnclosingScope,
   only: Record<SqlPlaceholder["clause"], string | null>,
-): Map<string, SqlPlaceholder[]> {
-  const found = new Map<string, SqlPlaceholder[]>();
+): void {
   for (const ref of refs) {
-    const table =
-      ref.table === undefined
-        ? only[ref.clause]
-        : (tables.get(ref.table) ?? null);
-    if (table === null) {
+    const found = targetFor(
+      ref.table,
+      only[ref.clause],
+      sources,
+      ownByTable,
+      outer,
+    );
+    if (found === null) {
       continue;
     }
-    const already = found.get(table) ?? [];
-    already.push({
+    const clause: SqlPlaceholder["clause"] =
+      found.isOuter && found.target.written ? "selector" : ref.clause;
+    found.target.bound.push({
       field: ref.field,
-      clause: ref.clause,
+      clause,
       placeholder: ref.placeholder,
     });
-    found.set(table, already);
   }
-  return found;
-}
-
-/**
- * The fields one clause puts on each table, in the order the statement
- * writes them. `only` is the table an unqualified field goes on, or
- * null when that is ambiguous.
- */
-function byTable(
-  refs: readonly FieldRef[],
-  tables: ReadonlyMap<string, string>,
-  only: string | null,
-): Map<string, string[]> {
-  const found = new Map<string, string[]>();
-  for (const ref of refs) {
-    const table =
-      ref.table === undefined ? only : (tables.get(ref.table) ?? null);
-    if (table === null) {
-      continue;
-    }
-    const already = found.get(table) ?? [];
-    if (!already.includes(ref.field)) {
-      already.push(ref.field);
-    }
-    found.set(table, already);
-  }
-  return found;
 }
 
 /** Everything a `FROM` reads from: tables, and queries written in place of a table. */
 interface FromSources {
   /** Each table, keyed by its own name and by its alias. */
   tables: Map<string, string>;
+  /** Aliases given to queries written in place of a table. */
+  derivedAliases: Set<string>;
+  /** Join conditions on `FROM` entries, which can contain subqueries of their own. */
+  onClauses: unknown[];
   /** What a query written in place of a table reads. */
   inside: ParsedAccess[];
   /**
@@ -1015,27 +1164,39 @@ interface FromSources {
  * when there is one. A query written in place of a table is read for
  * its own tables instead.
  */
-function sourcesIn(from: unknown, defined: Set<string>): FromSources {
+function sourcesIn(
+  from: unknown,
+  defined: Set<string>,
+  outer: EnclosingScope,
+): FromSources {
   const tables = new Map<string, string>();
+  const derivedAliases = new Set<string>();
+  const onClauses: unknown[] = [];
   const inside: ParsedAccess[] = [];
   let derived = false;
   for (const node of entriesOf(from)) {
+    if (node.on !== undefined) {
+      onClauses.push(node.on);
+    }
     const table = stringOf(node.table);
+    const alias = stringOf(node.as);
     if (table === null) {
       // The alias refers to the query's own columns, so it is left out
       // of `tables`.
+      if (alias !== null) {
+        derivedAliases.add(alias);
+      }
       const query = statementOf(node.expr);
       derived = derived || query !== null;
-      inside.push(...accessesIn(query, defined));
+      inside.push(...accessesIn(query, defined, outer));
       continue;
     }
     tables.set(table, table);
-    const alias = stringOf(node.as);
     if (alias !== null) {
       tables.set(alias, table);
     }
   }
-  return { tables, inside, derived };
+  return { tables, derivedAliases, onClauses, inside, derived };
 }
 
 /**
@@ -1079,17 +1240,23 @@ function sourcesAcross(
   defined: Set<string>,
 ): FromSources {
   const tables = new Map<string, string>();
+  const derivedAliases = new Set<string>();
+  const onClauses: unknown[] = [];
   const inside: ParsedAccess[] = [];
   let derived = false;
   for (const clause of clauses) {
-    const found = sourcesIn(clause, defined);
+    const found = sourcesIn(clause, defined, EMPTY_SCOPE);
     for (const [name, table] of found.tables) {
       tables.set(name, table);
     }
+    for (const alias of found.derivedAliases) {
+      derivedAliases.add(alias);
+    }
+    onClauses.push(...found.onClauses);
     inside.push(...found.inside);
     derived = derived || found.derived;
   }
-  return { tables, inside, derived };
+  return { tables, derivedAliases, onClauses, inside, derived };
 }
 
 /**
@@ -1105,7 +1272,47 @@ function withTable(sources: FromSources, table: string | null): FromSources {
 }
 
 function firstTable(value: unknown): string | null {
-  return [...sourcesIn(value, new Set()).tables.values()][0] ?? null;
+  return (
+    [...sourcesIn(value, new Set(), EMPTY_SCOPE).tables.values()][0] ?? null
+  );
+}
+
+/** The select inside a subquery node, with or without the `ast` wrapper. */
+function subqueryOf(node: Node): Node | null {
+  if (node.type === "select") {
+    return node;
+  }
+  const inner = asNode(node.ast);
+  return inner?.type === "select" ? inner : null;
+}
+
+/**
+ * Top-level subqueries written inside an expression (`WHERE`, `SELECT`,
+ * `EXISTS`, `SET`), stopping at each subquery so its own walk handles
+ * anything nested inside it.
+ */
+function subqueriesIn(value: unknown): Node[] {
+  const found: Node[] = [];
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) {
+      node.forEach(walk);
+      return;
+    }
+    const record = asNode(node);
+    if (record === null) {
+      return;
+    }
+    const sub = subqueryOf(record);
+    if (sub !== null) {
+      found.push(sub);
+      return;
+    }
+    for (const entry of Object.values(record)) {
+      walk(entry);
+    }
+  };
+  walk(value);
+  return found;
 }
 
 interface FieldRef {
@@ -1113,7 +1320,7 @@ interface FieldRef {
   field: string;
 }
 
-/** Every field an expression refers to, with the table it belongs to. */
+/** Every field an expression refers to, stopping before any subquery. */
 function refsIn(value: unknown): FieldRef[] {
   const found: FieldRef[] = [];
   const walk = (node: unknown): void => {
@@ -1124,7 +1331,7 @@ function refsIn(value: unknown): FieldRef[] {
       return;
     }
     const record = asNode(node);
-    if (record === null) {
+    if (record === null || subqueryOf(record) !== null) {
       return;
     }
     if (record.type === "column_ref") {
@@ -1162,7 +1369,7 @@ function placeholderOf(value: unknown): number | string | null {
   return node?.type === "param" ? stringOf(node.value) : null;
 }
 
-/** Each `column = placeholder` comparison in a condition, either way round. */
+/** Each `column = placeholder` comparison in a condition, stopping before any subquery. */
 function boundInWhere(value: unknown): BoundRef[] {
   const found: BoundRef[] = [];
   const walk = (node: unknown): void => {
@@ -1171,7 +1378,7 @@ function boundInWhere(value: unknown): BoundRef[] {
       return;
     }
     const record = asNode(node);
-    if (record === null) {
+    if (record === null || subqueryOf(record) !== null) {
       return;
     }
     if (record.type === "binary_expr" && record.operator === "=") {
