@@ -7,6 +7,40 @@ description: What changed in each suss release, newest first.
 
 One section per release, newest first.
 
+## 0.43.1 (2026-12-28)
+
+0.43.1 fixes a slowdown that came with 0.43.0. Some TypeScript and JavaScript projects with a long command line program took minutes to read.
+
+### Long command line programs are quick again
+
+```ts
+async function api(path: string) {
+  const res = await fetch(base + path);
+  const body = await res.json();
+  if (!res.ok) {
+    throw new Error(body.errors.map((one) => one.text));
+  }
+  return body;
+}
+
+switch (process.argv[2]) {
+  case "orders": {
+    const orders = await api("/orders");
+    // ...
+    break;
+  }
+  // many more commands
+  case "news": {
+    const news = await import(join(import.meta.dirname, "news.js"));
+    // ...
+  }
+}
+```
+
+suss read this kind of file again for every call of `api`. A project with one file of 2,800 lines took 427 seconds on an M2 Max. It takes 8 seconds now, close to the 7 it took with 0.42.6, and the summaries haven't changed.
+
+You're affected if a file has an `import()` or a `require()` whose path is worked out while the program runs, and also a function that the file calls from many places. If `suss check` or `suss extract` got much slower with 0.43.0, please update ([#2125](https://github.com/nimbuscloud-ai/suss/pull/2125)).
+
 ## 0.43.0 (2026-12-28)
 
 0.43.0 reads Go and Rust for the first time, both as a preview. It also hides passwords and tokens in everything it writes, follows environment variables and routes to where they're used, and reports fewer errors on code that works.
