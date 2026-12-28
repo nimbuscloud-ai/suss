@@ -62,7 +62,7 @@ readSqlAccess("UPDATE runs SET state = $1 FROM jobs WHERE runs.job_id = jobs.id"
 
 The columns a `RETURNING` returns, and the columns an `ON CONFLICT` matches on and then sets, all belong to the one table the statement writes. So they go on that write, and no second access is created. A consumer pairs one access per table against the schema, and a field the statement both writes and returns is listed once. `INSERT INTO users (email) VALUES ($1) ON CONFLICT (email) DO UPDATE SET name = EXCLUDED.name RETURNING id` writes `users` with the fields `email`, `id` and `name`.
 
-Not every grammar accepts every spelling of these. Only Postgres accepts `UPDATE ... FROM`. BigQuery parses the statement but drops the clause, so there it returns the write by itself. No grammar here accepts `DELETE ... USING`. `INTERSECT` and `EXCEPT` work in Postgres and MySQL, and `RETURNING` in Postgres and SQLite. `ON CONFLICT` is Postgres only, and the other three grammars accept `ON DUPLICATE KEY UPDATE` instead.
+Not every grammar accepts every spelling of these. Postgres and SQLite accept `UPDATE ... FROM` and `ON CONFLICT`, and `RETURNING` works there too. BigQuery parses `UPDATE ... FROM` and drops the clause, so there it returns the write by itself. No grammar here accepts `DELETE ... USING`. `INTERSECT` and `EXCEPT` work in Postgres, MySQL and SQLite, and `ON DUPLICATE KEY UPDATE` works outside Postgres.
 
 The grammar rejects two spellings that have nothing to do with which table is touched, so a statement it rejects is tried again with them removed. One is a parameter written with the type it is read as, such as `$1::text` or `$1::int[]`. The other is a select that locks the rows it picks, such as `FOR UPDATE SKIP LOCKED`. Neither is rewritten inside a literal, a quoted name or a comment.
 
@@ -120,9 +120,9 @@ readSqlAccess("SELECT `id` FROM `users`", { dialect: "mysql" });
 
 ## What it will not tell you
 
-- **A dialect it does not read returns nothing.** So does a statement it cannot parse, such as a join in parentheses, `a LEFT JOIN (b JOIN c ON ...) ON ...`, in SQLite or BigQuery. In both cases it does not guess from whatever words the text happens to contain.
-- **An unqualified field in a join is left out.** `SELECT id FROM users u JOIN orders o ON ...` does not show which table `id` is on, so the field is dropped and not attributed to both. A query written in place of a table counts as one of the sides, since it could have supplied the field too.
-- **An interpolated clause makes a statement unreadable.** ``sql`SELECT * FROM orders ${where}` `` doesn't parse without the clause, so it produces nothing. An interpolated column is left out, and the other columns are kept.
+- **A dialect it does not read returns nothing.** So does a statement it cannot parse, such as a join in parentheses, `a LEFT JOIN (b JOIN c ON ...) ON ...`, in BigQuery. In both cases it does not guess from whatever words the text happens to contain.
+- **An unqualified field in a join is left out.** `SELECT id FROM users u JOIN orders o ON ...` does not show which table `id` is on, so the field is dropped and not attributed to both. A query written in place of a table counts as one of the sides, since it could have supplied the field too, and so does an outer query around a subquery in `WHERE` or `SELECT`.
+- **An interpolated clause makes a statement unreadable.** ``sql`SELECT * FROM orders ${where}` `` doesn't parse without the clause, so it produces nothing. An interpolated column is left out, and the other columns are kept. In SQLite, `"open"` is a text in `status = "open"` and a column everywhere else, so the `"none"` in `coalesce(status, "none")` counts as one.
 
 ## Where it fits in suss
 

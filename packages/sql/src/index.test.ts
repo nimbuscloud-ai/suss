@@ -83,7 +83,7 @@ describe("what a statement touches", () => {
     expect(orders.fields).toEqual([]);
   });
 
-  it.each(["postgresql", "mysql"])(
+  it.each(["postgresql", "mysql", "sqlite"])(
     "reads the tables of a join in parentheses in %s",
     (dialect) => {
       expect(
@@ -294,6 +294,111 @@ describe("which placeholder gives a column its value", () => {
       bound("UPDATE users SET email = ?, note = '?' WHERE id = ? /* or ? */"),
     ).toEqual(["fields email=1", "selector id=2"]);
   });
+
+  it.each(["mysql", "sqlite"])(
+    "reads LIMIT ? and OFFSET ? in %s while keeping later placeholder numbers right",
+    (dialect) => {
+      expect(
+        readSqlAccess(
+          "SELECT id FROM orders WHERE status = ? LIMIT ? OFFSET ?",
+          { dialect, placeholders: true },
+        ),
+      ).toEqual([
+        {
+          table: "orders",
+          qualifier: [],
+          kind: "read",
+          fields: ["id"],
+          selector: ["status"],
+          placeholders: [
+            { field: "status", clause: "selector", placeholder: 1 },
+          ],
+        },
+      ]);
+
+      expect(
+        readSqlAccess(
+          "SELECT o.id FROM orders o WHERE o.a = ? AND o.id IN (SELECT i.order_id FROM items i WHERE i.state = ? LIMIT ? OFFSET ?) AND o.b = ? LIMIT ?, ?",
+          { dialect, placeholders: true },
+        ),
+      ).toEqual([
+        {
+          table: "orders",
+          qualifier: [],
+          kind: "read",
+          fields: ["id"],
+          selector: ["a", "id", "b"],
+          placeholders: [
+            { field: "a", clause: "selector", placeholder: 1 },
+            { field: "b", clause: "selector", placeholder: 5 },
+          ],
+        },
+        {
+          table: "items",
+          qualifier: [],
+          kind: "read",
+          fields: ["order_id"],
+          selector: ["state"],
+          placeholders: [
+            { field: "state", clause: "selector", placeholder: 2 },
+          ],
+        },
+      ]);
+
+      expect(
+        touched("SELECT id FROM orders WHERE status = ? LIMIT 10, ?", dialect),
+      ).toEqual(["read orders fields=id selector=status"]);
+    },
+  );
+
+  it.each(["postgresql", "mysql", "sqlite"])(
+    "reads %%s and %%(name)s binds in %s, leaving '%%s' inside quotes as text",
+    (dialect) => {
+      expect(
+        readSqlAccess(
+          "SELECT id FROM orders WHERE name LIKE '%s' AND tenant_id = %s AND status = %s LIMIT %s",
+          { dialect, placeholders: true },
+        ),
+      ).toEqual([
+        {
+          table: "orders",
+          qualifier: [],
+          kind: "read",
+          fields: ["id"],
+          selector: ["name", "tenant_id", "status"],
+          placeholders: [
+            { field: "tenant_id", clause: "selector", placeholder: 1 },
+            { field: "status", clause: "selector", placeholder: 2 },
+          ],
+        },
+      ]);
+
+      expect(
+        readSqlAccess(
+          "SELECT id FROM orders WHERE label LIKE '%(skip)s' AND status = %(status)s AND total %% 2 = 0 LIMIT %(lim)s",
+          { dialect, placeholders: true },
+        ),
+      ).toEqual([
+        {
+          table: "orders",
+          qualifier: [],
+          kind: "read",
+          fields: ["id"],
+          selector: ["label", "status", "total"],
+          placeholders: [
+            { field: "status", clause: "selector", placeholder: "status" },
+          ],
+        },
+      ]);
+
+      expect(
+        touched(
+          "SELECT id FROM orders WHERE total%s = 0 AND a % s = 0",
+          dialect,
+        ),
+      ).toEqual(["read orders fields=id selector=total,s,a"]);
+    },
+  );
 
   it("finds no placeholder in an insert that copies rows from a query", () => {
     expect(
@@ -635,6 +740,148 @@ describe("a query a FROM writes in place of a table", () => {
   });
 });
 
+describe.each(DIALECTS)(
+  "a subquery in WHERE, SELECT, or EXISTS ($dialect)",
+  (each) => {
+    const { dialect, hole } = each;
+
+    it("reads an IN subquery, keeps outer columns on the outer table, and drops unqualified inner columns", () => {
+      expect(
+        touched(
+          "SELECT id FROM orders WHERE id IN (SELECT order_id FROM items)",
+          dialect,
+        ),
+      ).toEqual([
+        "read orders fields=id selector=id",
+        "read items fields= selector=",
+      ]);
+      expect(
+        touched(
+          "SELECT id FROM orders WHERE id IN (SELECT items.order_id FROM items WHERE items.state = 'paid')",
+          dialect,
+        ),
+      ).toEqual([
+        "read orders fields=id selector=id",
+        "read items fields=order_id selector=state",
+      ]);
+    });
+
+    it("reads a subquery in SELECT and in EXISTS, placing correlated columns on the table their qualifier names", () => {
+      expect(
+        touched(
+          "SELECT o.id, (SELECT count(*) FROM items i WHERE i.order_id = o.total) AS n FROM orders o",
+          dialect,
+        ),
+      ).toEqual([
+        "read orders fields=id selector=total",
+        "read items fields= selector=order_id",
+      ]);
+      expect(
+        touched(
+          "SELECT o.id FROM orders o WHERE EXISTS (SELECT 1 FROM items i WHERE i.order_id = o.id AND status = 'open')",
+          dialect,
+        ),
+      ).toEqual([
+        "read orders fields=id selector=id",
+        "read items fields= selector=order_id",
+      ]);
+    });
+
+    it("reads subqueries inside UPDATE SET, DELETE WHERE, INSERT VALUES, and JOIN ON", () => {
+      expect(
+        touched(
+          `UPDATE orders SET total = (SELECT sum(i.amount) FROM items i WHERE i.order_id = orders.id AND orders.tenant = ${hole}) WHERE id = ${hole}`,
+          dialect,
+        ),
+      ).toEqual([
+        "write orders fields=total selector=id,tenant",
+        "read items fields=amount selector=order_id",
+      ]);
+      expect(
+        touched(
+          "DELETE FROM orders WHERE EXISTS (SELECT 1 FROM refunds r WHERE r.order_id = orders.id)",
+          dialect,
+        ),
+      ).toEqual([
+        "write orders fields= selector=id",
+        "read refunds fields= selector=order_id",
+      ]);
+      expect(
+        touched(
+          "INSERT INTO runs (job_id) VALUES ((SELECT id FROM jobs WHERE active = 1))",
+          dialect,
+        ),
+      ).toEqual([
+        "write runs fields=job_id selector=",
+        "read jobs fields=id selector=active",
+      ]);
+      expect(
+        touched(
+          "SELECT u.id FROM users u JOIN orders o ON o.user_id = u.id AND o.id IN (SELECT i.order_id FROM items i)",
+          dialect,
+        ),
+      ).toEqual([
+        "read users fields=id selector=",
+        "read orders fields= selector=",
+        "read items fields=order_id selector=",
+      ]);
+    });
+  },
+);
+
+describe("placeholders and scoping in expression subqueries", () => {
+  it("keeps placeholders on the table their subquery qualifies, including correlated outer binds", () => {
+    expect(
+      readSqlAccess(
+        "SELECT o.id, (SELECT o.tax FROM items i WHERE i.state = $1 AND o.tenant = $2) FROM orders o WHERE o.id = $3",
+        { placeholders: true },
+      ),
+    ).toEqual([
+      {
+        table: "orders",
+        qualifier: [],
+        kind: "read",
+        fields: ["id", "tax"],
+        selector: ["id", "tenant"],
+        placeholders: [
+          { field: "id", clause: "selector", placeholder: 3 },
+          { field: "tenant", clause: "selector", placeholder: 2 },
+        ],
+      },
+      {
+        table: "items",
+        qualifier: [],
+        kind: "read",
+        fields: [],
+        selector: ["state"],
+        placeholders: [{ field: "state", clause: "selector", placeholder: 1 }],
+      },
+    ]);
+  });
+
+  it("reads an unqualified column in a scalar subquery when the outer select has no FROM", () => {
+    expect(
+      touched(
+        "SELECT (SELECT order_id FROM items WHERE active = $1)",
+        "postgresql",
+      ),
+    ).toEqual(["read items fields=order_id selector=active"]);
+  });
+
+  it("shadows an outer alias when an inner derived table or WITH name reuses it", () => {
+    expect(
+      touched(
+        "WITH o AS (SELECT id FROM refunds) SELECT o.id FROM orders o WHERE EXISTS (SELECT o.code FROM (SELECT code FROM items) o)",
+        "postgresql",
+      ),
+    ).toEqual([
+      "read orders fields=id selector=",
+      "read items fields= selector=",
+      "read refunds fields=id selector=",
+    ]);
+  });
+});
+
 describe.each(DIALECTS)("a table a write reads from ($dialect)", (each) => {
   const { dialect, hole } = each;
 
@@ -792,7 +1039,10 @@ describe("an update that states its read side with FROM", () => {
   it("says nothing where the grammar turns the clause down", () => {
     const sql = "UPDATE runs SET s = ? FROM jobs WHERE runs.job_id = jobs.id";
     expect(readSqlAccess(sql, { dialect: "mysql" })).toEqual([]);
-    expect(readSqlAccess(sql, { dialect: "sqlite" })).toEqual([]);
+    expect(touched(sql, "sqlite")).toEqual([
+      "write runs fields=s selector=job_id",
+      "read jobs fields= selector=id",
+    ]);
   });
 });
 
@@ -924,7 +1174,7 @@ describe.each(DIALECTS)(
 
 describe("a set operation only some grammars take", () => {
   it("reads both sides of an INTERSECT and of an EXCEPT", () => {
-    for (const dialect of ["postgresql", "mysql"]) {
+    for (const dialect of ["postgresql", "mysql", "sqlite"]) {
       expect(
         touched(
           "SELECT id FROM orders INTERSECT SELECT id FROM refunds",
@@ -944,21 +1194,16 @@ describe("a set operation only some grammars take", () => {
   });
 
   it("says nothing where the grammar turns them down", () => {
-    for (const dialect of ["sqlite", "bigquery"]) {
-      expect(
-        readSqlAccess(
-          "SELECT id FROM orders INTERSECT SELECT id FROM refunds",
-          {
-            dialect,
-          },
-        ),
-      ).toEqual([]);
-      expect(
-        readSqlAccess("SELECT id FROM orders EXCEPT SELECT id FROM refunds", {
-          dialect,
-        }),
-      ).toEqual([]);
-    }
+    expect(
+      readSqlAccess("SELECT id FROM orders INTERSECT SELECT id FROM refunds", {
+        dialect: "bigquery",
+      }),
+    ).toEqual([]);
+    expect(
+      readSqlAccess("SELECT id FROM orders EXCEPT SELECT id FROM refunds", {
+        dialect: "bigquery",
+      }),
+    ).toEqual([]);
   });
 });
 
@@ -1023,37 +1268,53 @@ describe("what a statement hands the caller back", () => {
 
 describe("what an insert does about a row that is already there", () => {
   it("adds the field it matches on and the field it then sets", () => {
-    expect(
-      readSqlAccess(
-        "INSERT INTO users (email) VALUES ($1) ON CONFLICT (email) DO UPDATE SET name = EXCLUDED.name",
-      ),
-    ).toEqual([
-      {
-        table: "users",
-        qualifier: [],
-        kind: "write",
-        fields: ["email", "name"],
-        selector: [],
-      },
-    ]);
+    for (const { dialect, hole } of [
+      { dialect: "postgresql", hole: "$1" },
+      { dialect: "sqlite", hole: "?" },
+    ]) {
+      expect(
+        readSqlAccess(
+          `INSERT INTO users (email) VALUES (${hole}) ON CONFLICT (email) DO UPDATE SET name = EXCLUDED.name`,
+          { dialect },
+        ),
+      ).toEqual([
+        {
+          table: "users",
+          qualifier: [],
+          kind: "write",
+          fields: ["email", "name"],
+          selector: [],
+        },
+      ]);
+    }
   });
 
   it("reads what it narrows the rows it matched to", () => {
-    expect(
-      touched(
-        "INSERT INTO users (email) VALUES ($1) ON CONFLICT (email) DO UPDATE SET name = EXCLUDED.name WHERE users.active",
-        "postgresql",
-      ),
-    ).toEqual(["write users fields=email,name selector=active"]);
+    for (const { dialect, hole } of [
+      { dialect: "postgresql", hole: "$1" },
+      { dialect: "sqlite", hole: "?" },
+    ]) {
+      expect(
+        touched(
+          `INSERT INTO users (email) VALUES (${hole}) ON CONFLICT (email) DO UPDATE SET name = EXCLUDED.name WHERE users.active`,
+          dialect,
+        ),
+      ).toEqual(["write users fields=email,name selector=active"]);
+    }
   });
 
   it("reads one that does nothing about it", () => {
-    expect(
-      touched(
-        "INSERT INTO users (email) VALUES ($1) ON CONFLICT DO NOTHING",
-        "postgresql",
-      ),
-    ).toEqual(["write users fields=email selector="]);
+    for (const { dialect, hole } of [
+      { dialect: "postgresql", hole: "$1" },
+      { dialect: "sqlite", hole: "?" },
+    ]) {
+      expect(
+        touched(
+          `INSERT INTO users (email) VALUES (${hole}) ON CONFLICT DO NOTHING`,
+          dialect,
+        ),
+      ).toEqual(["write users fields=email selector="]);
+    }
   });
 
   it("reads the same clause spelled ON DUPLICATE KEY UPDATE", () => {
@@ -1071,7 +1332,7 @@ describe("what an insert does about a row that is already there", () => {
 
   it("says nothing where the grammar turns the clause down", () => {
     for (const { dialect, hole } of DIALECTS.filter(
-      (each) => each.dialect !== "postgresql",
+      (each) => each.dialect !== "postgresql" && each.dialect !== "sqlite",
     )) {
       expect(
         readSqlAccess(
@@ -1794,6 +2055,90 @@ describe("the dialects it reads", () => {
         selector: [],
       },
     ]);
+  });
+
+  it("reads double-quoted columns, ON CONFLICT, and parenthesized joins in SQLite while keeping MySQL double-quoted strings as literals", () => {
+    expect(
+      readSqlAccess(
+        'SELECT "id", "email" FROM "users" WHERE "tenant_id" = ? AND "name" GLOB \'*a*\'',
+        { dialect: "sqlite", placeholders: true },
+      ),
+    ).toEqual([
+      {
+        table: "users",
+        qualifier: [],
+        kind: "read",
+        fields: ["id", "email"],
+        selector: ["tenant_id", "name"],
+        placeholders: [
+          { field: "tenant_id", clause: "selector", placeholder: 1 },
+        ],
+      },
+    ]);
+
+    expect(touched('DELETE FROM "orders" WHERE "id" = 1', "sqlite")).toEqual([
+      "write orders fields= selector=id",
+    ]);
+
+    expect(
+      touched(sqlFromParts(['SELECT "col_', '", "id" FROM "users"']), "sqlite"),
+    ).toEqual(["read users fields=id selector="]);
+
+    expect(
+      touched(
+        "INSERT INTO `order_items` (`order_id`, `sku`) VALUES (2, 'MUG-9') ON CONFLICT (`id`) DO UPDATE SET `order_id` = `excluded`.`order_id` RETURNING `id`",
+        "sqlite",
+      ),
+    ).toEqual(["write order_items fields=order_id,sku,id selector="]);
+
+    expect(
+      touched(
+        "SELECT `orders`.`id`, `products`.`title` FROM (`orders` INNER JOIN (`order_items` INNER JOIN `products` ON (`order_items`.`product_id` = `products`.`id`)) ON (`order_items`.`order_id` = `orders`.`id`)) WHERE (`orders`.`id` = ?)",
+        "sqlite",
+      ),
+    ).toEqual([
+      "read orders fields=id selector=id",
+      "read order_items fields= selector=",
+      "read products fields=title selector=",
+    ]);
+
+    expect(
+      touched(
+        "WITH due AS (SELECT email FROM jobs) INSERT INTO users (email) SELECT email FROM due ON CONFLICT (email) DO NOTHING",
+        "sqlite",
+      ),
+    ).toEqual([
+      "write users fields=email selector=",
+      "read jobs fields=email selector=",
+    ]);
+
+    expect(
+      touched('SELECT id FROM users WHERE status = "active"', "mysql"),
+    ).toEqual(["read users fields=id selector=status"]);
+  });
+
+  it.each([
+    'SELECT id FROM users WHERE status = "active"',
+    'SELECT id FROM users WHERE "status" = "active"',
+    'SELECT id FROM users WHERE status IN ("active", "new")',
+    'SELECT id FROM users WHERE status LIKE "a%"',
+    'SELECT id FROM users WHERE status BETWEEN "a" AND "b"',
+  ])(
+    "doesn't take a compared text in double quotes for a column in SQLite: %s",
+    (sql) => {
+      expect(touched(sql, "sqlite")).toEqual([
+        "read users fields=id selector=status",
+      ]);
+    },
+  );
+
+  it("keeps the columns on both sides of a comparison in SQLite", () => {
+    expect(
+      touched(
+        'SELECT id FROM users WHERE ? = "status" AND a = b + 1',
+        "sqlite",
+      ),
+    ).toEqual(["read users fields=id selector=status,a,b"]);
   });
 
   it("reads BigQuery, splitting the project and the dataset off the table", () => {
