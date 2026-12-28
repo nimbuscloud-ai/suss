@@ -169,7 +169,10 @@ export function folderReaderFor(
   });
   // The evaluator remembers what it read only when nothing is given.
   return (node, given) =>
-    evaluator.evaluate(node, given.size === 0 ? {} : { given });
+    evaluator.evaluate(
+      node,
+      given.size === 0 ? {} : { given, givenForOneRun: true },
+    );
 }
 
 function absolute(dotted: string): { module: string; relativeLevel: number } {

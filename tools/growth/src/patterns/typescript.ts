@@ -28,6 +28,52 @@ function range(n: number): number[] {
 
 export const TYPESCRIPT_PATTERNS: readonly Pattern[] = [
   {
+    id: "commands-in-one-file/typescript",
+    family: "commands-in-one-file",
+    language: "typescript",
+    description:
+      "A command line program with N commands in one switch. Each calls the same helper, which reads names from the file, and one command imports a file whose path it works out.",
+    packs: ["node"],
+    baseN: 25,
+    expects: () => ({ variables: 1 }),
+    generate: (n) => {
+      const lines = [
+        'import { join } from "node:path";',
+        "const command = process.argv[2];",
+        'let base = "http://localhost";',
+        "if (process.env.APP_URL) base = process.env.APP_URL;",
+        "async function api(path: string): Promise<any> {",
+        "  const res = await fetch(base + path);",
+        '  if (base === "" || !res.ok) throw new Error(base + path);',
+        "  const body = await res.json();",
+        "  if (body.errors) throw new Error(body.errors.map((one: any) => one.text));",
+        "  return body;",
+        "}",
+        "switch (command) {",
+        ...range(n).flatMap((i) => [
+          `  case "c${i}": {`,
+          `    const found${i} = await api("/c${i}");`,
+          `    if (found${i}.empty) console.log("nothing in " + base);`,
+          `    for (const one of found${i}.items) if (one.open) console.log(one.title);`,
+          "    break;",
+          "  }",
+        ]),
+        '  case "news": {',
+        '    const news = await import(join(import.meta.dirname, "news.js"));',
+        "    console.log(news.latest);",
+        "    break;",
+        "  }",
+        "}",
+        'console.log("done with " + base);',
+      ];
+      return tsProject({
+        "package.json": '{ "name": "commands", "type": "module" }\n',
+        "src/main.ts": `${lines.join("\n")}\n`,
+        "src/news.ts": 'export const latest = "new";\n',
+      });
+    },
+  },
+  {
     id: "identity-reassign/typescript",
     family: "identity-reassign",
     language: "typescript",
