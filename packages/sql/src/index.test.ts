@@ -2117,6 +2117,30 @@ describe("the dialects it reads", () => {
     ).toEqual(["read users fields=id selector=status"]);
   });
 
+  it.each([
+    'SELECT id FROM users WHERE status = "active"',
+    'SELECT id FROM users WHERE "status" = "active"',
+    'SELECT id FROM users WHERE status IN ("active", "new")',
+    'SELECT id FROM users WHERE status LIKE "a%"',
+    'SELECT id FROM users WHERE status BETWEEN "a" AND "b"',
+  ])(
+    "doesn't take a compared text in double quotes for a column in SQLite: %s",
+    (sql) => {
+      expect(touched(sql, "sqlite")).toEqual([
+        "read users fields=id selector=status",
+      ]);
+    },
+  );
+
+  it("keeps the columns on both sides of a comparison in SQLite", () => {
+    expect(
+      touched(
+        'SELECT id FROM users WHERE ? = "status" AND a = b + 1',
+        "sqlite",
+      ),
+    ).toEqual(["read users fields=id selector=status,a,b"]);
+  });
+
   it("reads BigQuery, splitting the project and the dataset off the table", () => {
     expect(
       readSqlAccess(

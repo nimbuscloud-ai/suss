@@ -1488,12 +1488,36 @@ function refsIn(
       found.push(ref);
       return;
     }
+    if (comparesColumn(record, options)) {
+      walk(record.left);
+      walk(withoutQuotedText(record.right));
+      return;
+    }
     for (const entry of Object.values(record)) {
       walk(entry);
     }
   };
   walk(value);
   return found;
+}
+
+/** Whether the node has a column on its left, such as `status = "open"` or `status IN ("open")`. */
+function comparesColumn(record: Node, options: ParseOptions): boolean {
+  const left = record.type === "binary_expr" ? asNode(record.left) : null;
+  return left !== null && columnRefOf(left, options) !== null;
+}
+
+/**
+ * What a column is compared with, minus any `"open"` in it. SQLite takes
+ * that for a text when the table has no such column, so reading it as a
+ * column would report one that doesn't exist.
+ */
+function withoutQuotedText(right: unknown): unknown {
+  const node = asNode(right);
+  const values = node?.type === "expr_list" ? node.value : [right];
+  return Array.isArray(values)
+    ? values.filter((value) => asNode(value)?.type !== "double_quote_string")
+    : right;
 }
 
 /** A column given a placeholder's value, before it is put on a table. */
