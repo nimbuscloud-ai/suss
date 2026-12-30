@@ -511,6 +511,74 @@ describe("what a caller does with the response", () => {
   });
 });
 
+describe("response.value, which raises for a status that isn't a success", () => {
+  /** Each path of a method with these lines after its request, as how it ends and whether it goes on from a success. */
+  async function pathsWith(...lines: string[]): Promise<string[]> {
+    const [summary] = await summariesOf(
+      [
+        "class OrderClient",
+        "  def fetch",
+        '    response = Net::HTTP.get_response(URI("https://api.example.com/orders"))',
+        ...lines.map((line) => `    ${line}`),
+        "  end",
+        "end",
+      ].join("\n"),
+    );
+    return (summary?.transitions ?? []).map(({ output, conditions }) => {
+      const ending =
+        output.type === "throw" ? `raise ${output.exceptionType}` : output.type;
+      return `${ending} on ${conditions.map(({ type }) => (type === "negation" ? "a failure" : "a success")).join(" and ")}`;
+    });
+  }
+
+  it("ends the path for any other status", async () => {
+    expect(await pathsWith("response.value", "response.body")).toEqual([
+      "raise Net::HTTPExceptions on a failure",
+      "return on a success",
+    ]);
+  });
+
+  it("goes into a rescue of any class it raises", async () => {
+    const rescued = (className: string) =>
+      pathsWith(
+        "begin",
+        "  response.value",
+        `rescue ${className}`,
+        "  return nil",
+        "end",
+        "response.body",
+      );
+    const goesOnUp = "raise Net::HTTPExceptions on a failure";
+    const isRescued = "return on a failure";
+    for (const className of [
+      "StandardError",
+      "Net::ProtocolError",
+      "Net::HTTPExceptions",
+    ]) {
+      const paths = await rescued(className);
+      expect(paths).toContain(isRescued);
+      expect(paths).not.toContain(goesOnUp);
+    }
+    // This one leaves a 500 to go on up.
+    const paths = await rescued("Net::HTTPClientException");
+    expect(paths).toContain(isRescued);
+    expect(paths).toContain(goesOnUp);
+  });
+
+  it("passes over a rescue of a class it never raises", async () => {
+    expect(
+      await pathsWith(
+        "begin",
+        "  response.value",
+        "rescue ArgumentError",
+        "  return nil",
+        "end",
+        "response.body",
+      ),
+    ).not.toContain("return on a failure");
+  });
+});
+
 describe("the class of a response", () => {
   /** What the summary says `response.is_a?(<class>)` tests. */
   async function testedBy(className: string): Promise<Predicate | undefined> {

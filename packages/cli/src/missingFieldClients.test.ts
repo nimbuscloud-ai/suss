@@ -14,11 +14,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { checkAll } from "@suss/checker";
 
 import {
-  type CachedLanguage,
-  RUN_IN_LANGUAGE,
-} from "./__fixtures__/languageRuns.js";
+  functionOf,
+  indented,
+  readSmallProject,
+  SMALL_CLIENT_LANGUAGES,
+} from "./__fixtures__/smallClients.js";
 
-import type { BehavioralSummary } from "@suss/behavioral-ir";
+import type { CachedLanguage } from "./__fixtures__/languageRuns.js";
 
 interface Client {
   pack: string;
@@ -47,12 +49,6 @@ const SERVERS = [
   { server: "a cursor that varies", source: server("cursor") },
   { server: "one cursor for every page", source: server('"b"') },
 ];
-
-const indented = (body: string, by: string): string =>
-  body
-    .split("\n")
-    .map((line) => by + line)
-    .join("\n");
 
 const CLIENTS: Record<CachedLanguage, Client> = {
   typescript: {
@@ -143,13 +139,6 @@ end
   },
 };
 
-const LANGUAGES: readonly CachedLanguage[] = ["typescript", "python", "ruby"];
-
-const TSCONFIG = JSON.stringify({
-  compilerOptions: { target: "ES2022", lib: ["ES2022", "DOM"], strict: true },
-  include: ["*.ts"],
-});
-
 let root: string;
 
 beforeAll(() => {
@@ -159,22 +148,6 @@ beforeAll(() => {
 afterAll(() => {
   fs.rmSync(root, { recursive: true, force: true });
 });
-
-function read(
-  language: CachedLanguage,
-  pack: string,
-  files: Record<string, string>,
-): Promise<BehavioralSummary[]> {
-  const folder = fs.mkdtempSync(path.join(root, `${language}-`));
-  for (const [name, text] of Object.entries(files)) {
-    fs.writeFileSync(path.join(folder, name), text);
-  }
-  return RUN_IN_LANGUAGE[language]({
-    root: folder,
-    specs: [pack],
-    cacheDir: null,
-  });
-}
 
 /** The functions of this client that a check warns about. */
 async function warnedAbout(
@@ -186,22 +159,29 @@ async function warnedAbout(
   const functions = Object.entries({ ...handles, ...leavesUntested });
   const client = source(functions.map(([name, body]) => define(name, body)));
   const { pairs, findings } = checkAll([
-    ...(await read("python", "fastapi", { "server.py": serverSource })),
-    ...(await read(language, pack, {
-      [file]: client,
-      "tsconfig.json": TSCONFIG,
+    ...(await readSmallProject(root, {
+      language: "python",
+      packs: ["fastapi"],
+      file: "server.py",
+      source: serverSource,
+    })),
+    ...(await readSmallProject(root, {
+      language,
+      packs: [pack],
+      file,
+      source: client,
     })),
   ]);
   expect(pairs).toHaveLength(functions.length);
   return findings
     .filter(({ severity }) => severity !== "info")
-    .map(({ consumer }) => consumer.summary.split(/::|[.#]/).at(-1) ?? "");
+    .map(({ consumer }) => functionOf(consumer.summary));
 }
 
 describe.each(SERVERS)(
   "a field the last page leaves out, with $server",
   ({ source }) => {
-    it.each(LANGUAGES)(
+    it.each(SMALL_CLIENT_LANGUAGES)(
       "is reported for the %s clients that need it on every page",
       async (language) => {
         expect(await warnedAbout(language, source)).toEqual(

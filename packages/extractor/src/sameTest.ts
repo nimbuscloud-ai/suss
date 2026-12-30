@@ -9,6 +9,8 @@
  * without a place, such as one that a pack writes.
  */
 
+import { stableJson } from "@suss/behavioral-ir";
+
 import type { Predicate } from "@suss/behavioral-ir";
 import type { PlacesOfTest } from "@suss/resolution";
 import type { RawCondition } from "./index.js";
@@ -58,13 +60,29 @@ export function placesInTrees(
 /** Kept beside the condition, since it means nothing outside of this run and must not get into a summary or a cache. */
 const placeOf = new WeakMap<RawCondition, TestedAt>();
 
+/** For a `catch`, the lines of its try, kept beside the condition for the same reason. */
+const triedLinesOf = new WeakMap<RawCondition, LineRange>();
+
+/** Whether the condition says that an error nobody saw thrown, somewhere in the try on these lines, got to one of its handlers. */
+export function entersHandlerOf(
+  condition: RawCondition,
+  { start, end }: LineRange,
+): boolean {
+  const tried = triedLinesOf.get(condition);
+  return tried !== undefined && tried.start === start && tried.end === end;
+}
+
 /** A path's condition as a branch states it. */
 export function rawConditionOf<Cond>(
-  { sourceText, polarity, source, expression }: ConditionInfo<Cond>,
+  { sourceText, polarity, source, expression, handlerOf }: ConditionInfo<Cond>,
   structured: Predicate | null,
   readsPlace: ReadsPlace<Cond> | null,
 ): RawCondition {
   const condition = { sourceText, structured, polarity, source };
+  if (handlerOf !== undefined) {
+    triedLinesOf.set(condition, handlerOf);
+  }
+
   return expression === null || readsPlace === null
     ? condition
     : testedAt(condition, readsPlace(expression));
@@ -83,6 +101,11 @@ export function withPlaceOf(
   original: RawCondition,
   copy: RawCondition,
 ): RawCondition {
+  const tried = triedLinesOf.get(original);
+  if (tried !== undefined) {
+    triedLinesOf.set(copy, tried);
+  }
+
   const place = placeOf.get(original);
   return place === undefined ? copy : testedAt(copy, place);
 }
@@ -101,6 +124,37 @@ export const agree = (one: RawCondition, other: RawCondition): boolean =>
 /** Whether the two say that one test came out both ways. */
 export const contradict = (one: RawCondition, other: RawCondition): boolean =>
   one.polarity !== other.polarity && areOfOneTest(one, other);
+
+/**
+ * Whether a branch that states `one` states `guard` with it. After
+ * `if (res.ok && isFresh(item))`, the branch where that's true ran on an
+ * ok response, as if the two tests were each in an `if`.
+ */
+export function states(one: RawCondition, guard: RawCondition): boolean {
+  if (agree(one, guard)) {
+    return true;
+  }
+  const asked = partsStatedBy(guard);
+  const stated = new Set(partsStatedBy(one));
+  return asked.length > 0 && asked.every((part) => stated.has(part));
+}
+
+/** The tests a condition says came out one way, each as a string that includes which way. */
+function partsStatedBy({ structured, polarity }: RawCondition): string[] {
+  return structured === null
+    ? []
+    : partsOf(structured, polarity === "positive");
+}
+
+function partsOf(test: Predicate, isTrue: boolean): string[] {
+  if (test.type === "negation") {
+    return partsOf(test.operand, !isTrue);
+  }
+  if (test.type === "compound" && (test.op === "and") === isTrue) {
+    return test.operands.flatMap((one) => partsOf(one, isTrue));
+  }
+  return [`${isTrue} ${stableJson(test)}`];
+}
 
 /**
  * Whether the two are of different arms of one `switch`, and only one of

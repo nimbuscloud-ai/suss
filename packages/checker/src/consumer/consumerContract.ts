@@ -15,8 +15,6 @@ import {
   bodyAccessorsFor,
   type DeclaredContract,
   readDeclaredContract,
-  statusAccessorsFor,
-  successAccessorsFor,
   unwrapBodyField,
 } from "../contract/declaredContract.js";
 import { bodyFieldsConsumerTests } from "../coverage/contentDiscrimination.js";
@@ -27,7 +25,10 @@ import {
   makeBoundary,
   makeSide,
 } from "../coverage/responseMatch.js";
-import { branchRunsOnStatus } from "../coverage/statusRanges.js";
+import {
+  branchRunsOnStatus,
+  statusReadingOf,
+} from "../coverage/statusRanges.js";
 
 import type {
   BehavioralSummary,
@@ -83,8 +84,7 @@ export function checkConsumerContract(
     return [];
   }
 
-  const statusAccessors = statusAccessorsFor(consumer);
-  const successAccessors = successAccessorsFor(consumer);
+  const reading = statusReadingOf(provider, consumer);
   const bodyAccessors = new Set(bodyAccessorsFor(consumer));
   const tested = bodyFieldsConsumerTests(consumer);
 
@@ -100,10 +100,10 @@ export function checkConsumerContract(
     }
 
     // `!(res.status === 404)` mentions 404 and never runs on it.
-    const statuses = consumerExpectedStatuses(ct, statusAccessors).filter(
-      (status) =>
-        branchRunsOnStatus(ct, status, statusAccessors, successAccessors),
-    );
+    const statuses = consumerExpectedStatuses(
+      ct,
+      reading.statusAccessors,
+    ).filter((status) => branchRunsOnStatus(ct, status, reading));
     const toCheck =
       statuses.length > 0
         ? statuses.flatMap((status) => {

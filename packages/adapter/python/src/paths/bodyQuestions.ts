@@ -34,7 +34,7 @@ export interface EndingCall {
 
 /** The tests to list both ways through, although no path ends in either. */
 export interface Splits {
-  /** For the test of an `a if test else b`, as a client wants for its tests on a status. */
+  /** For the test of an `a if test else b`, a `test and a` or a `test or a`, as a client wants for its tests on a status. */
   readonly onTest?: ((test: PyNode) => boolean) | undefined;
   /** The same for a test that is what a `return` gives back, `return r.ok`. */
   readonly onReturned?: ((value: PyNode) => boolean) | undefined;
@@ -121,13 +121,36 @@ function splitting(
         return null;
       }
       const isReturn = node.type === "return_statement";
-      const test = partsOf(node)[isReturn ? 0 : 1];
+      const test = isReturn ? partsOf(node)[0] : TESTS[node.type]?.(node).test;
       const isSplit = isReturn ? onReturned : onTest;
-      return test !== undefined && isSplit?.(test) === true
+      return test != null && isSplit?.(test) === true && !isInTest(node)
         ? handleOf(test)
         : null;
     },
   };
+}
+
+/**
+ * Whether this is a part of what another branch tests. That test is one
+ * condition on a path, and `resp.ok and fresh` split in two as well would
+ * list a path where `resp.ok` is false and the whole test is true.
+ */
+function isInTest(node: PyNode): boolean {
+  for (
+    let part = node, around = node.parent;
+    around !== null;
+    part = around, around = around.parent
+  ) {
+    const decides =
+      around.type === "while_statement" ? itsCondition : TESTS[around.type];
+    if (decides?.(around).test?.id === part.id) {
+      return true;
+    }
+    if (!TRUTH_KEPT.has(around.type)) {
+      return false;
+    }
+  }
+  return false;
 }
 
 function siteOf(tried: Try | Call, nodes: NodesByPlace): unknown {
@@ -180,7 +203,17 @@ type Types = ReadonlySet<string>;
 
 const LOOPS: Types = new Set(Object.keys(HEADERS));
 const BRANCHES: Types = new Set(["if_statement", "elif_clause"]);
-const SPLITS: Types = new Set(["conditional_expression", "return_statement"]);
+const SPLITS: Types = new Set([
+  "conditional_expression",
+  "boolean_operator",
+  "return_statement",
+]);
+/** What a test can be written in and still decide the same branch. */
+const TRUTH_KEPT: Types = new Set([
+  "parenthesized_expression",
+  "not_operator",
+  "boolean_operator",
+]);
 const CASES: Types = new Set(["case_clause"]);
 const GENERATORS: Types = new Set(["generator_expression"]);
 const ITEMS: Types = new Set(["with_item"]);

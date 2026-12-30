@@ -243,7 +243,7 @@ export function checkNullableReads(
   }
 
   const boundary = makeBoundary(provider, consumer);
-  const reading = responseReadingFor(consumer);
+  const reading = responseReadingFor(provider, consumer);
   const failureOnly = new Set(
     failureOnlyBodyFields(provider).flatMap((entry) => [...entry.fields]),
   );

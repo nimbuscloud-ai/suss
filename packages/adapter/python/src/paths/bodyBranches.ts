@@ -21,7 +21,12 @@ import {
 import { children, NodeMap, NodeSet } from "../ast.js";
 import { catchesIn, handlersIn, rethrownTry } from "../caughtBy.js";
 import { guardInputs } from "../provenance.js";
-import { type GuardInputs, operandsOf, predicateOf } from "./predicates.js";
+import {
+  type GuardInputs,
+  operandsOf,
+  predicateOf,
+  predicateOfBothSides,
+} from "./predicates.js";
 import { settledConditionOf } from "./settledConditions.js";
 import { bodyWithNodes } from "./statementsIn.js";
 import { endingCallIn } from "./statusCalls.js";
@@ -305,12 +310,16 @@ export function enumerateBodyBranches(
   const settled = new Map<number, SettledCondition | null>();
   const conditionOf = (condition: ConditionInfo<PyNode>): RawCondition => {
     const expression = condition.expression;
+    const read =
+      expression !== null && keepsArms?.(expression) === true
+        ? predicateOfBothSides
+        : predicateOf;
     const raw = rawConditionOf(
       condition,
       expression === null
         ? null
         : (returnsWhen.get(expression) ??
-            predicateOf(expression, options.facts, inputs)),
+            read(expression, options.facts, inputs)),
       placeOfTest,
     );
     return withSettledCondition(raw, expression?.id ?? null, settled, () =>

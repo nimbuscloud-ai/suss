@@ -290,7 +290,7 @@ export function checkResponseMisread(
   const findings: Finding[] = [];
   const inFront = sendsUnreadInFront(provider, wrappers);
   const readAll = everyBodyRead(provider, wrappers);
-  const reading = responseReadingFor(consumer);
+  const reading = responseReadingFor(provider, consumer);
   const tested = bodyFieldsConsumerTests(consumer);
   const failureOnly = new Set(
     failureOnlyBodyFields(provider).flatMap((entry) => [...entry.fields]),

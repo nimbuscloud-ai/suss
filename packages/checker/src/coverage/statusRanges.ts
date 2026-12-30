@@ -16,6 +16,9 @@ import {
   successAccessorsFor,
 } from "../contract/declaredContract.js";
 import {
+  extractResponseStatus,
+  extractResponseStatusRange,
+  hasOpaqueStatus,
   isSuccessStatus,
   refLooksLikeStatus,
   statusesNamedIn,
@@ -115,10 +118,16 @@ export interface StatusGuards {
    * True on an arm the consumer wrote. The `else` of
    * `if (res.status === 404)` runs on every status but 404, so
    * complementing the equality gives what that arm covers. On the path
-   * left over after a guard with no `else`, the consumer wrote nothing
-   * about the other statuses, and this stays false.
+   * left over after a guard with no `else`, the consumer may have
+   * written nothing about the other statuses. `isWrittenForFailures`
+   * says when it did.
    */
   readsEquality: boolean;
+  /**
+   * Set to count what `!res.ok || isStale(item)` admits by its first
+   * operand. The branch runs on those statuses, and may run on others.
+   */
+  countsPartOfOr?: true;
 }
 
 /** The guards on a fall-through path, which no equality narrows. */
@@ -204,22 +213,17 @@ function compoundRange(
   guards: StatusGuards,
 ): StatusSet | null {
   const parts = pred.operands.map((op) => statusSetOf(op, guards));
+  const known = parts.filter((p): p is StatusSet => p !== null);
+  if (known.length === 0) {
+    return null;
+  }
 
   if (pred.op === "or") {
     // An operand saying nothing about the status can be true for any status,
     // so the `or` as a whole says nothing either.
-    if (parts.some((p) => p === null)) {
-      return null;
-    }
-    return (parts as StatusSet[]).reduce<StatusSet>(
-      (acc, p) => union(acc, p),
-      [],
-    );
-  }
-
-  const known = parts.filter((p): p is StatusSet => p !== null);
-  if (known.length === 0) {
-    return null;
+    return known.length < parts.length && guards.countsPartOfOr !== true
+      ? null
+      : known.reduce((acc, p) => union(acc, p));
   }
   return known.reduce((acc, p) => intersect(acc, p));
 }
@@ -280,17 +284,105 @@ export function branchHandlesStatus(
   return ranges !== null && rangesInclude(ranges, status);
 }
 
+/** How a consumer tests the status of one provider's responses. */
+export interface StatusReading {
+  statusAccessors: StatusAccessors;
+  successAccessors: StatusAccessors;
+  /** Every 2xx the provider sends, or null when suss can't list them. */
+  successesSent: ReadonlySet<number> | null;
+}
+
+export function statusReadingOf(
+  provider: BehavioralSummary,
+  consumer: BehavioralSummary,
+): StatusReading {
+  return {
+    statusAccessors: statusAccessorsFor(consumer),
+    successAccessors: successAccessorsFor(consumer),
+    successesSent: successesSentBy(provider),
+  };
+}
+
+function successesSentBy(
+  provider: BehavioralSummary,
+): ReadonlySet<number> | null {
+  const isUnlisted = provider.transitions.some((t) => {
+    const range = extractResponseStatusRange(t);
+    return (
+      hasOpaqueStatus(t) ||
+      (range !== null && range.min < 300 && range.max >= 200)
+    );
+  });
+  const sent = provider.transitions
+    .map(extractResponseStatus)
+    .filter((status) => status !== null && isSuccessStatus(status));
+  return isUnlisted || sent.length === 0 ? null : new Set(sent as number[]);
+}
+
 /** The guards a consumer's own branch is read under. */
 export function guardsForBranch(
   transition: Transition,
-  accessors: StatusAccessors,
-  successAccessors: StatusAccessors,
+  reading: StatusReading,
 ): StatusGuards {
   return {
-    accessors,
-    successAccessors,
-    readsEquality: !transition.isDefault,
+    accessors: reading.statusAccessors,
+    successAccessors: reading.successAccessors,
+    readsEquality:
+      !transition.isDefault || isWrittenForFailures(transition, reading),
   };
+}
+
+/** Whether the status alone decides the test. A 200 also gets past `if (res.status !== 404 && isFresh(item))`, when the item is stale. */
+function testsOnlyStatus(pred: Predicate, guards: StatusGuards): boolean {
+  if (pred.type === "compound") {
+    return pred.operands.every((one) => testsOnlyStatus(one, guards));
+  }
+  return pred.type === "negation"
+    ? testsOnlyStatus(pred.operand, guards)
+    : statusSetOf(pred, guards) !== null;
+}
+
+/** The way past `if (res.status === 200 && isFresh(item))`, which sends a stale item and every failure the same way, as `res.ok && isFresh(item)` does. */
+function isPastSuccessGuard(pred: Predicate, guards: StatusGuards): boolean {
+  const taken =
+    pred.type === "negation" ? statusSetOf(pred.operand, guards) : null;
+  return (
+    taken !== null &&
+    taken.every(({ min, max }) => isSuccessStatus(min) && isSuccessStatus(max))
+  );
+}
+
+/**
+ * Whether the path left over after a consumer's guards is the one it
+ * wrote for a failure: it throws, or the guards took every success the
+ * provider sends, as `if (res.status === 200) return ...` does.
+ */
+function isWrittenForFailures(
+  { conditions, output }: Transition,
+  { statusAccessors, successAccessors, successesSent }: StatusReading,
+): boolean {
+  if (output.type === "throw") {
+    return true;
+  }
+
+  const guards = {
+    accessors: statusAccessors,
+    successAccessors,
+    readsEquality: true,
+  };
+  const left = branchStatusRanges(
+    conditions.filter(
+      (condition) =>
+        testsOnlyStatus(condition, guards) ||
+        isPastSuccessGuard(condition, guards),
+    ),
+    guards,
+  );
+  return (
+    left !== null &&
+    successesSent !== null &&
+    ![...successesSent].some((status) => rangesInclude(left, status))
+  );
 }
 
 /**
@@ -303,10 +395,9 @@ export function guardsForBranch(
 export function branchRunsOnStatus(
   ct: Transition,
   status: number,
-  accessors: StatusAccessors,
-  successAccessors: StatusAccessors,
+  reading: StatusReading,
 ): boolean {
-  const guards = guardsForBranch(ct, accessors, successAccessors);
+  const guards = guardsForBranch(ct, reading);
   const inGuards = branchStatusRanges(ct.conditions, guards)?.some(
     (range) => status >= range.min && status <= range.max,
   );
@@ -341,15 +432,15 @@ export function isStatusPredicate(
  * twice, once as covered and once as not.
  */
 export function consumerHandlesStatus(
+  provider: BehavioralSummary,
   consumer: BehavioralSummary,
 ): (status: number) => boolean {
-  const accessors = statusAccessorsFor(consumer);
-  const successAccessors = successAccessorsFor(consumer);
+  const reading = statusReadingOf(provider, consumer);
   return (status) =>
     consumer.transitions.some((ct) =>
       branchHandlesStatus(
         ct.conditions,
-        guardsForBranch(ct, accessors, successAccessors),
+        { ...guardsForBranch(ct, reading), countsPartOfOr: true },
         status,
       ),
     );

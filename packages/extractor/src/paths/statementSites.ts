@@ -288,6 +288,7 @@ export function sitesFrom<N, Key, Cond>({
       preconditions,
       cleansUpFrom: placed?.cleansUpFrom,
       otherClauses: placed?.otherClauses,
+      triedIn: placed?.triedIn,
     };
   };
   return {

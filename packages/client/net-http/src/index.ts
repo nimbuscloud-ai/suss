@@ -24,7 +24,7 @@ import type { PackDeclaration } from "@suss/ir-core";
 import type { RequestMethod, UrlArgument } from "@suss/recognize";
 
 /** The build of this pack, which the extraction cache keys on. */
-const PACK_VERSION = "5";
+const PACK_VERSION = "6";
 
 /** Methods that send a request without a request object. */
 const VERB_METHODS: Record<string, string> = {
@@ -77,10 +77,38 @@ const LEAVES_ARGUMENTS_ALONE = { leavesArgumentsAlone: true } as const;
 const RESPONSE = {
   statusCode: ["code"],
   body: ["body"],
+  // `response.value` returns nil for a 2xx status and raises for any other.
+  raisesOnFailure: {
+    method: "value",
+    passes: [200, 299],
+    raises: "Net::HTTPExceptions",
+  },
   failureDelivery: "response",
   // Net::HTTP never follows a redirect.
   redirectDelivery: "response",
 } as const;
+
+const PROTOCOL_ERROR = ["Net::ProtocolError", "StandardError", "Exception"];
+const RAISED_FOR_A_STATUS = {
+  ancestors: ["Net::HTTPExceptions", ...PROTOCOL_ERROR],
+};
+
+/**
+ * What `response.value` raises. The class depends on the status, and
+ * each one includes `Net::HTTPExceptions`, so the pack says it raises
+ * that and lists the others under it. The module gets the ancestors all
+ * four classes have.
+ */
+const EXCEPTIONS: NonNullable<RubyPack["libraryExceptions"]> = {
+  "Net::ProtocolError": { ancestors: PROTOCOL_ERROR.slice(1) },
+  "Net::HTTPExceptions": { ancestors: PROTOCOL_ERROR },
+  "Net::HTTPError": RAISED_FOR_A_STATUS,
+  "Net::HTTPRetriableError": RAISED_FOR_A_STATUS,
+  "Net::HTTPClientException": RAISED_FOR_A_STATUS,
+  // The name `Net::HTTPClientException` had before Ruby 2.6, still there as an alias.
+  "Net::HTTPServerException": RAISED_FOR_A_STATUS,
+  "Net::HTTPFatalError": RAISED_FOR_A_STATUS,
+};
 
 /** The calls on `Net::HTTP` itself. */
 export const NET_HTTP = httpRequests({
@@ -128,6 +156,7 @@ export function netHttpClient(): RubyPack {
     discovery: [],
     requestRecognizers: requestRecognizersOf([NET_HTTP, NET_HTTP_CONNECTION]),
     responseClasses: { statusMember: "code", statuses: RESPONSE_CLASSES },
+    libraryExceptions: EXCEPTIONS,
   };
 }
 

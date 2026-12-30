@@ -75,6 +75,7 @@ import type {
   EffectArg,
   EffectSite,
   InvocationRecognizer,
+  LineRange,
   RawCondition,
   RawEffect,
   ReadOps,
@@ -1167,7 +1168,22 @@ export function siteOf(node: Node, root: Node): EffectSite {
     line: enclosingStatementLine(node, root),
     preconditions: collectPreconditions(node, root),
     cleansUpFrom: cleanupStartLine(node, root),
+    triedIn: triesAround(node, root),
   };
+}
+
+/** The lines of each try below `root` that `node` is in the body of. */
+function triesAround(node: Node, root: Node): LineRange[] {
+  const found: LineRange[] = [];
+  let current: Node | undefined = node;
+  while (current !== undefined && current !== root) {
+    const parent: Node | undefined = current.getParent();
+    if (Node.isTryStatement(parent) && parent.getTryBlock() === current) {
+      found.push(lineRangeOf(parent));
+    }
+    current = parent;
+  }
+  return found;
 }
 
 /**

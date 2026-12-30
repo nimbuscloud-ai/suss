@@ -45,7 +45,11 @@ import {
   lambdaInvocationEffects,
   ownBodyCalls,
 } from "./paths/effects.js";
-import { operandsOf, predicateOf } from "./paths/predicates.js";
+import {
+  operandsOf,
+  predicateOf,
+  predicateOfBothSides,
+} from "./paths/predicates.js";
 import { raisesIn } from "./paths/raisedResponses.js";
 import {
   askSourcesOfValues,
@@ -69,7 +73,7 @@ import {
 import { forkCondition } from "./values/forks.js";
 import { originOf } from "./values/origin.js";
 
-import type { StatusMembers } from "@suss/behavioral-ir";
+import type { Predicate, StatusMembers } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
 import type {
   ClientResponse,
@@ -326,11 +330,10 @@ function callerBranches(
     reading.statusMembers.members,
     reading.handOff,
   );
-  const testsTheStatus = (condition: PyNode): boolean =>
-    testsStatus(
-      predicateOf(condition, reading.facts, known),
-      reading.statusMembers,
-    );
+  const statusTest = (condition: PyNode): Predicate | null => {
+    const test = predicateOfBothSides(condition, reading.facts, known);
+    return testsStatus(test, reading.statusMembers) ? test : null;
+  };
   const branches = enumerateBodyBranches({
     body,
     terminals: bodyTerminals(body, raised),
@@ -343,10 +346,12 @@ function callerBranches(
     fallthrough: handsBackAt(range),
     facts: reading.facts,
     known,
-    keepsArms: testsTheStatus,
-    // `return r.status_code` gives back the status and tests nothing.
+    keepsArms: (condition) => statusTest(condition) !== null,
+    // `return r.status_code` gives back the status and tests nothing. An
+    // `r.ok and r.json()` is split on its left side already.
     splitsOnReturned: (value) =>
-      testsTheStatus(value) &&
+      value.type !== "boolean_operator" &&
+      statusTest(value) !== null &&
       field(value, "attribute")?.text !== reading.statusMember,
     pathsToCalls: handOffs.map(({ call, site }) => ({
       call,
@@ -357,7 +362,7 @@ function callerBranches(
   const found =
     reading.reads === undefined
       ? paths
-      : withResponseReads(paths, body, reading.reads);
+      : withResponseReads(paths, body, { ...reading.reads, statusTest });
   return splitAtHandOffs(
     withRangesTested(found, reading),
     handOffs.map(({ site }) => site),
@@ -392,7 +397,7 @@ interface CallerReading {
   statusMembers: StatusMembers;
   handOff: HandOffOptions;
   /** Unset for a helper, which reads what it was handed rather than the response. */
-  reads?: ResponseReads;
+  reads?: Omit<ResponseReads, "statusTest">;
 }
 
 /** What a caller does at the end of a path: it hands back whatever it got. */

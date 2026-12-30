@@ -382,7 +382,7 @@ In TypeScript, Python and Ruby the walk gives each read the value its name has a
 
 The Go walk follows a name to all of its writes, and so do the others for a read they can't place, such as one after a `return`. A write later in the file than the read is a value the read never sees, so `writtenAfter` drops it.
 
-Each read goes on the branches `readsOn` in `effectGuards.ts` puts it on, which is `firesOn` with one guard stricter. A call stays on a branch that says nothing about its guard, and for a call that is right. A read kept that way is wrong when the guard is a status test:
+Each read goes on the branches `readsOn` in `effectGuards.ts` puts it on, which is `firesOn` with two rules stricter. The first is about guards. A call stays on a branch that says nothing about its guard, and for a call that is right. A read kept that way is wrong when the guard is a status test:
 
 ```ts
 const res = await fetch(`/domains/${slug}`, { method: "DELETE" });
@@ -395,6 +395,29 @@ if (res.status === 200) {
 ```
 
 The caller has a fall-through branch with no conditions as well as the two arms. Under `firesOn` the fall-through reads `error`, the fall-through runs on a 200, and the 200 body has no `error`, so the check reported a misread that cannot happen. So a guard `decidesResponse` picks, a test on one of the pack's status or success members, has to be stated on the branch. Any other guard, such as `if (data.exists)`, keeps the `firesOn` rule, since it does not change which response the read sees. The loop rule is left out, since a read on an earlier pass says nothing about the response the branch ends on.
+
+A guard counts wherever the client writes it. A status test in a `?`, an `&&` or an `||` decides whether the read behind it happens, the same as an `if`:
+
+```python
+return resp.json()["title"] if resp.ok else None
+```
+
+The lowering lists such a statement both ways, through the `keepsArms` test a client asks the path engine with. TypeScript finds a read's guards by climbing from it, so it has these already. Python and Ruby place a whole statement, so `behindTestsInExpression` adds the tests inside of it. A condition with several parts states each of them: after `if (res.ok && isFresh(item))`, `states` in `sameTest.ts` finds `res.ok` on that branch.
+
+The second rule is about a `try`. When a call suss can't see into may raise, the branch into the handler says only `catch`, and any line of the body may have been the last one to run:
+
+```python
+try:
+    resp = requests.get(url)
+    resp.raise_for_status()
+    return resp.json()["title"]
+except requests.HTTPError as e:
+    if e.response.status_code == 404:
+        return None
+    raise
+```
+
+A call in the body stays on that branch, because it may have run. A read doesn't, because the branch goes on to test for a 404 and `title` would be compared with that body. The branch that finishes the `try` has the read, so a server that never sends `title` is still reported.
 
 `readShapeOf` turns the reads into the record a transition stores, nesting reads that share a member. A method called on a field of the body, such as `order.lines.map(...)`, is not itself a field, and the TypeScript reader drops it. Python and Ruby count only a key read, and only one under one of the pack's body members, since an attribute of the response object, such as `status_code`, is not part of the body.
 

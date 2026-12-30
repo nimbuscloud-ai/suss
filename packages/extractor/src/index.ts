@@ -313,6 +313,7 @@ export {
   type WrittenReads,
 } from "./testedReads.js";
 export { isListedTestFile, matchesTestFileName } from "./testFiles.js";
+export { behindTestsInExpression } from "./testsInExpression.js";
 export { statusFromThrownFields } from "./thrownStatus.js";
 export {
   comesFromInput,

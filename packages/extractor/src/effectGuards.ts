@@ -12,7 +12,13 @@
  * where leaving one out puts an effect on the wrong branch.
  */
 
-import { agree, areOtherArms, contradict } from "./sameTest.js";
+import {
+  agree,
+  areOtherArms,
+  contradict,
+  entersHandlerOf,
+  states,
+} from "./sameTest.js";
 
 import type { RawBranch, RawCondition } from "./index.js";
 import type { LineRange } from "./paths/structuredStatement.js";
@@ -42,6 +48,8 @@ export interface EffectSite {
    * there doesn't test `catch`.
    */
   catchLines?: LineRange | undefined;
+  /** For a call in the body of a try, the lines of each try it is in the body of. */
+  triedIn?: readonly LineRange[] | undefined;
   /**
    * For a call the unit puts off until it leaves, as Go's `defer` does, its
    * place among the calls put off that way. The last one put off runs
@@ -110,10 +118,22 @@ function skippedOn(site: EffectSite, branch: BranchEnding): boolean {
 }
 
 /**
+ * Whether the read is in the body of a try, and an error from somewhere
+ * unknown in that body took the branch to a handler. The error may have
+ * come before the read, and the branch that finishes the body has it.
+ */
+function mayBeCutShort(site: EffectSite, branch: BranchEnding): boolean {
+  return (site.triedIn ?? []).some((tried) =>
+    branch.conditions.some((one) => entersHandlerOf(one, tried)),
+  );
+}
+
+/**
  * Whether a field read written at `site` happens on `branch`. It is
- * `firesOn` without the loop rule, and with one guard stricter: a guard
+ * `firesOn` without the loop rule, and stricter in two ways. A guard
  * `decidesResponse` picks, such as a status test, has to be one the
- * branch states. A branch silent about it may run on a response the read
+ * branch states, and a read in a try is left off a branch that an unknown
+ * error took to a handler. Either branch may run on a response the read
  * never sees, and the read would be checked against that response's body.
  */
 export function readsOn(
@@ -123,13 +143,14 @@ export function readsOn(
 ): boolean {
   const holds = (guard: RawCondition): boolean =>
     decidesResponse(guard)
-      ? branch.conditions.some((one) => agree(one, guard))
+      ? branch.conditions.some((one) => states(one, guard))
       : !branch.conditions.some((one) => contradict(one, guard));
   return (
     (site.preconditions ?? []).every(holds) &&
     !entersAnotherArm(site, branch) &&
     !endsInAnotherClause(site, branch) &&
     !skippedOn(site, branch) &&
+    !mayBeCutShort(site, branch) &&
     runsBefore(site.cleansUpFrom ?? site.line, branch.terminal.location.end)
   );
 }

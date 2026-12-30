@@ -6,10 +6,15 @@ import {
   agree,
   areOtherArms,
   contradict,
+  entersHandlerOf,
   placesInTrees,
+  rawConditionOf,
+  states,
   testedAt,
+  withPlaceOf,
 } from "./sameTest.js";
 
+import type { Predicate } from "@suss/behavioral-ir";
 import type { RawCondition } from "./index.js";
 
 const SOURCE = `conn and up; conn; conn = open(); conn; case kind
@@ -131,6 +136,93 @@ describe("the conditions of two arms", () => {
     expect(areOtherArms(one, condition(before), lines)).toBe(false);
     expect(areOtherArms(condition(before), one, lines)).toBe(false);
     expect(areOtherArms(one, condition(elsewhere), lines)).toBe(false);
+  });
+});
+
+describe("a condition that says an unknown error got to a handler", () => {
+  const lines = { start: 3, end: 8 };
+  const caught = rawConditionOf(
+    {
+      sourceText: "catch",
+      polarity: "positive",
+      source: "catchBlock",
+      expression: null,
+      handlerOf: lines,
+    },
+    null,
+    null,
+  );
+
+  it("is of the try on those lines and of no other", () => {
+    expect(entersHandlerOf(caught, { ...lines })).toBe(true);
+    expect(entersHandlerOf(caught, { start: 3, end: 9 })).toBe(false);
+    expect(entersHandlerOf(condition(inside), lines)).toBe(false);
+  });
+
+  it("is still of that try in a copy", () => {
+    expect(entersHandlerOf({ ...caught }, lines)).toBe(false);
+    expect(entersHandlerOf(withPlaceOf(caught, { ...caught }), lines)).toBe(
+      true,
+    );
+  });
+});
+
+describe("what a condition with parts states", () => {
+  const isTrue = (name: string): Predicate => ({
+    type: "truthinessCheck",
+    subject: { type: "dependency", name, accessChain: [] },
+    negated: false,
+  });
+  const not = (operand: Predicate): Predicate => ({
+    type: "negation",
+    operand,
+  });
+  const both = (op: "and" | "or", ...operands: Predicate[]): Predicate => ({
+    type: "compound",
+    op,
+    operands,
+  });
+  const came = (
+    structured: Predicate | null,
+    polarity: RawCondition["polarity"],
+  ): RawCondition => ({
+    sourceText: "written another way each time".slice(0, ++written),
+    structured,
+    polarity,
+    source: "explicit",
+  });
+  let written = 0;
+  const ok = isTrue("ok");
+  const fresh = isTrue("fresh");
+
+  it("is each part of an `and` that came out true", () => {
+    const branch = came(both("and", ok, fresh), "positive");
+    expect(states(branch, came(ok, "positive"))).toBe(true);
+    expect(states(branch, came(ok, "negative"))).toBe(false);
+  });
+
+  it("is no part of an `and` that came out false", () => {
+    const branch = came(both("and", ok, fresh), "negative");
+    expect(states(branch, came(ok, "negative"))).toBe(false);
+  });
+
+  it("is that each part of an `or` that came out false is false", () => {
+    const failed = came(both("or", not(ok), fresh), "negative");
+    expect(states(failed, came(ok, "positive"))).toBe(true);
+    expect(states(failed, came(fresh, "negative"))).toBe(true);
+  });
+
+  it("covers a guard with parts when it states every one of them", () => {
+    const guard = came(both("and", ok, fresh), "positive");
+    expect(states(came(both("and", fresh, ok), "positive"), { ...guard })).toBe(
+      true,
+    );
+    expect(states(came(ok, "positive"), guard)).toBe(false);
+  });
+
+  it("is nothing for a condition with no predicate", () => {
+    expect(states(came(ok, "positive"), came(null, "positive"))).toBe(false);
+    expect(states(came(null, "positive"), came(ok, "positive"))).toBe(false);
   });
 });
 

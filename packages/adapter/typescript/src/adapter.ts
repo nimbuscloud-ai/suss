@@ -1432,7 +1432,15 @@ function readCodeStructure(
 
   if (unit.callSite !== undefined) {
     const calleeText = unit.callSite.callExpression.getExpression().getText();
-
+    // Read first, while a branch and the guards on a read state one test
+    // in the same words.
+    const fieldAccesses = collectClientFieldAccesses(
+      unit.callSite.callExpression,
+      func,
+      branches,
+      responseMembersOf(pack, unit.callSite),
+      resolution,
+    );
     if (pack.responseSemantics !== undefined) {
       branches = resolveResponseProperties(
         branches,
@@ -1441,13 +1449,6 @@ function readCodeStructure(
       );
     }
 
-    const fieldAccesses = collectClientFieldAccesses(
-      unit.callSite.callExpression,
-      func,
-      branches,
-      responseMembersOf(pack, unit.callSite),
-      resolution,
-    );
     for (let i = 0; i < branches.length; i++) {
       const branch = branches[i] as RawBranch;
       const expectedInput = mergeReadShapes(

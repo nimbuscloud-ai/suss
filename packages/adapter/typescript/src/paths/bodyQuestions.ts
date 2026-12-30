@@ -14,16 +14,17 @@ import { type Expression, Node, ts } from "ts-morph";
 import { type DescentBarriers, isInlineCallback } from "../walk/descent.js";
 import { spanOf } from "../walk/nodeKeys.js";
 import { runsNothing, wrapperOf } from "../walk/rawDescent.js";
-import { climbValue } from "../walk/unwrap.js";
+import { climbValue, VALUE_WRAPPER_KINDS } from "../walk/unwrap.js";
 import { caseArmOf, caseArmText } from "./caseArms.js";
 
 import type {
   CallEnding,
   ConditionHandle,
+  KeepsArms,
   PathQuestions,
   Span,
 } from "@suss/extractor";
-import type { If, Test } from "@suss/resolution/body";
+import type { If, Return, Test } from "@suss/resolution/body";
 import type { ConditionNode } from "../conditions.js";
 
 const Kind = ts.SyntaxKind;
@@ -36,12 +37,18 @@ export interface AroundBody {
   /** Functions that a pack reads as units of their own. */
   readonly barriers: DescentBarriers;
   readonly endings: Endings;
+  /**
+   * The tests to list both ways through, although no path ends in either,
+   * for a test that a `?`, an `&&` or an `||` is written with. A client
+   * wants that for its tests on a status.
+   */
+  readonly keepsArms?: KeepsArms<ConditionNode> | undefined;
 }
 
 /** The questions about the steps that are written in `root`. */
 export function questionsAbout(
   root: Node,
-  { barriers, endings }: AroundBody,
+  { barriers, endings, keepsArms }: AroundBody,
 ): PathQuestions<ConditionNode> {
   const source = root.getSourceFile().compilerNode;
   const nodes = new NodesByPlace(root);
@@ -76,6 +83,23 @@ export function questionsAbout(
           };
     },
     isBranch: (step) => nodes.at(step)?.kind === Kind.IfStatement,
+    // Left out when nothing is split, because the reader asks it about every step.
+    ...(keepsArms === undefined
+      ? {}
+      : {
+          splitsOn: (step: If | Return) => {
+            const node = step.kind === "if" ? nodes.at(step) : null;
+            const decides = node === null ? null : decidedBy(node);
+            if (node === null || decides === null || isInTest(node)) {
+              return null;
+            }
+            const condition = conditionOf(decides.test);
+            return condition.expression !== null &&
+              keepsArms(condition.expression)
+              ? condition
+              : null;
+          },
+        }),
     armTest: (arm) => {
       const clause = nodes.wrappedAt(arm);
       if (clause === null || !Node.isCaseClause(clause)) {
@@ -154,6 +178,39 @@ const RIGHT_SIDE_RUNS_ON: ReadonlyMap<ts.SyntaxKind, boolean> = new Map([
   [Kind.BarBarToken, false],
   [Kind.BarBarEqualsToken, false],
 ]);
+
+/**
+ * Whether this is a part of what another branch or a loop tests. That test
+ * is one condition on a path, and `res.ok && fresh` split in two as well
+ * would list a path where `res.ok` is false and the whole test is true.
+ */
+function isInTest(node: ts.Node): boolean {
+  for (let part = node; part.parent !== undefined; part = part.parent) {
+    const around = part.parent;
+    if (testedBy(around) === part) {
+      return true;
+    }
+    if (!keepsTruth(around)) {
+      return false;
+    }
+  }
+  return false;
+}
+
+function testedBy(node: ts.Node): ts.Expression | undefined {
+  if (ts.isWhileStatement(node) || ts.isDoStatement(node)) {
+    return node.expression;
+  }
+  return ts.isForStatement(node) ? node.condition : decidedBy(node)?.test;
+}
+
+/** Whether a test can be written in this and still decide the same branch. */
+const keepsTruth = (node: ts.Node): boolean =>
+  VALUE_WRAPPER_KINDS.has(node.kind) ||
+  (ts.isPrefixUnaryExpression(node) &&
+    node.operator === Kind.ExclamationToken) ||
+  (ts.isBinaryExpression(node) &&
+    RIGHT_SIDE_RUNS_ON.has(node.operatorToken.kind));
 
 /** What `??`, `?.` and a default compare, which the source doesn't write out. */
 const COMPARED: Partial<Record<Test["kind"], string>> = {

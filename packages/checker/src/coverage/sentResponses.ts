@@ -7,17 +7,16 @@
 import { ownValue } from "@suss/ir-core";
 
 import { flatVariants } from "../body/unionVariants.js";
-import {
-  bodyAccessorsFor,
-  statusAccessorsFor,
-  successAccessorsFor,
-} from "../contract/declaredContract.js";
+import { bodyAccessorsFor } from "../contract/declaredContract.js";
 import {
   extractResponseStatus,
   extractResponseStatusRange,
-  type StatusAccessors,
 } from "./responseMatch.js";
-import { branchRunsOnStatus } from "./statusRanges.js";
+import {
+  branchRunsOnStatus,
+  type StatusReading,
+  statusReadingOf,
+} from "./statusRanges.js";
 
 import type {
   BehavioralSummary,
@@ -134,27 +133,24 @@ export function pathNoun(ct: Transition): string {
 }
 
 /** How one consumer reads a response. */
-export interface ResponseReading {
-  statusAccessors: StatusAccessors;
-  successAccessors: StatusAccessors;
+export interface ResponseReading extends StatusReading {
   bodyAccessors: ReadonlySet<string>;
   /** The status, the success flag and the body accessors, none of which is a body field. */
   notBodyFields: ReadonlySet<string>;
 }
 
 export function responseReadingFor(
+  provider: BehavioralSummary,
   consumer: BehavioralSummary,
 ): ResponseReading {
-  const statusAccessors = statusAccessorsFor(consumer);
-  const successAccessors = successAccessorsFor(consumer);
+  const status = statusReadingOf(provider, consumer);
   const bodyAccessors = new Set(bodyAccessorsFor(consumer));
   return {
-    statusAccessors,
-    successAccessors,
+    ...status,
     bodyAccessors,
     notBodyFields: new Set([
-      ...statusAccessors.members,
-      ...successAccessors.members,
+      ...status.statusAccessors.members,
+      ...status.successAccessors.members,
       ...bodyAccessors,
     ]),
   };
@@ -231,14 +227,7 @@ function branchAdmitsResponse(
   reading: ResponseReading,
 ): boolean {
   for (let status = r.min; status <= r.max; status++) {
-    if (
-      branchRunsOnStatus(
-        ct,
-        status,
-        reading.statusAccessors,
-        reading.successAccessors,
-      )
-    ) {
+    if (branchRunsOnStatus(ct, status, reading)) {
       return true;
     }
   }

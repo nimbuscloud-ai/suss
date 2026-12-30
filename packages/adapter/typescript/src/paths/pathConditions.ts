@@ -123,7 +123,11 @@ export function computePathConditions(
   );
   let read: StatementsIn | undefined;
   try {
-    read = statementsOfFunction(func, placed, { barriers, endings });
+    read = statementsOfFunction(func, placed, {
+      barriers,
+      endings,
+      keepsArms,
+    });
     const split = withMarksApart(read, marks);
     const result = enumerateStructuredPaths({
       statements: read.statements,

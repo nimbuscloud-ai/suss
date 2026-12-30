@@ -15,6 +15,7 @@
 
 import {
   areInBody,
+  behindTestsInExpression,
   decidesResponse,
   everyPlaceInResponse,
   keyedReads,
@@ -27,9 +28,11 @@ import { factSourceOf } from "./factSource.js";
 import { sourcesOf } from "./facts/resolve.js";
 import { defaultGivenTo, keyedReading, keyRead } from "./keyedReading.js";
 import { effectSitesIn } from "./paths/effects.js";
+import { placeOfTest } from "./paths/testPlaces.js";
+import { testsBefore } from "./presence.js";
 import { nodeOfResolutionKey, resolutionKeyOf } from "./values/evaluator.js";
 
-import type { StatusMembers } from "@suss/behavioral-ir";
+import type { Predicate, StatusMembers } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
 import type { RawBranch, ReadHop, ResponseReading } from "@suss/extractor";
 import type { PyNode } from "./parser.js";
@@ -42,6 +45,8 @@ export interface ResponseReads {
   bodyMembers: readonly string[];
   /** The members a test on which decides which response a read sees. */
   statusMembers: StatusMembers;
+  /** A test of the response's status, or null for a test of anything else. */
+  statusTest: (test: PyNode) => Predicate | null;
   facts: Database;
 }
 
@@ -72,7 +77,11 @@ export function withResponseReads(
   );
   const sited = fieldReads.map(({ node, read, readGuard }) => ({
     ...read,
-    site: siteOf(node, readGuard),
+    site: behindTestsInExpression(siteOf(node, readGuard), {
+      passed: testsBefore(node),
+      statusTest: reads.statusTest,
+      readsPlace: placeOfTest,
+    }),
   }));
   const decides = decidesResponse(reads.statusMembers);
   return branches.map((branch) => {

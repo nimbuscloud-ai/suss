@@ -157,25 +157,108 @@ describe("checkProviderCoverage", () => {
     expect(checkProviderCoverage(p, c)).toEqual([]);
   });
 
-  it("does not read the path past a guard with no else as covering the rest", () => {
+  describe("the path past a guard with no else", () => {
+    const sends = (...statuses: number[]) =>
+      provider(
+        "getUser",
+        statuses.map((status) =>
+          transition(`t-${status}`, { output: response(status) }),
+        ),
+      );
+    /** A consumer that returns on `guard` and leaves the rest to `leftover`. */
+    const past = (guard: Predicate, leftover: Transition["output"]) =>
+      consumer("UserPage", [
+        transition("ct-guard", {
+          conditions: [guard],
+          output: { type: "return", value: null },
+        }),
+        transition("ct-fallthrough", {
+          conditions: [negated(guard)],
+          output: leftover,
+          isDefault: true,
+        }),
+      ]);
+    const returns: Transition["output"] = { type: "return", value: null };
+    const throws: Transition["output"] = {
+      type: "throw",
+      exceptionType: "Error",
+      message: null,
+    };
+    const unhandled = (p: BehavioralSummary, c: BehavioralSummary) =>
+      checkProviderCoverage(p, c).map((f) => f.description);
+
+    it("covers the failures when the guard took every success", () => {
+      const c = past(statusEq(200), returns);
+      expect(unhandled(sends(200, 404), c)).toEqual([]);
+    });
+
+    it("covers whatever the guard left when it throws", () => {
+      const c = past(statusEq(404), throws);
+      expect(unhandled(sends(200, 404, 422), c)).toEqual([]);
+    });
+
+    it("covers no failure when a success gets there too", () => {
+      expect(unhandled(sends(200, 404, 422), past(statusEq(404), returns))).toEqual([
+        expect.stringContaining("422"),
+      ]);
+      expect(unhandled(sends(200, 201, 404), past(statusEq(200), returns))).toEqual([
+        expect.stringContaining("404"),
+      ]);
+    });
+
+    it("reads a guard that also tests something else by the statuses it takes", () => {
+      const named = (status: Predicate): Predicate => ({
+        type: "compound",
+        op: "and",
+        operands: [status, bodyFieldTruthy("name")],
+      });
+      expect(
+        unhandled(sends(200, 404), past(named(statusEq(200)), returns)),
+      ).toEqual([]);
+      expect(
+        unhandled(
+          sends(200, 404),
+          past(named({ ...statusEq(404), op: "neq" } as Predicate), returns),
+        ),
+      ).toEqual([expect.stringContaining("404")]);
+    });
+
+    it("covers no failure when suss can't list the successes", () => {
+      const p = provider("getUser", [
+        transition("t-404", { output: response(404) }),
+      ]);
+      expect(unhandled(p, past(statusEq(200), returns))).toEqual([
+        expect.stringContaining("404"),
+      ]);
+    });
+  });
+
+  it("counts the status one side of an or tests, whatever the other side asks", () => {
     const p = provider("getUser", [
       transition("t-404", { output: response(404) }),
       transition("t-200", { output: response(200), isDefault: true }),
     ]);
-    const c = consumer("UserPage", [
-      transition("ct-200", {
-        conditions: [statusEq(200)],
-        output: { type: "return", value: null },
-      }),
-      transition("ct-fallthrough", {
-        conditions: [negated(statusEq(200))],
-        output: { type: "return", value: null },
-        isDefault: true,
-      }),
-    ]);
-    const findings = checkProviderCoverage(p, c);
-    expect(findings).toHaveLength(1);
-    expect(findings[0].description).toContain("404");
+    const orStale = (status: Predicate) =>
+      consumer("UserPage", [
+        transition("ct-or", {
+          conditions: [
+            {
+              type: "compound",
+              op: "or",
+              operands: [status, bodyFieldTruthy("stale")],
+            },
+          ],
+          output: { type: "return", value: null },
+        }),
+        transition("ct-default", {
+          output: { type: "return", value: null },
+          isDefault: true,
+        }),
+      ]);
+    expect(checkProviderCoverage(p, orStale(negated(statusEq(200))))).toEqual([]);
+    expect(
+      checkProviderCoverage(p, orStale(statusEq(422))).map((f) => f.kind),
+    ).toEqual(["unhandledProviderCase"]);
   });
 
   it("counts a guard on a field only the failing body returns", () => {

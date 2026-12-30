@@ -45,8 +45,10 @@ import {
 import { positionalParameters } from "./reach/closure.js";
 import {
   type HandOffOptions,
+  type RaisesByStatus,
   type ResponseInHand,
   raiseEndings,
+  raisesOnFailure,
   responseHandOffs,
 } from "./responseHandOff.js";
 import { type ResponseReads, withResponseReads } from "./responseReads.js";
@@ -310,6 +312,7 @@ function clientUnit(
   const testing = {
     facts,
     exceptions,
+    raises: raisesByStatusOf(response),
     statusMembers,
     statusCodes: {
       members: new Set(accessors.statusAccessors),
@@ -463,11 +466,12 @@ function callerBranches(method: RbNode, reading: CallerReading): RawBranch[] {
     reading.statusMembers.members,
     reading.inHand,
   );
-  const keepsArms = (condition: RbNode): boolean => {
+  const statusTest = (condition: RbNode): Predicate | null => {
     const test = predicateOf(condition, known, reading.facts);
-    return (
-      testsStatus(test, reading.statusMembers) && !asksForStatus(test, reading)
-    );
+    return testsStatus(test, reading.statusMembers) &&
+      !asksForStatus(test, reading)
+      ? test
+      : null;
   };
   const handOffs =
     reading.handOff === undefined
@@ -478,8 +482,18 @@ function callerBranches(method: RbNode, reading: CallerReading): RawBranch[] {
     sites,
     [],
     reading.facts,
-    keepsArms,
-    raiseEndings(method, reading.facts, reading.exceptions),
+    (condition) => statusTest(condition) !== null,
+    [
+      ...raiseEndings(method, reading.facts, reading.exceptions),
+      ...(reading.raises === undefined
+        ? []
+        : raisesOnFailure(
+            method,
+            reading.raises,
+            reading.inHand,
+            reading.exceptions,
+          )),
+    ],
     undefined,
     handOffs.map(({ call, site }) => ({ call, terminal: site.ending })),
     reading.exceptions,
@@ -488,7 +502,7 @@ function callerBranches(method: RbNode, reading: CallerReading): RawBranch[] {
   const found =
     reading.reads === undefined
       ? paths
-      : withResponseReads(paths, method, reading.reads);
+      : withResponseReads(paths, method, { ...reading.reads, statusTest });
   return splitAtHandOffs(
     found.map((branch) => ({
       ...branch,
@@ -555,10 +569,12 @@ interface CallerReading {
   exceptions: RunExceptions | undefined;
   statusMembers: StatusMembers;
   inHand: ResponseInHand;
+  /** The response's method that raises on a failure, when the pack lists one. */
+  raises: RaisesByStatus | undefined;
   /** Unset for a helper, whose own hand-offs are not followed. */
   handOff?: HandOffOptions;
   /** Unset for a helper, which reads what it was handed rather than the response. */
-  reads?: ResponseReads;
+  reads?: Omit<ResponseReads, "statusTest">;
 }
 
 /** The response members the pack declares for the body, the status and the success flag. */
@@ -586,6 +602,15 @@ function responseAccessors(response: ClientResponse): {
       ? {}
       : { redirectDelivery: response.redirectDelivery }),
   };
+}
+
+function raisesByStatusOf(
+  response: ClientResponse,
+): RaisesByStatus | undefined {
+  const [statusMember] = response.statusCode ?? [];
+  return response.raisesOnFailure === undefined || statusMember === undefined
+    ? undefined
+    : { ...response.raisesOnFailure, statusMember };
 }
 
 function returnBranch(

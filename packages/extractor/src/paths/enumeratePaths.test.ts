@@ -1613,7 +1613,23 @@ describe("placeTerminals", () => {
     const placement = placeTerminals({ statements: [tried], terminalsByStmt });
 
     expect(placement.get("cleanup")).toEqual({ cleansUpFrom: 4 });
-    expect(placement.has("early")).toBe(false);
+    expect(placement.get("early")).toEqual({ triedIn: [at(4, 9)] });
+  });
+
+  it("lists each try whose body a terminal is in, innermost first", () => {
+    const deep = opq();
+    const handled = opq();
+    const inner = { ...mkTry([deep], [[handled]], null), lines: at(5, 8) };
+    const outer = { ...mkTry([inner], [[opq()]], null), lines: at(4, 12) };
+    const terminalsByStmt = new Map<S, string[]>([
+      [deep, ["deep"]],
+      [handled, ["handled"]],
+    ]);
+
+    const placement = placeTerminals({ statements: [outer], terminalsByStmt });
+
+    expect(placement.get("deep")).toEqual({ triedIn: [at(5, 8), at(4, 12)] });
+    expect(placement.get("handled")).toEqual({ triedIn: [at(4, 12)] });
   });
 
   it("lists the other clauses of each try a terminal is in", () => {

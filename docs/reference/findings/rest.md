@@ -9,7 +9,7 @@ description: Status, response body, contract and route findings for HTTP servers
 
 **Severity:** warning, or info for several situations under one status.
 
-The provider produces a status, or a body case within a status, and the consumer doesn't have a branch that tells it apart. The consumer hits its fall-through path, throwing, returning undefined, or ignoring the answer.
+The provider produces a status, or a body case within a status, and the consumer doesn't have a branch that tells it apart. The consumer goes on as it does for a success, or ignores the answer.
 
 ```
 [WARNING] unhandledProviderCase
@@ -23,13 +23,24 @@ You can't name an input and a wrong result here. The fall-through may be exactly
 
 The narrower case, a path that will misread a response, is `misreadProviderResponse` below, and that one is an error.
 
-**Legitimate when:** the consumer doesn't care, because it has a `try`/`catch` or because the throw path is right.
+**Legitimate when:** the consumer doesn't care, such as when a `try`/`catch` deals with whatever goes wrong.
 
 **A bug when:** the consumer ignores the status. Add a branch, such as `if (res.status === 404) return null`.
 
 #### Handled statuses
 
-A consumer can handle a failure by what the body says instead of by its status:
+After a status test with no `else`, the rest of the function handles the other statuses in two cases: it throws, or the tests took every success the provider sends.
+
+```ts
+if (res.status === 200) {
+  return res.json();
+}
+return null; // handles the 404, unless the provider also sends a 204
+```
+
+After `if (res.status === 404) return null`, the rest is written for a success, so a 422 is still reported when it returns.
+
+A consumer can also handle a failure by what the body says instead of by its status:
 
 - `if (res.error) showError(res.error)` handles a 404 that sends `{ error }` when the 2xx bodies don't have an `error`.
 - The `else` of `if (data.exists) { ... } else { showError() }` handles a 400 whose body has no `exists`, or sends it as `false`, when a 2xx body has one. That `else` has to do something: without an `else`, the 400 is still reported.
@@ -145,13 +156,13 @@ A comparison with a value, such as `body.code === "LIMIT"`, doesn't ask whether 
 
 It's narrow on purpose.
 
-- A field any of the consumer's guards test is never reported. `if (res.error)` is how the consumer tells the failure body apart. `error` coming back undefined on the 200 is what it was testing for.
+- A field any of the consumer's guards test is never reported. `if (res.error)` is how the consumer tells the failure body apart, so it expects `error` to be undefined on the 200.
 - A field the consumer has something else to use for is never an error alone. That covers `body.message ?? "failed"`, and a read inside a condition's test, such as `body.items ? body.items.length : 0`. For `body.message ?? body.error` there's a finding when the body has neither, and it says `reads "message" or "error"`.
 - A field that no response includes, read off a failure, isn't an error when a function of the project runs in front of the route and suss couldn't read all it sends, as with a Next.js `proxy.ts` built by a library. That function may send the field, and suss leaves a [`lowConfidence`](/reference/findings/meta-and-runs#lowconfidence) note.
 - A body with spreads or an opaque shape isn't checked, and a status the provider returns across several transitions fires only when every one of them lacks the field.
 - A field no variant of a union body (such as an OpenAPI `oneOf`) has is reported at high confidence. A field only some variants have is covered when the branch's guards leave only variants that have it, such as after `body.kind === "link"`. Otherwise it's reported at low confidence, since the branch may read it before the guard.
 - Reading a field off a body or nested object the provider allows to be null is reported at low confidence. A guard that rules the null out, such as `if (body.courier)` or `body.courier !== null`, clears it, and so does reading with `?.` every time. `body.courier !== undefined` doesn't, since a null gets past it.
-- The branch has to run on the response: a status guard, a range such as `!res.ok`, or the fall-through over the 2xx class. A guard is read the way round it's written. The `else` of `res.status === 200` and the code after `if (res.ok) return` never run on a 200. A branch guarded on a body field never runs on a response whose body can't satisfy the guard.
+- The branch has to run on the response: a status guard, a range such as `!res.ok`, or the fall-through over the 2xx class. A guard is read the way round it's written, in `?` and `&&` too. The `else` of `res.status === 200` and the code after `if (res.ok) return` never run on a 200. A branch guarded on a body field never runs on a response whose body can't satisfy the guard.
 - A response declared as a range is one response that may arrive with any status in it. A branch on 404 is judged against the `4XX` body, and the finding mentions the range.
 
 #### Reads
