@@ -252,7 +252,7 @@ export function checkSemanticBridging(
 
   const findings: Finding[] = [];
   const boundary = makeBoundary(provider, consumer);
-  const reading = responseReadingFor(consumer);
+  const reading = responseReadingFor(provider, consumer);
   const branches = branchesToRead(consumer);
 
   const providerByStatus = new Map<number, Transition[]>();
@@ -329,13 +329,17 @@ export function checkSemanticBridging(
 function mayReadStatus(
   ct: Transition,
   status: number,
-  { statusAccessors, successAccessors }: ResponseReading,
+  reading: ResponseReading,
 ): boolean {
   return (
-    branchRunsOnStatus(ct, status, statusAccessors, successAccessors) ||
+    branchRunsOnStatus(ct, status, reading) ||
     (isSuccessStatus(status) &&
       !ct.conditions.some((pred) =>
-        isStatusPredicate(pred, statusAccessors, successAccessors),
+        isStatusPredicate(
+          pred,
+          reading.statusAccessors,
+          reading.successAccessors,
+        ),
       ))
   );
 }

@@ -38,6 +38,7 @@ import {
   consumerHandlesStatus,
   fallthroughGuards,
   guardsForBranch,
+  statusReadingOf,
 } from "./statusRanges.js";
 
 import type {
@@ -67,7 +68,7 @@ export function coverageOf(
   provider: BehavioralSummary,
   consumer: BehavioralSummary,
 ): (status: number) => boolean {
-  const handles = consumerHandlesStatus(consumer);
+  const handles = consumerHandlesStatus(provider, consumer);
   const accessors = statusAccessorsFor(consumer);
   const successAccessors = successAccessorsFor(consumer);
   // A branch whose guards never mention the status runs on a success
@@ -128,8 +129,8 @@ function coverageFindings(
 ): Finding[] {
   const findings: Finding[] = [];
   const boundary = makeBoundary(provider, consumer);
-  const statusAccessors = statusAccessorsFor(consumer);
-  const successAccessors = successAccessorsFor(consumer);
+  const reading = statusReadingOf(provider, consumer);
+  const { statusAccessors, successAccessors } = reading;
 
   const covers = coverageOf(provider, consumer);
   const followsRedirects = redirectDeliveryFor(consumer) === "followed";
@@ -223,7 +224,7 @@ function coverageFindings(
         (ct.isDefault && isSuccessStatus(status)) ||
         branchHandlesStatus(
           ct.conditions,
-          guardsForBranch(ct, statusAccessors, successAccessors),
+          guardsForBranch(ct, reading),
           status,
         ),
     );

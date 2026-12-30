@@ -69,7 +69,7 @@ Conditions that can't read the response drop out. When none are left, the consum
 
 `checkResponseMisread` fires when three things line up on one consumer path: the path runs on a response, the path reads a field, and the response's body provably has no such field. Each of the three is kept narrow on purpose. A finding kind at error severity is only useful if it stays precise on the measured corpus.
 
-- **Which responses a path runs on.** A status guard or a range admits its statuses, read by `branchRunsOnStatus` in `statusRanges.ts` the way round the guard is written. The consumer contract check reads a branch the same way. Coverage counts a status a guard mentions whichever way round the guard tests it, which is right for "does this consumer handle 404" and wrong for "does this path run on a 200". The `else` of `if (res.status === 200)` never runs on a 200, and neither does the code after `if (res.ok) return`. Read the coverage way, a read of `error` on either path was judged against the 200 body whenever the provider's failure bodies came from a handler suss could not read. A fall-through path with no range guard runs on the 2xx class. One with a range guard, such as the code after `if (res.ok) return`, runs on what the range admits. An equality on a fall-through is not read, for the reason under "Status ranges" below, so the code after `if (res.status === 404) return` runs on the 2xx class and not on the 404. A branch whose guard requires a body field to be truthy, or equal to something, never runs on a response whose body cannot supply that field.
+- **Which responses a path runs on.** A status guard or a range admits its statuses, read by `branchRunsOnStatus` in `statusRanges.ts` the way round the guard is written. The consumer contract check reads a branch the same way. Coverage counts a status a guard mentions whichever way round the guard tests it, which is right for "does this consumer handle 404" and wrong for "does this path run on a 200". The `else` of `if (res.status === 200)` never runs on a 200, and neither does the code after `if (res.ok) return`. Read the coverage way, a read of `error` on either path was judged against the 200 body whenever the provider's failure bodies came from a handler suss could not read. A fall-through path with no range guard runs on the 2xx class. One with a range guard, such as the code after `if (res.ok) return`, runs on what the range admits. An equality on a fall-through is read only when the consumer wrote that path for failures, as "Status ranges" below explains, so the code after `if (res.status === 404) return` runs on the 2xx class and not on the 404. A branch whose guard requires a body field to be truthy, or equal to something, never runs on a response whose body cannot supply that field.
 - **Which reads count.** The reads are the fields on a transition's `expectedInput`, past the client's body accessor, minus every field any of the consumer's guards test. A tested field is a discriminator. `if (res.error)` reads `error` to recognise the failure body, and getting undefined on the 200 is the result the code wants. The exclusion applies across the whole consumer, because the extractor attributes a read inside a callback to every path through it, so a guarded read shows up on the fall-through's `expectedInput` too. dub's `refresh-domain.tsx` is the case this protects: it was the corpus's one false error before this check existed. For the same reason, fields that a failure body uses to mark its case are removed from claims about a 2xx, whether or not a guard tests them.
 - **A field the consumer can do without isn't a read that counts.** The adapters store `body.message ?? "failed"` as an optional field, and `body.message ?? body.error` as two optional fields with the pair under `requiredAnyOf`. `neededKeys` in `@suss/behavioral-ir` turns a record of reads into the sets of keys the consumer needs one of, and a set is a misread only when the body has none of them. An object read off with `?.` whose fields are all optional isn't needed either, and one read without it is, since `body.error.message ?? "failed"` throws where there's no `error`.
 - **A field the consumer tests first isn't one it needs.** After `if (body.error)`, a read of `body.error.message` only runs on a response that has an error. So the adapters store `error` as an optional object, and `readsNeeded` compares its fields with the responses that have the object and with no others. A server that sends `{ error: { code } }` gets the finding for `message`, and one that sends `{ message }` doesn't.
@@ -99,7 +99,7 @@ A condition such as `if (body.courier && body.courier.name)` reads `name` right 
 Two rules keep this from covering more than it should:
 
 - **A predicate that says nothing about the status gives null.** A null stays out of the intersection and does not count as "any status". Otherwise a consumer with no status check at all (`.then((r) => r.json())`, then a branch on a body field) would admit every status, and no finding could ever fire.
-- **An `or` with any null operand is null as a whole.** That operand can be true for any status, so the union cannot be trusted.
+- **An `or` with any null operand is null as a whole.** That operand can be true for any status, so the union cannot be trusted. Coverage is the exception, through `countsPartOfOr`: the arm of `if (!res.ok || isStale(item))` does run on every failure, so the consumer handles them, and only which other statuses the arm gets is unknown.
 
 Comparisons against a single number stay with `consumerExpectedStatuses`, which reads them without regard to polarity, as it always has.
 
@@ -107,7 +107,21 @@ The provider can declare a range too. An OpenAPI response coded `4XX` reaches th
 
 An OpenAPI `default` response comes through as an `isDefault` transition with no status literal (`responseMatch.ts:isCatchAllResponse`). It covers every status the other transitions leave out, so `deadConsumerBranch` never fires against a provider that has one. The coverage pass does not ask the consumer to cover the default bucket, because there is no concrete status to state an outcome about.
 
-The range algebra complements a guard only on an arm the consumer wrote. `StatusGuards.readsEquality` decides that, and `transition.isDefault` supplies the input. The `else` of `if (res.status === 404)` runs on every other status, so complementing the guard gives what that arm covers. The path left over after `if (res.status === 200) { ...; return }` with no `else` is a fall-through, where the consumer wrote nothing for the other statuses. Complementing there would call 404 handled by code that does not mention it.
+The range algebra complements an equality only on a path the consumer wrote for the statuses that are left. `StatusGuards.readsEquality` decides that. The `else` of `if (res.status === 404)` runs on every other status, so complementing the guard gives what that arm covers. With no `else`, `transition.isDefault` marks the code after the guard as a fall-through:
+
+```ts
+if (res.status === 404) {
+  return null;
+}
+return (await res.json()).title; // a 422 gets here, and the consumer never thought of it
+
+if (res.status === 200) {
+  return (await res.json()).title;
+}
+throw new Error("failed"); // only a failure gets here
+```
+
+Complementing the first would call the 422 handled by code that doesn't mention it. The second is written for failures, and `isWrittenForFailures` says so in two cases: the path throws, or the guards in front of it took every success the provider sends. A provider with a 200 and a 204 sends a success past `=== 200`, so there the rest of the function isn't for failures alone. When the provider has a status suss couldn't read, only a throw counts.
 
 `consumerExpectedStatuses` also settles a second question: which statuses does the consumer *name*. `deadConsumerBranch` asks it, and so does the contract check's "consumer expects a status the contract does not declare". A range must not feed those, because `if (res.ok)` does not mean the consumer expects 203.
 

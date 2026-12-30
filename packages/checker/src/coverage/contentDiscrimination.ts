@@ -23,12 +23,13 @@ import {
 import {
   extractResponseStatus,
   extractResponseStatusRange,
-  type StatusAccessors,
 } from "./responseMatch.js";
 import {
   branchHandlesStatus,
   branchStatusRanges,
   guardsForBranch,
+  type StatusReading,
+  statusReadingOf,
 } from "./statusRanges.js";
 
 import type {
@@ -355,14 +356,12 @@ function armsOnMissingField(
 }
 
 /** A consumer's arms for a missing body field, and what the provider sends, read once per pair. */
-interface MissingFieldArms {
+interface MissingFieldArms extends StatusReading {
   arms: Array<{ field: string; branch: Transition }>;
   sent: SentBody[];
   successFields: Set<string>;
   bodyFields: Set<string>;
   accessors: ReadonlySet<string>;
-  statusAccessors: StatusAccessors;
-  successAccessors: StatusAccessors;
 }
 
 function missingFieldArms(
@@ -381,8 +380,7 @@ function missingFieldArms(
     ),
     bodyFields: new Set(sent.flatMap((r) => [...topLevelFields(r.body)])),
     accessors,
-    statusAccessors: statusAccessorsFor(consumer),
-    successAccessors: successAccessorsFor(consumer),
+    ...statusReadingOf(provider, consumer),
   };
 }
 
@@ -432,11 +430,7 @@ function handledOnMissingField(
     ) {
       return false;
     }
-    const guards = guardsForBranch(
-      branch,
-      read.statusAccessors,
-      read.successAccessors,
-    );
+    const guards = guardsForBranch(branch, read);
     const admits =
       branchStatusRanges(branch.conditions, guards) === null ||
       branchHandlesStatus(branch.conditions, guards, status);

@@ -108,9 +108,7 @@ describe("the 409 story", () => {
     expect(report).toContain(
       "~ calls POST /orders  web/orders/submitOrder.ts::submitOrder",
     );
-    expect(report).toContain(
-      "+ throw Error  when  !(fetch().status === 201) && fetch().status === 409",
-    );
+    expect(report).toContain("+ throw Error  when  fetch().status === 409");
     expect(report).not.toContain("New findings");
   });
 

@@ -65,7 +65,7 @@ suss: what changed since the session started.
 
 ~ calls POST /orders  web/orders/submitOrder.ts::submitOrder  (3 outcomes)
   outcomes
-    + throw Error  when  !(fetch().status === 201) && fetch().status === 409
+    + throw Error  when  fetch().status === 409
     ...
 ```
 
