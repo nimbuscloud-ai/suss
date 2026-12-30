@@ -1,3 +1,5 @@
+import { CIRCLE_CLIENTS, circleSize } from "./circle.js";
+
 import type { Pattern } from "../types.js";
 
 function range(n: number): number[] {
@@ -545,6 +547,36 @@ export const RUBY_PATTERNS: readonly Pattern[] = [
           "",
         );
       }
+      return { "main.rb": `${lines.join("\n")}\n` };
+    },
+  },
+  {
+    id: "circle-of-callers/ruby",
+    family: "circle-of-callers",
+    language: "ruby",
+    description:
+      "Twelve clients whose options go through methods that call each other in a circle, with N times as many pairs of them.",
+    packs: ["faraday"],
+    baseN: 50,
+    expects: () => ({ clients: CIRCLE_CLIENTS }),
+    generate: (n) => {
+      const size = circleSize(n, 23);
+      const steps = range(size).flatMap((i) => [
+        `def step_${i}(options, depth)`,
+        "  return options if depth == 0",
+        "",
+        `  step_${(i + 1) % size}(options, depth - 1)`,
+        "end",
+        "",
+      ]);
+      const clients = range(CIRCLE_CLIENTS).flatMap((i) => [
+        `def load_${i}`,
+        `  options = step_${i}({ url: "https://api.example.com/items" }, ${i})`,
+        "  Faraday.get(options[:url])",
+        "end",
+        "",
+      ]);
+      const lines = ['require "faraday"', "", ...steps, ...clients];
       return { "main.rb": `${lines.join("\n")}\n` };
     },
   },
