@@ -3594,10 +3594,13 @@ that needs more rows than that still gets its whole answer.
 
 The limit weighs time against memory. A smaller group derives the same
 rows more often, and a larger one keeps rows that nobody asks about any
-more. For most projects it's `GROUP_ROWS`. A heap whose eighth is less
-than that, below about 1.6 GB, gets its eighth instead, so a CI
-container with a small heap closes groups sooner rather than running
-out of memory.
+more. For most projects it's `GROUP_ROWS`, while enough heap is free.
+When the remaining free heap (`heap_size_limit - heapUsed`) is short,
+such as in a small CI container or late in a large monorepo extract,
+the limit shrinks to a fifth of the free heap (at 800 bytes per row,
+including its index entries and notes), down to zero when no heap is
+free. `heapUsed` includes uncollected garbage, so a conservative reading
+closes a group early and costs a little time rather than memory.
 
 A project may have a question that needs about as many rows as that by
 itself. In the TypeScript adapter, the functions that walk a syntax tree
@@ -3605,9 +3608,9 @@ call each other, so a question about one of their parameters needs most
 of the package. With a fixed limit, the group closed after each such
 question, the next one derived the same rows again, and the package took
 13 times as long. So the limit follows the largest question of the
-database so far. A group has room for four of those, up to an eighth of
-the heap. If even that is less than a question needs, the run is slow
-again, but it doesn't run out of memory.
+database so far. A group has room for four of those, up to a fifth of
+the heap that is still free. If even that is less than a question needs,
+the run is slow again, but it doesn't run out of memory.
 
 The rows a question adds measure its size. A question adds less than it
 needs when some of the rows are there already. Once a group closes they
