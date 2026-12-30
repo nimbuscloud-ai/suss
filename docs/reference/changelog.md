@@ -7,6 +7,35 @@ description: What changed in each suss release, newest first.
 
 One section per release, newest first.
 
+## 0.43.2 (2026-12-30)
+
+0.43.2 stops reporting clients that handle a failed response correctly. Some of these findings were errors, so they could fail a build.
+
+### Clients that handle a failure are no longer reported
+
+```python
+try:
+    res = requests.get(url)
+    res.raise_for_status()
+    return res.json()["title"]
+except requests.HTTPError as e:
+    if e.response.status_code == 404:
+        return None
+    raise
+```
+
+suss said that the 404 branch reads `title`, although only the code in the `try` does. The same happened with `try` and `catch` around axios.
+
+These forms were reported too, and aren't any more:
+
+- a status test inside an expression, such as `res.json()["title"] if res.ok else None` in Python, or `res.ok ? body.title : null` in TypeScript and Ruby's version of it
+- `if (res.status === 200) { return ...; }` with a `throw` after it, or with a return for every other status
+- `response.value` in Ruby's Net::HTTP, which raises unless the status is a 2xx
+
+suss still reports a client that doesn't test the status, or that tests for a different one. Some of those findings are more precise now. After `res.status === 404 ? null : body.title`, suss used to warn about a 404 and a 422, and now it reports the 422 alone, as an error.
+
+Summaries of clients list one path for each way such a test can come out, so a comparison with an older run shows new paths ([#2130](https://github.com/nimbuscloud-ai/suss/pull/2130)).
+
 ## 0.43.1 (2026-12-28)
 
 0.43.1 fixes a slowdown that came with 0.43.0. Some TypeScript and JavaScript projects with a long command line program took minutes to read.
