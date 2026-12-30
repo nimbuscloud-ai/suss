@@ -3271,6 +3271,12 @@ export class ResolutionStore {
     };
   }
 
+  /** Drop derived rows kept across earlier questions at a stage boundary. */
+  closeGroup(): void {
+    this.question.close();
+    this.stale = false;
+  }
+
   /**
    * The question is over. Its rows stay for the next one until there are
    * too many. A row or a fact that nothing was derived from yet still
