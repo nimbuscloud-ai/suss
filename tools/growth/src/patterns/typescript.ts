@@ -37,7 +37,8 @@ export const TYPESCRIPT_PATTERNS: readonly Pattern[] = [
       "A command line program with N commands in one switch. Each calls the same helper, which reads names from the file, and one command imports a file whose path it works out.",
     packs: ["node"],
     baseN: 25,
-    expects: () => ({ variables: 1 }),
+    // `APP_URL`, and `process.argv[2]`, which suss reads as `argv` and `argv[2]`.
+    expects: () => ({ variables: 3 }),
     generate: (n) => {
       const lines = [
         'import { join } from "node:path";',
