@@ -1,6 +1,6 @@
 {
   "name": "@suss/client-reqwest",
-  "version": "0.43.1",
+  "version": "0.43.2",
   "type": "module",
   "description": "Client pack for extracting suss client behavioral summaries from the requests a Rust program sends with reqwest.",
   "keywords": [
@@ -46,9 +46,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@suss/adapter-rust": "0.43.1",
-    "@suss/extractor": "0.43.1",
-    "@suss/recognize": "0.43.1"
+    "@suss/adapter-rust": "0.43.2",
+    "@suss/extractor": "0.43.2",
+    "@suss/recognize": "0.43.2"
   },
   "devDependencies": {
     "@suss/behavioral-ir": "*",

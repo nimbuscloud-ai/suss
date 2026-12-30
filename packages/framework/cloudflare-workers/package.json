@@ -1,6 +1,6 @@
 {
   "name": "@suss/framework-cloudflare-workers",
-  "version": "0.43.1",
+  "version": "0.43.2",
   "type": "module",
   "description": "Discover a Cloudflare Workers entrypoint in TypeScript code and emit one unit per trigger it serves.",
   "keywords": [
@@ -45,9 +45,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@suss/extractor": "0.43.1",
-    "@suss/recognize": "0.43.1",
-    "@suss/resolution": "0.43.1",
+    "@suss/extractor": "0.43.2",
+    "@suss/recognize": "0.43.2",
+    "@suss/resolution": "0.43.2",
     "zod": "^4.0.0"
   },
   "devDependencies": {
