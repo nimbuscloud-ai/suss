@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { Reads } from "./reads.js";
+import { NO_READS, Reads } from "./reads.js";
 
 function readsOf(...parts: (string | Reads)[]): Reads {
   const reads = new Reads();
@@ -59,5 +59,15 @@ describe("Reads", () => {
 
     expect(readsOf("/a.ts", readsOf(threw)).hookThrew).toBe(true);
     expect(readsOf("/a.ts", readsOf("/b.ts")).hookThrew).toBe(false);
+  });
+
+  it("refuses mutations on NO_READS", () => {
+    expect(() => NO_READS.file("/a.ts")).toThrow("NO_READS cannot be modified");
+    expect(() => NO_READS.hookThrow()).toThrow("NO_READS cannot be modified");
+    expect(() => NO_READS.again(new Reads())).toThrow(
+      "NO_READS cannot be modified",
+    );
+    expect(NO_READS.files().size).toBe(0);
+    expect(NO_READS.hookThrew).toBe(false);
   });
 });

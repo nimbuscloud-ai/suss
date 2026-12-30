@@ -115,7 +115,7 @@ import {
 import { isFunctionRoot } from "../discovery/shared.js";
 import { fileMentions } from "../fileMentions.js";
 import { askedOnce } from "../readOnce.js";
-import { Reads } from "../reads.js";
+import { NO_READS, Reads } from "../reads.js";
 import { inTestFile } from "../testCode.js";
 import { evaluatorFor } from "../values/evaluator.js";
 import { copesWithMissing } from "../walk/defaulted.js";
@@ -470,6 +470,24 @@ export function runtimeSpellingsOf(
   };
 }
 
+/** Shared empty results so misses do not allocate per-call arrays or entries. */
+const NO_ORIGINS = Object.freeze([]) as unknown as Array<{
+  module: string;
+  path: string[];
+}>;
+const NO_NAMES = Object.freeze([]) as unknown as string[];
+
+interface ImportOriginsEntry extends KeptAnswer {
+  readonly origins: Array<{ module: string; path: string[] }>;
+}
+
+const EMPTY_SETTLED_ORIGINS: ImportOriginsEntry = {
+  origins: NO_ORIGINS,
+  walked: NO_READS,
+  extractedAt: 0,
+  settled: true,
+};
+
 export class ResolutionStore {
   private readonly db = new Database();
   private readonly question = new OpenQuestion(this.db, RESOLUTION_PROGRAM);
@@ -480,12 +498,13 @@ export class ResolutionStore {
   private readonly seededValues = new Set<string>();
   private readonly importedNames = new Map<
     string,
-    { names: string[]; walked: Reads }
+    Map<string, { names: string[]; walked: Reads }>
   >();
   private readonly writtenValues = new Map<string, WrittenAnswer>();
+  /** Keyed by `modules.join(",")` then `nodeId`, so long module lists are stored once. */
   private readonly importOrigins = new Map<
     string,
-    KeptAnswer & { origins: Array<{ module: string; path: string[] }> }
+    Map<string, ImportOriginsEntry>
   >();
   private readonly subjectConstructions = new Map<
     string,
@@ -530,7 +549,7 @@ export class ResolutionStore {
    * for its memo entries to record again on a hit. They can share it, since
    * the next query starts a new one.
    */
-  private lastQueryWalked = new Reads();
+  private lastQueryWalked = NO_READS;
   /** See `environmentSiteFiles`; null until the first env question. */
   private envSiteFiles: readonly SourceFile[] | null = null;
   /** See `environmentAnswers`; null until the first env question. */
@@ -585,6 +604,8 @@ export class ResolutionStore {
     words: PackWords = {},
     /** The request recognizers whose packs mark some calls as leaving their arguments alone. */
     readonly argumentsLeftAloneBy: readonly RequestRecognizer[] = [],
+    /** Whether callers need per-query file dependencies (true for cached runs, false for `--no-cache`). */
+    private readonly trackReads = true,
   ) {
     this.table = createNodeTable(environmentObjects, runtime, generatedModules);
     this.stateMemberReadsLate(new MemberReferences());
@@ -609,6 +630,7 @@ export class ResolutionStore {
   static forPacks(
     packs: readonly PatternPack[],
     tallies?: ReadonlyMap<string, PackTally>,
+    trackReads = true,
   ): ResolutionStore {
     return new ResolutionStore(
       packs.flatMap((pack) => pack.transparentWrappers ?? []),
@@ -618,6 +640,7 @@ export class ResolutionStore {
       generatedModulesOf(packs, tallies),
       pooledWords(packs),
       argumentsLeftAloneBy(packs),
+      trackReads,
     );
   }
 
@@ -782,6 +805,10 @@ export class ResolutionStore {
    */
   rememberedWork<T>(key: string, work: () => T): T {
     const readThenKept = () => {
+      if (!this.trackReads) {
+        this.lastQueryWalked = NO_READS;
+        return work();
+      }
       const { value, reads } = withReadsNoted(work);
       this.lastQueryWalked = reads;
       return value;
@@ -823,7 +850,9 @@ export class ResolutionStore {
     ) {
       return false;
     }
-    recordReads(kept.walked);
+    if (kept.walked !== NO_READS) {
+      recordReads(kept.walked);
+    }
     return true;
   }
 
@@ -2858,12 +2887,16 @@ export class ResolutionStore {
     const shared = Node.isIdentifier(value)
       ? this.sharedAcrossReads(value)
       : this.declarationFor(value);
-    const key = `${nodeId(shared)}|${modules.join(",")}|${reach}`;
-    const cached = this.importedNames.get(key);
+    const bucketKey = `${modules.join(",")}|${reach}`;
+    const id = nodeId(shared);
+    let bucket = this.importedNames.get(bucketKey);
+    const cached = bucket?.get(id);
     if (cached !== undefined) {
       // A memo hit walks nothing, but whoever is collecting file
       // dependencies still read those files through it.
-      recordReads(cached.walked);
+      if (cached.walked !== NO_READS) {
+        recordReads(cached.walked);
+      }
       return cached.names;
     }
     const target = factKeyOf(value);
@@ -2874,13 +2907,18 @@ export class ResolutionStore {
           this.lookupNamesBehind(target),
         ),
     );
-    const found = namesFrom(
+    const rawFound = namesFrom(
       reach === "imported" ? imported : [...imported, ...called],
       modules,
     );
-    this.importedNames.set(key, {
+    const found = rawFound.length === 0 ? NO_NAMES : rawFound;
+    if (bucket === undefined) {
+      bucket = new Map();
+      this.importedNames.set(bucketKey, bucket);
+    }
+    bucket.set(id, {
       names: found,
-      walked: this.lastQueryWalked,
+      walked: this.trackReads ? this.lastQueryWalked : NO_READS,
     });
     return found;
   }
@@ -2911,16 +2949,18 @@ export class ResolutionStore {
     modules: string[],
   ): Map<Node, Array<{ module: string; path: string[] }>> {
     const results = new Map<Node, Array<{ module: string; path: string[] }>>();
-    const pending: Array<{ value: Node; target: Node; key: string }> = [];
+    const modulesKey = modules.join(",");
+    let bucket = this.importOrigins.get(modulesKey);
+    const pending: Array<{ value: Node; target: Node; id: string }> = [];
     for (const value of values) {
       const target = factKeyOf(value);
-      const key = `origins|${nodeId(this.sharedAcrossReads(target))}|${modules.join(",")}`;
-      const cached = this.importOrigins.get(key);
+      const id = nodeId(this.sharedAcrossReads(target));
+      const cached = bucket?.get(id);
       if (this.stillTrue(cached, (one) => one.origins.length > 0)) {
         results.set(value, cached.origins);
         continue;
       }
-      pending.push({ value, target, key });
+      pending.push({ value, target, id });
     }
     if (pending.length === 0) {
       return results;
@@ -2934,17 +2974,37 @@ export class ResolutionStore {
         for (const one of pending) {
           results.set(one.value, this.lookupImportOrigins(one.target, modules));
         }
-        return this.lastQueryWalked;
+        return this.trackReads ? this.lastQueryWalked : NO_READS;
       },
     );
     const settled = this.settledSince(callerReads);
+    const extractedAt = this.fullyExtracted.size;
+    if (bucket === undefined) {
+      bucket = new Map();
+      this.importOrigins.set(modulesKey, bucket);
+    }
+    const emptyEntry: ImportOriginsEntry =
+      !this.trackReads && settled
+        ? EMPTY_SETTLED_ORIGINS
+        : {
+            origins: NO_ORIGINS,
+            walked,
+            extractedAt,
+            settled,
+          };
     for (const one of pending) {
-      this.importOrigins.set(one.key, {
-        origins: results.get(one.value) ?? [],
-        walked,
-        extractedAt: this.fullyExtracted.size,
-        settled,
-      });
+      const origins = results.get(one.value) ?? NO_ORIGINS;
+      bucket.set(
+        one.id,
+        origins.length === 0
+          ? emptyEntry
+          : {
+              origins,
+              walked,
+              extractedAt,
+              settled,
+            },
+      );
     }
     return results;
   }
@@ -3050,6 +3110,9 @@ export class ResolutionStore {
         byPath.set(key, one);
       }
     }
+    if (byPath.size === 0) {
+      return NO_ORIGINS;
+    }
     // A member origin is the same derivation as its export pair, one
     // segment further, so the coarser reading gives way to it.
     const refined = new Set(
@@ -3057,9 +3120,10 @@ export class ResolutionStore {
         .filter((one) => one.path.length > 1)
         .map((one) => tupleKey(one.path.slice(0, -1))),
     );
-    return [...byPath.values()]
+    const out = [...byPath.values()]
       .filter((one) => !refined.has(tupleKey(one.path)))
       .sort((a, b) => a.path.join(".").localeCompare(b.path.join(".")));
+    return out.length === 0 ? NO_ORIGINS : out;
   }
 
   private lookupNamesBehind(value: Node): NamesBehind {
@@ -3120,6 +3184,11 @@ export class ResolutionStore {
     state: (sourceFile: SourceFile) => void = (sourceFile) =>
       this.extractFile(sourceFile),
   ): void {
+    if (!this.trackReads) {
+      this.readDemanded(seeds, state);
+      this.lastQueryWalked = NO_READS;
+      return;
+    }
     this.lastQueryWalked = withReadsNoted(() =>
       this.readDemanded(seeds, state),
     ).reads;
@@ -3418,6 +3487,10 @@ export class ResolutionStore {
         const node = this.table.byId.get(key);
         return node === undefined ? [] : [node.getSourceFile()];
       });
+      if (!this.trackReads) {
+        this.extractDemanded(files);
+        return;
+      }
       const walked = new Reads();
       walked.again(this.lastQueryWalked);
       this.extractDemanded(files);

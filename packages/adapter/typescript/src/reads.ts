@@ -52,3 +52,22 @@ export class Reads {
     return files;
   }
 }
+
+class ImmutableEmptyReads extends Reads {
+  override file(_filePath: string): void {
+    throw new Error("NO_READS cannot be modified");
+  }
+
+  override hookThrow(): void {
+    throw new Error("NO_READS cannot be modified");
+  }
+
+  override again(_kept: Reads): void {
+    throw new Error("NO_READS cannot be modified");
+  }
+}
+
+/** Shared immutable empty reads used when no caller is collecting file dependencies. */
+const noReads: Reads = new ImmutableEmptyReads();
+Object.freeze(noReads);
+export const NO_READS: Reads = noReads;

@@ -4059,7 +4059,7 @@ function readWalkedFiles(reading: FileReading): FilesRead {
     caching,
     plan,
   } = reading;
-  const resolution = ResolutionStore.forPacks(frameworks, tallies);
+  const resolution = ResolutionStore.forPacks(frameworks, tallies, caching);
   const packsByFile = timer.time("preFilter", () =>
     computePackApplicability(
       reading.sourceFiles,

@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import { createTestProject } from "@suss/test-project";
 
+import { createDependencySink, withDependencySink } from "../depTracking.js";
 import { ResolutionStore } from "../facts/store.js";
 import { isImportedFrom, methodDeclaredIn } from "./invocationEffects.js";
 
@@ -251,4 +252,55 @@ describe("isImportedFrom with the store's origin question", () => {
       );
     },
   );
+
+  it("shares empty importOrigins results and replays file dependencies only when tracking reads", () => {
+    const project = createTestProject();
+    project.createSourceFile(
+      "/barrel.ts",
+      'export { send } from "@probe/sdk";\n',
+    );
+    const use = project.createSourceFile(
+      "/use.ts",
+      'import { send } from "./barrel.js";\nfunction local() {}\nsend();\nlocal();\n',
+    );
+    const calls = use
+      .getDescendants()
+      .filter((node) => node.getText() === "send" || node.getText() === "local")
+      .slice(-2);
+    const [sendRef, localRef] = calls;
+    if (!sendRef || !localRef) {
+      throw new Error("expected call identifiers");
+    }
+
+    const tracked = ResolutionStore.forPacks([], undefined, true);
+    const firstSink = createDependencySink();
+    const first = withDependencySink(firstSink, () =>
+      tracked.importOriginsOfMany([sendRef, localRef], ["@probe/sdk"]),
+    );
+    expect(first.get(sendRef)).toEqual([
+      { module: "@probe/sdk", path: ["send"] },
+    ]);
+    expect(first.get(localRef)).toEqual([]);
+    expect(firstSink.files.has("/barrel.ts")).toBe(true);
+
+    // Second lookup hits the memo and still replays /barrel.ts into the new sink.
+    const secondSink = createDependencySink();
+    const second = withDependencySink(secondSink, () =>
+      tracked.importOriginsOfMany([sendRef, localRef], ["@probe/sdk"]),
+    );
+    expect(second.get(sendRef)).toEqual(first.get(sendRef));
+    expect(second.get(localRef)).toBe(first.get(localRef));
+    expect(secondSink.files.has("/barrel.ts")).toBe(true);
+
+    // Without read tracking, answers match and empty results share one array.
+    const untracked = ResolutionStore.forPacks([], undefined, false);
+    const untrackedFirst = untracked.importOriginsOfMany(
+      [sendRef, localRef],
+      ["@probe/sdk"],
+    );
+    const untrackedOther = untracked.importOriginsOf(sendRef, ["@probe/other"]);
+    expect(untrackedFirst.get(sendRef)).toEqual(first.get(sendRef));
+    expect(untrackedFirst.get(localRef)).toEqual([]);
+    expect(untrackedOther).toBe(untrackedFirst.get(localRef));
+  });
 });
