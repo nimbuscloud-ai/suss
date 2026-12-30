@@ -17,6 +17,7 @@ import { declareNames } from "./declaring.js";
 import { expressionOf, runOnly } from "./expressions.js";
 import { Making, type Syntax } from "./making.js";
 import { undefinedAt } from "./members.js";
+import { RecentFiles } from "./recentFiles.js";
 import { FileScopes, type Scope } from "./scopes.js";
 import { statement, statementsInOrder } from "./statements.js";
 import { decoratorsOf, isReceiverType, RECEIVER } from "./syntax.js";
@@ -47,7 +48,17 @@ export function bodiesIn(path: string, source: ts.SourceFile): FileScopes {
   return file;
 }
 
-const byFile = new WeakMap<ts.SourceFile, FileScopes>();
+/**
+ * How many files' bodies stay cached at once. `expandReachableClosure`
+ * visits callers and callees across a working set of files, so keeping a
+ * small recent window avoids rebuilding them on every hop without keeping
+ * every file in a large repository in memory.
+ */
+export const MAX_CACHED_BODY_FILES = 64;
+
+const byFile = new RecentFiles<ts.SourceFile, FileScopes>(
+  MAX_CACHED_BODY_FILES,
+);
 
 /** The same for a file of the project, which every reader of the file shares. */
 export function bodiesOf(source: ts.SourceFile): FileScopes {

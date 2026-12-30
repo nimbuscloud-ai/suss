@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 
 import { createTestProject } from "@suss/test-project";
 
+import { bodiesOf, MAX_CACHED_BODY_FILES } from "../body/index.js";
+import { RecentFiles } from "../body/recentFiles.js";
 import { randomNameProgram, runMany } from "../facts/randomNamePrograms.js";
 import { placeOfTest } from "./testPlaces.js";
 
@@ -329,5 +331,71 @@ describe("two reads of a random program that suss says get the same value", () =
       expect([...wrong], `program ${seed + i}\n${source}`).toEqual([]);
     }
     expect(compared).toBeGreaterThan(PROGRAMS);
+  });
+});
+
+describe("bounded per-file body and test caches", () => {
+  it("keeps recent entries in LRU order and invokes onEvict when over limit", () => {
+    const evicted: string[] = [];
+    const cache = new RecentFiles<string, string>(2, (value) =>
+      evicted.push(value),
+    );
+    cache.set("a", "A");
+    cache.set("b", "B");
+    expect(cache.get("a")).toBe("A");
+    cache.set("c", "C");
+    expect(evicted).toEqual(["B"]);
+    expect(cache.get("b")).toBeUndefined();
+    expect(cache.get("a")).toBe("A");
+    cache.set("d", "D");
+    expect(evicted).toEqual(["B", "C"]);
+  });
+
+  it("evicts older FileScopes past MAX_CACHED_BODY_FILES", () => {
+    const project = createTestProject();
+    const firstFile = project.createSourceFile("/b0.ts", "export const x = 0;");
+    const first = bodiesOf(firstFile.compilerNode);
+    expect(bodiesOf(firstFile.compilerNode)).toBe(first);
+
+    for (let i = 1; i <= MAX_CACHED_BODY_FILES; i++) {
+      const sf = project.createSourceFile(
+        `/b${i}.ts`,
+        `export const x${i} = ${i};`,
+      );
+      bodiesOf(sf.compilerNode);
+    }
+
+    expect(bodiesOf(firstFile.compilerNode)).not.toBe(first);
+  });
+
+  it("keeps the same TestsOfFile object and same-test result after more than 64 other files are read in between", () => {
+    const project = createTestProject();
+    const firstFile = project.createSourceFile(
+      "/t0.ts",
+      "export function f(x: any) { if (x) return 1; if (x) return 2; return 3; }",
+    );
+    const [cond0, cond1] = firstFile.getDescendants().flatMap(testAt);
+    if (!cond0 || !cond1) {
+      throw new Error("expected 2 conditions");
+    }
+    const first = placeOfTest(cond0);
+
+    for (let i = 1; i <= MAX_CACHED_BODY_FILES + 5; i++) {
+      const sf = project.createSourceFile(
+        `/t${i}.ts`,
+        `export function f${i}(x: any) { if (x) return ${i}; if (x) return ${i + 1}; return 0; }`,
+      );
+      const [c0, c1] = sf.getDescendants().flatMap(testAt);
+      if (c0 !== undefined && c1 !== undefined) {
+        const p0 = placeOfTest(c0);
+        const p1 = placeOfTest(c1);
+        p0.file.readSame(p0.places, p1.places);
+      }
+    }
+
+    const second = placeOfTest(cond1);
+    // `sameTest` compares `one.file === other.file`, so identity must survive eviction.
+    expect(second.file).toBe(first.file);
+    expect(first.file.readSame(first.places, second.places)).toBe(true);
   });
 });
