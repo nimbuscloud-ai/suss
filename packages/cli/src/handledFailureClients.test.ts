@@ -46,8 +46,10 @@ interface Client {
   packs: string[];
   file: string;
   header: string;
-  /** One function with this name, with the response in `res` unless the body makes the request itself. */
-  define: (name: string, body: string) => string;
+  /** One client, with NAME and BODY where those go. */
+  template: string;
+  /** Puts the response in `res`, for a body that doesn't make the request itself. */
+  request: string;
   handles: Record<string, string>;
   reported: Record<string, readonly [body: string, as: Reported]>;
 }
@@ -58,11 +60,8 @@ const CLIENTS: Record<CachedLanguage, Client> = {
     file: "client.ts",
     header:
       'import axios from "axios";\ndeclare function show(value: unknown): void;',
-    define: (name, body) => `
-      export async function ${name}(wanted: boolean) {
-        ${body.includes("/item") ? "" : 'const res = await fetch("/item");'}
-        ${body}
-      }`,
+    template: "export async function NAME(wanted: boolean) {\nBODY\n}\n",
+    request: 'const res = await fetch("/item");',
     handles: {
       ternary: "return res.ok ? (await res.json()).title : null;",
       ternaryNegated: "return !res.ok ? null : (await res.json()).title;",
@@ -134,10 +133,8 @@ const CLIENTS: Record<CachedLanguage, Client> = {
     packs: ["requests"],
     file: "client.py",
     header: "import requests",
-    define: (name, body) => `
-def ${name}(wanted):
-${body.includes("/item") ? "" : '    res = requests.get("http://api/item")\n'}${indented(body, "    ")}
-`,
+    template: "def NAME(wanted):\nBODY\n",
+    request: 'res = requests.get("http://api/item")',
     handles: {
       ternary: 'return res.json()["title"] if res.ok else None',
       ternaryNegated: 'return None if not res.ok else res.json()["title"]',
@@ -199,11 +196,8 @@ except requests.HTTPError as e:
     packs: ["faraday", "net-http"],
     file: "client.rb",
     header: 'require "faraday"\nrequire "json"\nrequire "net/http"',
-    define: (name, body) => `
-def ${name}(wanted)
-${body.includes("/item") ? "" : '  res = Faraday.get("http://api/item")\n'}${indented(body, "  ")}
-end
-`,
+    template: "def NAME(wanted)\nBODY\nend\n",
+    request: 'res = Faraday.get("http://api/item")',
     handles: {
       ternary: 'res.success? ? JSON.parse(res.body)["title"] : nil',
       ternaryNegated: '!res.success? ? nil : JSON.parse(res.body)["title"]',
@@ -285,11 +279,21 @@ afterAll(() => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
+function clientNamed(
+  name: string,
+  body: string,
+  { template, request }: Client,
+): string {
+  const lines = body.includes("/item") ? body : `${request}\n${body}`;
+  return template.replace("NAME", name).replace("BODY", indented(lines, "  "));
+}
+
 /** What a check reports about each function, by its name. */
 async function reportedFor(
   language: CachedLanguage,
 ): Promise<Record<string, Reported[]>> {
-  const { packs, file, header, define, handles, reported } = CLIENTS[language];
+  const client = CLIENTS[language];
+  const { packs, file, header, handles, reported } = client;
   const bodies = [
     ...Object.entries(handles),
     ...Object.entries(reported).map(([name, [body]]) => [name, body] as const),
@@ -307,7 +311,7 @@ async function reportedFor(
       file,
       source: [
         header,
-        ...bodies.map(([name, body]) => define(name, body)),
+        ...bodies.map(([name, body]) => clientNamed(name, body, client)),
       ].join("\n"),
     })),
   ]);
