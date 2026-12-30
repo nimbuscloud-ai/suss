@@ -1025,7 +1025,11 @@ async function runRuby(
   const libraryExceptions = libraryExceptionsOfRun(options.packs);
   const exceptions = new RunExceptions(
     reachContext.ancestries,
-    libraryExceptions ?? {},
+    Object.assign(
+      {},
+      ...options.packs.map((pack) => pack.libraryExceptions ?? {}),
+      libraryExceptions ?? {},
+    ),
   );
   bindRunExceptions(db, exceptions);
   bindCallsThatRaise(db, {

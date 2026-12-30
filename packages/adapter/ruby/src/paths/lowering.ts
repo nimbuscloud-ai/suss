@@ -101,6 +101,8 @@ export interface RubyLoweringOptions {
   readonly endings?: boolean;
   /** The calls of project methods that always raise. A path ends at one as it does at a raise. */
   readonly raisingCalls?: NodeSet | undefined;
+  /** The library's calls that raise on some runs and come back on others. The call itself is the test of whether it came back. */
+  readonly mayRaise?: { has(call: RbNode): boolean } | undefined;
   /** Which `rescue` clauses may catch each raise, so the path to it goes on into them. */
   readonly catchers?: Catchers | undefined;
   /** The run's facts, which say which calls rescue what their block raises. */
@@ -763,6 +765,11 @@ class Lowerer {
         ),
       ]);
     }
+    if (this.mayRaiseAt(node)) {
+      return this.followedBy(this.inOrder(children(node)), () => [
+        this.raisedUnless(node),
+      ]);
+    }
     if (this.headersOf(node) !== null) {
       return this.lowerInBlock(node);
     }
@@ -773,6 +780,31 @@ class Lowerer {
     return node.type === "conditional"
       ? this.lowerConditional(node)
       : this.inOrder(children(node));
+  }
+
+  private mayRaiseAt(node: RbNode): boolean {
+    return this.options.mayRaise?.has(node) === true;
+  }
+
+  /** `response.value`, which raises when it does not come back. */
+  private raisedUnless(call: RbNode): StructuredStatement<RbNode> {
+    const caughtIn = this.options.catchers?.(call) ?? [];
+    const raise = this.attach(
+      {
+        kind: "exit",
+        exit: "throw",
+        exitKind: "throw",
+        ...(caughtIn.length === 0 ? {} : { caughtIn }),
+      },
+      [call],
+    );
+    return {
+      kind: "if",
+      condition: handleOf(call),
+      thenBody: [],
+      elseBody: [raise],
+      exitKind: "throw",
+    };
   }
 
   private inOrder(nodes: readonly RbNode[]): StatementBlock<RbNode> {
@@ -835,6 +867,7 @@ class Lowerer {
     }
     return (
       this.exitOf(node) !== null ||
+      this.mayRaiseAt(node) ||
       node.type === "conditional" ||
       rightSideOf(node) !== null ||
       STATEMENT_HEADERS.has(node.type) ||
@@ -848,7 +881,7 @@ class Lowerer {
     if (OWN_BODY_TYPES.has(node.type) || this.claimed.has(node.id)) {
       return false;
     }
-    if (this.responseCalls.has(node)) {
+    if (this.responseCalls.has(node) || this.mayRaiseAt(node)) {
       return true;
     }
     const endsOwnLoop = inLoop && LOOP_EXITS.has(node.type);

@@ -45,8 +45,10 @@ import {
 import { positionalParameters } from "./reach/closure.js";
 import {
   type HandOffOptions,
+  type RaisesByStatus,
   type ResponseInHand,
   raiseEndings,
+  raisesOnFailure,
   responseHandOffs,
 } from "./responseHandOff.js";
 import { type ResponseReads, withResponseReads } from "./responseReads.js";
@@ -310,6 +312,7 @@ function clientUnit(
   const testing = {
     facts,
     exceptions,
+    raises: raisesByStatusOf(response),
     statusMembers,
     statusCodes: {
       members: new Set(accessors.statusAccessors),
@@ -480,7 +483,17 @@ function callerBranches(method: RbNode, reading: CallerReading): RawBranch[] {
     [],
     reading.facts,
     (condition) => statusTest(condition) !== null,
-    raiseEndings(method, reading.facts, reading.exceptions),
+    [
+      ...raiseEndings(method, reading.facts, reading.exceptions),
+      ...(reading.raises === undefined
+        ? []
+        : raisesOnFailure(
+            method,
+            reading.raises,
+            reading.inHand,
+            reading.exceptions,
+          )),
+    ],
     undefined,
     handOffs.map(({ call, site }) => ({ call, terminal: site.ending })),
     reading.exceptions,
@@ -556,6 +569,8 @@ interface CallerReading {
   exceptions: RunExceptions | undefined;
   statusMembers: StatusMembers;
   inHand: ResponseInHand;
+  /** The response's method that raises on a failure, when the pack lists one. */
+  raises: RaisesByStatus | undefined;
   /** Unset for a helper, whose own hand-offs are not followed. */
   handOff?: HandOffOptions;
   /** Unset for a helper, which reads what it was handed rather than the response. */
@@ -587,6 +602,15 @@ function responseAccessors(response: ClientResponse): {
       ? {}
       : { redirectDelivery: response.redirectDelivery }),
   };
+}
+
+function raisesByStatusOf(
+  response: ClientResponse,
+): RaisesByStatus | undefined {
+  const [statusMember] = response.statusCode ?? [];
+  return response.raisesOnFailure === undefined || statusMember === undefined
+    ? undefined
+    : { ...response.raisesOnFailure, statusMember };
 }
 
 function returnBranch(

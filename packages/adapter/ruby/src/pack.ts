@@ -103,6 +103,12 @@ export interface RubyPack {
   requestRecognizers?: readonly RequestRecognizer[];
   /** The classes the library's responses come in, by status, as Net::HTTP's `Net::HTTPNotFound`. */
   responseClasses?: ResponseClasses;
+  /**
+   * The library's exception classes by name, so a `rescue` of one can be
+   * matched with what `raisesOnFailure` raises. A controller pack lists
+   * its own on its pattern, which also says the status each one gets.
+   */
+  libraryExceptions?: Record<string, LibraryException>;
   /** The library's model calls that read or write the database. */
   storage?: RbStoragePattern[];
   /**

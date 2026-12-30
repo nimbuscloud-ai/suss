@@ -319,6 +319,11 @@ describe("a field read behind a test in the same statement", () => {
         statusCode: ["code"],
         success: ["success?"],
         body: ["body"],
+        raisesOnFailure: {
+          method: "check!",
+          passes: [200, 299],
+          raises: "HttpClient::Error",
+        },
       },
     }),
   );
@@ -331,6 +336,9 @@ describe("a field read behind a test in the same statement", () => {
         "  def fetch(wanted)",
         '    r = HttpClient.get("/item")',
         ...body.map((line) => `    ${line}`),
+        "  end",
+        "  def ensure_ok(response)",
+        "    response.check!",
         "  end",
         "end",
       ].join("\n"),
@@ -393,6 +401,30 @@ describe("a field read behind a test in the same statement", () => {
   it("is on every path when the test isn't of the status", async () => {
     expect(await readsIn(`wanted ? ${TITLE} : nil`, "nil")).toEqual([
       "return  | title",
+    ]);
+  });
+
+  it("comes after a call that raises for a failure", async () => {
+    const raised = [
+      "return positive r.check! | title",
+      "throw negative r.check! | ",
+    ];
+    expect(await readsIn("r.check!", TITLE)).toEqual(raised);
+    expect(await readsIn("if r.check!.nil?", "end", TITLE)).toEqual(raised);
+    expect(await readsIn("title = [r.check!]", TITLE)).toEqual(raised);
+  });
+
+  it("comes after a helper that makes that call", async () => {
+    expect(await readsIn("ensure_ok(r)", TITLE)).toEqual([
+      "return positive response.check! | title",
+      "throw negative response.check! | ",
+    ]);
+  });
+
+  it("is on the failing path too when it comes before that call", async () => {
+    expect(await readsIn(`title = ${TITLE}`, "r.check!", "title")).toEqual([
+      "return positive r.check! | title",
+      "throw negative r.check! | title",
     ]);
   });
 });

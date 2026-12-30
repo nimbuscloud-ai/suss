@@ -35,6 +35,7 @@ import {
   type CallArgs,
   children,
   field,
+  NodeMap,
   NodeSet,
   OWN_BODY_TYPES,
   rangeOf,
@@ -64,7 +65,12 @@ import { raisesIn } from "./raises.js";
 import { bodyReadingOfCall } from "./responseBody.js";
 import { evaluatedValue } from "./values/evaluator.js";
 
-import type { Effect, Predicate, TypeShape } from "@suss/behavioral-ir";
+import type {
+  Effect,
+  Predicate,
+  RaisedClass,
+  TypeShape,
+} from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
 import type {
   BranchOnPath,
@@ -441,6 +447,8 @@ interface ConditionReading {
   readonly settled: Map<number, SettledCondition | null>;
   /** The pack's "already responded" query, for an action whose paths end at a response. */
   readonly responded?: RespondedQuery | undefined;
+  /** The test on which a library's call that may raise comes back, or undefined for any other expression. */
+  readonly comesBackWhen?: (call: RbNode) => Predicate | undefined;
 }
 
 interface RespondedQuery {
@@ -454,6 +462,11 @@ function conditionOf(
   reading: ConditionReading,
 ): RawCondition {
   const expression = condition.expression;
+  const comesBack =
+    expression === null ? undefined : reading.comesBackWhen?.(expression);
+  if (comesBack !== undefined) {
+    return rawConditionOf(condition, comesBack, placeOfTest);
+  }
   const responded =
     expression === null ? null : respondedTest(expression, reading.responded);
   const raw = rawConditionOf(
@@ -860,7 +873,18 @@ export function returnPathBranches(
     ...clauseEnds,
   ];
   const claimed = claimedIn(method, facts);
-  const catchers = catchersIn(method, exceptions, facts);
+  const sometimes = new NodeMap<NonNullable<EndingCall["sometimes"]>>();
+  for (const ending of raises) {
+    if (ending.sometimes !== undefined) {
+      sometimes.set(ending.call, ending.sometimes);
+    }
+  }
+  const catchers = catchersIn(
+    method,
+    exceptions,
+    facts,
+    (raise) => sometimes.get(raise)?.raises,
+  );
   // The lowering already knows a raise leaves the method, so only an
   // exit call is passed as one that ends it.
   const enumerated = enumerateWithCalls({
@@ -873,11 +897,15 @@ export function returnPathBranches(
         claimed,
         endings: true,
         raisingCalls,
+        mayRaise: sometimes,
         catchers,
         facts,
         splitsOn: keepsArms,
       }),
-    keepsArms,
+    keepsArms:
+      keepsArms === undefined
+        ? undefined
+        : (condition) => sometimes.has(condition) || keepsArms(condition),
   });
 
   // A claimed block reads the locals of the method it is written in.
@@ -890,6 +918,7 @@ export function returnPathBranches(
     ),
     facts,
     settled: new Map(),
+    comesBackWhen: (call) => sometimes.get(call)?.unless,
   };
   const branches: BranchOnPath<RbNode | null>[] = [];
   const push = (
@@ -1022,6 +1051,8 @@ export interface EndingCall {
   under?: UnderHandlers;
   /** Set for a call of a project method that always raises. */
   raisedAtCalls?: true;
+  /** Set for a library's call that raises on some runs: the test on which it comes back, and the class it raises otherwise. */
+  sometimes?: { readonly unless: Predicate; readonly raises: RaisedClass };
 }
 
 /**

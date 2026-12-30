@@ -99,12 +99,14 @@ export function handlersIn(
  * `rescue` clauses around it, by the class the raise is written with,
  * and the calls that rescue what their block raises. The raise goes no
  * further out than a handler that surely catches it, so a `rescue`
- * outside a call that surely stops it never sees it.
+ * outside a call that surely stops it never sees it. `raisedAt` says what
+ * a library's call raises, which nothing in the source does.
  */
 export function catchersIn(
   method: RbNode,
   exceptions: RunExceptions = RUBY_EXCEPTIONS,
   facts?: Database,
+  raisedAt?: (raise: RbNode) => RaisedClass | undefined,
 ): Catchers | undefined {
   const reading = readingOf(method, exceptions, facts);
   if (reading === null) {
@@ -115,7 +117,8 @@ export function catchersIn(
   return (raise) => {
     const ref = raisedClassRef(raise, reading.nesting, facts);
     const exception =
-      ref === null ? UNREAD_CLASS : raisedClassOf(exceptions.read(ref));
+      raisedAt?.(raise) ??
+      (ref === null ? UNREAD_CLASS : raisedClassOf(exceptions.read(ref)));
     const caught: CaughtIn[] = [];
     const around = handlersOver(
       raise,

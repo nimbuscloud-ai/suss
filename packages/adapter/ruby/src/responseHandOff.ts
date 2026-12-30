@@ -12,6 +12,7 @@
  * variable. A helper that never tests what it got is left alone.
  */
 
+import { statusWithin } from "@suss/behavioral-ir";
 import { handOffAt, helperPathsOnVariables } from "@suss/extractor";
 
 import {
@@ -22,8 +23,10 @@ import {
   readCallArgs,
   stringLiteralValue,
 } from "./ast.js";
+import { handlersIn, raisedClassOf, underHandlers } from "./caughtBy.js";
 import { RUBY_EXCEPTIONS } from "./exceptionClasses.js";
 import { parametersOf, paramNameOf } from "./facts/locals.js";
+import { bodyCalls, methodBody } from "./paths/effects.js";
 import { endingsAtRaises } from "./raisedStatuses.js";
 import { raisedClassRef } from "./raises.js";
 import {
@@ -32,9 +35,19 @@ import {
   writtenNodeOf,
 } from "./values/evaluator.js";
 
+import type { ValueRef } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
-import type { HandOffCall, RawBranch, RawTerminal } from "@suss/extractor";
-import type { ExceptionClass, RunExceptions } from "./exceptionClasses.js";
+import type {
+  HandOffCall,
+  RaisesOnFailure,
+  RawBranch,
+  RawTerminal,
+} from "@suss/extractor";
+import type {
+  ExceptionClass,
+  RaisedException,
+  RunExceptions,
+} from "./exceptionClasses.js";
 import type { RbNode } from "./parser.js";
 import type { InvocationSite } from "./paths/effects.js";
 import type { EndingCall } from "./responseStatus.js";
@@ -94,6 +107,58 @@ export interface ResponseInHand {
 export interface HandOffOptions extends ResponseInHand {
   /** The helper's paths, read the way the caller's are, with the parameters it was handed the response in. */
   readHelper: (helper: RbNode, handed: ReadonlySet<string>) => RawBranch[];
+}
+
+/** The response's method that raises on a failure, with the member its status is read from. */
+export interface RaisesByStatus extends RaisesOnFailure {
+  readonly statusMember: string;
+}
+
+/** Each `response.value` on the response, as a raise that happens unless the status passes. */
+export function raisesOnFailure(
+  method: RbNode,
+  declared: RaisesByStatus,
+  inHand: ResponseInHand,
+  exceptions: RunExceptions = RUBY_EXCEPTIONS,
+): EndingCall[] {
+  const read = methodBody(method, { facts: inHand.facts });
+  const calls = read === null ? [] : bodyCalls(read);
+  const around = handlersIn(method, exceptions, inHand.facts);
+  return calls.flatMap((call) => {
+    const receiver =
+      field(call, "method")?.text === declared.method
+        ? field(call, "receiver")
+        : null;
+    const response =
+      receiver === null ? null : responseNameOf(receiver, inHand);
+    if (response === null) {
+      return [];
+    }
+    // The library may raise a class under the one its pack lists.
+    const exception: RaisedException = {
+      ...exceptions.read({
+        text: declared.raises,
+        candidates: [declared.raises],
+      }),
+      orSubclass: true,
+    };
+    const status: ValueRef = {
+      type: "dependency",
+      name: response,
+      accessChain: [declared.statusMember],
+    };
+    return [
+      {
+        call,
+        terminal: raiseTerminal(call, exception, inHand.facts),
+        under: underHandlers([around(call)], exception),
+        sometimes: {
+          unless: statusWithin(status, declared.passes),
+          raises: raisedClassOf(exception),
+        },
+      },
+    ];
+  });
 }
 
 /** The calls among the caller's that hand the response to a helper that tests it. */

@@ -32,6 +32,7 @@ end
 | `http.send_request("PATCH", "/orders/#{id}", data)` | an HTTP client summary using the first argument as the HTTP method |
 | `http.request(Net::HTTP::Post.new(uri))` | an HTTP client summary from `Net::HTTP::Get`, `Post`, `Put`, `Patch`, `Delete`, `Head`, or `Options` (inline or assigned to a local variable) |
 | `if res.code.to_i == 404`, `res.code == "404"`, `res.is_a?(Net::HTTPSuccess)` and the other response classes, or `res.body` | which response status codes and bodies the caller handles (treating non-2xx and 3xx responses as returned values rather than raised exceptions or followed redirects) |
+| `res.value` | a raise unless the status is from 200 to 299, so what comes after it only runs for a success |
 
 ## Options
 
@@ -40,7 +41,7 @@ This pack doesn't take any options.
 ## What it can't read
 
 - Connections yielded by `Net::HTTP.start(host, port) { |http| ... }` or passed into a method as a parameter aren't traced.
-- `res.value`, which raises unless the status is from 200 to 299, isn't read as a test of the status.
+- The class `res.value` raises depends on the status. suss reads a `rescue` of one of them, such as `Net::HTTPClientException`, as one that may catch any status `res.value` raises for.
 - Request body and header mutations (`request.body = payload`, `request["Authorization"] = token`) aren't read.
 - When a URI is built in another method or from a parameter that can't be resolved to a path, suss records the HTTP call without a path and doesn't pair it against routes.
 
