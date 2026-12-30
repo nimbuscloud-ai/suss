@@ -254,12 +254,9 @@ The [lobsters example](https://suss.sh/examples/lobsters.html) is the same page 
 ```ts
 export async function loadOrder(reference: string) {
   const response = await fetch(`/orders/${reference}`);
+  const order = await response.json();
 
-  if (response.status === 200) {
-    return { state: "ready", order: await response.json() };
-  }
-
-  return { state: "error" };
+  return { state: "ready", order };
 }
 ```
 
@@ -306,7 +303,7 @@ If a finding here is wrong, report it. Nothing is posted until you submit the fo
 
 Two boundaries had both sides in this run:
 
-- At the route, `loadOrder` treats every status other than 200 the same way. A missing order and a failed request both end up on the screen as one generic error.
+- At the route, `loadOrder` never looks at the status. When the order is missing, the screen gets `{ error: "no such order" }` as if it were an order.
 - At the table, both handlers are compared against the schema. `POST /orders` writes `placedAt`, and the project never selects or filters on it.
 
 `POST /orders` has no caller here. suss didn't compare anything across that route. An empty finding list doesn't by itself mean the two sides agreed.

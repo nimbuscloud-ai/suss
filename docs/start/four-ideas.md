@@ -18,7 +18,7 @@ Here they are on the project from the [Quickstart](/start/quickstart): a route, 
 
 <svg class="suss-diagram" viewBox="0 0 660 310" role="img" aria-labelledby="ideas-title ideas-desc">
   <title id="ideas-title">Pack, summary, boundary and check on one route and its client</title>
-  <desc id="ideas-desc">The hono pack reads src/api.ts and the fetch pack reads src/client.ts. Each produces a summary: get returns 404 or 200, and loadOrder reads the body only on a 200. The two summaries meet at the boundary GET /orders/{reference}, and the check reports that the 404 has no branch in loadOrder.</desc>
+  <desc id="ideas-desc">The hono pack reads src/api.ts and the fetch pack reads src/client.ts. Each produces a summary: get returns 404 or 200, and loadOrder reads the body on any status. The two summaries meet at the boundary GET /orders/{reference}, and the check reports that the 404 has no branch in loadOrder.</desc>
 
   <defs>
     <marker id="ideas-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
@@ -45,7 +45,7 @@ Here they are on the project from the [Quickstart](/start/quickstart): a route, 
 
   <rect class="box-data" x="410" y="140" width="230" height="60" rx="6" />
   <text class="label" x="525" y="164" text-anchor="middle">Summary of loadOrder</text>
-  <text class="note" x="525" y="184" text-anchor="middle">reads the body only on a 200</text>
+  <text class="note" x="525" y="184" text-anchor="middle">reads the body on any status</text>
 
   <line class="arrow" x1="252" y1="158" x2="406" y2="158" marker-end="url(#ideas-arrow)" />
   <line class="arrow" x1="408" y1="174" x2="254" y2="174" marker-end="url(#ideas-arrow)" />

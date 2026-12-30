@@ -10,7 +10,7 @@ description: What kind of truth an artifact about code can tell you, the three c
 Take an invoice endpoint:
 
 - The API document declares that `GET /invoices/:id` returns 200, 404 or 500.
-- The handler never produces a 500, and the web app doesn't have a branch for one.
+- The handler never produces a 500.
 - The panel that renders the invoice treats every 200 as a live invoice, and the handler returns voided invoices as 200 too.
 
 Each of those statements is true by itself. The trouble shows up when you put two of them side by side.
@@ -133,31 +133,8 @@ Compared 1 of 2 boundaries.
   Run the same command with --all to list them.
 
 ────────────────────────────────────────────────────────────
-[WARNING] unhandledProviderCase
-  Provider produces status 404 but no consumer branch handles it
-  provider: src/handler.ts::getInvoice (src/handler.ts:8)
-  consumer: src/invoicePanel.ts::loadInvoice (src/invoicePanel.ts:1)
-  boundary: ts-rest (http) GET /invoices/:id
-  to silence this one, add to the rules in .sussignore.yml:
-    - kind: unhandledProviderCase
-      boundary: "GET /invoices/{id}"
-      provider: { transitionId: "getInvoice:response:404:6fc36d1" }
-      reason: TODO say why you accept this
-────────────────────────────────────────────────────────────
 [ERROR] providerContractViolation
   Declared response 500 is never produced by the handler
-  provider: src/handler.ts::getInvoice (src/handler.ts:8)
-  consumer: src/invoicePanel.ts::loadInvoice (src/invoicePanel.ts:1)
-  boundary: ts-rest (http) GET /invoices/:id
-────────────────────────────────────────────────────────────
-[WARNING] consumerContractViolation
-  Contract declares response 404 but consumer does not handle it
-  provider: src/handler.ts::getInvoice (src/handler.ts:8)
-  consumer: src/invoicePanel.ts::loadInvoice (src/invoicePanel.ts:1)
-  boundary: ts-rest (http) GET /invoices/:id
-────────────────────────────────────────────────────────────
-[WARNING] consumerContractViolation
-  Contract declares response 500 but consumer does not handle it
   provider: src/handler.ts::getInvoice (src/handler.ts:8)
   consumer: src/invoicePanel.ts::loadInvoice (src/invoicePanel.ts:1)
   boundary: ts-rest (http) GET /invoices/:id
@@ -184,12 +161,12 @@ Compared 1 of 2 boundaries.
       provider: { transitionId: "getInvoice:response:200:d7ed9b6" }
       reason: TODO say why you accept this
 ────────────────────────────────────────────────────────────
-7 findings: 1 error, 5 warning, 1 info
+4 findings: 1 error, 2 warning, 1 info
 
 Not shown: 1 unhandledProviderCase (info). Run the same command with --all to see it.
 ```
 
-The 500 is an error, and five findings are warnings. The one at info says the handler returns 200 in two different situations that the panel treats the same.
+The 500 is an error, and two findings are warnings. The one at info says the handler returns 200 in two different situations that the panel treats the same. The 404 has no finding, because the panel throws for any status but 200.
 
 The difference comes from what each side of the comparison is: a specification, an observation or a derivation.
 

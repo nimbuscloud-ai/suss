@@ -9,7 +9,7 @@ description: Status, response body, contract and route findings for HTTP servers
 
 **Severity:** warning, or info for several situations under one status.
 
-The provider produces a status, or a body case within a status, and the consumer doesn't have a branch that tells it apart. The consumer hits its fall-through path, throwing, returning undefined, or ignoring the answer.
+The provider produces a status, or a body case within a status, and the consumer doesn't have a branch that tells it apart. The consumer goes on as it does for a success, or ignores the answer.
 
 ```
 [WARNING] unhandledProviderCase
@@ -23,13 +23,24 @@ You can't name an input and a wrong result here. The fall-through may be exactly
 
 The narrower case, a path that will misread a response, is `misreadProviderResponse` below, and that one is an error.
 
-**Legitimate when:** the consumer doesn't care, because it has a `try`/`catch` or because the throw path is right.
+**Legitimate when:** the consumer doesn't care, such as when a `try`/`catch` deals with whatever goes wrong.
 
 **A bug when:** the consumer ignores the status. Add a branch, such as `if (res.status === 404) return null`.
 
 #### Handled statuses
 
-A consumer can handle a failure by what the body says instead of by its status:
+After a status test with no `else`, the rest of the function handles the other statuses in two cases: it throws, or the tests took every success the provider sends.
+
+```ts
+if (res.status === 200) {
+  return res.json();
+}
+return null; // handles the 404, unless the provider also sends a 204
+```
+
+After `if (res.status === 404) return null`, the rest is written for a success, so a 422 is still reported when it returns.
+
+A consumer can also handle a failure by what the body says instead of by its status:
 
 - `if (res.error) showError(res.error)` handles a 404 that sends `{ error }` when the 2xx bodies don't have an `error`.
 - The `else` of `if (data.exists) { ... } else { showError() }` handles a 400 whose body has no `exists`, or sends it as `false`, when a 2xx body has one. That `else` has to do something: without an `else`, the 400 is still reported.
