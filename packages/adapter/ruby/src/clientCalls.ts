@@ -463,11 +463,12 @@ function callerBranches(method: RbNode, reading: CallerReading): RawBranch[] {
     reading.statusMembers.members,
     reading.inHand,
   );
-  const keepsArms = (condition: RbNode): boolean => {
+  const statusTest = (condition: RbNode): Predicate | null => {
     const test = predicateOf(condition, known, reading.facts);
-    return (
-      testsStatus(test, reading.statusMembers) && !asksForStatus(test, reading)
-    );
+    return testsStatus(test, reading.statusMembers) &&
+      !asksForStatus(test, reading)
+      ? test
+      : null;
   };
   const handOffs =
     reading.handOff === undefined
@@ -478,7 +479,7 @@ function callerBranches(method: RbNode, reading: CallerReading): RawBranch[] {
     sites,
     [],
     reading.facts,
-    keepsArms,
+    (condition) => statusTest(condition) !== null,
     raiseEndings(method, reading.facts, reading.exceptions),
     undefined,
     handOffs.map(({ call, site }) => ({ call, terminal: site.ending })),
@@ -488,7 +489,7 @@ function callerBranches(method: RbNode, reading: CallerReading): RawBranch[] {
   const found =
     reading.reads === undefined
       ? paths
-      : withResponseReads(paths, method, reading.reads);
+      : withResponseReads(paths, method, { ...reading.reads, statusTest });
   return splitAtHandOffs(
     found.map((branch) => ({
       ...branch,
@@ -558,7 +559,7 @@ interface CallerReading {
   /** Unset for a helper, whose own hand-offs are not followed. */
   handOff?: HandOffOptions;
   /** Unset for a helper, which reads what it was handed rather than the response. */
-  reads?: ResponseReads;
+  reads?: Omit<ResponseReads, "statusTest">;
 }
 
 /** The response members the pack declares for the body, the status and the success flag. */

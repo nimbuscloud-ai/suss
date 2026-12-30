@@ -206,6 +206,47 @@ function rightSideOf(node: RbNode): RightSide | null {
     : { left, right, runsWhen };
 }
 
+/** A branch written inside an expression, with what it runs on each side of its test. */
+interface ExpressionBranch {
+  readonly test: RbNode;
+  readonly whenTrue: RbNode | null;
+  readonly whenFalse: RbNode | null;
+}
+
+/** The branch a `test ? a : b`, a `test && a` or a `test || a` makes, or null for any other node. */
+function expressionBranchOf(node: RbNode): ExpressionBranch | null {
+  const side = rightSideOf(node);
+  if (side !== null) {
+    const runsWhenTrue = side.runsWhen === "true";
+    return {
+      test: side.left,
+      whenTrue: runsWhenTrue ? side.right : null,
+      whenFalse: runsWhenTrue ? null : side.right,
+    };
+  }
+  const test = node.type === "conditional" ? field(node, "condition") : null;
+  return test === null
+    ? null
+    : {
+        test,
+        whenTrue: field(node, "consequence"),
+        whenFalse: field(node, "alternative"),
+      };
+}
+
+/** An `if` that a path goes on from whichever way it went. */
+const bothWays = (
+  test: RbNode,
+  thenBody: StatementBlock<RbNode>,
+  elseBody: StatementBlock<RbNode>,
+): StructuredStatement<RbNode> => ({
+  kind: "if",
+  condition: handleOf(test),
+  thenBody,
+  elseBody: elseBody.length === 0 ? null : elseBody,
+  exitKind: null,
+});
+
 function fieldsOf(node: RbNode, names: readonly string[]): RbNode[] {
   return names.flatMap((name) => field(node, name) ?? []);
 }
@@ -624,26 +665,50 @@ class Lowerer {
       : this.followedBy(before, () => [this.lower(node)]);
   }
 
-  /** A test inside a statement whose arms do nothing the engine reads, so a path goes on from each. */
+  /** The tests inside a statement whose arms do nothing the engine reads, so a path goes on from each. */
   private splitWithin(node: RbNode): StatementBlock<RbNode> {
-    const value = valueWrittenBy(node);
-    const test =
-      value?.type === "conditional"
-        ? field(value, "condition")
-        : this.isResult(node)
-          ? value
-          : null;
-    return test !== null && this.options.splitsOn?.(test) === true
-      ? [
-          {
-            kind: "if",
-            condition: handleOf(test),
-            thenBody: [],
-            elseBody: null,
-            exitKind: null,
-          },
-        ]
-      : [];
+    if (this.options.splitsOn === undefined) {
+      return [];
+    }
+    const isBranch =
+      STATEMENT_HEADERS.has(node.type) || branchAssignedBy(node) !== null;
+    const within = isBranch ? [] : this.splitsIn(node);
+    const value = this.isResult(node) ? valueWrittenBy(node) : null;
+    return within.length === 0 && value !== null && this.isSplit(value)
+      ? [bothWays(value, [], [])]
+      : within;
+  }
+
+  private isSplit(test: RbNode): boolean {
+    return this.options.splitsOn?.(test) === true;
+  }
+
+  /**
+   * An `if` for each `?`, `&&` and `||` whose test is one to split on, or
+   * with such a test in what runs after its own. A test that is split on
+   * is one condition, so nothing in it is split again.
+   */
+  private splitsIn(node: RbNode): StatementBlock<RbNode> {
+    if (OWN_BODY_TYPES.has(node.type) || this.claimed.has(node.id)) {
+      return [];
+    }
+    const branch = expressionBranchOf(node);
+    if (branch === null) {
+      return children(node).flatMap((child) => this.splitsIn(child));
+    }
+    const { test, whenTrue, whenFalse } = branch;
+    const [ifTrue, ifFalse] = [whenTrue, whenFalse].map((arm) =>
+      arm === null ? [] : this.splitsIn(arm),
+    );
+    if (this.isSplit(test)) {
+      return [bothWays(test, ifTrue ?? [], ifFalse ?? [])];
+    }
+    return [
+      ...this.splitsIn(test),
+      ...((ifTrue ?? []).length + (ifFalse ?? []).length === 0
+        ? []
+        : [bothWays(test, ifTrue ?? [], ifFalse ?? [])]),
+    ];
   }
 
   /** Whether a statement's value is what the method gives back: a `return`, or the last one on its path. */

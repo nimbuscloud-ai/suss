@@ -1628,6 +1628,133 @@ function statusesByPath(unit: RawCodeStructure | undefined): string[] {
   });
 }
 
+describe("which paths a field of the response is read on", () => {
+  const LIBRARY: PythonPack = {
+    ...PACK,
+    requestRecognizers: requestRecognizersOf([
+      httpclient({
+        statusCode: ["status_code"],
+        success: ["ok"],
+        body: ["json"],
+        raisesOnFailure: {
+          method: "raise_for_status",
+          passes: [100, 399],
+          raises: "httpclient.HTTPError",
+        },
+      }),
+    ]),
+    libraryExceptions: {
+      "httpclient.HTTPError": { extends: "builtins.OSError" },
+    },
+  };
+  const TITLE = 'r.json()["title"]';
+
+  /** Each path of a function with these lines, with the fields of the body that are read on it. */
+  async function readsIn(...body: string[]): Promise<string[]> {
+    const source = [
+      "import httpclient",
+      "def fetch(wanted):",
+      ...body.map((line) => `    ${line}`),
+    ].join("\n");
+    const [unit] = await unitsOf(source, [LIBRARY]);
+    return outline(unit)
+      .map((line, at) => {
+        const reads = unit?.branches[at]?.expectedInput;
+        const json = reads?.type === "record" ? reads.properties["json"] : null;
+        const fields =
+          json?.type === "record" ? Object.keys(json.properties) : [];
+        return `${line} | ${fields.join(", ")}`;
+      })
+      .sort();
+  }
+
+  const GET = 'r = httpclient.get("/item")';
+
+  it.each([
+    ["a conditional expression", `x = ${TITLE} if r.ok else None`],
+    ["one that is an argument", `print(${TITLE} if r.ok else None)`],
+    ["an `and`", `x = r.ok and ${TITLE}`],
+  ])("puts it where %s lets it run", async (_title, line) => {
+    expect(await readsIn(GET, line, "return 1")).toEqual([
+      "return negative r.ok | ",
+      "return positive r.ok | title",
+    ]);
+  });
+
+  it("puts one in an `and` in an `or` where both sides of the `and` ran", async () => {
+    const and = `(r.ok and ${TITLE})`;
+    expect(await readsIn(GET, `x = ${and} or None`, "return 1")).toEqual([
+      `return negative ${and} | `,
+      `return positive ${and} | title`,
+    ]);
+  });
+
+  it("puts it where an `or` goes on to it", async () => {
+    expect(await readsIn(GET, `x = not r.ok or ${TITLE}`, "return 1")).toEqual([
+      "return negative not r.ok | title",
+      "return positive not r.ok | ",
+    ]);
+  });
+
+  it("puts one in an `if` on the arm that states the status test in front of it", async () => {
+    expect(
+      await readsIn(
+        GET,
+        `if r.ok and ${TITLE} == "a":`,
+        "    return 1",
+        "return 0",
+      ),
+    ).toEqual([
+      `return negative r.ok and ${TITLE} == "a" | `,
+      `return positive r.ok and ${TITLE} == "a" | title`,
+    ]);
+  });
+
+  it("puts it on every path when the test isn't of the status", async () => {
+    expect(await readsIn(GET, `return ${TITLE} if wanted else None`)).toEqual([
+      "return  | title",
+    ]);
+  });
+
+  it("splits a loop's test no further than the loop does", async () => {
+    const paths = await readsIn(
+      GET,
+      "while not r.ok and wanted:",
+      "    wanted = wanted - 1",
+      `return ${TITLE}`,
+    );
+    expect(paths.every((line) => line.endsWith("| title"))).toBe(true);
+  });
+
+  it("leaves one in a `try` off the path an error in it took to the handler", async () => {
+    const paths = await readsIn(
+      "try:",
+      `    ${GET}`,
+      "    r.raise_for_status()",
+      `    return ${TITLE}`,
+      "except httpclient.HTTPError as e:",
+      "    if e.response.status_code == 404:",
+      "        return None",
+      "    raise",
+    );
+    const [reading, ...others] = paths.filter((line) => line.endsWith("title"));
+    expect(reading).toBe("return positive r.raise_for_status() | title");
+    expect(others).toEqual([]);
+    expect(
+      paths.filter((line) => line.includes("e.response.status_code == 404")),
+    ).not.toEqual([]);
+  });
+
+  it("keeps one written before the call that raises on the failing path", async () => {
+    expect(
+      await readsIn(GET, `x = ${TITLE}`, "r.raise_for_status()", "return x"),
+    ).toEqual([
+      "return positive r.raise_for_status() | title",
+      "throw negative r.raise_for_status() | title",
+    ]);
+  });
+});
+
 describe("the ways a caller tests a status", () => {
   const LIBRARY: PythonPack = {
     ...PACK,

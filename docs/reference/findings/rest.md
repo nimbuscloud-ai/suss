@@ -145,13 +145,13 @@ A comparison with a value, such as `body.code === "LIMIT"`, doesn't ask whether 
 
 It's narrow on purpose.
 
-- A field any of the consumer's guards test is never reported. `if (res.error)` is how the consumer tells the failure body apart. `error` coming back undefined on the 200 is what it was testing for.
+- A field any of the consumer's guards test is never reported. `if (res.error)` is how the consumer tells the failure body apart, so it expects `error` to be undefined on the 200.
 - A field the consumer has something else to use for is never an error alone. That covers `body.message ?? "failed"`, and a read inside a condition's test, such as `body.items ? body.items.length : 0`. For `body.message ?? body.error` there's a finding when the body has neither, and it says `reads "message" or "error"`.
 - A field that no response includes, read off a failure, isn't an error when a function of the project runs in front of the route and suss couldn't read all it sends, as with a Next.js `proxy.ts` built by a library. That function may send the field, and suss leaves a [`lowConfidence`](/reference/findings/meta-and-runs#lowconfidence) note.
 - A body with spreads or an opaque shape isn't checked, and a status the provider returns across several transitions fires only when every one of them lacks the field.
 - A field no variant of a union body (such as an OpenAPI `oneOf`) has is reported at high confidence. A field only some variants have is covered when the branch's guards leave only variants that have it, such as after `body.kind === "link"`. Otherwise it's reported at low confidence, since the branch may read it before the guard.
 - Reading a field off a body or nested object the provider allows to be null is reported at low confidence. A guard that rules the null out, such as `if (body.courier)` or `body.courier !== null`, clears it, and so does reading with `?.` every time. `body.courier !== undefined` doesn't, since a null gets past it.
-- The branch has to run on the response: a status guard, a range such as `!res.ok`, or the fall-through over the 2xx class. A guard is read the way round it's written. The `else` of `res.status === 200` and the code after `if (res.ok) return` never run on a 200. A branch guarded on a body field never runs on a response whose body can't satisfy the guard.
+- The branch has to run on the response: a status guard, a range such as `!res.ok`, or the fall-through over the 2xx class. A guard is read the way round it's written, in `?` and `&&` too. The `else` of `res.status === 200` and the code after `if (res.ok) return` never run on a 200. A branch guarded on a body field never runs on a response whose body can't satisfy the guard.
 - A response declared as a range is one response that may arrive with any status in it. A branch on 404 is judged against the `4XX` body, and the finding mentions the range.
 
 #### Reads

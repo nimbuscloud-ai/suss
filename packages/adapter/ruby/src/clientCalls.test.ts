@@ -130,6 +130,16 @@ function withCalls(unit: RawCodeStructure | undefined): string[] {
   });
 }
 
+/** Each branch as `outline` gives it, with the fields of the body that are read on it. */
+function withReads(unit: RawCodeStructure | undefined): string[] {
+  return outline(unit).map((line, at) => {
+    const reads = unit?.branches[at]?.expectedInput;
+    const body = reads?.type === "record" ? reads.properties["body"] : null;
+    const fields = body?.type === "record" ? Object.keys(body.properties) : [];
+    return `${line} | ${fields.join(", ")}`;
+  });
+}
+
 /** The method and path of the first unit. */
 function boundary(units: RawCodeStructure[]): {
   method: string | null;
@@ -301,6 +311,91 @@ function statusesByPath(unit: RawCodeStructure | undefined): string[] {
     return [terminal.kind, ...allowed].join(" ");
   });
 }
+
+describe("a field read behind a test in the same statement", () => {
+  const LIBRARY = httpClientTestPack(
+    requestCalls({
+      response: {
+        statusCode: ["code"],
+        success: ["success?"],
+        body: ["body"],
+      },
+    }),
+  );
+  const TITLE = 'JSON.parse(r.body)["title"]';
+
+  async function readsIn(...body: string[]): Promise<string[]> {
+    const units = await unitsOf(
+      [
+        "class ItemClient",
+        "  def fetch(wanted)",
+        '    r = HttpClient.get("/item")',
+        ...body.map((line) => `    ${line}`),
+        "  end",
+        "end",
+      ].join("\n"),
+      LIBRARY,
+    );
+    return withReads(units[0]).sort();
+  }
+
+  /** The path that takes the arms together where they meet again, which has only what all of them do. */
+  const REJOINED = "return  | ";
+  const ON_SUCCESS = [
+    REJOINED,
+    "return negative r.success? | ",
+    "return positive r.success? | title",
+  ];
+
+  it.each([
+    ["a ternary", `r.success? ? ${TITLE} : nil`],
+    ["a ternary that is assigned", `title = r.success? ? ${TITLE} : nil`],
+    ["a ternary that is an argument", `puts(r.success? ? ${TITLE} : nil)`],
+    ["an `&&`", `r.success? && ${TITLE}`],
+    ["an `and`", `x = (r.success? and ${TITLE})`],
+  ])("is on the path where %s lets it run", async (_title, line) => {
+    expect(await readsIn(line, "nil")).toEqual(ON_SUCCESS);
+  });
+
+  it("is on the path where an `||` goes on to it", async () => {
+    expect(await readsIn(`!r.success? || ${TITLE}`, "nil")).toEqual([
+      REJOINED,
+      "return negative !r.success? | title",
+      "return positive !r.success? | ",
+    ]);
+  });
+
+  it("is on the path both of two tests let it run on", async () => {
+    expect(
+      await readsIn(
+        `r.code == 404 ? nil : (r.success? ? ${TITLE} : nil)`,
+        "nil",
+      ),
+    ).toEqual([
+      REJOINED,
+      "return negative r.code == 404 & negative r.success? | ",
+      "return negative r.code == 404 & positive r.success? | title",
+      "return positive r.code == 404 | ",
+    ]);
+  });
+
+  it("is found behind a test of something else", async () => {
+    expect(
+      await readsIn(`wanted ? (r.success? ? ${TITLE} : nil) : nil`, "nil"),
+    ).toEqual([
+      REJOINED,
+      "return negative wanted | ",
+      "return positive wanted & negative r.success? | ",
+      "return positive wanted & positive r.success? | title",
+    ]);
+  });
+
+  it("is on every path when the test isn't of the status", async () => {
+    expect(await readsIn(`wanted ? ${TITLE} : nil`, "nil")).toEqual([
+      "return  | title",
+    ]);
+  });
+});
 
 describe("the ways a caller tests a status", () => {
   const LIBRARY: RubyPack = {

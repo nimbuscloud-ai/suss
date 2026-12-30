@@ -17,6 +17,7 @@ import {
   areOtherArms,
   contradict,
   entersHandlerOf,
+  states,
 } from "./sameTest.js";
 
 import type { RawBranch, RawCondition } from "./index.js";
@@ -142,7 +143,7 @@ export function readsOn(
 ): boolean {
   const holds = (guard: RawCondition): boolean =>
     decidesResponse(guard)
-      ? branch.conditions.some((one) => agree(one, guard))
+      ? branch.conditions.some((one) => states(one, guard))
       : !branch.conditions.some((one) => contradict(one, guard));
   return (
     (site.preconditions ?? []).every(holds) &&

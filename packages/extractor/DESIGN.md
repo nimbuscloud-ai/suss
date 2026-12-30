@@ -396,6 +396,14 @@ if (res.status === 200) {
 
 The caller has a fall-through branch with no conditions as well as the two arms. Under `firesOn` the fall-through reads `error`, the fall-through runs on a 200, and the 200 body has no `error`, so the check reported a misread that cannot happen. So a guard `decidesResponse` picks, a test on one of the pack's status or success members, has to be stated on the branch. Any other guard, such as `if (data.exists)`, keeps the `firesOn` rule, since it does not change which response the read sees. The loop rule is left out, since a read on an earlier pass says nothing about the response the branch ends on.
 
+A guard counts wherever the client writes it. A status test in a `?`, an `&&` or an `||` decides whether the read behind it happens, the same as an `if`:
+
+```python
+return resp.json()["title"] if resp.ok else None
+```
+
+The lowering lists such a statement both ways, through the `keepsArms` test a client asks the path engine with. TypeScript finds a read's guards by climbing from it, so it has these already. Python and Ruby place a whole statement, so `behindTestsInExpression` adds the tests inside of it. A condition with several parts states each of them: after `if (res.ok && isFresh(item))`, `states` in `sameTest.ts` finds `res.ok` on that branch.
+
 The second rule is about a `try`. When a call suss can't see into may raise, the branch into the handler says only `catch`, and any line of the body may have been the last one to run:
 
 ```python

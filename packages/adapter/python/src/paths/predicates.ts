@@ -439,6 +439,34 @@ export function predicateOf(
   return opaqueOf(node);
 }
 
+/**
+ * The same with both sides of an `and` or an `or` read as well, for a
+ * client's test of a status. Every other condition with one of those in
+ * it stays opaque, so what a summary says about it doesn't change here.
+ */
+export function predicateOfBothSides(
+  node: PyNode,
+  facts?: Database | undefined,
+  inputs?: GuardInputs | undefined,
+): Predicate {
+  const read = (one: PyNode | null): Predicate =>
+    one === null ? opaqueOf(node) : predicateOfBothSides(one, facts, inputs);
+  if (node.type === "parenthesized_expression") {
+    return read(node.namedChild(0));
+  }
+  if (node.type === "not_operator") {
+    return { type: "negation", operand: read(field(node, "argument")) };
+  }
+  if (node.type !== "boolean_operator") {
+    return predicateOf(node, facts, inputs);
+  }
+  return {
+    type: "compound",
+    op: field(node, "operator")?.text === "and" ? "and" : "or",
+    operands: [read(field(node, "left")), read(field(node, "right"))],
+  };
+}
+
 /** The subjects a guard can test whose source the walk can follow. */
 const SUBJECT_TYPES = new Set(["identifier", "attribute", "subscript"]);
 

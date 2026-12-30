@@ -9,6 +9,8 @@
  * without a place, such as one that a pack writes.
  */
 
+import { stableJson } from "@suss/behavioral-ir";
+
 import type { Predicate } from "@suss/behavioral-ir";
 import type { PlacesOfTest } from "@suss/resolution";
 import type { RawCondition } from "./index.js";
@@ -122,6 +124,37 @@ export const agree = (one: RawCondition, other: RawCondition): boolean =>
 /** Whether the two say that one test came out both ways. */
 export const contradict = (one: RawCondition, other: RawCondition): boolean =>
   one.polarity !== other.polarity && areOfOneTest(one, other);
+
+/**
+ * Whether a branch that states `one` states `guard` with it. After
+ * `if (res.ok && isFresh(item))`, the branch where that's true ran on an
+ * ok response, as if the two tests were each in an `if`.
+ */
+export function states(one: RawCondition, guard: RawCondition): boolean {
+  if (agree(one, guard)) {
+    return true;
+  }
+  const asked = partsStatedBy(guard);
+  const stated = new Set(partsStatedBy(one));
+  return asked.length > 0 && asked.every((part) => stated.has(part));
+}
+
+/** The tests a condition says came out one way, each as a string that includes which way. */
+function partsStatedBy({ structured, polarity }: RawCondition): string[] {
+  return structured === null
+    ? []
+    : partsOf(structured, polarity === "positive");
+}
+
+function partsOf(test: Predicate, isTrue: boolean): string[] {
+  if (test.type === "negation") {
+    return partsOf(test.operand, !isTrue);
+  }
+  if (test.type === "compound" && (test.op === "and") === isTrue) {
+    return test.operands.flatMap((one) => partsOf(one, isTrue));
+  }
+  return [`${isTrue} ${stableJson(test)}`];
+}
 
 /**
  * Whether the two are of different arms of one `switch`, and only one of
