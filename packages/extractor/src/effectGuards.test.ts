@@ -11,7 +11,7 @@ import {
   runsBefore,
   unstatedGuards,
 } from "./effectGuards.js";
-import { testedAt } from "./sameTest.js";
+import { rawConditionOf, testedAt } from "./sameTest.js";
 
 import type { RawCondition } from "./index.js";
 
@@ -195,6 +195,35 @@ describe("readsOn", () => {
   it("keeps a read a throw jumped over off the handler's branch", () => {
     const handled = { ...endingAt(9), skipped: [{ start: 4, end: 6 }] };
     expect(readsOn({ line: 5 }, handled, onStatus)).toBe(false);
+  });
+
+  it("keeps a read in a try off the branch an unknown error took to a handler", () => {
+    const [tried, other] = [
+      { start: 2, end: 6 },
+      { start: 7, end: 9 },
+    ];
+    const caught = rawConditionOf(
+      {
+        sourceText: "catch",
+        polarity: "positive",
+        source: "catchBlock",
+        expression: null,
+        handlerOf: tried,
+      },
+      null,
+      null,
+    );
+    const handled = endingAt(12, [caught]);
+    expect(readsOn({ line: 3, triedIn: [tried] }, handled, onStatus)).toBe(
+      false,
+    );
+    expect(readsOn({ line: 3, triedIn: [other] }, handled, onStatus)).toBe(
+      true,
+    );
+    expect(readsOn({ line: 3 }, handled, onStatus)).toBe(true);
+    expect(readsOn({ line: 3, triedIn: [tried] }, endingAt(6), onStatus)).toBe(
+      true,
+    );
   });
 });
 

@@ -1766,6 +1766,8 @@ export interface TerminalPlacement {
    * clauses of each try it is in. Only one clause of a try runs.
    */
   otherClauses?: readonly LineRange[];
+  /** The lines of each try whose body the terminal is in. */
+  triedIn?: readonly LineRange[];
 }
 
 function buildParentMap<Cond>(
@@ -1827,6 +1829,7 @@ function placementOf<Cond>(
   let loopAround = home.kind === "loop" ? home.lines : undefined;
   let cleansUpFrom: number | undefined;
   const otherClauses: LineRange[] = [];
+  const triedIn: LineRange[] = [];
   let child = home;
   let parent = parentOf.get(home) ?? null;
   while (parent !== null) {
@@ -1843,6 +1846,13 @@ function placementOf<Cond>(
     if (parent.kind === "try") {
       otherClauses.push(...clausesBesides(child, parent));
     }
+    if (
+      parent.kind === "try" &&
+      parent.lines !== undefined &&
+      parent.tryBody.includes(child)
+    ) {
+      triedIn.push(parent.lines);
+    }
     child = parent;
     parent = parentOf.get(parent) ?? null;
   }
@@ -1852,6 +1862,7 @@ function placementOf<Cond>(
       : { loopAround: { start: loopAround.start, end: loopAround.end } }),
     ...(cleansUpFrom === undefined ? {} : { cleansUpFrom }),
     ...(otherClauses.length === 0 ? {} : { otherClauses }),
+    ...(triedIn.length === 0 ? {} : { triedIn }),
   };
 }
 

@@ -6,8 +6,11 @@ import {
   agree,
   areOtherArms,
   contradict,
+  entersHandlerOf,
   placesInTrees,
+  rawConditionOf,
   testedAt,
+  withPlaceOf,
 } from "./sameTest.js";
 
 import type { RawCondition } from "./index.js";
@@ -131,6 +134,34 @@ describe("the conditions of two arms", () => {
     expect(areOtherArms(one, condition(before), lines)).toBe(false);
     expect(areOtherArms(condition(before), one, lines)).toBe(false);
     expect(areOtherArms(one, condition(elsewhere), lines)).toBe(false);
+  });
+});
+
+describe("a condition that says an unknown error got to a handler", () => {
+  const lines = { start: 3, end: 8 };
+  const caught = rawConditionOf(
+    {
+      sourceText: "catch",
+      polarity: "positive",
+      source: "catchBlock",
+      expression: null,
+      handlerOf: lines,
+    },
+    null,
+    null,
+  );
+
+  it("is of the try on those lines and of no other", () => {
+    expect(entersHandlerOf(caught, { ...lines })).toBe(true);
+    expect(entersHandlerOf(caught, { start: 3, end: 9 })).toBe(false);
+    expect(entersHandlerOf(condition(inside), lines)).toBe(false);
+  });
+
+  it("is still of that try in a copy", () => {
+    expect(entersHandlerOf({ ...caught }, lines)).toBe(false);
+    expect(entersHandlerOf(withPlaceOf(caught, { ...caught }), lines)).toBe(
+      true,
+    );
   });
 });
 

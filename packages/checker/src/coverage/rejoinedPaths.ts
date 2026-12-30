@@ -12,6 +12,8 @@
  * no arms behind, and its reads stay where the extractor put them.
  */
 
+import { isCatchEntry } from "@suss/behavioral-ir";
+
 import {
   statusAccessorsFor,
   successAccessorsFor,
@@ -28,13 +30,19 @@ function samePredicate(a: Predicate, b: Predicate): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-/** Whether `arm` ends where `rejoined` does and adds tests to all of its own. */
+/**
+ * Whether `arm` ends where `rejoined` does and adds tests to all of its
+ * own. Entering a `catch` isn't one of them: the path without it is the
+ * one where the try got to its end, and nothing else says what that reads.
+ */
 function isArmOf(arm: Transition, rejoined: Transition): boolean {
   return (
     arm !== rejoined &&
     JSON.stringify(arm.location) === JSON.stringify(rejoined.location) &&
     JSON.stringify(arm.output) === JSON.stringify(rejoined.output) &&
     arm.conditions.length > rejoined.conditions.length &&
+    arm.conditions.some(isCatchEntry) ===
+      rejoined.conditions.some(isCatchEntry) &&
     rejoined.conditions.every((c) =>
       arm.conditions.some((own) => samePredicate(c, own)),
     )

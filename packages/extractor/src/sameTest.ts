@@ -58,13 +58,29 @@ export function placesInTrees(
 /** Kept beside the condition, since it means nothing outside of this run and must not get into a summary or a cache. */
 const placeOf = new WeakMap<RawCondition, TestedAt>();
 
+/** For a `catch`, the lines of its try, kept beside the condition for the same reason. */
+const triedLinesOf = new WeakMap<RawCondition, LineRange>();
+
+/** Whether the condition says that an error nobody saw thrown, somewhere in the try on these lines, got to one of its handlers. */
+export function entersHandlerOf(
+  condition: RawCondition,
+  { start, end }: LineRange,
+): boolean {
+  const tried = triedLinesOf.get(condition);
+  return tried !== undefined && tried.start === start && tried.end === end;
+}
+
 /** A path's condition as a branch states it. */
 export function rawConditionOf<Cond>(
-  { sourceText, polarity, source, expression }: ConditionInfo<Cond>,
+  { sourceText, polarity, source, expression, handlerOf }: ConditionInfo<Cond>,
   structured: Predicate | null,
   readsPlace: ReadsPlace<Cond> | null,
 ): RawCondition {
   const condition = { sourceText, structured, polarity, source };
+  if (handlerOf !== undefined) {
+    triedLinesOf.set(condition, handlerOf);
+  }
+
   return expression === null || readsPlace === null
     ? condition
     : testedAt(condition, readsPlace(expression));
@@ -83,6 +99,11 @@ export function withPlaceOf(
   original: RawCondition,
   copy: RawCondition,
 ): RawCondition {
+  const tried = triedLinesOf.get(original);
+  if (tried !== undefined) {
+    triedLinesOf.set(copy, tried);
+  }
+
   const place = placeOf.get(original);
   return place === undefined ? copy : testedAt(copy, place);
 }

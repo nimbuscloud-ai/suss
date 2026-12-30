@@ -79,6 +79,18 @@ describe("branchesToRead", () => {
     ]);
   });
 
+  it("reads the path that finishes a try as well as the one through its catch", () => {
+    const caught: Predicate = {
+      type: "opaque",
+      sourceText: "catch",
+      reason: "complexExpression",
+    };
+    expect(read([ending("finished", []), ending("caught", [caught])])).toEqual([
+      ["finished", true],
+      ["caught", false],
+    ]);
+  });
+
   it("keeps a path whose arms end somewhere else or return something else", () => {
     const elsewhere = { ...ending("elsewhere", [errorField]), location: { start: 20, end: 20 } };
     const returnsText = transition("text", {
