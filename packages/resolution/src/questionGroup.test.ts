@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { Database, profileEvaluation } from "@suss/datalog";
 
-import { DependencyLedger } from "./dependencyLedger.js";
+import { DependencyLedger, noDependencies } from "./dependencyLedger.js";
 import { GROUP_ROWS } from "./groupLimit.js";
 import { RESOLUTION_QUESTIONS, RESOLUTION_RULES } from "./index.js";
 import {
@@ -89,6 +89,54 @@ describe("a group of questions", () => {
 
     askResolution(db, ["again"], "wantedSubject");
     expect(group.rows()).toBe(groupRows(db));
+  });
+
+  it("gives the same answers and ledger dependencies under a small limit, a zero limit, and a large limit", () => {
+    const facts: Array<[string, ...string[]]> = [
+      ["func", "a.ts:1-5"],
+      ["binds", "b.ts#target", "a.ts:1-5"],
+      ["binds", "b.ts#alias", "b.ts#target"],
+      ["objectValue", "c.ts#box"],
+      ["holdsProperty", "c.ts#box", "run", "b.ts#alias"],
+      ["readsProperty", "d.ts#read", "c.ts#box", "run"],
+      ["binds", "d.ts#call", "d.ts#read"],
+    ];
+    const files = ["a.ts", "b.ts", "c.ts", "d.ts"];
+    const asked = ["b.ts#alias", "d.ts#read", "d.ts#call", "b.ts#target"];
+
+    const run = (limit: number) => {
+      const db = databaseOf(facts);
+      const ledger = new DependencyLedger(files);
+      observeDemand(db, ledger);
+      const charges = asked.map((name) => {
+        const charge = noDependencies();
+        ledger.charging(charge, () => {
+          openGroup(db, PROGRAM, ledger).ask("wanted", [
+            { key: name, row: [name] },
+          ]);
+        });
+        const answer = comesTo(db, name).sort();
+        closeIfFull(db, limit);
+        return { name, answer, charge };
+      });
+      closeGroup(db);
+      return charges.map(({ name, answer, charge }) => ({
+        name,
+        answer,
+        files: [...charge.files].sort(),
+        values: [...charge.values].sort(),
+      }));
+    };
+
+    const withZero = profileEvaluation(() => run(0));
+    const withSmall = profileEvaluation(() => run(1));
+    const withLarge = profileEvaluation(() => run(1_000_000));
+
+    expect(withZero.profile.groups.closings).toBe(asked.length);
+    expect(withSmall.profile.groups.closings).toBe(asked.length);
+    expect(withLarge.profile.groups.closings).toBe(0);
+    expect(withZero.result).toEqual(withLarge.result);
+    expect(withSmall.result).toEqual(withLarge.result);
   });
 
   it("closes once it has as many rows as it may keep, and stays open below that", () => {
