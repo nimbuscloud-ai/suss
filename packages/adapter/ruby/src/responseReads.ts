@@ -21,11 +21,16 @@ import {
   keyedReads,
   readShapeOf,
   readsOn,
+  resolvedFieldWrites,
+  withoutFieldsSetBefore,
 } from "@suss/extractor";
 
 import {
+  argumentsPassed,
+  bodyStatements,
   children,
   field,
+  hashKeySymbolName,
   isLambdaArgument,
   NodeSet,
   readCallArgs,
@@ -38,12 +43,22 @@ import { keyedReading, keyRead, methodOf } from "./keyedReading.js";
 import { effectSitesIn, methodBody } from "./paths/effects.js";
 import { placeOfTest } from "./paths/testPlaces.js";
 import { testsBefore } from "./presence.js";
-import { nodeOfResolutionKey, resolutionKeyOf } from "./values/evaluator.js";
+import {
+  nodeOfResolutionKey,
+  resolutionKeyOf,
+  stringValueOf,
+} from "./values/evaluator.js";
 import { peelValue } from "./values/lowering.js";
 
 import type { Predicate, StatusMembers } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
-import type { RawBranch, ReadHop, ResponseReading } from "@suss/extractor";
+import type {
+  RawBranch,
+  RawFieldWrite,
+  ReadHop,
+  ResponseReading,
+  UnitSyntax,
+} from "@suss/extractor";
 import type { RbNode } from "./parser.js";
 import type { ReadableBody } from "./paths/effects.js";
 
@@ -71,18 +86,29 @@ export function withResponseReads(
   if (body === null || found.length === 0) {
     return [...branches];
   }
-  const placesOf = everyPlaceInResponse(found, responseReading(reads));
+  const rawWrites = writesIn(body, reads.facts);
+  const placesOf = everyPlaceInResponse(
+    [...found, ...rawWrites.map((write) => write.target)],
+    responseReading(reads),
+  );
   const placed = found
     .map((node) => ({ node, paths: placesOf(node) }))
     .filter(({ paths }) => areInBody(paths, reads.bodyMembers));
-  const fieldReads = keyedReads(
-    body.body,
-    { placed, placesOf },
-    keyedReading(
-      new NodeSet(placed.map(({ node }) => node)),
-      reads.facts,
-      (node) => ownChildren(node, body),
+  const resolvedWrites = resolvedFieldWrites(rawWrites, placesOf);
+  const fieldReads = withoutFieldsSetBefore(
+    keyedReads(
+      body.body,
+      { placed, placesOf },
+      keyedReading(
+        new NodeSet(placed.map(({ node }) => node)),
+        reads.facts,
+        (node) => ownChildren(node, body),
+      ),
     ),
+    resolvedWrites,
+    RB_UNIT_SYNTAX,
+    body.body,
+    1,
   );
   const siteOf = effectSitesIn(
     body,
@@ -123,7 +149,7 @@ function readsIn(read: ReadableBody, facts: Database): RbNode[] {
   const found: RbNode[] = [];
   const visit = (node: RbNode): void => {
     for (const child of ownChildren(node, read)) {
-      if (keyRead(child, facts) !== null) {
+      if (!isElementWrite(child) && keyRead(child, facts) !== null) {
         found.push(child);
       }
       visit(child);
@@ -132,6 +158,123 @@ function readsIn(read: ReadableBody, facts: Database): RbNode[] {
   visit(read.body);
   return found;
 }
+
+/** Whether `node` is the target of `data["tag"] = 1` or `data["tag"] ||= 1`. `+=` still counts as a read. */
+function isElementWrite(node: RbNode): boolean {
+  if (node.type !== "element_reference") {
+    return false;
+  }
+  const { parent } = node;
+  if (parent === null || field(parent, "left")?.id !== node.id) {
+    return false;
+  }
+  return (
+    parent.type === "assignment" ||
+    (parent.type === "operator_assignment" &&
+      field(parent, "operator")?.text === "||=")
+  );
+}
+
+/** Every write that sets keys on a hash in the method's own body: `h["k"] = v`, `h["k"] ||= v`, `h.store("k", v)`, `h.merge!("k" => v)`. */
+function writesIn(
+  read: ReadableBody,
+  facts: Database,
+): RawFieldWrite<RbNode>[] {
+  const found: RawFieldWrite<RbNode>[] = [];
+  const visit = (node: RbNode): void => {
+    for (const child of ownChildren(node, read)) {
+      if (child.type === "assignment" || child.type === "operator_assignment") {
+        const left = field(child, "left");
+        const isDefaulting = child.type === "operator_assignment";
+        if (
+          left?.type === "element_reference" &&
+          (!isDefaulting || field(child, "operator")?.text === "||=")
+        ) {
+          const ref = keyRead(left, facts);
+          if (ref !== null) {
+            found.push({
+              node: child,
+              target: ref.from,
+              segments: ref.keys.map((key) => [key]),
+              onlyWhenMissing: isDefaulting,
+            });
+          }
+        }
+      } else if (child.type === "call") {
+        const write = mutatingCallWrite(child, facts);
+        if (write !== null) {
+          found.push(write);
+        }
+      }
+      visit(child);
+    }
+  };
+  visit(read.body);
+  return found;
+}
+
+function mutatingCallWrite(
+  call: RbNode,
+  facts: Database,
+): RawFieldWrite<RbNode> | null {
+  const method = methodOf(call);
+  const target = field(call, "receiver");
+  if (target === null || method === undefined) {
+    return null;
+  }
+  if (method === "store") {
+    const [first] = readCallArgs(field(call, "arguments")).positional;
+    const key = first === undefined ? null : stringValueOf(first, facts);
+    return key === null
+      ? null
+      : { node: call, target, segments: [[key]], onlyWhenMissing: false };
+  }
+  if (method === "merge!" || method === "update") {
+    const keys: string[] = [];
+    for (const arg of argumentsPassed(field(call, "arguments"))) {
+      const entries =
+        arg.type === "pair"
+          ? [arg]
+          : arg.type === "hash"
+            ? bodyStatements(arg)
+            : [];
+      for (const entry of entries) {
+        if (entry.type !== "pair") {
+          continue;
+        }
+        const keyNode = field(entry, "key");
+        const key =
+          keyNode === null
+            ? null
+            : (hashKeySymbolName(keyNode) ?? stringValueOf(keyNode, facts));
+        if (key !== null) {
+          keys.push(key);
+        }
+      }
+    }
+    return keys.length === 0
+      ? null
+      : {
+          node: call,
+          target,
+          segments: keys.map((key) => [key]),
+          onlyWhenMissing: false,
+        };
+  }
+  return null;
+}
+
+const RB_LOOPS = new Set(["for", "while", "until"]);
+const RB_BLOCKS = new Set(["block", "do_block"]);
+
+const RB_UNIT_SYNTAX: UnitSyntax<RbNode> = {
+  parentOf: (node) => node.parent,
+  idOf: (node) => node.id,
+  startOf: (node) => node.startIndex,
+  endOf: (node) => node.endIndex,
+  isLoop: (node) => RB_LOOPS.has(node.type),
+  runsLater: (node) => RB_BLOCKS.has(node.type),
+};
 
 function responseReading(reads: ResponseReads): ResponseReading<RbNode> {
   const { facts } = reads;

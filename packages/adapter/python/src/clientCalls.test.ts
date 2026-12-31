@@ -2715,4 +2715,68 @@ describe("a method suss can't read", () => {
       "? (/orders/a|/orders/b)",
     ]);
   });
+
+  it("drops reads of response keys the client sets first while keeping earlier reads and augmented writes", async () => {
+    const source = [
+      "import httpclient",
+      "",
+      "def writes_then_reads(flag, dyn):",
+      '    resp = httpclient.get("/item")',
+      "    data = resp.json()",
+      "    other = {}",
+      '    other["ignored"] = 1',
+      '    data["tag"] = 1',
+      '    data.setdefault("defaulted", 0)',
+      "    data.setdefault(dyn, 0)",
+      '    data.update({"updated": 1, dyn: 2}, kw_key=3)',
+      "    data.update()",
+      '    data["meta"] = {"inner": 1}',
+      '    data.setdefault("nested", {})',
+      "    if flag:",
+      '        data["branch_tag"] = 1',
+      "    for i in range(2):",
+      "        if i > 0:",
+      '            _ = data["loop_tag"]',
+      '        data["loop_tag"] = 1',
+      '    return (data["title"], data["tag"], data["defaulted"], data["updated"], data["kw_key"], data["meta"]["inner"], data["nested"]["missing_inner"], data["branch_tag"])',
+      "",
+      "def reads_before_write():",
+      '    resp = httpclient.get("/item")',
+      "    data = resp.json()",
+      '    before = data["read_first"]',
+      '    data["read_first"] = 1',
+      '    before_loop = data["read_before_loop"]',
+      "    for _ in range(2):",
+      '        data["read_before_loop"] = 1',
+      '    data["self_read"] = data["self_read"] + 1',
+      '    data["total"] += 1',
+      '    return (before, before_loop, data["title"])',
+    ].join("\n");
+    const units = await unitsIn(
+      source,
+      httpclient({ statusCode: ["status_code"], body: ["json"] }),
+    );
+    expect(units[0]?.branches[0]?.expectedInput).toEqual({
+      type: "record",
+      properties: {
+        json: {
+          type: "record",
+          properties: {
+            title: { type: "unknown" },
+            nested: {
+              type: "record",
+              properties: { missing_inner: { type: "unknown" } },
+            },
+          },
+        },
+      },
+    });
+    expect(keysNeededIn(units[1], "json").sort()).toEqual([
+      ["read_before_loop"],
+      ["read_first"],
+      ["self_read"],
+      ["title"],
+      ["total"],
+    ]);
+  });
 });

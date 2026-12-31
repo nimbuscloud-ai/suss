@@ -966,4 +966,91 @@ describe("expectedInput on client transitions", () => {
       },
     ]);
   });
+
+  it("drops reads of fields the client sets first, while keeping reads before writes and read-modify-writes", async () => {
+    const project = createProject();
+    project.createSourceFile(
+      "consumer.ts",
+      `
+      export async function setsFields(flag: boolean, dynamicKey: string, extra: Record<string, unknown>) {
+        const res = await fetch("/item");
+        const body: any = await res.json();
+        const other: any = {};
+        other.ignored = 1;
+        Object.assign(other, { ignored: 1 });
+        Object.assign(body);
+        Object.assign(globalThis, { ignored: 1 });
+        Object.assign(body, extra, { assignedKey: 1 });
+        body.localTag = 1;
+        body["bracketTag"] = 1;
+        body[dynamicKey] = 1;
+        body.count ??= 0;
+        body.fallback ||= 0;
+        body.meta = { inner: 1 };
+        body.nested ??= {};
+        if (flag) {
+          body.branchTag = 1;
+        }
+        const readLater = () => body.callbackTag;
+        body.callbackTag = 1;
+        for (let i = 0; i < 2; i++) {
+          if (i > 0) {
+            void body.loopTag;
+          }
+          body.loopTag = 1;
+        }
+        return [
+          body.title,
+          body.localTag,
+          body["bracketTag"],
+          body.assignedKey,
+          body.count,
+          body.fallback,
+          body.meta.inner,
+          body.nested.missingInner,
+          body.branchTag,
+          readLater(),
+        ];
+      }
+
+      export async function readsBeforeWrite() {
+        const res = await fetch("/item");
+        const body: any = await res.json();
+        const before = body.readFirst;
+        body.readFirst = 1;
+        const beforeLoop = body.readBeforeLoop;
+        for (let i = 0; i < 2; i++) {
+          body.readBeforeLoop = 1;
+        }
+        body.selfRead = body.selfRead + 1;
+        body.total += 1;
+        return [before, beforeLoop, body.title];
+      }
+    `,
+    );
+    const adapter = createTypeScriptAdapter({ project, frameworks: [webPack] });
+    const summaries = await adapter.extractAll();
+    const byName = new Map(summaries.map((s) => [s.identity.name, s]));
+    expect(byName.get("setsFields")?.transitions[0]?.expectedInput).toEqual(
+      record({
+        json: record({
+          title: unknown,
+          nested: record({ missingInner: unknown }),
+        }),
+      }),
+    );
+    expect(
+      byName.get("readsBeforeWrite")?.transitions[0]?.expectedInput,
+    ).toEqual(
+      record({
+        json: record({
+          readFirst: unknown,
+          readBeforeLoop: unknown,
+          selfRead: unknown,
+          total: unknown,
+          title: unknown,
+        }),
+      }),
+    );
+  });
 });

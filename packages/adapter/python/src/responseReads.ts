@@ -21,20 +21,33 @@ import {
   keyedReads,
   readShapeOf,
   readsOn,
+  resolvedFieldWrites,
+  withoutFieldsSetBefore,
 } from "@suss/extractor";
 
 import { children, field, isFunction, NodeSet } from "./ast.js";
 import { factSourceOf } from "./factSource.js";
 import { sourcesOf } from "./facts/resolve.js";
+import { callArguments } from "./facts/values.js";
 import { defaultGivenTo, keyedReading, keyRead } from "./keyedReading.js";
 import { effectSitesIn } from "./paths/effects.js";
 import { placeOfTest } from "./paths/testPlaces.js";
 import { testsBefore } from "./presence.js";
-import { nodeOfResolutionKey, resolutionKeyOf } from "./values/evaluator.js";
+import {
+  nodeOfResolutionKey,
+  resolutionKeyOf,
+  stringValueOf,
+} from "./values/evaluator.js";
 
 import type { Predicate, StatusMembers } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
-import type { RawBranch, ReadHop, ResponseReading } from "@suss/extractor";
+import type {
+  RawBranch,
+  RawFieldWrite,
+  ReadHop,
+  ResponseReading,
+  UnitSyntax,
+} from "@suss/extractor";
 import type { PyNode } from "./parser.js";
 
 /** What reading a caller's response needs. */
@@ -60,15 +73,26 @@ export function withResponseReads(
   if (found.length === 0) {
     return [...branches];
   }
+  const rawWrites = writesIn(body, reads.facts);
   const reading = responseReading(reads);
-  const placesOf = everyPlaceInResponse(found, reading);
+  const placesOf = everyPlaceInResponse(
+    [...found, ...rawWrites.map((write) => write.target)],
+    reading,
+  );
   const placed = found
     .map((node) => ({ node, paths: placesOf(node) }))
     .filter(({ paths }) => areInBody(paths, reads.bodyMembers));
-  const fieldReads = keyedReads(
+  const resolvedWrites = resolvedFieldWrites(rawWrites, placesOf);
+  const fieldReads = withoutFieldsSetBefore(
+    keyedReads(
+      body,
+      { placed, placesOf },
+      keyedReading(new NodeSet(placed.map(({ node }) => node)), reads.facts),
+    ),
+    resolvedWrites,
+    PY_UNIT_SYNTAX,
     body,
-    { placed, placesOf },
-    keyedReading(new NodeSet(placed.map(({ node }) => node)), reads.facts),
+    1,
   );
   const siteOf = effectSitesIn(
     body,
@@ -97,7 +121,7 @@ export function withResponseReads(
 function readsIn(body: PyNode, facts: Database): PyNode[] {
   const found: PyNode[] = [];
   const visit = (node: PyNode): void => {
-    if (keyRead(node, facts) !== null) {
+    if (!isSubscriptWrite(node) && keyRead(node, facts) !== null) {
       found.push(node);
     }
     for (const child of children(node)) {
@@ -109,6 +133,107 @@ function readsIn(body: PyNode, facts: Database): PyNode[] {
   visit(body);
   return found;
 }
+
+/** Whether `node` is the target of `data["tag"] = 1` rather than a read. `+=` is an `augmented_assignment` and still counts as a read. */
+function isSubscriptWrite(node: PyNode): boolean {
+  return (
+    node.type === "subscript" &&
+    node.parent?.type === "assignment" &&
+    field(node.parent, "left")?.id === node.id
+  );
+}
+
+/** Every write that sets keys on a mapping in the body: `d["k"] = v`, `d.setdefault("k", v)`, `d.update({"k": v})` / `d.update(k=v)`. */
+function writesIn(body: PyNode, facts: Database): RawFieldWrite<PyNode>[] {
+  const found: RawFieldWrite<PyNode>[] = [];
+  const visit = (node: PyNode): void => {
+    if (node.type === "assignment") {
+      const left = field(node, "left");
+      const sub = left?.type === "subscript" ? keyRead(left, facts) : null;
+      if (sub !== null) {
+        found.push({
+          node,
+          target: sub.from,
+          segments: [[sub.key]],
+          onlyWhenMissing: false,
+        });
+      }
+    } else if (node.type === "call") {
+      const write = mutatingCallWrite(node, facts);
+      if (write !== null) {
+        found.push(write);
+      }
+    }
+    for (const child of children(node)) {
+      if (!isFunction(child)) {
+        visit(child);
+      }
+    }
+  };
+  visit(body);
+  return found;
+}
+
+function mutatingCallWrite(
+  call: PyNode,
+  facts: Database,
+): RawFieldWrite<PyNode> | null {
+  const callee = field(call, "function");
+  if (callee?.type !== "attribute") {
+    return null;
+  }
+  const method = field(callee, "attribute")?.text;
+  const target =
+    method === "setdefault" || method === "update"
+      ? field(callee, "object")
+      : null;
+  if (target === null) {
+    return null;
+  }
+  if (method === "setdefault") {
+    const [first] = callArguments(call);
+    const key =
+      first?.kind === "positional" ? stringValueOf(first.node, facts) : null;
+    return key === null
+      ? null
+      : { node: call, target, segments: [[key]], onlyWhenMissing: true };
+  }
+  const keys: string[] = [];
+  for (const arg of callArguments(call)) {
+    if (arg.kind === "keyword") {
+      keys.push(arg.name);
+    } else if (arg.kind === "positional" && arg.node.type === "dictionary") {
+      for (const entry of children(arg.node)) {
+        if (entry.type === "pair") {
+          const keyNode = field(entry, "key");
+          const key = keyNode === null ? null : stringValueOf(keyNode, facts);
+          if (key !== null) {
+            keys.push(key);
+          }
+        }
+      }
+    }
+  }
+  return keys.length === 0
+    ? null
+    : {
+        node: call,
+        target,
+        segments: keys.map((key) => [key]),
+        onlyWhenMissing: false,
+      };
+}
+
+const PY_LOOPS = new Set(["for_statement", "while_statement"]);
+
+const PY_UNIT_SYNTAX: UnitSyntax<PyNode> = {
+  parentOf: (node) => node.parent,
+  idOf: (node) => node.id,
+  startOf: (node) => node.startIndex,
+  endOf: (node) => node.endIndex,
+  isLoop: (node) => PY_LOOPS.has(node.type),
+  runsLater: () => false,
+};
 
 function responseReading(reads: ResponseReads): ResponseReading<PyNode> {
   const { facts } = reads;
