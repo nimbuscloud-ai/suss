@@ -2238,6 +2238,29 @@ describe("columns read in any clause of a statement", () => {
     ).toEqual(["read orders fields=id,tenant_id,updated_at selector="]);
   });
 
+  it("counts a USING column on the table a query is joined to, and on no earlier table once there are two", () => {
+    expect(
+      touched(
+        "SELECT o.id FROM orders o JOIN (SELECT user_id FROM users) u USING (user_id)",
+        "postgresql",
+      ),
+    ).toEqual([
+      "read orders fields=id,user_id selector=",
+      "read users fields=user_id selector=",
+    ]);
+
+    expect(
+      touched(
+        "SELECT o.id FROM orders o JOIN users u ON o.user_id = u.id JOIN plans p USING (plan_id)",
+        "postgresql",
+      ),
+    ).toEqual([
+      "read orders fields=id,user_id selector=",
+      "read users fields=id selector=",
+      "read plans fields=plan_id selector=",
+    ]);
+  });
+
   it("does not turn a SELECT output alias used in GROUP BY or ORDER BY into a table column", () => {
     expect(
       touched(

@@ -1407,10 +1407,21 @@ function sourcesIn(
     if (node.on !== undefined) {
       onClauses.push(node.on);
     }
-    const priorTables = [...seenTables];
-    const priorDerived = derived;
     const table = stringOf(node.table);
     const alias = stringOf(node.as);
+    // `USING` reads the column on both sides of the join. After a second
+    // table or a query, nothing says which of them has it.
+    const readBothSides = [
+      ...(table === null ? [] : [alias ?? table]),
+      ...(!derived && seenTables.length === 1 ? seenTables : []),
+    ];
+    for (const field of columnSlotsOf(node.using)) {
+      if (field !== null) {
+        usingRefs.push(
+          ...readBothSides.map((side) => ({ table: side, field })),
+        );
+      }
+    }
     if (table === null) {
       // The alias refers to the query's own columns, so it is left out
       // of `tables`.
@@ -1420,18 +1431,6 @@ function sourcesIn(
       const query = statementOf(node.expr);
       derived = derived || query !== null;
       inside.push(...accessesIn(query, defined, outer, options));
-      if (
-        Array.isArray(node.using) &&
-        !priorDerived &&
-        priorTables.length === 1
-      ) {
-        for (const entry of node.using) {
-          const field = columnName(entry);
-          if (field !== null) {
-            usingRefs.push({ table: priorTables[0], field });
-          }
-        }
-      }
       continue;
     }
     tables.set(table, table);
@@ -1440,18 +1439,6 @@ function sourcesIn(
     }
     if (!seenTables.includes(table)) {
       seenTables.push(table);
-    }
-    if (Array.isArray(node.using)) {
-      for (const entry of node.using) {
-        const field = columnName(entry);
-        if (field === null) {
-          continue;
-        }
-        usingRefs.push({ table: alias ?? table, field });
-        if (!priorDerived && priorTables.length === 1) {
-          usingRefs.push({ table: priorTables[0], field });
-        }
-      }
     }
   }
   return { tables, derivedAliases, onClauses, usingRefs, inside, derived };

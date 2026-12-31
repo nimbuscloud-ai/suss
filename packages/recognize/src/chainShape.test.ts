@@ -981,6 +981,101 @@ describe("the arguments that are columns of the class", () => {
   });
 });
 
+describe("the columns of a query that asks for whole rows", () => {
+  const model: ClassPick = {
+    class: { of: [{ to: "chainStart" }], at: 0 },
+    notFrom: [],
+  };
+  const user = classNamed("User");
+  const id = { ...column("User", "id"), className: () => "User" };
+  const name = { ...column("User", "name"), className: () => "User" };
+
+  /** What `query(asked).<later>.first()` reads. */
+  const fieldsRead = (asked: readonly ValueOps[], ...later: Written[]) => {
+    const { effects } = run(
+      [
+        storageCalls(
+          { system: "vault", client: SESSION, clientAt: FIRST },
+          { outermost: true },
+        ).otherwise({
+          kind: "read",
+          fields: {
+            columns: { of: [{ to: "chainStart" }], from: 0 },
+            ofClass: model,
+            replacedBy: { of: [{ ...LATER, method: "only" }], itself: true },
+            narrowedBy: {
+              in: { of: [{ ...LATER, method: "options" }], itself: true },
+              through: ["load_only"],
+            },
+            otherwise: ["*"],
+          },
+        }),
+      ],
+      lastOf(
+        chainOf({ method: "query", onSession: true, args: asked }, ...later, {
+          method: "first",
+        }),
+      ),
+    );
+    return effects.flatMap((effect) =>
+      effect.type === "interaction" &&
+      effect.interaction.class === "storage-access"
+        ? [effect.interaction.fields]
+        : [],
+    );
+  };
+
+  /** `joinedload(...).load_only(...)`, a pick chained on a loader. */
+  const chainedPick = (...args: readonly ValueOps[]): ValueOps => {
+    const call = callOps({
+      method: "load_only",
+      receiver: callOps({ callee: "joinedload" }),
+      args,
+    });
+    return { ...text("load_only"), asCall: () => call };
+  };
+
+  it("reads every column for the class, and the listed ones for a query that lists some", () => {
+    expect(fieldsRead([user])).toEqual([["*"]]);
+    expect(fieldsRead([user, id])).toEqual([["*"]]);
+    expect(fieldsRead([id, name])).toEqual([["id", "name"]]);
+    expect(fieldsRead([calledWith("count", id)])).toEqual([[]]);
+    expect(fieldsRead([])).toEqual([["*"]]);
+  });
+
+  it("reads the columns of a later call that replaces the list", () => {
+    expect(fieldsRead([user], { method: "only", args: [name] })).toEqual([
+      ["name"],
+    ]);
+    expect(fieldsRead([user], { method: "only" })).toEqual([[]]);
+  });
+
+  it("reads the columns an option picks, written off the class or as text", () => {
+    const pick = calledWith("load_only", id, text("name"));
+
+    expect(
+      fieldsRead([user], { method: "options", args: [text("raw"), pick] }),
+    ).toEqual([["id", "name"]]);
+    expect(
+      fieldsRead([], {
+        method: "options",
+        args: [calledWith("load_only", text("name"))],
+      }),
+    ).toEqual([["name"]]);
+  });
+
+  it("keeps every column when the option picks columns of another class", () => {
+    const team = chainedPick(column("Team", "id"));
+
+    expect(fieldsRead([user], { method: "options", args: [team] })).toEqual([
+      ["*"],
+    ]);
+    expect(
+      fieldsRead([user], { method: "options", args: [chainedPick(id)] }),
+    ).toEqual([["id"]]);
+  });
+});
+
 describe("the calls a pick reaches, the call it starts from among them", () => {
   /** The keywords a pick over these steps reads, starting from the call in hand. */
   const keywordsFrom = (of: readonly CallStep[], ops: CallOps) =>
