@@ -2706,6 +2706,8 @@ export interface ServedBesideDeclaration {
   config?: ServedConfig;
   /** Files whose exported matcher picks the requests a function runs in front of every route for. */
   middleware?: ServedMiddleware;
+  /** Class decorators whose metadata lists modules or controllers imported from packages. */
+  modules?: ServedModules;
   /**
    * Library functions whose result serves requests when the pack's mount
    * method is handed it, such as a static file server or a proxy. A
@@ -2751,6 +2753,22 @@ export interface PackagePath {
   under?: string;
   /** The option of the plugin that sets the path. */
   option?: string;
+}
+
+/**
+ * Where a decorator-wired framework such as NestJS lists the modules and
+ * controllers an application brings in from packages, as in
+ * `@Module({ imports: [ExternalModule.forRoot()], controllers: [...] })`.
+ */
+export interface ServedModules {
+  /** The module that exports `decorator`, such as `"@nestjs/common"`. */
+  importModule: string | readonly string[];
+  /** The class decorator declaring a module, such as `"Module"`. */
+  decorator: string;
+  /** The keys of the module metadata object whose lists may bring in routes from a package. */
+  keys: readonly string[];
+  /** Wrappers from `importModule` whose arrow callback returns the referenced module, such as `"forwardRef"`. */
+  forwardWrappers?: readonly string[];
 }
 
 /**

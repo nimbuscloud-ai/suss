@@ -40,6 +40,7 @@ export class OrdersController {
 | an interceptor, exception filter or middleware, or a pipe of your own | a gap on every route it runs on that says which one it is. See [below](#filters-interceptors-middleware-and-pipes-of-your-own). |
 | `@ApiResponse({ status })`, `@ApiNotFoundResponse()` | statuses declared in `@nestjs/swagger`, accepted during OpenAPI contract checks |
 | `@Body()`, `@Param()`, `@Query()`, `@Headers()`, `@Req()`, `@Session()`, `@UploadedFile()` | which parts of the request the handler reads |
+| `@Module({ imports, controllers })` | modules or controllers from packages that may serve routes beside the project's controllers |
 
 ## The pipes in `@nestjs/common`
 
