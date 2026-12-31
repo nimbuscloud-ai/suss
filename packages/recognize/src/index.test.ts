@@ -2099,7 +2099,7 @@ describe("a chain over statements written as SQL", () => {
         interaction: {
           class: "storage-access",
           kind: "read",
-          fields: ["email"],
+          fields: ["email", "id"],
           operation: "query",
           selector: ["id"],
         },
@@ -2121,7 +2121,7 @@ describe("a chain over statements written as SQL", () => {
         interaction: {
           class: "storage-access",
           kind: "read",
-          fields: ["total"],
+          fields: ["total", "user_id"],
           operation: "query",
         },
       },

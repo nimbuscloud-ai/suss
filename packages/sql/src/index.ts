@@ -897,15 +897,6 @@ function insertAccesses(
   const listedColumns = columnSlots.filter(
     (name): name is string => name !== null,
   );
-  const stated: Stated = {
-    fields: [
-      ...unqualified(listedColumns),
-      ...refsIn(node.returning, options),
-      ...conflict.fields,
-    ],
-    selector: conflict.selector,
-    bound: boundInRows(columnSlots, node.values),
-  };
   const sources = sourcesIn(node.table, defined, EMPTY_SCOPE, options);
   const valueNode = asNode(node.values);
   const valueQuery = valueNode === null ? null : subqueryOf(valueNode);
@@ -915,6 +906,22 @@ function insertAccesses(
       : subqueriesIn(node.values).flatMap((sub) =>
           accessesIn(sub, defined, EMPTY_SCOPE, options),
         );
+  const extraClauses = [
+    ...otherClauses(node, INSERT_HANDLED_KEYS),
+    ...(valueQuery === null ? [node.values] : []),
+    ...conflict.readExpressions,
+    ...sources.onClauses,
+  ];
+  const stated: Stated = {
+    fields: [
+      ...unqualified(listedColumns),
+      ...refsIn(node.returning, options),
+      ...conflict.fields,
+    ],
+    read: [...refsIn(extraClauses, options), ...sources.usingRefs],
+    selector: conflict.selector,
+    bound: boundInRows(columnSlots, node.values),
+  };
   return [
     ...accessesAcross(
       sources,
@@ -922,7 +929,13 @@ function insertAccesses(
       stated,
       defined,
       EMPTY_SCOPE,
-      [node.conflict, node.on_duplicate_update, node.returning],
+      [
+        node.conflict,
+        node.on_duplicate_update,
+        node.returning,
+        ...otherClauses(node, INSERT_HANDLED_KEYS),
+        ...sources.onClauses,
+      ],
       options,
     ),
     ...fromValues,
@@ -940,8 +953,14 @@ function updateAccesses(
   options: ParseOptions,
 ): ParsedAccess[] {
   const sources = sourcesAcross([node.table, node.from], defined, options);
+  const readClauses = [
+    ...otherClauses(node, UPDATE_HANDLED_KEYS),
+    ...setValues(node.set),
+    ...sources.onClauses,
+  ];
   const stated: Stated = {
     fields: [...setTargets(node.set), ...refsIn(node.returning, options)],
+    read: [...refsIn(readClauses, options), ...sources.usingRefs],
     selector: refsIn(node.where, options),
     bound: [...boundInSet(node.set), ...boundInWhere(node.where, options)],
   };
@@ -951,7 +970,7 @@ function updateAccesses(
     stated,
     defined,
     EMPTY_SCOPE,
-    [node.set, node.where, node.returning, ...sources.onClauses],
+    [node.where, node.returning, ...readClauses],
     options,
   );
 }
@@ -966,22 +985,27 @@ function deleteAccesses(
   options: ParseOptions,
 ): ParsedAccess[] {
   const written = deletedTable(node);
-  const stated: Stated = {
-    fields: refsIn(node.returning, options),
-    selector: refsIn(node.where, options),
-    bound: boundInWhere(node.where, options),
-  };
   const sources = withTable(
     sourcesIn(node.from, defined, EMPTY_SCOPE, options),
     written,
   );
+  const readClauses = [
+    ...otherClauses(node, DELETE_HANDLED_KEYS),
+    ...sources.onClauses,
+  ];
+  const stated: Stated = {
+    fields: refsIn(node.returning, options),
+    read: [...refsIn(readClauses, options), ...sources.usingRefs],
+    selector: refsIn(node.where, options),
+    bound: boundInWhere(node.where, options),
+  };
   return accessesAcross(
     sources,
     written,
     stated,
     defined,
     EMPTY_SCOPE,
-    [node.where, node.returning, ...sources.onClauses],
+    [node.where, node.returning, ...readClauses],
     options,
   );
 }
@@ -995,16 +1019,18 @@ function deleteAccesses(
 function conflictClauses(
   node: Node,
   options: ParseOptions,
-): Omit<Stated, "bound"> {
+): Pick<Stated, "fields" | "selector"> & { readExpressions: unknown[] } {
   const conflict = asNode(node.conflict);
   const action = asNode(asNode(conflict?.action)?.expr);
+  const duplicate = asNode(node.on_duplicate_update);
   return {
     fields: [
       ...refsIn(conflict?.target, options),
       ...setTargets(action?.set),
-      ...setTargets(asNode(node.on_duplicate_update)?.set),
+      ...setTargets(duplicate?.set),
     ],
     selector: refsIn(action?.where, options),
+    readExpressions: [...setValues(action?.set), ...setValues(duplicate?.set)],
   };
 }
 
@@ -1059,17 +1085,80 @@ function deletedTable(node: Node): string | null {
   return firstTable(node.from) ?? firstTable(node.table);
 }
 
-/** The fields a statement refers to, split into the two lists an access reports. */
+/** The fields a statement refers to, split by role. */
 interface Stated {
-  /** The fields it reads or writes. */
+  /** The fields a select lists, or the target/returned fields a write writes. */
   fields: FieldRef[];
-  /** The fields it picks rows by. */
+  /** Every other column read anywhere in the statement (JOIN ON/USING, GROUP BY, HAVING, ORDER BY, SET values, etc.). */
+  read: FieldRef[];
+  /** The fields it picks rows by in `WHERE`. */
   selector: FieldRef[];
   /** The fields given a placeholder's value. */
   bound: BoundRef[];
 }
 
-/** A select reads every table in its `FROM`, and any subqueries in its expressions. */
+const SELECT_HANDLED_KEYS: ReadonlySet<string> = new Set([
+  "with",
+  "_next",
+  "from",
+  "columns",
+  "where",
+]);
+
+const UPDATE_HANDLED_KEYS: ReadonlySet<string> = new Set([
+  "with",
+  "_next",
+  "table",
+  "from",
+  "set",
+  "where",
+  "returning",
+]);
+
+const INSERT_HANDLED_KEYS: ReadonlySet<string> = new Set([
+  "with",
+  "_next",
+  "table",
+  "columns",
+  "values",
+  "conflict",
+  "on_duplicate_update",
+  "returning",
+]);
+
+const DELETE_HANDLED_KEYS: ReadonlySet<string> = new Set([
+  "with",
+  "_next",
+  "table",
+  "from",
+  "where",
+  "returning",
+]);
+
+/** Every clause on a statement node other than the ones handled separately. */
+function otherClauses(node: Node, skip: ReadonlySet<string>): unknown[] {
+  const out: unknown[] = [];
+  for (const [key, value] of Object.entries(node)) {
+    if (!skip.has(key) && value !== null && value !== undefined) {
+      out.push(value);
+    }
+  }
+  return out;
+}
+
+/** Output aliases declared in a SELECT's projection list (`expr AS alias`). */
+function selectAliasesOf(columns: unknown): ReadonlySet<string> {
+  const aliases = new Set<string>();
+  for (const entry of Array.isArray(columns) ? columns : []) {
+    const alias = stringOf(asNode(entry)?.as);
+    if (alias !== null) {
+      aliases.add(alias);
+    }
+  }
+  return aliases;
+}
+
+/** A select reads every table in its `FROM`, every column in every clause, and any subqueries in its expressions. */
 function selectAccesses(
   statement: Node,
   names: Set<string>,
@@ -1077,8 +1166,17 @@ function selectAccesses(
   options: ParseOptions,
 ): ParsedAccess[] {
   const sources = sourcesIn(statement.from, names, outer, options);
+  const aliases = selectAliasesOf(statement.columns);
+  const extraClauses = [
+    ...otherClauses(statement, SELECT_HANDLED_KEYS),
+    ...sources.onClauses,
+  ];
+  const extraRefs = refsIn(extraClauses, options).filter(
+    (ref) => ref.table !== undefined || !aliases.has(ref.field),
+  );
   const stated: Stated = {
     fields: refsIn(statement.columns, options),
+    read: [...extraRefs, ...sources.usingRefs],
     selector: refsIn(statement.where, options),
     bound: boundInWhere(statement.where, options),
   };
@@ -1088,13 +1186,7 @@ function selectAccesses(
     stated,
     names,
     outer,
-    [
-      statement.columns,
-      statement.where,
-      statement.having,
-      statement.orderby,
-      ...sources.onClauses,
-    ],
+    [statement.columns, statement.where, ...extraClauses],
     options,
   );
 }
@@ -1141,6 +1233,7 @@ function accessesAcross(
     outer,
     written ?? only,
   );
+  placeRefs(stated.read, "read", sources, ownByTable, outer, only);
   placeRefs(stated.selector, "selector", sources, ownByTable, outer, only);
   placeBound(stated.bound, sources, ownByTable, outer, {
     fields: written ?? only,
@@ -1216,7 +1309,7 @@ function targetFor(
 
 function placeRefs(
   refs: readonly FieldRef[],
-  clause: "fields" | "selector",
+  clause: "fields" | "read" | "selector",
   sources: FromSources,
   ownByTable: ReadonlyMap<string, OuterTable>,
   outer: EnclosingScope,
@@ -1227,10 +1320,12 @@ function placeRefs(
     if (found === null) {
       continue;
     }
-    // A subquery that reads a column off an outer table being written
-    // picks or computes from it rather than writing that column.
+    // A read on a table being written (including from a subquery or a
+    // SET/ON/USING expression) counts as read (`selector`), not written (`fields`).
     const list =
-      clause === "selector" || (found.isOuter && found.target.written)
+      clause === "selector" ||
+      (clause === "read" && found.target.written) ||
+      (found.isOuter && found.target.written)
         ? found.target.selector
         : found.target.fields;
     addUnique(list, ref.field);
@@ -1278,6 +1373,8 @@ interface FromSources {
   derivedAliases: Set<string>;
   /** Join conditions on `FROM` entries, which can contain subqueries of their own. */
   onClauses: unknown[];
+  /** Column references named in `JOIN ... USING (...)` clauses. */
+  usingRefs: FieldRef[];
   /** What a query written in place of a table reads. */
   inside: ParsedAccess[];
   /**
@@ -1302,12 +1399,16 @@ function sourcesIn(
   const tables = new Map<string, string>();
   const derivedAliases = new Set<string>();
   const onClauses: unknown[] = [];
+  const usingRefs: FieldRef[] = [];
   const inside: ParsedAccess[] = [];
+  const seenTables: string[] = [];
   let derived = false;
-  for (const node of entriesOf(from)) {
+  for (const node of entriesOf(from, onClauses)) {
     if (node.on !== undefined) {
       onClauses.push(node.on);
     }
+    const priorTables = [...seenTables];
+    const priorDerived = derived;
     const table = stringOf(node.table);
     const alias = stringOf(node.as);
     if (table === null) {
@@ -1319,30 +1420,63 @@ function sourcesIn(
       const query = statementOf(node.expr);
       derived = derived || query !== null;
       inside.push(...accessesIn(query, defined, outer, options));
+      if (
+        Array.isArray(node.using) &&
+        !priorDerived &&
+        priorTables.length === 1
+      ) {
+        for (const entry of node.using) {
+          const field = columnName(entry);
+          if (field !== null) {
+            usingRefs.push({ table: priorTables[0], field });
+          }
+        }
+      }
       continue;
     }
     tables.set(table, table);
     if (alias !== null) {
       tables.set(alias, table);
     }
+    if (!seenTables.includes(table)) {
+      seenTables.push(table);
+    }
+    if (Array.isArray(node.using)) {
+      for (const entry of node.using) {
+        const field = columnName(entry);
+        if (field === null) {
+          continue;
+        }
+        usingRefs.push({ table: alias ?? table, field });
+        if (!priorDerived && priorTables.length === 1) {
+          usingRefs.push({ table: priorTables[0], field });
+        }
+      }
+    }
   }
-  return { tables, derivedAliases, onClauses, inside, derived };
+  return { tables, derivedAliases, onClauses, usingRefs, inside, derived };
 }
 
 /**
  * The entries of a `FROM`, with each join in parentheses replaced by the
  * entries in it, as in `a LEFT JOIN (b JOIN c ON ..) ON ..`.
  */
-function entriesOf(from: unknown): Node[] {
+function entriesOf(from: unknown, outerOn?: unknown[]): Node[] {
   if (Array.isArray(from)) {
-    return from.flatMap(entriesOf);
+    return from.flatMap((entry) => entriesOf(entry, outerOn));
   }
   const node = asNode(from);
   if (node === null) {
     return [];
   }
   const joined = joinInParentheses(node);
-  return joined === null ? [node] : entriesOf([...joined, node.joins]);
+  if (joined === null) {
+    return [node];
+  }
+  if (outerOn !== undefined && node.on !== undefined) {
+    outerOn.push(node.on);
+  }
+  return entriesOf([...joined, node.joins], outerOn);
 }
 
 /** The entries of a join in parentheses, which the Postgres grammar puts one level deeper than MySQL's. */
@@ -1373,6 +1507,7 @@ function sourcesAcross(
   const tables = new Map<string, string>();
   const derivedAliases = new Set<string>();
   const onClauses: unknown[] = [];
+  const usingRefs: FieldRef[] = [];
   const inside: ParsedAccess[] = [];
   let derived = false;
   for (const clause of clauses) {
@@ -1384,10 +1519,11 @@ function sourcesAcross(
       derivedAliases.add(alias);
     }
     onClauses.push(...found.onClauses);
+    usingRefs.push(...found.usingRefs);
     inside.push(...found.inside);
     derived = derived || found.derived;
   }
-  return { tables, derivedAliases, onClauses, inside, derived };
+  return { tables, derivedAliases, onClauses, usingRefs, inside, derived };
 }
 
 /**
@@ -1649,6 +1785,21 @@ function setTargets(value: unknown): FieldRef[] {
     const field = node === null ? null : columnName(node.column);
     if (node !== null && field !== null) {
       found.push({ table: stringOf(node.table) ?? undefined, field });
+    }
+  }
+  return found;
+}
+
+/** The value expressions assigned in a `SET` clause (the right-hand sides, which are read). */
+function setValues(value: unknown): unknown[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const found: unknown[] = [];
+  for (const entry of value) {
+    const rhs = asNode(entry)?.value;
+    if (rhs !== undefined && rhs !== null) {
+      found.push(rhs);
     }
   }
   return found;

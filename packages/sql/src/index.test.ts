@@ -69,7 +69,7 @@ describe("what a statement touches", () => {
         table: "orders",
         qualifier: [],
         kind: "read",
-        fields: ["total"],
+        fields: ["total", "user_id"],
         selector: ["status"],
       },
     ]);
@@ -77,10 +77,10 @@ describe("what a statement touches", () => {
 
   it("leaves an unqualified field out of a join, since nothing says which table it is on", () => {
     const [users, orders] = readSqlAccess(
-      "SELECT id FROM users u JOIN orders o ON o.user_id = u.id",
+      "SELECT total FROM users u JOIN orders o ON o.user_id = u.id",
     );
-    expect(users.fields).toEqual([]);
-    expect(orders.fields).toEqual([]);
+    expect(users.fields).toEqual(["id"]);
+    expect(orders.fields).toEqual(["user_id"]);
   });
 
   it.each(["postgresql", "mysql", "sqlite"])(
@@ -93,8 +93,8 @@ describe("what a statement touches", () => {
         ),
       ).toEqual([
         "read orders fields=id selector=",
-        "read order_tags fields= selector=kind",
-        "read tags fields=name selector=",
+        "read order_tags fields=order_id,tag_id selector=kind",
+        "read tags fields=name,id selector=",
       ]);
       expect(
         tablesIn(
@@ -679,7 +679,7 @@ describe("a query a FROM writes in place of a table", () => {
         table: "dim_account",
         qualifier: [],
         kind: "read",
-        fields: [],
+        fields: ["id"],
         selector: [],
       },
       {
@@ -697,14 +697,14 @@ describe("a query a FROM writes in place of a table", () => {
       "SELECT dc.account_id FROM (SELECT account_id FROM dim_contact) dc JOIN dim_account a ON a.id = dc.account_id",
     );
     expect(account?.table).toBe("dim_account");
-    expect(account?.fields).toEqual([]);
+    expect(account?.fields).toEqual(["id"]);
   });
 
   it("leaves an unqualified column out, since the query could have supplied it", () => {
     const [account] = readSqlAccess(
       "SELECT account_id FROM (SELECT account_id FROM dim_contact) dc JOIN dim_account a ON a.id = dc.account_id",
     );
-    expect(account?.fields).toEqual([]);
+    expect(account?.fields).toEqual(["id"]);
   });
 
   it("reads one that is the only thing the FROM states", () => {
@@ -822,7 +822,7 @@ describe.each(DIALECTS)(
         ),
       ).toEqual([
         "read users fields=id selector=",
-        "read orders fields= selector=",
+        "read orders fields=user_id,id selector=",
         "read items fields=order_id selector=",
       ]);
     });
@@ -937,7 +937,10 @@ describe.each(DIALECTS)("a table a write reads from ($dialect)", (each) => {
         `UPDATE runs JOIN jobs ON runs.job_id = jobs.id SET runs.s = ${hole}`,
         dialect,
       ),
-    ).toEqual(["write runs fields=s selector=", "read jobs fields= selector="]);
+    ).toEqual([
+      "write runs fields=s selector=job_id",
+      "read jobs fields=id selector=",
+    ]);
   });
 
   it("reads the table a delete joins on to the one it writes", () => {
@@ -946,7 +949,10 @@ describe.each(DIALECTS)("a table a write reads from ($dialect)", (each) => {
         "DELETE runs FROM runs JOIN jobs ON runs.job_id = jobs.id",
         dialect,
       ),
-    ).toEqual(["write runs fields= selector=", "read jobs fields= selector="]);
+    ).toEqual([
+      "write runs fields= selector=job_id",
+      "read jobs fields=id selector=",
+    ]);
   });
 
   it("reads the fields an update sets", () => {
@@ -1326,7 +1332,7 @@ describe("what an insert does about a row that is already there", () => {
           `INSERT INTO users (email) VALUES (${hole}) ON DUPLICATE KEY UPDATE name = VALUES(name)`,
           dialect,
         ),
-      ).toEqual(["write users fields=email,name selector="]);
+      ).toEqual(["write users fields=email,name selector=name"]);
     }
   });
 
@@ -1573,7 +1579,7 @@ describe("a hole the statement writes a table name into", () => {
 
     expect(readSqlAccess(sql)).toMatchObject([
       { table: "orders", fields: ["id"], selector: [] },
-      { table: "{table}", fields: ["name"], selector: ["kind"] },
+      { table: "{table}", fields: ["name", "order_id"], selector: ["kind"] },
     ]);
   });
 });
@@ -1664,14 +1670,14 @@ describe("an unread part inside a SQL name", () => {
         table: "users",
         qualifier: [],
         kind: "read",
-        fields: ["email"],
+        fields: ["email", "id"],
         selector: [],
       },
       {
         table: "archive_{}",
         qualifier: [],
         kind: "read",
-        fields: [],
+        fields: ["user_id"],
         selector: [],
       },
     ]);
@@ -1681,8 +1687,8 @@ describe("an unread part inside a SQL name", () => {
       "` a ON a.`user_id` = u.`id`",
     ]);
     expect(readSqlAccess(mysqlJoined, { dialect: "mysql" })).toMatchObject([
-      { table: "users", kind: "read", fields: ["email"], selector: [] },
-      { table: "archive_{}", kind: "read", fields: [], selector: [] },
+      { table: "users", kind: "read", fields: ["email", "id"], selector: [] },
+      { table: "archive_{}", kind: "read", fields: ["user_id"], selector: [] },
     ]);
 
     const unqualifiedJoin = sqlFromParts([
@@ -1690,7 +1696,7 @@ describe("an unread part inside a SQL name", () => {
       " ON users.id = 1",
     ]);
     expect(readSqlAccess(unqualifiedJoin)).toMatchObject([
-      { table: "users", kind: "read", fields: [], selector: [] },
+      { table: "users", kind: "read", fields: ["id"], selector: [] },
       { table: "archive_{}", kind: "read", fields: [], selector: [] },
     ]);
 
@@ -2098,8 +2104,8 @@ describe("the dialects it reads", () => {
       ),
     ).toEqual([
       "read orders fields=id selector=id",
-      "read order_items fields= selector=",
-      "read products fields=title selector=",
+      "read order_items fields=order_id,product_id selector=",
+      "read products fields=title,id selector=",
     ]);
 
     expect(
@@ -2192,5 +2198,93 @@ describe("the dialects it reads", () => {
     expect(
       readSqlAccess("SELECT id FROM users", { dialect: "postgres" }),
     ).toEqual([]);
+  });
+});
+
+describe("columns read in any clause of a statement", () => {
+  it("counts columns in JOIN ON, JOIN USING, GROUP BY, HAVING, ORDER BY, and DISTINCT ON", () => {
+    expect(
+      touched(
+        "SELECT o.id, u.email FROM orders o JOIN users u ON o.user_id = u.id",
+        "postgresql",
+      ),
+    ).toEqual([
+      "read orders fields=id,user_id selector=",
+      "read users fields=email,id selector=",
+    ]);
+
+    expect(
+      touched(
+        "SELECT o.id FROM orders o JOIN users u USING (user_id)",
+        "postgresql",
+      ),
+    ).toEqual([
+      "read orders fields=id,user_id selector=",
+      "read users fields=user_id selector=",
+    ]);
+
+    expect(
+      touched(
+        "SELECT status FROM orders GROUP BY status, region HAVING sum(total) > 10 ORDER BY created_at DESC",
+        "postgresql",
+      ),
+    ).toEqual(["read orders fields=status,region,total,created_at selector="]);
+
+    expect(
+      touched(
+        "SELECT DISTINCT ON (tenant_id) id FROM orders ORDER BY tenant_id, updated_at DESC",
+        "postgresql",
+      ),
+    ).toEqual(["read orders fields=id,tenant_id,updated_at selector="]);
+  });
+
+  it("does not turn a SELECT output alias used in GROUP BY or ORDER BY into a table column", () => {
+    expect(
+      touched(
+        "SELECT status AS state, count(*) AS cnt FROM orders GROUP BY state HAVING cnt > 1 ORDER BY cnt DESC, created_at",
+        "postgresql",
+      ),
+    ).toEqual(["read orders fields=status,created_at selector="]);
+  });
+
+  it("reads right-hand-side columns in UPDATE SET without marking them as written", () => {
+    expect(
+      touched(
+        "UPDATE orders SET total = subtotal + tax WHERE id = $1",
+        "postgresql",
+      ),
+    ).toEqual(["write orders fields=total selector=subtotal,tax,id"]);
+
+    expect(
+      touched(
+        "UPDATE orders o SET status = u.plan FROM users u WHERE o.user_id = u.id",
+        "postgresql",
+      ),
+    ).toEqual([
+      "write orders fields=status selector=user_id",
+      "read users fields=plan selector=id",
+    ]);
+  });
+
+  it("counts columns in CTEs and subqueries in HAVING and ORDER BY", () => {
+    expect(
+      touched(
+        "WITH recent AS (SELECT user_id FROM orders GROUP BY user_id HAVING count(total) > 1) SELECT u.email FROM recent r JOIN users u ON u.id = r.user_id",
+        "postgresql",
+      ),
+    ).toEqual([
+      "read users fields=email,id selector=",
+      "read orders fields=user_id,total selector=",
+    ]);
+
+    expect(
+      touched(
+        "SELECT o.id FROM orders o GROUP BY o.id HAVING count(*) > (SELECT min(t.threshold) FROM limits t WHERE t.kind = o.kind)",
+        "postgresql",
+      ),
+    ).toEqual([
+      "read orders fields=id selector=kind",
+      "read limits fields=threshold selector=kind",
+    ]);
   });
 });
