@@ -2029,7 +2029,10 @@
                                 "type": "string",
                                 "const": "message-receive"
                               },
-                              "body": {}
+                              "body": {},
+                              "reads": {
+                                "$ref": "#/$defs/__schema2"
+                              }
                             },
                             "required": ["class"],
                             "additionalProperties": false

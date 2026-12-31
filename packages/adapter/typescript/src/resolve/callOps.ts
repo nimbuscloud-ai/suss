@@ -27,6 +27,7 @@ import { boundInProgram, dottedPathOf, nodeId } from "../facts/extract.js";
 import { MAPPING_METHOD } from "../facts/languageWords.js";
 import { fileMentions } from "../fileMentions.js";
 import { parameterReads } from "../parameterReads.js";
+import { collectValueReadShape } from "../shapes/fieldAccesses.js";
 import { extractShape } from "../shapes/shapes.js";
 import { elementCollectionOf } from "../values/elements.js";
 import { decodedIn, encodedIn } from "../values/encoded.js";
@@ -1060,6 +1061,10 @@ function valueOpsFor(
     typed: (origin) =>
       typedAsExported(peelValue(value), origin, reading.resolution),
     keysRead: () => keysReadOf(value),
+    readShape: () =>
+      reading.resolution === undefined
+        ? null
+        : collectValueReadShape(value, reading.resolution),
     shape: () => writtenShapeOf(value),
     readsOff: (object) => {
       const written = nodeOfValue(object);

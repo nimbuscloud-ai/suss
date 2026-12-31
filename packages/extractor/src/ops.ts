@@ -519,6 +519,13 @@ export interface ValueOps {
    */
   keysRead?(): readonly string[];
   /**
+   * The fields the program reads off this value as a `TypeShape` record,
+   * marking optional fallbacks, presence guards and `requiredAnyOf` the
+   * same way HTTP response reads do. Null when the adapter cannot say or
+   * nothing is read off it.
+   */
+  readShape?(): TypeShape | null;
+  /**
    * The shape the source writes this value in at this spot, without
    * following a name: a record for an object written out, a reference
    * for a name. Null when the adapter cannot say.
@@ -1647,6 +1654,8 @@ export interface FactSource {
    * reference `binds` takes to that name.
    */
   readSitesOf?(key: string): readonly string[];
+  /** The fields read off the value at the key, as `ValueOps.readShape` says. */
+  readShapeOf?(key: string): TypeShape | null;
   /** The shape the value at the key is written in there, as `ValueOps.shape` says. */
   typeShapeOf?(key: string): TypeShape | null;
   /** Whether the function at the key returns a value on every path, as `ValueOps.alwaysReturns` says. */

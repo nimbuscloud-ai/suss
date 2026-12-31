@@ -57,6 +57,11 @@ export interface ReadSet {
   /** Each path the receiver asked for, outermost segment first. */
   paths: string[][];
   /**
+   * Sets of top-level keys of which the receiver needs at least one
+   * (`body.note ?? body.title`). Satisfied when any key in the set is supplied.
+   */
+  anyOf?: string[][];
+  /**
    * Whether the paths start at the value the sender wrote. A
    * destructure of an already-parsed message does. A handler
    * parameter does not as far as `readSetOf` can tell, because the
@@ -71,7 +76,7 @@ export type ReadSetResult =
   | { read: false; reason: StandDown };
 
 export type ComparisonResult =
-  | { compared: true; unsupplied: string[][] }
+  | { compared: true; unsupplied: string[][]; unsuppliedAnyOf?: string[][] }
   | { compared: false; reason: StandDown };
 
 /**
@@ -235,11 +240,19 @@ export function compareSupplied(
   const unsupplied = reads.paths.filter(
     (path) => !supplied.some((value) => supplies(value, path)),
   );
+  const unsuppliedAnyOf = (reads.anyOf ?? []).filter(
+    (group) =>
+      !group.some((key) => supplied.some((value) => supplies(value, [key]))),
+  );
   if (readingSomethingElse(reads, unsupplied, supplied)) {
     return { compared: false, reason: "different-object" };
   }
 
-  return { compared: true, unsupplied };
+  return {
+    compared: true,
+    unsupplied,
+    ...(unsuppliedAnyOf.length > 0 ? { unsuppliedAnyOf } : {}),
+  };
 }
 
 /** `readSetOf` followed by `compareSupplied`, for a caller that has the receiver's summary. */

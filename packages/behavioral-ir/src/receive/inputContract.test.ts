@@ -287,6 +287,42 @@ describe("checkReceivedInput", () => {
       unsupplied: [["data", "invoiceId"]],
     });
   });
+  it("satisfies an anyOf group when any key is supplied and returns unsuppliedAnyOf otherwise", () => {
+    const supplied = [
+      {
+        kind: "object",
+        fields: {
+          orderId: { kind: "string", value: "1" },
+          title: { kind: "string", value: "hi" },
+        },
+      },
+    ];
+    expect(
+      compareSupplied(
+        {
+          paths: [["orderId"]],
+          anyOf: [["note", "title"]],
+          rootedAtPayload: true,
+        },
+        supplied,
+      ),
+    ).toEqual({ compared: true, unsupplied: [] });
+
+    expect(
+      compareSupplied(
+        {
+          paths: [["orderId"]],
+          anyOf: [["note", "summary"]],
+          rootedAtPayload: true,
+        },
+        supplied,
+      ),
+    ).toEqual({
+      compared: true,
+      unsupplied: [],
+      unsuppliedAnyOf: [["note", "summary"]],
+    });
+  });
 });
 
 describe("formatPath", () => {

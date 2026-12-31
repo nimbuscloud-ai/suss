@@ -3724,4 +3724,19 @@ describe("a request's URL and the receiver it is made on, over the facts", () =>
     expect(factValueOps("arrow", withCheck).alwaysReturns?.()).toBe(true);
     expect(factValueOps("t.j", withCheck).alwaysReturns?.()).toBe(false);
   });
+
+  it("forwards readShape to facts.readShapeOf and falls back to null", () => {
+    const { facts } = requesting();
+    const shape = {
+      type: "record" as const,
+      properties: { id: { type: "unknown" as const } },
+    };
+    expect(factValueOps("arg", facts).readShape?.()).toBeNull();
+    const withReads: FactSource = {
+      ...facts,
+      readShapeOf: (key) => (key === "arg" ? shape : null),
+    };
+    expect(factValueOps("arg", withReads).readShape?.()).toEqual(shape);
+    expect(factValueOps("other", withReads).readShape?.()).toBeNull();
+  });
 });

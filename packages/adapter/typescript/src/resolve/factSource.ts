@@ -28,6 +28,7 @@ import {
 } from "../discovery/resolveValue.js";
 import { dottedPathOf, nodeId } from "../facts/extract.js";
 import { loadsBehind } from "../facts/moduleLoads.js";
+import { collectValueReadShape } from "../shapes/fieldAccesses.js";
 import { declaredTypeLacks } from "../values/declaredType.js";
 import { decodedIn, encodedIn } from "../values/encoded.js";
 import { evaluatedValue, forksAt } from "../values/evaluator.js";
@@ -218,6 +219,8 @@ export function factSourceFor(
           return nodeId(site);
         }),
       ),
+    readShapeOf: (key) =>
+      at(key, null, (node) => collectValueReadShape(node, store)),
     typeShapeOf: (key) => at(key, null, writtenShapeOf),
     alwaysReturns: (key) => at(key, false, functionAlwaysReturns),
     spellsGlobal: (key, path) =>

@@ -792,6 +792,12 @@ export const EffectSchema = z.discriminatedUnion("type", [
         z.object({
           class: z.literal("message-receive"),
           body: z.unknown().optional(),
+          /**
+           * What the consumer reads off the decoded message body, as a
+           * `TypeShape` record with optional fields and `requiredAnyOf`
+           * recorded the same way HTTP response reads are.
+           */
+          reads: TypeShapeSchema.optional(),
         }),
         z.object({
           class: z.literal("config-read"),

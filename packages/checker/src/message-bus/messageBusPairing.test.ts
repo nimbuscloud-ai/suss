@@ -7,6 +7,7 @@ import type {
   BehavioralSummary,
   Effect,
   MessageBusTechnology,
+  TypeShape,
 } from "@suss/behavioral-ir";
 import type { RecordedArgument } from "../calls/passedArguments.js";
 import type { ComparedPair } from "../pairing/comparedPair.js";
@@ -559,6 +560,122 @@ describe("what a handler reads off its parameter", () => {
       ]),
     ];
     expect(receiveFindings(summaries)).toEqual([]);
+  });
+
+  it("skips optional fields and satisfies requiredAnyOf when message-receive carries reads", () => {
+    const withReads = (
+      sentFields: Record<string, unknown>,
+      reads: TypeShape,
+      bodyFields: string[],
+    ): BehavioralSummary[] => [
+      queueProvider("PaidQueue"),
+      producerSummary({
+        name: "PaidProducer",
+        filePath: "src/paid-producer/index.ts",
+        channel: "PaidQueue",
+        bodyShape: { kind: "object", fields: sentFields },
+      }),
+      consumerSummary({
+        name: "PaidWorker.FromPaid",
+        channel: "PaidQueue",
+        codeScopePath: "src/paid-worker/",
+      }),
+      {
+        ...handlerReadingItsParameter({
+          name: "PaidWorker.handler",
+          filePath: "src/paid-worker/index.ts",
+          reads: [],
+        }),
+        transitions: [
+          emptyTransition("t-0", [
+            {
+              type: "interaction",
+              binding: {
+                transport: "aws_sqs",
+                semantics: {
+                  name: "message-bus",
+                  messageBus: "aws_sqs",
+                  channel: null,
+                },
+                recognition: "@suss/framework-aws-sqs",
+              },
+              interaction: {
+                class: "message-receive",
+                body: {
+                  kind: "object",
+                  fields: Object.fromEntries(
+                    bodyFields.map((name) => [
+                      name,
+                      { kind: "identifier", name },
+                    ]),
+                  ),
+                },
+                reads,
+              },
+            },
+          ]),
+        ],
+      },
+    ];
+
+    const optional: TypeShape = {
+      type: "union",
+      variants: [{ type: "unknown" }, { type: "undefined" }],
+    };
+
+    expect(
+      receiveFindings(
+        withReads(
+          { orderId: { kind: "string", value: "1" } },
+          {
+            type: "record",
+            properties: {
+              orderId: { type: "unknown" },
+              note: optional,
+            },
+          },
+          ["orderId", "note"],
+        ),
+      ),
+    ).toEqual([]);
+
+    const anyOfReads: TypeShape = {
+      type: "record",
+      properties: {
+        orderId: { type: "unknown" },
+        note: optional,
+        title: optional,
+      },
+      requiredAnyOf: [{ keys: ["note", "title"] }],
+    };
+
+    expect(
+      receiveFindings(
+        withReads(
+          {
+            orderId: { kind: "string", value: "1" },
+            title: { kind: "string", value: "hi" },
+          },
+          anyOfReads,
+          ["orderId", "note", "title"],
+        ),
+      ),
+    ).toEqual([]);
+
+    const neitherFindings = receiveFindings(
+      withReads({ orderId: { kind: "string", value: "1" } }, anyOfReads, [
+        "orderId",
+        "note",
+        "title",
+      ]),
+    );
+    expect(neitherFindings.map((finding) => finding.description)).toEqual([
+      expect.stringContaining(
+        'reads "note" or "title" off a message on aws_sqs channel "PaidQueue" but this run has no producer that sends any of them.',
+      ),
+    ]);
+    expect(neitherFindings[0]?.consumer.field).toBeUndefined();
+    expect(neitherFindings[0]?.consumer.transitionId).toBe("t-0");
   });
 });
 
