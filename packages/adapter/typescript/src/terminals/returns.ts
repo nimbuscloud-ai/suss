@@ -15,7 +15,7 @@ import { fieldValueOf, settledConstantOf } from "@suss/values";
 
 import { importedRootsOf, namedImportsOf } from "../discovery/importScan.js";
 import { endLineOf, startLineOf } from "../lines.js";
-import { extractShape } from "../shapes/shapes.js";
+import { extractAwaitedShape, extractShape } from "../shapes/shapes.js";
 import { evaluatedValue } from "../values/evaluator.js";
 import { propertyNameOf } from "../walk/propertyName.js";
 import { peelSyntax } from "../walk/unwrap.js";
@@ -424,6 +424,17 @@ function returnCoveredByParameterMethodCall(
   return false;
 }
 
+function returnedBodyOf(
+  expr: Node,
+  pattern: TerminalPattern,
+): RawTerminal["body"] {
+  const shape =
+    pattern.kind === "response"
+      ? extractAwaitedShape(expr)
+      : extractShape(expr);
+  return shape !== null ? { typeText: null, shape } : null;
+}
+
 export function tryMatchReturnStatement(
   node: Node,
   pattern: TerminalPattern,
@@ -459,14 +470,11 @@ export function tryMatchReturnStatement(
     // that want to see the function's output. `extractShape` walks the
     // expression structurally first (object literals, conditional
     // expressions, identifiers resolved through AST) and falls back
-    // to the type checker for anything it can't decompose.
-    let body: RawTerminal["body"] = null;
-    if (expr !== undefined) {
-      const shape = extractShape(expr);
-      if (shape !== null) {
-        body = { typeText: null, shape };
-      }
-    }
+    // to the type checker for anything it can't decompose. For
+    // response-returning routes, `extractAwaitedShape` also unwraps a
+    // returned `Promise<T>` because the framework awaits it before
+    // sending the body.
+    const body = expr !== undefined ? returnedBodyOf(expr, pattern) : null;
     return buildReturnTerminal(
       node,
       pattern,
@@ -488,9 +496,7 @@ export function tryMatchReturnStatement(
       return null;
     }
     // `body` is an Expression node.
-    const shape = extractShape(body);
-    const terminalBody: RawTerminal["body"] =
-      shape !== null ? { typeText: null, shape } : null;
+    const terminalBody = returnedBodyOf(body, pattern);
     // On the arrow, as a return statement's terminal is on the statement,
     // so a call the arrow returns is still an effect of its own.
     const status = statusSentFor(body, pattern, resolution);
@@ -546,11 +552,10 @@ export function tryMatchReturnedChoice(
     return [];
   }
   return arms.map((arm) => {
-    const shape = extractShape(arm);
     const found = buildReturnTerminal(
       arm,
       pattern,
-      shape === null ? null : { typeText: null, shape },
+      returnedBodyOf(arm, pattern),
       statusSentFor(arm, pattern, resolution),
     );
     return { ...found, source: node };

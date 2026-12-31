@@ -321,4 +321,86 @@ describe("a return through a project function that builds the response", () => {
     expect(statusesOf(found)).toEqual([{ type: "literal", value: 200 }]);
     expect(found[0]?.node.getKind()).toBe(SyntaxKind.ReturnStatement);
   });
+
+  it("unwraps a returned Promise<T> on response returns, and keeps it on plain return terminals", () => {
+    const responseFound = terminalsOf(
+      {
+        "/service.ts": `
+          export interface OrderDto { id: string; total: number; }
+          export declare class OrdersService {
+            create(): Promise<OrderDto>;
+          }
+        `,
+        "/route.ts": `
+          import type { OrdersService } from "./service";
+          declare const svc: OrdersService;
+          export async function handler() {
+            return svc.create();
+          }
+        `,
+      },
+      [FASTIFY_RETURN],
+    );
+    expect(responseFound[0]?.terminal.body?.shape).toEqual({
+      type: "record",
+      properties: {
+        id: { type: "text" },
+        total: { type: "number" },
+      },
+    });
+
+    const plainReturn: TerminalPattern = {
+      kind: "return",
+      match: { type: "returnStatement" },
+      extraction: {},
+    };
+    const plainFound = terminalsOf(
+      {
+        "/service.ts": `
+          export interface OrderDto { id: string; total: number; }
+          export declare class OrdersService {
+            create(): Promise<OrderDto>;
+          }
+        `,
+        "/route.ts": `
+          import type { OrdersService } from "./service";
+          declare const svc: OrdersService;
+          export function handler() {
+            return svc.create();
+          }
+        `,
+      },
+      [plainReturn],
+    );
+    expect(plainFound[0]?.terminal.body?.shape).toEqual({
+      type: "ref",
+      name: "Promise<OrderDto>",
+    });
+
+    // Concise arrow returning a Promise<T> also unwraps on response terminals.
+    const project = createTestProject();
+    project.createSourceFile(
+      "/service.ts",
+      `export interface ItemDto { id: string; }
+       export declare const items: { load(): Promise<ItemDto> };`,
+    );
+    const arrowFile = project.createSourceFile(
+      "/arrow.ts",
+      `import { items } from "./service";
+       export const handler = async () => items.load();`,
+    );
+    const arrow = arrowFile.getFirstDescendantByKindOrThrow(
+      SyntaxKind.ArrowFunction,
+    );
+    const arrowFound = findTerminals(
+      arrow,
+      [FASTIFY_RETURN],
+      undefined,
+      new ResolutionStore(),
+    );
+    expect(arrowFound[0]?.terminal.body?.shape).toEqual({
+      type: "record",
+      properties: { id: { type: "text" } },
+    });
+  });
 });

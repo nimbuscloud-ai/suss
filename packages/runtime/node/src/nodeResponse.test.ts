@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { nodeResponseTerminals, nodeStatusWrites } from "./nodeResponse.js";
+import {
+  nodeContentTypeWrites,
+  nodeResponseTerminals,
+  nodeStatusWrites,
+} from "./nodeResponse.js";
 
 describe("Node's own response object", () => {
   it("sends through end and the two pipes, at the address it is given", () => {
@@ -49,5 +53,19 @@ describe("Node's own response object", () => {
         property: "statusCode",
       },
     ]);
+  });
+
+  it("sets Content-Type through setHeader and writeHead, with optional pass-through methods", () => {
+    const writes = nodeContentTypeWrites({ parameterPosition: 1 });
+    expect(writes.map((w) => w.method)).toEqual([
+      "setHeader",
+      "writeHead",
+      "writeHead",
+    ]);
+    const withPassThrough = nodeContentTypeWrites(
+      { parameterPosition: 1 },
+      { passThroughMethods: ["set"] },
+    );
+    expect(withPassThrough[0]).toMatchObject({ passThroughMethods: ["set"] });
   });
 });

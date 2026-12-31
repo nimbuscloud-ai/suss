@@ -5,12 +5,17 @@ import {
   routeHelperIndex,
   wrapperDiscovery,
 } from "@suss/extractor";
-import { nodeResponseTerminals, nodeStatusWrites } from "@suss/runtime-node";
+import {
+  nodeContentTypeWrites,
+  nodeResponseTerminals,
+  nodeStatusWrites,
+} from "@suss/runtime-node";
 
 import { EXPRESS_MIDDLEWARE } from "./libraryMiddleware.js";
 import { PACKAGES } from "./packages.js";
 
 import type {
+  ContentTypeWritePattern,
   ParameterAddress,
   PatternPack,
   ServedBesideDeclaration,
@@ -172,6 +177,50 @@ export function expressStatusWrites(
   ];
 }
 
+/** The calls on Express's response that set `Content-Type`. */
+export function expressContentTypeWrites(
+  response: ParameterAddress,
+): ContentTypeWritePattern[] {
+  const passThroughMethods = [...HEADER_SETTERS, "status"];
+  return [
+    {
+      type: "parameterMethodCall",
+      ...response,
+      method: "type",
+      mimeArgument: 0,
+      shorthands: ["json"],
+      passThroughMethods,
+    },
+    {
+      type: "parameterMethodCall",
+      ...response,
+      method: "contentType",
+      mimeArgument: 0,
+      shorthands: ["json"],
+      passThroughMethods,
+    },
+    {
+      type: "parameterMethodCall",
+      ...response,
+      method: "set",
+      nameArgument: 0,
+      valueArgument: 1,
+      headersArgument: 0,
+      passThroughMethods,
+    },
+    {
+      type: "parameterMethodCall",
+      ...response,
+      method: "header",
+      nameArgument: 0,
+      valueArgument: 1,
+      headersArgument: 0,
+      passThroughMethods,
+    },
+    ...nodeContentTypeWrites(response, { passThroughMethods }),
+  ];
+}
+
 /**
  * The libraries whose middleware serves requests of its own when it is
  * mounted: a static file server, or a proxy to another service. A mount
@@ -322,6 +371,7 @@ export function expressFramework(
     ],
 
     statusWrites: expressStatusWrites(RES),
+    contentTypeWrites: expressContentTypeWrites(RES),
 
     inputMapping: {
       type: "positionalParams",

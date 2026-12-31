@@ -5,11 +5,16 @@ import {
   routeHelperIndex,
   wrapperDiscovery,
 } from "@suss/extractor";
-import { nodeResponseTerminals, nodeStatusWrites } from "@suss/runtime-node";
+import {
+  nodeContentTypeWrites,
+  nodeResponseTerminals,
+  nodeStatusWrites,
+} from "@suss/runtime-node";
 
 import { SERVED_BESIDE } from "./servedBeside.js";
 
 import type {
+  ContentTypeWritePattern,
   DiscoveryPattern,
   HookValue,
   ParameterAddress,
@@ -46,6 +51,10 @@ function rawUnder(reply: ParameterAddress): ParameterAddress {
  * through `@Res()`, so its pack reads these at the parameter with that
  * role.
  */
+// These methods return `reply`, so `reply.header(...).code(200).send(body)`
+// sends the same response as it would without the header call.
+const REPLY_HEADER_SETTERS = ["header", "type"];
+
 export function fastifyReplyTerminals(
   reply: ParameterAddress,
 ): TerminalPattern[] {
@@ -57,6 +66,7 @@ export function fastifyReplyTerminals(
         type: "parameterMethodCall",
         ...reply,
         methodChain: ["code", "send"],
+        passThroughMethods: REPLY_HEADER_SETTERS,
       },
       extraction: {
         statusCode: { from: "argument", position: 0 },
@@ -70,6 +80,7 @@ export function fastifyReplyTerminals(
         type: "parameterMethodCall",
         ...reply,
         methodChain: ["status", "send"],
+        passThroughMethods: REPLY_HEADER_SETTERS,
       },
       extraction: {
         statusCode: { from: "argument", position: 0 },
@@ -79,7 +90,12 @@ export function fastifyReplyTerminals(
     {
       // reply.send(body): the status set before it, or 200
       kind: "response",
-      match: { type: "parameterMethodCall", ...reply, methodChain: ["send"] },
+      match: {
+        type: "parameterMethodCall",
+        ...reply,
+        methodChain: ["send"],
+        passThroughMethods: REPLY_HEADER_SETTERS,
+      },
       extraction: {
         body: { from: "argument", position: 0 },
         defaultStatusCode: 200,
@@ -94,6 +110,7 @@ export function fastifyReplyTerminals(
         type: "parameterMethodCall",
         ...reply,
         methodChain: ["redirect"],
+        passThroughMethods: REPLY_HEADER_SETTERS,
       },
       extraction: {
         statusCode: { from: "argument", position: 0, minArgs: 2 },
@@ -119,15 +136,42 @@ export function fastifyStatusWrites(
       ...reply,
       method: "code",
       statusArgument: 0,
+      passThroughMethods: REPLY_HEADER_SETTERS,
     },
     {
       type: "parameterMethodCall",
       ...reply,
       method: "status",
       statusArgument: 0,
+      passThroughMethods: REPLY_HEADER_SETTERS,
     },
     { type: "parameterPropertyWrite", ...reply, property: "statusCode" },
     ...nodeStatusWrites(rawUnder(reply)),
+  ];
+}
+
+/** The calls on Fastify's reply (and `reply.raw`) that set `Content-Type`. */
+export function fastifyContentTypeWrites(
+  reply: ParameterAddress,
+): ContentTypeWritePattern[] {
+  const passThroughMethods = [...REPLY_HEADER_SETTERS, "code", "status"];
+  return [
+    {
+      type: "parameterMethodCall",
+      ...reply,
+      method: "type",
+      mimeArgument: 0,
+      passThroughMethods,
+    },
+    {
+      type: "parameterMethodCall",
+      ...reply,
+      method: "header",
+      nameArgument: 0,
+      valueArgument: 1,
+      passThroughMethods,
+    },
+    ...nodeContentTypeWrites(rawUnder(reply)),
   ];
 }
 
@@ -362,6 +406,7 @@ export function fastifyFramework(
     ],
 
     statusWrites: fastifyStatusWrites(REPLY),
+    contentTypeWrites: fastifyContentTypeWrites(REPLY),
 
     unreadSends: fastifyUnreadSends(REPLY),
 

@@ -236,17 +236,6 @@
       "row": {
         "kind": "route",
         "method": "GET",
-        "path": "/statuses/header"
-      },
-      "removes": {
-        "statuses": [201]
-      },
-      "bug": "The send comes at the end of a chain that sets the status 201 and a header. suss doesn't follow the chain past header()."
-    },
-    {
-      "row": {
-        "kind": "route",
-        "method": "GET",
         "path": "/statuses/hook"
       },
       "adds": {
@@ -555,19 +544,6 @@
         "statuses": [303]
       },
       "bug": "suss tells getRedirectCode that its branch for 303 never runs, because it doesn't list that status for the route."
-    },
-    {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "deadConsumerBranch",
-        "boundary": "GET /statuses/header",
-        "severity": "warning",
-        "confidence": "low",
-        "unit": "getHeader",
-        "statuses": [201]
-      },
-      "bug": "suss tells getHeader that its branch for 201 never runs, because it doesn't list that status for the route."
     },
     {
       "extra": {

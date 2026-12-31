@@ -283,6 +283,15 @@ export function honoFramework(_options: HonoPackOptions = {}): PatternPack {
         statusArgument: 0,
       },
     ],
+    contentTypeWrites: [
+      {
+        type: "parameterMethodCall",
+        parameterPosition: 0,
+        method: "header",
+        nameArgument: 0,
+        valueArgument: 1,
+      },
+    ],
 
     inputMapping: {
       type: "positionalParams",

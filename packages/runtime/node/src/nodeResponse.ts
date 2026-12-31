@@ -14,6 +14,7 @@
 import { responsePipes } from "./responsePipes.js";
 
 import type {
+  ContentTypeWritePattern,
   ParameterAddress,
   StatusWritePattern,
   TerminalPattern,
@@ -62,5 +63,40 @@ export function nodeStatusWrites(
       statusArgument: 0,
     },
     { type: "parameterPropertyWrite", ...response, property: "statusCode" },
+  ];
+}
+
+/** The calls on Node's response that set `Content-Type`. */
+export function nodeContentTypeWrites(
+  response: ParameterAddress,
+  options: NodeResponseOptions = {},
+): ContentTypeWritePattern[] {
+  const passThrough =
+    options.passThroughMethods === undefined
+      ? {}
+      : { passThroughMethods: options.passThroughMethods };
+  return [
+    {
+      type: "parameterMethodCall",
+      ...response,
+      method: "setHeader",
+      nameArgument: 0,
+      valueArgument: 1,
+      ...passThrough,
+    },
+    {
+      type: "parameterMethodCall",
+      ...response,
+      method: "writeHead",
+      headersArgument: 1,
+      ...passThrough,
+    },
+    {
+      type: "parameterMethodCall",
+      ...response,
+      method: "writeHead",
+      headersArgument: 2,
+      ...passThrough,
+    },
   ];
 }
