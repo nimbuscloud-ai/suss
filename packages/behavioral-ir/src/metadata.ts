@@ -1091,6 +1091,15 @@ export const HttpMetadataSchema = z.object({
    */
   failureDelivery: z.enum(["response", "exception"]).optional(),
   /**
+   * True when the client's failure rule could not be reduced to always
+   * returning or always throwing, such as axios with
+   * `validateStatus: (s) => s < 500`. Kept as a separate optional flag
+   * beside `failureDelivery: "exception"` so older readers that only
+   * recognize `"response" | "exception"` keep `"exception"` instead of
+   * dropping the field and falling back to `"response"`.
+   */
+  failureDeliveryUncertain: z.boolean().optional(),
+  /**
    * What the consumer's client does with a redirect. `"followed"` is
    * fetch and axios, where the caller only sees the response at the end
    * of the chain. `"response"` is httpx and Faraday, where the 3xx comes

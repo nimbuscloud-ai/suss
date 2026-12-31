@@ -193,12 +193,18 @@ export function successAccessorsFor(summary: BehavioralSummary): StatusMembers {
 /**
  * How this consumer's client hands back a response the server refused.
  * On `"exception"` there is no status for a guard to read, so the
- * consumer's `catch` is the branch every failure arrives on.
+ * consumer's `catch` is the branch every failure arrives on. On
+ * `"either"` some failures may throw and others may come back, as with
+ * an axios `validateStatus` callback suss cannot reduce.
  */
 export function failureDeliveryFor(
   summary: BehavioralSummary,
-): "response" | "exception" {
-  return readHttpMetadata(summary)?.failureDelivery ?? "response";
+): "response" | "exception" | "either" {
+  const http = readHttpMetadata(summary);
+  if (http?.failureDeliveryUncertain === true) {
+    return "either";
+  }
+  return http?.failureDelivery ?? "response";
 }
 
 /**

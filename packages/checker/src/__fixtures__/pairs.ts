@@ -133,6 +133,20 @@ export function throwsOnFailure(summary: BehavioralSummary): BehavioralSummary {
   };
 }
 
+/** A consumer whose client may either throw or return a non-2xx, as with an unreadable `validateStatus`. */
+export function failureMayGoEitherWay(
+  summary: BehavioralSummary,
+): BehavioralSummary {
+  return {
+    ...summary,
+    metadata: withHttpMetadata(summary.metadata, {
+      ...readHttpMetadata(summary),
+      failureDelivery: "exception",
+      failureDeliveryUncertain: true,
+    }),
+  };
+}
+
 export function response(
   status: number,
   body: TypeShape | null = null,

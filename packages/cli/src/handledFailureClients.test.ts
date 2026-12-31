@@ -717,4 +717,121 @@ describe("a client that keeps a field for a success", () => {
       ).toEqual(expectedFor(bodies));
     },
   );
+
+  it("reads axios validateStatus on the call and in axios.create without falsely reporting caught 500s", async () => {
+    const serverWith500 = `
+from fastapi import FastAPI
+from fastapi.responses import JSONResponse
+
+app = FastAPI()
+
+
+@app.get("/item")
+def get_item(mode: str = "ok"):
+    if mode == "missing":
+        return JSONResponse(status_code=404, content={"error": "not_found"})
+    if mode == "invalid":
+        return JSONResponse(status_code=422, content={"error": "invalid"})
+    if mode == "broken":
+        return JSONResponse(status_code=500, content={"error": "server_error"})
+    return JSONResponse(status_code=200, content={"title": "Widget"})
+`;
+    const clientSource = `
+import axios from "axios";
+
+const apiNull = axios.create({ validateStatus: null });
+const apiTrue = axios.create({ validateStatus: () => true });
+const apiLt500 = axios.create({ validateStatus: (s) => s < 500 });
+
+export async function callNullUnguarded() {
+  const res = await axios.get("/item", { validateStatus: null });
+  return res.data.title;
+}
+
+export async function callTrueUnguarded() {
+  const res = await axios.get("/item", { validateStatus: () => true });
+  return res.data.title;
+}
+
+export async function callTrueGuarded() {
+  const res = await axios.get("/item", { validateStatus: () => true });
+  if (res.status !== 200) return null;
+  return res.data.title;
+}
+
+export async function createNullUnguarded() {
+  const res = await apiNull.get("/item");
+  return res.data.title;
+}
+
+export async function createTrueUnguarded() {
+  const res = await apiTrue.get("/item");
+  return res.data.title;
+}
+
+export async function createTrueGuarded() {
+  const res = await apiTrue.get("/item");
+  if (res.status !== 200) return null;
+  return res.data.title;
+}
+
+export async function callLt500Catches500() {
+  try {
+    const res = await axios.get("/item", { validateStatus: (s) => s < 500 });
+    if (res.status === 404 || res.status === 422) return null;
+    return res.data.title;
+  } catch {
+    return null;
+  }
+}
+
+export async function createLt500Catches500() {
+  try {
+    const res = await apiLt500.get("/item");
+    if (res.status === 404 || res.status === 422) return null;
+    return res.data.title;
+  } catch {
+    return null;
+  }
+}
+
+export async function callLt500MissingFieldOn200() {
+  const res = await axios.get("/item", { validateStatus: (s) => s < 500 });
+  return res.data.nonexistent;
+}
+`;
+    const { pairs, findings } = checkAll([
+      ...(await readSmallProject(root, {
+        language: "python",
+        packs: ["fastapi"],
+        file: "server.py",
+        source: serverWith500,
+      })),
+      ...(await readSmallProject(root, {
+        language: "typescript",
+        packs: ["axios"],
+        file: "client.ts",
+        source: clientSource,
+      })),
+    ]);
+    expect(pairs).toHaveLength(9);
+
+    const found: Record<string, Reported[]> = {};
+    for (const { kind, severity, confidence, consumer } of findings) {
+      if (severity === "info") {
+        continue;
+      }
+      const as = REPORTED_AS[`${confidence?.level} ${kind}`];
+      const name = functionOf(consumer.summary);
+      found[name] = [...new Set([...(found[name] ?? []), as ?? "otherwise"])];
+    }
+
+    expect(found).toEqual({
+      callNullUnguarded: ["unhandled"],
+      callTrueUnguarded: ["unhandled"],
+      createNullUnguarded: ["unhandled"],
+      createTrueUnguarded: ["unhandled"],
+      callLt500MissingFieldOn200: ["misread"],
+    });
+  });
 });

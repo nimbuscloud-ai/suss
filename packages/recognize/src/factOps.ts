@@ -1468,6 +1468,11 @@ class FactValue implements ValueOps {
           .map((row) => factValueOps(String(row[1]), this.facts));
   }
 
+  alwaysReturns(): boolean {
+    const found = functionBehind(this.key, this.facts);
+    return found !== null && (this.facts.alwaysReturns?.(found) ?? false);
+  }
+
   callers(): readonly CallOps[] | null {
     const found = this.facts.callers?.callersOf([this.key]).get(this.key);
     if (found === undefined || found.some((one) => one.passes === "moved")) {

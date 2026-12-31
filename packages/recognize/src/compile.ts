@@ -2051,6 +2051,11 @@ function recording(value: ValueOps, read: ReadValues): ValueOps {
     ...optionalMember(value, "shape", () => value.shape?.() ?? null),
     ...optionalMember(
       value,
+      "alwaysReturns",
+      () => value.alwaysReturns?.() ?? false,
+    ),
+    ...optionalMember(
+      value,
       "readsOff",
       (object: ValueOps) => value.readsOff?.(object) ?? [],
     ),

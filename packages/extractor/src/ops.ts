@@ -534,6 +534,12 @@ export interface ValueOps {
   /** The values the function this value settles to returns. */
   returns?(): readonly ValueOps[];
   /**
+   * Whether the function this value settles to returns a value on every
+   * path without falling off the end or throwing, so `returns()` lists
+   * every value it can give back.
+   */
+  alwaysReturns?(): boolean;
+  /**
    * The calls outside test code that run the function this value is, or
    * null when nothing says which they are, or when one of them passes its
    * arguments in other positions, as one bound with `bind` does.
@@ -1643,6 +1649,8 @@ export interface FactSource {
   readSitesOf?(key: string): readonly string[];
   /** The shape the value at the key is written in there, as `ValueOps.shape` says. */
   typeShapeOf?(key: string): TypeShape | null;
+  /** Whether the function at the key returns a value on every path, as `ValueOps.alwaysReturns` says. */
+  alwaysReturns?(key: string): boolean;
   /** Whether the value at the key is spelled as this global path, the language's way. */
   spellsGlobal?(key: string, path: string): boolean;
   /**

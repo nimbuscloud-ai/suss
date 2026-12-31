@@ -437,7 +437,7 @@ function responseAccessors(response: ClientResponse): {
   bodyAccessors?: string[];
   statusAccessors?: string[];
   successAccessors?: string[];
-  failureDelivery?: "response" | "exception";
+  failureDelivery?: "response" | "exception" | "either";
   redirectDelivery?: "followed" | "response";
 } {
   return {

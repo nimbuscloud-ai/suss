@@ -2267,7 +2267,7 @@ export type ResponsePropertyMeaning =
   | { type: "headers" };
 
 /** Whether a refused request comes back as a response or as an exception. */
-export type FailureDelivery = "response" | "exception";
+export type FailureDelivery = "response" | "exception" | "either";
 
 /** Whether the client follows a redirect itself or hands the 3xx to the caller. */
 export type RedirectDelivery = "followed" | "response";
@@ -2308,14 +2308,27 @@ export interface RedirectOption {
 
 /**
  * The request option that decides, for one call, whether a refused
- * request comes back or is thrown: `throwOnError` for hey-api. A call
- * or a client that sets it to one of `throwsOn` throws, and any other
- * value it settles on hands the failure back.
+ * request comes back or is thrown: `throwOnError` for hey-api, or
+ * `validateStatus` for axios.
+ *
+ * With `throwsOn`, a call or a client that sets the option to one of
+ * those values throws, and any other value it settles on hands the
+ * failure back.
+ *
+ * With `handsBackWhenSet`, setting the option to `null`, `false`, or a
+ * function that always returns `true` hands every failure back as a
+ * response; setting it to any other value suss cannot read as always
+ * handing back means a failure can arrive either way (`"either"`).
  */
-export interface FailureOption {
-  name: string;
-  throwsOn: ReadonlyArray<string | number | boolean>;
-}
+export type FailureOption =
+  | {
+      name: string;
+      throwsOn: ReadonlyArray<string | number | boolean>;
+    }
+  | {
+      name: string;
+      handsBackWhenSet: true;
+    };
 
 export interface ResponsePropertyMapping {
   /** Property or method name on the response (e.g. "ok", "status", "json") */
@@ -3401,8 +3414,8 @@ export interface ClientResponse {
   readonly body?: readonly string[];
   /** Members that give the headers. */
   readonly headers?: readonly string[];
-  /** Whether a refused request comes back as a response or raises where it was made. */
-  readonly failureDelivery?: "response" | "exception";
+  /** Whether a refused request comes back as a response, raises where it was made, or can do either. */
+  readonly failureDelivery?: FailureDelivery;
   /** Whether the client follows a redirect itself or hands the 3xx back. */
   readonly redirectDelivery?: RedirectDelivery;
   /** The option one call passes to change `redirectDelivery` for itself. */

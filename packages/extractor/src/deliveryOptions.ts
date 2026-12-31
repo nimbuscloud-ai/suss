@@ -20,10 +20,13 @@ export function redirectDeliveryWhenSet(
   return option.handsBack.includes(value) ? "response" : "followed";
 }
 
-/** `"exception"` when the value is one that makes the client throw, and `"response"` otherwise. */
+/** `"exception"` when the value is one that makes the client throw, `"response"` when it hands failures back, and `"either"` otherwise. */
 export function failureDeliveryWhenSet(
   option: FailureOption,
   value: string | number | boolean,
 ): FailureDelivery {
+  if ("handsBackWhenSet" in option) {
+    return value === false ? "response" : "either";
+  }
   return option.throwsOn.includes(value) ? "exception" : "response";
 }

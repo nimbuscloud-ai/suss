@@ -1464,17 +1464,17 @@ function redirectAt(
   if (option === undefined) {
     return undefined;
   }
-  const value = optionSet(option.name, meaning, ops, construction);
-  return value === undefined || value === null
-    ? undefined
-    : redirectDeliveryWhenSet(option, value);
+  const reading = readOption(option.name, meaning, ops, construction);
+  const value =
+    reading.state === "set" ? (reading.value.evaluated?.() ?? null) : null;
+  return value === null ? undefined : redirectDeliveryWhenSet(option, value);
 }
 
 /**
  * How a refused request reaches the caller: what the call, or else its
  * client's construction, sets the failure option to, as hey-api's
- * `createConfig({ throwOnError: true })` does, and otherwise what the
- * chain says of every call.
+ * `createConfig({ throwOnError: true })` and axios's `validateStatus`
+ * do, and otherwise what the chain says of every call.
  */
 function failureAt(
   response: ClientResponse,
@@ -1483,44 +1483,133 @@ function failureAt(
   construction: Construction,
 ): RequestClaim["failureDelivery"] {
   const option = response.failureOption;
+  if (option === undefined) {
+    return response.failureDelivery;
+  }
+  if ("handsBackWhenSet" in option) {
+    return handsBackFailureAt(
+      option.name,
+      response.failureDelivery,
+      meaning,
+      ops,
+      construction,
+    );
+  }
+  const reading = readOption(option.name, meaning, ops, construction);
   const value =
-    option === undefined
-      ? undefined
-      : optionSet(option.name, meaning, ops, construction);
-  return option === undefined || value === undefined || value === null
+    reading.state === "set" ? (reading.value.evaluated?.() ?? null) : null;
+  return value === null
     ? response.failureDelivery
     : failureDeliveryWhenSet(option, value);
 }
 
-type Setting = string | number | boolean | null | undefined;
+/**
+ * Whether an option value provably disables throwing on every status:
+ * `null`, `false`, or a function that unconditionally returns `true`.
+ */
+function alwaysHandsBack(value: ValueOps): boolean {
+  if (value.asArg()?.kind === "null" || value.evaluated?.() === false) {
+    return true;
+  }
+  if (value.alwaysReturns?.() === true) {
+    const returned = value.returns?.() ?? [];
+    return (
+      returned.length > 0 && returned.every((one) => one.evaluated?.() === true)
+    );
+  }
+  return false;
+}
 
 /**
- * The value the call sets an option to: as a keyword, or as a property
- * of the options object the method takes. Undefined when the call leaves
- * the option out, and null when it passes something suss cannot read.
- * For a method that takes an options object, an option the call leaves
- * out is read off the client's construction, in the object it is built
- * with: the one it states its base in, or else its first argument.
+ * `failureDelivery` for a `handsBackWhenSet` option such as axios's
+ * `validateStatus`. `null`, `false` and `() => true` always hand back
+ * the response (`"response"`); any other value the call or construction
+ * sets cannot be reduced to one side, so failures can arrive either way
+ * (`"either"`). When the call's options object cannot be read over an
+ * instance that did set the option, failures can also arrive either way.
  */
-function optionSet(
+function handsBackFailureAt(
+  name: string,
+  fallback: RequestClaim["failureDelivery"],
+  meaning: RequestMethod,
+  ops: CallOps,
+  construction: Construction,
+): RequestClaim["failureDelivery"] {
+  const atCall = optionAtCall(name, meaning, ops);
+  if (atCall.state === "set") {
+    return alwaysHandsBack(atCall.value) ? "response" : "either";
+  }
+  const atCreate = optionAtConstruction(name, meaning, construction);
+  if (atCall.state === "unreadable") {
+    return atCreate.state === "set" ? "either" : fallback;
+  }
+  if (atCreate.state === "set") {
+    return alwaysHandsBack(atCreate.value) ? "response" : "either";
+  }
+  return fallback;
+}
+
+/**
+ * What a call or construction says for one named option: left out
+ * (`"absent"`, including an explicit `undefined`), in an options object
+ * suss could not read in full (`"unreadable"`), or set to a value
+ * (`"set"`).
+ */
+type OptionReading =
+  | { readonly state: "absent" }
+  | { readonly state: "unreadable" }
+  | { readonly state: "set"; readonly value: ValueOps };
+
+const ABSENT_OPTION: OptionReading = { state: "absent" };
+const UNREADABLE_OPTION: OptionReading = { state: "unreadable" };
+
+/** What the call itself says for `name`, without looking at its client's construction. */
+function optionAtCall(
   name: string,
   meaning: RequestMethod,
   ops: CallOps,
-  { built, link }: Construction,
-): Setting {
+): OptionReading {
   const keyword = ops.keywordAt?.(name) ?? null;
   if (keyword !== null) {
-    return keyword.evaluated?.() ?? null;
+    return keyword.asArg()?.kind === "undefined"
+      ? ABSENT_OPTION
+      : { state: "set", value: keyword };
   }
   const pick = "options" in meaning ? meaning.options : undefined;
-  if (pick === undefined) {
-    return undefined;
+  return pick === undefined
+    ? ABSENT_OPTION
+    : optionIn(statedValue(ops, pick), name);
+}
+
+/** What the client's construction says for `name`, for a method that takes an options object. */
+function optionAtConstruction(
+  name: string,
+  meaning: RequestMethod,
+  { built, link }: Construction,
+): OptionReading {
+  if (!("options" in meaning) || meaning.options === undefined) {
+    return ABSENT_OPTION;
   }
-  const atCall = settingIn(statedValue(ops, pick), name);
-  const made = atCall === undefined ? built() : null;
+  const made = built();
   return made === null
-    ? atCall
-    : settingIn(statedValue(made, baseObjectPlace(link)), name);
+    ? ABSENT_OPTION
+    : optionIn(statedValue(made, baseObjectPlace(link)), name);
+}
+
+/**
+ * What the call, or else the client's construction when the call leaves
+ * the option out, says for `name`.
+ */
+function readOption(
+  name: string,
+  meaning: RequestMethod,
+  ops: CallOps,
+  construction: Construction,
+): OptionReading {
+  const atCall = optionAtCall(name, meaning, ops);
+  return atCall.state === "absent"
+    ? optionAtConstruction(name, meaning, construction)
+    : atCall;
 }
 
 /**
@@ -1540,16 +1629,18 @@ function baseObjectPlace(link: BaseUrlLink | null): OneArgument {
   };
 }
 
-/** What an options object sets the option to, as `optionSet` reads it. */
-function settingIn(options: ValueOps | null, name: string): Setting {
+/** What an options object sets the option to, keeping absent, unreadable and set apart. */
+function optionIn(options: ValueOps | null, name: string): OptionReading {
   if (options === null) {
-    return undefined;
+    return ABSENT_OPTION;
   }
   const held = options.property(name);
   if (held !== null) {
-    return held.evaluated?.() ?? null;
+    return held.asArg()?.kind === "undefined"
+      ? ABSENT_OPTION
+      : { state: "set", value: held };
   }
   // An object suss reads in full leaves the option out. Anything else,
   // a parameter or a call suss cannot follow, could set it.
-  return options.object?.() === null ? null : undefined;
+  return options.object?.() === null ? UNREADABLE_OPTION : ABSENT_OPTION;
 }

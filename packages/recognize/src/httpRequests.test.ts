@@ -44,6 +44,14 @@ interface Stated {
   readonly encodes?: Stated;
   /** The source text it is written as. */
   readonly source?: string;
+  /** Literal null or undefined arg kind. */
+  readonly argKind?: "null" | "undefined";
+  /** Whether the function unconditionally returns a value. */
+  readonly alwaysReturns?: boolean;
+  /** Values returned by this function. */
+  readonly returns?: readonly Stated[];
+  /** Whether this object spreads an unread value. */
+  readonly spreadsUnread?: boolean;
 }
 
 /** The function a call with `inFunction` set is written in. */
@@ -67,6 +75,11 @@ function valueOps(stated: Stated): ValueOps {
       stated.url ??
       null,
     object: () => (stated.object === true ? ops : null),
+    spreadsUnread: () => stated.spreadsUnread === true,
+    asArg: () =>
+      stated.argKind === undefined ? null : { kind: stated.argKind },
+    alwaysReturns: () => stated.alwaysReturns === true,
+    returns: () => (stated.returns ?? []).map(valueOps),
     evaluated: () => stated.evaluated ?? null,
     property: (name: string) => {
       const inside = stated.properties?.[name];
@@ -1690,6 +1703,108 @@ describe("a request chain over options objects", () => {
       claimsOf(CONFIGURED, { ...call, args: [at("/orders"), {}] })?.[0]
         ?.redirectDelivery,
     ).toBeUndefined();
+  });
+
+  it("keeps absent, unreadable and set apart for a handsBackWhenSet failure option", () => {
+    const VALIDATED = httpRequests({
+      client: imported({ from: ["confhttp"], named: ["api"] }),
+    })
+      .methods({ get: { sends: "GET", url: { at: 0 }, options: { at: 1 } } })
+      .baseUrl({ at: 0, property: ["baseURL"], joins: "appended" })
+      .response({
+        failureDelivery: "exception",
+        failureOption: { name: "validateStatus", handsBackWhenSet: true },
+      });
+
+    const delivery = (
+      options?: Stated,
+      created?: Readonly<Record<string, Stated>>,
+    ) =>
+      claimsOf(VALIDATED, {
+        method: "get",
+        from: ["confhttp"],
+        args:
+          options === undefined ? [at("/orders")] : [at("/orders"), options],
+        ...(created === undefined ? {} : { receiverValue: builtWith(created) }),
+      })?.[0]?.failureDelivery;
+
+    const alwaysTrue: Stated = {
+      alwaysReturns: true,
+      returns: [{ evaluated: true }],
+    };
+    const partialFn: Stated = {
+      alwaysReturns: true,
+      returns: [{}],
+    };
+    const fallthroughFn: Stated = {
+      alwaysReturns: false,
+      returns: [{ evaluated: true }],
+    };
+
+    expect(delivery()).toBe("exception");
+    expect(delivery({ properties: {}, object: true })).toBe("exception");
+    expect(
+      delivery({
+        properties: { validateStatus: { argKind: "undefined" } },
+        object: true,
+      }),
+    ).toBe("exception");
+    expect(delivery({})).toBe("exception");
+
+    expect(
+      delivery({
+        properties: { validateStatus: { argKind: "null" } },
+        object: true,
+      }),
+    ).toBe("response");
+    expect(
+      delivery({
+        properties: { validateStatus: { evaluated: false } },
+        object: true,
+      }),
+    ).toBe("response");
+    expect(
+      delivery({ properties: { validateStatus: alwaysTrue }, object: true }),
+    ).toBe("response");
+
+    expect(
+      delivery({ properties: { validateStatus: partialFn }, object: true }),
+    ).toBe("either");
+    expect(
+      delivery({ properties: { validateStatus: fallthroughFn }, object: true }),
+    ).toBe("either");
+
+    // Inherited from construction when absent or explicit undefined at the call.
+    expect(delivery(undefined, { validateStatus: alwaysTrue })).toBe(
+      "response",
+    );
+    expect(
+      delivery(
+        {
+          properties: { validateStatus: { argKind: "undefined" } },
+          object: true,
+        },
+        { validateStatus: alwaysTrue },
+      ),
+    ).toBe("response");
+    expect(delivery(undefined, { validateStatus: partialFn })).toBe("either");
+
+    // Unreadable call options over a construction that set the option can go either way.
+    expect(delivery({}, { validateStatus: alwaysTrue })).toBe("either");
+
+    // Call setting overrides construction.
+    expect(
+      delivery(
+        { properties: { validateStatus: partialFn }, object: true },
+        { validateStatus: alwaysTrue },
+      ),
+    ).toBe("either");
+    expect(
+      delivery(
+        { properties: { validateStatus: alwaysTrue }, object: true },
+        { validateStatus: partialFn },
+      ),
+    ).toBe("response");
   });
 
   it("says where the call states its URL, its method and its options, and the base apart", () => {

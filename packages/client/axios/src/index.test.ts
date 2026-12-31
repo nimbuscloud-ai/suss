@@ -270,6 +270,145 @@ describe("axiosPack — integration", () => {
     ]).toEqual(["response", "response", "response", "followed"]);
   });
 
+  it("reads validateStatus off the call's config and off axios.create", async () => {
+    const project = createTestProject();
+    project.createSourceFile(
+      "consumer.ts",
+      `
+      import axios from "axios";
+
+      const allowAll = () => true;
+      const fromCreateNull = axios.create({ baseURL: "/api", validateStatus: null });
+      const fromCreateTrue = axios.create({ baseURL: "/api", validateStatus: () => true });
+      const fromCreateLt500 = axios.create({ baseURL: "/api", validateStatus: (s) => s < 500 });
+
+      export async function callDefault() {
+        return axios.get("/orders");
+      }
+      export async function callUndefined() {
+        return axios.get("/orders", { validateStatus: undefined });
+      }
+      export async function callOpaque(opts: Record<string, unknown>) {
+        return axios.get("/orders", opts);
+      }
+      export async function callNull() {
+        return axios.get("/orders", { validateStatus: null });
+      }
+      export async function callFalse() {
+        return axios.get("/orders", { validateStatus: false as unknown as null });
+      }
+      export async function callAlwaysTrue() {
+        return axios.get("/orders", { validateStatus: () => true });
+      }
+      export async function callBlockTrue() {
+        return axios.get("/orders", { validateStatus: () => { return true; } });
+      }
+      export async function callNamedTrue() {
+        return axios.get("/orders", { validateStatus: allowAll });
+      }
+      export async function callConfigAlwaysTrue() {
+        return axios({ url: "/orders", validateStatus: () => true });
+      }
+      export async function callLt500() {
+        return axios.get("/orders", { validateStatus: (s) => s < 500 });
+      }
+      export async function callFallthrough() {
+        return axios.get("/orders", { validateStatus: (s) => { if (s < 500) return true; } as unknown as (s: number) => boolean });
+      }
+      export async function callBareReturn() {
+        return axios.get("/orders", { validateStatus: (s) => { if (s === 500) return; return true; } as unknown as (s: number) => boolean });
+      }
+      export async function callAlwaysFalse() {
+        return axios.get("/orders", { validateStatus: () => false });
+      }
+      export async function callParamValidator(fn: (s: number) => boolean) {
+        return axios.get("/orders", { validateStatus: fn });
+      }
+      export async function createNull() {
+        return fromCreateNull.get("/orders");
+      }
+      export async function createTrue() {
+        return fromCreateTrue.get("/orders");
+      }
+      export async function createTrueCallUndefined() {
+        return fromCreateTrue.get("/orders", { validateStatus: undefined });
+      }
+      export async function createTrueCallOpaque(opts: Record<string, unknown>) {
+        return fromCreateTrue.get("/orders", opts);
+      }
+      export async function createLt500() {
+        return fromCreateLt500.get("/orders");
+      }
+      export async function createNullOverriddenByLt500() {
+        return fromCreateNull.get("/orders", { validateStatus: (s) => s < 500 });
+      }
+      export async function createLt500OverriddenByTrue() {
+        return fromCreateLt500.get("/orders", { validateStatus: () => true });
+      }
+    `,
+    );
+
+    const adapter = createTypeScriptAdapter({
+      project,
+      frameworks: [axiosPack()],
+    });
+    const summaries = await adapter.extractAll();
+    const deliveryOf = (name: string) => {
+      const http = readHttpMetadata(
+        summaries.find((s) => s.identity.name === name) as BehavioralSummary,
+      );
+      return http?.failureDeliveryUncertain === true
+        ? `${http.failureDelivery}:uncertain`
+        : http?.failureDelivery;
+    };
+
+    expect({
+      callDefault: deliveryOf("callDefault"),
+      callUndefined: deliveryOf("callUndefined"),
+      callOpaque: deliveryOf("callOpaque"),
+      callNull: deliveryOf("callNull"),
+      callFalse: deliveryOf("callFalse"),
+      callAlwaysTrue: deliveryOf("callAlwaysTrue"),
+      callBlockTrue: deliveryOf("callBlockTrue"),
+      callNamedTrue: deliveryOf("callNamedTrue"),
+      callConfigAlwaysTrue: deliveryOf("callConfigAlwaysTrue"),
+      callLt500: deliveryOf("callLt500"),
+      callFallthrough: deliveryOf("callFallthrough"),
+      callBareReturn: deliveryOf("callBareReturn"),
+      callAlwaysFalse: deliveryOf("callAlwaysFalse"),
+      callParamValidator: deliveryOf("callParamValidator"),
+      createNull: deliveryOf("createNull"),
+      createTrue: deliveryOf("createTrue"),
+      createTrueCallUndefined: deliveryOf("createTrueCallUndefined"),
+      createTrueCallOpaque: deliveryOf("createTrueCallOpaque"),
+      createLt500: deliveryOf("createLt500"),
+      createNullOverriddenByLt500: deliveryOf("createNullOverriddenByLt500"),
+      createLt500OverriddenByTrue: deliveryOf("createLt500OverriddenByTrue"),
+    }).toEqual({
+      callDefault: "exception",
+      callUndefined: "exception",
+      callOpaque: "exception",
+      callNull: "response",
+      callFalse: "response",
+      callAlwaysTrue: "response",
+      callBlockTrue: "response",
+      callNamedTrue: "response",
+      callConfigAlwaysTrue: "response",
+      callLt500: "exception:uncertain",
+      callFallthrough: "exception:uncertain",
+      callBareReturn: "exception:uncertain",
+      callAlwaysFalse: "exception:uncertain",
+      callParamValidator: "exception:uncertain",
+      createNull: "response",
+      createTrue: "response",
+      createTrueCallUndefined: "response",
+      createTrueCallOpaque: "exception:uncertain",
+      createLt500: "exception:uncertain",
+      createNullOverriddenByLt500: "exception:uncertain",
+      createLt500OverriddenByTrue: "response",
+    });
+  });
+
   it("distinguishes verbs by the called method name", async () => {
     const project = createTestProject();
     project.createSourceFile(

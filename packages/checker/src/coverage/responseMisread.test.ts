@@ -10,6 +10,7 @@ import {
   bodyFieldTruthy,
   catchEntry,
   consumer,
+  failureMayGoEitherWay,
   opaqueResponse,
   provider,
   rangeResponse,
@@ -278,6 +279,21 @@ describe("checkResponseMisread", () => {
           throwsOnFailure(rest("title", { isDefault: false, caught: true })),
         ),
       ).toEqual(["t-404"]);
+    });
+
+    it("reports nothing for a failure when failures may go either way, while keeping 2xx misreads", () => {
+      const elseArm = rest("title", { isDefault: false });
+      expect(misread(failureMayGoEitherWay(elseArm))).toEqual([]);
+      expect(
+        misread(
+          failureMayGoEitherWay(
+            rest("title", { isDefault: false, caught: true }),
+          ),
+        ),
+      ).toEqual([]);
+      expect(
+        misread(failureMayGoEitherWay(rest("job", { isDefault: true }))),
+      ).toEqual(["t-200"]);
     });
   });
 

@@ -296,8 +296,12 @@ export interface StatusReading {
   bodyAccessors: ReadonlySet<string>;
   /** Every 2xx the provider sends, or null when suss can't list them. */
   successesSent: ReadonlySet<number> | null;
-  /** Whether the client throws for a failure, so that only a `catch` gets one. */
-  throwsFailures: boolean;
+  /**
+   * How the client delivers a non-2xx: `"response"` hands it back,
+   * `"exception"` sends it only to a `catch`, and `"either"` means a
+   * failure may come either way.
+   */
+  failureDelivery: "response" | "exception" | "either";
 }
 
 export function statusReadingOf(
@@ -309,7 +313,7 @@ export function statusReadingOf(
     successAccessors: successAccessorsFor(consumer),
     bodyAccessors: new Set(bodyAccessorsFor(consumer)),
     successesSent: successesSentBy(provider),
-    throwsFailures: failureDeliveryFor(consumer) === "exception",
+    failureDelivery: failureDeliveryFor(consumer),
   };
 }
 
@@ -449,20 +453,25 @@ function isWrittenForFailures(
 /**
  * Whether a response with `status` can get onto a path at all. Every test
  * of the status on the path has to let it through, whoever the path was
- * written for, and a client that throws keeps a failure off every path
- * outside of a `catch`.
+ * written for. A client that throws keeps a failure off every path
+ * outside of a `catch`, and when a failure can come either way neither
+ * side is known to receive it.
  */
 function canArrive(
   { conditions }: Transition,
   status: number,
   reading: StatusReading,
 ): boolean {
-  if (
-    reading.throwsFailures &&
-    !isSuccessStatus(status) &&
-    !conditions.some(isCatchEntry)
-  ) {
-    return false;
+  if (!isSuccessStatus(status)) {
+    if (reading.failureDelivery === "either") {
+      return false;
+    }
+    if (
+      reading.failureDelivery === "exception" &&
+      !conditions.some(isCatchEntry)
+    ) {
+      return false;
+    }
   }
 
   const guards = everyTestRead(reading);
