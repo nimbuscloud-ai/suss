@@ -9,7 +9,7 @@ One section per release, newest first.
 
 ## 0.43.2 (2026-12-30)
 
-0.43.2 stops reporting clients that handle a failed response correctly. Some of these findings were errors, so they could fail a build.
+0.43.2 stops reporting clients that handle a failed response correctly. Some of these findings were errors, so they could fail a build. It also needs less memory on large TypeScript projects.
 
 ### Clients that handle a failure are no longer reported
 
@@ -35,6 +35,28 @@ These forms were reported too, and aren't any more:
 suss still reports a client that doesn't test the status, or that tests for a different one. Some of those findings are more precise now. After `res.status === 404 ? null : body.title`, suss used to warn about a 404 and a 422, and now it reports the 422 alone, as an error.
 
 Summaries of clients list one path for each way such a test can come out, so a comparison with an older run shows new paths ([#2130](https://github.com/nimbuscloud-ai/suss/pull/2130)).
+
+### Clients of routes with several success statuses
+
+```ts
+const res = await axios.post("/orders"); // 200 { title }, 202 { jobId }, 404 { error }
+if (res.status === 202) {
+  return res.data.jobId;
+}
+return res.data.title;
+```
+
+suss reported an error here, because it thought that a 202 could still reach the last line. With an `else`, it reported the 404 too, although axios throws on a 404 before the test runs. Both are gone, and so is the warning on `return null` after `if (res.status === 200)` when the route also sends a 201, a 202 or a 204 ([#2134](https://github.com/nimbuscloud-ai/suss/pull/2134)).
+
+suss doesn't read axios's `validateStatus` yet. If you use it to stop axios from throwing, suss no longer reports a field that's missing from a 404.
+
+### A status test in a variable, in Go and Ruby
+
+suss now follows `ok := resp.StatusCode >= 200 && resp.StatusCode < 300` and `ok = res.is_a?(Net::HTTPSuccess)` to a later test of `ok`. It used to warn that nobody handles the 404 ([#2135](https://github.com/nimbuscloud-ai/suss/pull/2135)).
+
+### Less memory on large TypeScript projects
+
+suss runs out of memory later on a large repository. Its own repository didn't fit into a 10.8 GB heap with 0.43.1, and now it needs 10.2 GB. A large Next.js app went from 4.7 GB to 4.4 GB in the same time ([#2132](https://github.com/nimbuscloud-ai/suss/pull/2132)).
 
 ## 0.43.1 (2026-12-28)
 
