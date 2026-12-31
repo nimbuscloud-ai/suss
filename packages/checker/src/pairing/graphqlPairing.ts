@@ -933,5 +933,6 @@ function nestedFieldUnknownFinding(
     // The schema is in the run and does not declare the field, so the
     // server rejects every operation using this selection at validation.
     severity: "error",
+    missing: "nothing",
   };
 }

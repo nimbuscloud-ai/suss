@@ -516,6 +516,18 @@ function routesTieDescription(
   return `${summaryIdentifier(consumer)} calls ${describeBinding(binding)}, and ${handlers} handlers serve it at routes that match it equally well (${routes.join(", ")}). The framework picks one by the order the routes are declared, which suss doesn't read. suss didn't check any pair.`;
 }
 
+function settleWithMissing(
+  findings: readonly Finding[],
+  summaries: readonly BehavioralSummary[],
+): Finding[] {
+  const settled = withSideConfidence(findings, summaries);
+  return withRunCauses(withOnlyWhen(settled, summaries), summaries);
+}
+
+function withoutMissing(findings: readonly Finding[]): Finding[] {
+  return findings.map(({ missing: _, ...finding }) => finding);
+}
+
 /**
  * The findings of a run as every surface reads them: each with its
  * confidence, including the low confidence of either side it cites, with
@@ -528,8 +540,7 @@ export function settleFindings(
   findings: readonly Finding[],
   summaries: readonly BehavioralSummary[],
 ): Finding[] {
-  const settled = withSideConfidence(findings, summaries);
-  return withRunCauses(withOnlyWhen(settled, summaries), summaries);
+  return withoutMissing(settleWithMissing(findings, summaries));
 }
 
 /**
@@ -688,7 +699,7 @@ export function checkAll(
     return !comparedAtKey.has(comparedAt(key, summaryIdentifier(s)));
   };
 
-  const settled = settleFindings(
+  const settled = settleWithMissing(
     dedupeFindings(
       findings,
       new Set(production.filter(isContractDocument).map(summaryRef)),
@@ -696,7 +707,7 @@ export function checkAll(
     summaries,
   );
   return {
-    findings: lowForUnreadCode(settled, unread),
+    findings: withoutMissing(lowForUnreadCode(settled, unread)),
     pairs: pairInfo,
     unmatched: {
       providers: unmatched.providers

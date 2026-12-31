@@ -81,6 +81,10 @@ export function checkContractConsistency(
         consumer: makeSide(consumer),
         description: gap.description,
         severity: about.severity,
+        ...(about.kind === "providerContractViolation" &&
+        gap.consequence !== "frameworkDefault"
+          ? { missing: "nothing" }
+          : {}),
       });
     }
   }
@@ -114,6 +118,7 @@ export function checkContractConsistency(
       // misread either way, so this is a warning like deadConsumerBranch
       // (#471).
       severity: "warning",
+      missing: "nothing",
     });
   }
 
@@ -226,6 +231,7 @@ export function checkBodiesAgainstDeclared(
           consumer: makeSide(other),
           description: `Handler returns a body on status ${declared.statusCode} that does not match the declared schema: ${differencesText(differences, DECLARED)}`,
           severity: "error",
+          missing: "nothing",
           causes: shapeCauses(differences, other.location.file, DECLARED),
         };
         const marked = lowWhereKeysUnsettled(

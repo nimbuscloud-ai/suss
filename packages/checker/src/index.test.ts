@@ -15,7 +15,7 @@ import {
   unhandledCaseGap,
   withContract,
 } from "./__fixtures__/pairs.js";
-import { checkAll, checkPair } from "./index.js";
+import { checkAll, checkPair, settleFindings } from "./index.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
 
@@ -432,5 +432,85 @@ describe("checkAll, what it lists as unpaired", () => {
       ["orders", "unnamedBoundary"],
       ["seedOrders", "testCode"],
     ]);
+  });
+
+  it("uses each pass's missing field for unread lowering and strips missing from settled findings", () => {
+    const binding = restBinding({
+      transport: "http",
+      method: "GET",
+      path: "/orders/{id}",
+      recognition: "express",
+    });
+    const handler: BehavioralSummary = {
+      ...provider("getOrder", [
+        transition("h-200", { output: response(200) }),
+        transition("h-400", { output: response(400) }),
+      ]),
+      identity: {
+        name: "getOrder",
+        exportPath: ["getOrder"],
+        boundaryBinding: binding,
+      },
+    };
+    const spec: BehavioralSummary = {
+      ...provider("getOrderSpec", [
+        transition("s-200", { output: response(200) }),
+        transition("s-404", { output: response(404) }),
+      ]),
+      location: {
+        file: "openapi:openapi.yaml",
+        range: { start: 1, end: 1 },
+        exportName: "getOrderSpec",
+      },
+      identity: {
+        name: "getOrderSpec",
+        exportPath: ["getOrderSpec"],
+        boundaryBinding: { ...binding, recognition: "openapi" },
+      },
+      metadata: {
+        http: {
+          declaredContract: {
+            framework: "openapi",
+            provenance: "derived",
+            responses: [{ statusCode: 200 }, { statusCode: 404 }],
+          },
+        },
+      },
+    };
+
+    const result = checkAll([handler, spec], {
+      unread: [
+        {
+          kind: "packNeedsConfig",
+          directory: ".",
+          sides: [{ semantics: "storage", role: "consumer" }],
+          pack: "database-sql",
+          option: "storageSystem",
+          example: '{"storageSystem":"sqlite"}',
+        },
+      ],
+    });
+
+    expect(
+      result.findings.map((f) => [
+        f.severity,
+        f.confidence?.level,
+        "missing" in f,
+      ]),
+    ).toEqual([
+      ["error", "high", false],
+      ["warning", "low", false],
+    ]);
+
+    const first = result.findings[0];
+    expect(first).toBeDefined();
+    if (!first) {
+      return;
+    }
+    const pairSettled = settleFindings(
+      [{ ...first, missing: "nothing" }],
+      [handler, spec],
+    );
+    expect(pairSettled[0] && "missing" in pairSettled[0]).toBe(false);
   });
 });

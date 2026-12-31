@@ -211,6 +211,7 @@ function checkHandlerAgainstDocument(
       consumer: makeSide(document),
       description: `${claim}${sentByEach(transitions)}`,
       severity: "error",
+      missing: "nothing",
     };
     findings.push(
       ...allMarkedLow(

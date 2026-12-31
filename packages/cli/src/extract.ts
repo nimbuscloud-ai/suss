@@ -804,12 +804,16 @@ async function loadPackFactory(
   const { name, options, configFile } = parseFrameworkSpec(spec);
   const loaded = (mod: PackModule, specifier: string): LoadedFactory => {
     assertOptionsArePackable(name, mod, options, configFile);
+    const resolvedOptions =
+      options === undefined && projectRoot !== undefined
+        ? mod.declares?.configuration?.readFromProject?.(projectRoot)?.values
+        : options;
     loadedFrom.set(name, specifier);
     return {
       name,
-      options,
+      options: resolvedOptions,
       handedOver: optionsForFactory(
-        options,
+        resolvedOptions,
         configFile,
         projectRoot,
         mod.optionsSchema,
@@ -818,11 +822,11 @@ async function loadPackFactory(
       factory: mod.default,
       specifier,
       takesFiles: mod.optionsSchema?.shape.files !== undefined,
-      unmetConfig: unmetConfigOf(name, mod, options),
+      unmetConfig: unmetConfigOf(name, mod, resolvedOptions),
       missingPaths: missingPathsOf(
         name,
         mod.declares,
-        options,
+        resolvedOptions,
         configFile,
         projectRoot,
       ),

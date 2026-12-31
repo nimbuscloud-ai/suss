@@ -230,4 +230,50 @@ describe("a pack that needs an option the run did not give", () => {
       }),
     ).rejects.toThrow(/reads Ruby/);
   });
+
+  it("reads required pack config from the project when config/database.yml settles it", async () => {
+    const appDir = path.join(scratch, "rails-with-db");
+    const output = path.join(scratch, "with-db.json");
+    fs.mkdirSync(path.join(appDir, "config"), { recursive: true });
+    fs.mkdirSync(path.join(appDir, "app", "models"), { recursive: true });
+    fs.mkdirSync(path.join(appDir, "app", "controllers"), { recursive: true });
+    fs.writeFileSync(
+      path.join(appDir, "config", "database.yml"),
+      "development:\n  adapter: postgresql\n",
+    );
+    fs.writeFileSync(
+      path.join(appDir, "config", "routes.rb"),
+      'Rails.application.routes.draw do\n  delete "/accounts/:id", to: "accounts#destroy"\nend\n',
+    );
+    fs.writeFileSync(
+      path.join(appDir, "app", "models", "account.rb"),
+      "class Account < ActiveRecord::Base\nend\n",
+    );
+    fs.writeFileSync(
+      path.join(appDir, "app", "controllers", "accounts_controller.rb"),
+      "class AccountsController < ActionController::API\n  def destroy\n    Account.find(params[:id])\n    head :ok\n  end\nend\n",
+    );
+
+    const stderr = await stderrOf(() =>
+      extract({
+        dir: appDir,
+        lang: "ruby",
+        frameworks: ["rails", "activerecord"],
+        noCache: true,
+        output,
+      }),
+    );
+
+    expect(stderr).not.toContain("no-config");
+    expect(fs.existsSync(incompletenessPathFor(output))).toBe(false);
+    const summaries = JSON.parse(fs.readFileSync(output, "utf8")) as Array<{
+      kind: string;
+      transitions: Array<{ output: { statusCode?: { value?: number } } }>;
+    }>;
+    const handler = summaries.find((one) => one.kind === "handler");
+    const statuses = (handler?.transitions ?? [])
+      .map((one) => one.output.statusCode?.value)
+      .filter((code): code is number => code !== undefined);
+    expect(statuses).toEqual([200, 404]);
+  });
 });
