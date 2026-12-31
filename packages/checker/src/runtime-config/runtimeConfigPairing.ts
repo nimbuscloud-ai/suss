@@ -494,8 +494,16 @@ function unusedFindings(
         continue;
       }
       reported.add(key);
+      const documentEntries = scoped.filter(
+        (other) => other.runtime.location.file === document,
+      );
       findings.push(
-        makeDocumentUnusedFinding(entry.runtime, entry.binding, name),
+        makeDocumentUnusedFinding(
+          entry.runtime,
+          entry.binding,
+          name,
+          documentEntries,
+        ),
       );
     }
   }
@@ -686,13 +694,54 @@ const CONFIG_READ_PREFIX: Record<DeploymentTarget, string> = {
 
 type DeploymentTarget = NonNullable<RuntimeConfigSemantics["deploymentTarget"]>;
 
+type RuntimeLanguage = "python" | "ruby" | "go" | "node";
+
+const LANGUAGE_READ_SPELLING: Record<
+  RuntimeLanguage,
+  (name: string) => string
+> = {
+  python: (name) => `os.environ["${name}"]`,
+  ruby: (name) => `ENV["${name}"]`,
+  go: (name) => `os.Getenv("${name}")`,
+  node: (name) => `process.env.${name}`,
+};
+
+const RUNTIME_PREFIXES: ReadonlyArray<readonly [string, RuntimeLanguage]> = [
+  ["python", "python"],
+  ["ruby", "ruby"],
+  ["go", "go"],
+  ["node", "node"],
+];
+
+function languageFromRuntime(
+  runtime: BehavioralSummary,
+): RuntimeLanguage | undefined {
+  const declared = readRuntimeContractMetadata(runtime)?.runtime?.toLowerCase();
+  if (declared === undefined) {
+    return undefined;
+  }
+  return RUNTIME_PREFIXES.find(([prefix]) => declared.startsWith(prefix))?.[1];
+}
+
 /**
- * The read as the provider's deployment target writes it. The code at
- * a read does not record its target and the provider does, so the
- * provider's target is used. With none, `process.env` is the usual form.
+ * The read as the runtime's deployment target and declared language
+ * write it. Workers read `env.X`; Python reads `os.environ["X"]`; Ruby
+ * reads `ENV["X"]`; Go reads `os.Getenv("X")`; Node and unspecified
+ * runtimes read `process.env.X`.
  */
-function readSpelling(semantics: RuntimeConfigSemantics, name: string): string {
+function readSpelling(
+  runtime: BehavioralSummary,
+  semantics: RuntimeConfigSemantics,
+  name: string,
+): string {
   const target = semantics.deploymentTarget;
+  if (target === "worker") {
+    return `${CONFIG_READ_PREFIX[target]}${name}`;
+  }
+  const language = languageFromRuntime(runtime);
+  if (language !== undefined) {
+    return LANGUAGE_READ_SPELLING[language](name);
+  }
   const prefix =
     target === undefined ? "process.env." : CONFIG_READ_PREFIX[target];
   return `${prefix}${name}`;
@@ -718,7 +767,7 @@ function makeUnprovidedFinding(
     boundary: read.binding ?? readSideBinding(binding),
     provider: makeSide(read.summary),
     consumer: makeSide(read.summary, undefined, read.name),
-    description: `${read.spelling ?? readSpelling(semantics, read.name)} read by ${read.summary.identity.name} is not declared in the environment of a deployment that runs it. At runtime it resolves to undefined there, changing which execution paths the code takes.`,
+    description: `${read.spelling ?? readSpelling(runtime, semantics, read.name)} read by ${read.summary.identity.name} is not declared in the environment of a deployment that runs it. At runtime it resolves to undefined there, changing which execution paths the code takes.`,
     severity: "error",
     sources: [summaryIdentifier(runtime)],
   };
@@ -769,7 +818,7 @@ function makeUnusedFinding(
     provider: makeSide(runtime),
     // No code reads it, so the runtime fills the required consumer side.
     consumer: makeSide(runtime),
-    description: `${semantics.instanceName} declares environment variable ${varName} but its codeScope has no code that reads ${readSpelling(semantics, varName)}.`,
+    description: `${semantics.instanceName} declares environment variable ${varName} but its codeScope has no code that reads ${readSpelling(runtime, semantics, varName)}.`,
     severity: "warning",
   };
 }
@@ -813,7 +862,18 @@ function makeDocumentUnusedFinding(
   runtime: BehavioralSummary,
   binding: BoundaryBinding,
   varName: string,
+  documentEntries: readonly ScopedRuntime[],
 ): Finding {
+  const spellings = new Set(
+    documentEntries.map((entry) =>
+      readSpelling(
+        entry.runtime,
+        entry.binding.semantics as RuntimeConfigSemantics,
+        varName,
+      ),
+    ),
+  );
+  const readText = spellings.size === 1 ? [...spellings][0] : varName;
   return {
     kind: "boundaryFieldUnused",
     boundary: binding,
@@ -822,7 +882,7 @@ function makeDocumentUnusedFinding(
     // against the first runtime the document declares.
     provider: makeSide(runtime),
     consumer: makeSide(runtime),
-    description: `${runtime.location.file} declares environment variable ${varName} for every runtime it holds, and their codeScopes have no code that reads process.env.${varName}.`,
+    description: `${runtime.location.file} declares environment variable ${varName} for every runtime it holds, and their codeScopes have no code that reads ${readText}.`,
     severity: "warning",
   };
 }
