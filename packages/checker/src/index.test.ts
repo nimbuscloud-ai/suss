@@ -116,6 +116,45 @@ describe("checkPair", () => {
     expect(kindSummary.providerContractViolation).toBe(1);
     expect(kindSummary.consumerContractViolation).toBe(1);
   });
+
+  it("checks a contract document only as a contract, without handler execution findings", () => {
+    const spec: BehavioralSummary = {
+      ...provider("getStats", [
+        transition("getStats:response:200:stub", { output: response(200) }),
+        transition("getStats:response:404:stub", { output: response(404) }),
+      ]),
+      location: {
+        file: "openapi:openapi.yaml",
+        range: { start: 10, end: 10 },
+        exportName: null,
+      },
+      metadata: {
+        http: {
+          declaredContract: {
+            framework: "openapi",
+            provenance: "derived",
+            responses: [{ statusCode: 200 }, { statusCode: 404 }],
+          },
+        },
+      },
+    };
+    const c = consumer("pollStats", [
+      transition("ct-403", {
+        conditions: [statusEq(403)],
+        output: { type: "return", value: null },
+      }),
+      transition("ct-default", {
+        output: { type: "return", value: null },
+        isDefault: true,
+      }),
+    ]);
+
+    const findings = checkPair(spec, c);
+    expect(findings.map((f) => f.kind)).toEqual([
+      "consumerContractViolation",
+      "consumerContractViolation",
+    ]);
+  });
 });
 
 describe("checkAll, which pairs get the response-shaped checks", () => {
