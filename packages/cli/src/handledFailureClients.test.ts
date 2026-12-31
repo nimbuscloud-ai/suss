@@ -39,10 +39,53 @@ def get_item(mode: str = "ok"):
     return JSONResponse(status_code=200, content={"title": "Widget"})
 `;
 
+/** Each route sends a title with its 200, and a second success next to it. */
+const SERVER_WITH_SEVERAL_SUCCESSES = `
+from fastapi import FastAPI
+from fastapi.responses import JSONResponse, Response
+
+app = FastAPI()
+
+
+@app.get("/item")
+def get_item(mode: str = "ok"):
+    if mode == "missing":
+        return JSONResponse(status_code=404, content={"error": "not_found"})
+    if mode == "invalid":
+        return JSONResponse(status_code=422, content={"error": "invalid"})
+    if mode == "later":
+        return JSONResponse(status_code=202, content={"job": "j1"})
+    return JSONResponse(status_code=200, content={"title": "Widget"})
+
+
+@app.get("/created")
+def get_created(mode: str = "ok"):
+    if mode == "missing":
+        return JSONResponse(status_code=404, content={"error": "not_found"})
+    if mode == "new":
+        return JSONResponse(status_code=201, content={"receipt": "r1"})
+    return JSONResponse(status_code=200, content={"title": "Widget"})
+
+
+@app.get("/empty")
+def get_empty(mode: str = "ok"):
+    if mode == "missing":
+        return JSONResponse(status_code=404, content={"error": "not_found"})
+    if mode == "empty":
+        return Response(status_code=204)
+    return JSONResponse(status_code=200, content={"title": "Widget"})
+`;
+
 /** The first two are at high confidence. A `catch` that may handle anything makes the third one low. */
 type Reported = "misread" | "unhandled" | "maybeUnhandled" | "otherwise";
 
-interface Client {
+/** The bodies of clients, by the name each one gets. */
+interface Bodies {
+  handles: Record<string, string>;
+  reported: Record<string, readonly [body: string, as: Reported]>;
+}
+
+interface Client extends Bodies {
   packs: string[];
   file: string;
   header: string;
@@ -50,8 +93,6 @@ interface Client {
   template: string;
   /** Puts the response in `res`, for a body that doesn't make the request itself. */
   request: string;
-  handles: Record<string, string>;
-  reported: Record<string, readonly [body: string, as: Reported]>;
 }
 
 const CLIENTS: Record<CachedLanguage, Client> = {
@@ -263,6 +304,326 @@ JSON.parse(res.body)["title"]`,
   },
 };
 
+const WITH_SEVERAL_SUCCESSES: Record<CachedLanguage, Bodies> = {
+  typescript: {
+    handles: {
+      earlyReturn: `if (!res.ok) { throw new Error("failed"); }
+const data = await res.json();
+if (res.status === 202) { return data.job; }
+return data.title;`,
+      earlyReturnOnCreated: `const res = await fetch("/created");
+if (!res.ok) { throw new Error("failed"); }
+const data = await res.json();
+if (res.status === 201) { return data.receipt; }
+return data.title;`,
+      earlyReturnOnEmpty: `const res = await fetch("/empty");
+if (!res.ok) { throw new Error("failed"); }
+if (res.status === 204) { return null; }
+return (await res.json()).title;`,
+      onlyOk:
+        "if (res.status === 200) { return (await res.json()).title; }\nreturn null;",
+      onlyOkOrCreated: `const res = await fetch("/created");
+if (res.status === 200) { return (await res.json()).title; }
+return null;`,
+      onlyOkOrEmpty: `const res = await fetch("/empty");
+if (res.status === 200) { return (await res.json()).title; }
+return null;`,
+      onlyOkWithBodyReadFirst: `const data = await res.json();
+if (res.status === 200) { return data.title; }
+return null;`,
+      onlyOkInElse:
+        "if (res.status !== 200) { return null; } else { return (await res.json()).title; }",
+      switchOnStatus: `const data = await res.json();
+switch (res.status) {
+  case 200:
+    return data.title;
+  case 202:
+    return data.job;
+  default:
+    return null;
+}`,
+      axiosEarlyReturn: `const res = await axios.get("/item");
+if (res.status === 202) { return res.data.job; }
+return res.data.title;`,
+      axiosElse: `const res = await axios.get("/item");
+if (res.status === 202) {
+  return res.data.job;
+} else {
+  return res.data.title;
+}`,
+      axiosTernary: `const res = await axios.get("/item");
+return res.status === 202 ? res.data.job : res.data.title;`,
+      axiosTernaryInTry: `try {
+  const res = await axios.get("/item");
+  return res.status === 202 ? res.data.job : res.data.title;
+} catch (err: any) {
+  if (err.response?.status === 404) { return null; }
+  throw err;
+}`,
+    },
+    reported: {
+      earlyReturnSwapped: [
+        `if (!res.ok) { throw new Error("failed"); }
+const data = await res.json();
+if (res.status === 202) { return data.title; }
+return data.job;`,
+        "misread",
+      ],
+      createdSwapped: [
+        `const res = await fetch("/created");
+if (!res.ok) { throw new Error("failed"); }
+const data = await res.json();
+if (res.status === 201) { return data.title; }
+return data.receipt;`,
+        "misread",
+      ],
+      noTestForSecondSuccess: [
+        `if (!res.ok) { throw new Error("failed"); }
+return (await res.json()).title;`,
+        "misread",
+      ],
+      noTestForFailure: [
+        `const data = await res.json();
+if (res.status === 202) { return data.job; }
+return data.title;`,
+        "unhandled",
+      ],
+      noTestForFailureOnEmpty: [
+        `const res = await fetch("/empty");
+if (res.status === 204) { return null; }
+return (await res.json()).title;`,
+        "unhandled",
+      ],
+      returnsWholeBody: [
+        "if (res.status === 202) { return null; }\nreturn res.json();",
+        "unhandled",
+      ],
+      elseReadsTitle: [
+        `if (res.status === 200) {
+  return 1;
+} else {
+  return (await res.json()).title;
+}`,
+        "misread",
+      ],
+      elseOfSecondSuccessReadsTitle: [
+        `const data = await res.json();
+if (res.status === 202) {
+  return data.job;
+} else {
+  return data.title;
+}`,
+        "misread",
+      ],
+      axiosCreatedSwapped: [
+        `const res = await axios.get("/created");
+if (res.status === 201) { return res.data.title; }
+return res.data.receipt;`,
+        "misread",
+      ],
+      axiosCreatedTernarySwapped: [
+        `const res = await axios.get("/created");
+return res.status === 201 ? res.data.title : res.data.receipt;`,
+        "misread",
+      ],
+      switchSwapped: [
+        `const data = await res.json();
+switch (res.status) {
+  case 200:
+    return data.job;
+  case 202:
+    return data.title;
+  default:
+    return null;
+}`,
+        "misread",
+      ],
+      axiosEarlyReturnSwapped: [
+        `const res = await axios.get("/item");
+if (res.status === 202) { return res.data.title; }
+return res.data.job;`,
+        "misread",
+      ],
+      axiosElseSwapped: [
+        `const res = await axios.get("/item");
+if (res.status === 202) {
+  return res.data.title;
+} else {
+  return res.data.job;
+}`,
+        "misread",
+      ],
+      axiosTernarySwapped: [
+        `const res = await axios.get("/item");
+return res.status === 202 ? res.data.title : res.data.job;`,
+        "misread",
+      ],
+    },
+  },
+  python: {
+    handles: {
+      earlyReturn: `res.raise_for_status()
+if res.status_code == 202:
+    return res.json()["job"]
+return res.json()["title"]`,
+      earlyReturnOnCreated: `res = requests.get("http://api/created")
+res.raise_for_status()
+if res.status_code == 201:
+    return res.json()["receipt"]
+return res.json()["title"]`,
+      earlyReturnOnEmpty: `res = requests.get("http://api/empty")
+res.raise_for_status()
+if res.status_code == 204:
+    return None
+return res.json()["title"]`,
+      elseArm: `res.raise_for_status()
+if res.status_code == 202:
+    return res.json()["job"]
+else:
+    return res.json()["title"]`,
+      ternary: `res.raise_for_status()
+return res.json()["job"] if res.status_code == 202 else res.json()["title"]`,
+      onlyOk:
+        'if res.status_code == 200:\n    return res.json()["title"]\nreturn None',
+      matchOnStatus: `match res.status_code:
+    case 200:
+        return res.json()["title"]
+    case 202:
+        return res.json()["job"]
+    case _:
+        return None`,
+    },
+    reported: {
+      earlyReturnSwapped: [
+        `res.raise_for_status()
+if res.status_code == 202:
+    return res.json()["title"]
+return res.json()["job"]`,
+        "misread",
+      ],
+      createdSwapped: [
+        `res = requests.get("http://api/created")
+res.raise_for_status()
+if res.status_code == 201:
+    return res.json()["title"]
+return res.json()["receipt"]`,
+        "misread",
+      ],
+      noTestForFailure: [
+        `if res.status_code == 202:
+    return res.json()["job"]
+return res.json()["title"]`,
+        "misread",
+      ],
+      noTestForFailureOnEmpty: [
+        `res = requests.get("http://api/empty")
+if res.status_code == 204:
+    return None
+return res.json()["title"]`,
+        "misread",
+      ],
+      elseSwapped: [
+        `res.raise_for_status()
+if res.status_code == 202:
+    return res.json()["title"]
+else:
+    return res.json()["job"]`,
+        "misread",
+      ],
+      ternarySwapped: [
+        `res.raise_for_status()
+return res.json()["title"] if res.status_code == 202 else res.json()["job"]`,
+        "misread",
+      ],
+      matchSwapped: [
+        `match res.status_code:
+    case 200:
+        return res.json()["job"]
+    case 202:
+        return res.json()["title"]
+    case _:
+        return None`,
+        "misread",
+      ],
+    },
+  },
+  ruby: {
+    handles: {
+      earlyReturn: `raise "failed" unless res.success?
+return JSON.parse(res.body)["job"] if res.status == 202
+JSON.parse(res.body)["title"]`,
+      earlyReturnOnCreated: `res = Faraday.get("http://api/created")
+raise "failed" unless res.success?
+return JSON.parse(res.body)["receipt"] if res.status == 201
+JSON.parse(res.body)["title"]`,
+      earlyReturnOnEmpty: `res = Faraday.get("http://api/empty")
+raise "failed" unless res.success?
+return nil if res.status == 204
+JSON.parse(res.body)["title"]`,
+      elseArm: `raise "failed" unless res.success?
+if res.status == 202
+  JSON.parse(res.body)["job"]
+else
+  JSON.parse(res.body)["title"]
+end`,
+      ternary: `raise "failed" unless res.success?
+res.status == 202 ? JSON.parse(res.body)["job"] : JSON.parse(res.body)["title"]`,
+      onlyOk: 'return JSON.parse(res.body)["title"] if res.status == 200\nnil',
+      caseOnStatus: `case res.status
+when 200 then JSON.parse(res.body)["title"]
+when 202 then JSON.parse(res.body)["job"]
+end`,
+    },
+    reported: {
+      earlyReturnSwapped: [
+        `raise "failed" unless res.success?
+return JSON.parse(res.body)["title"] if res.status == 202
+JSON.parse(res.body)["job"]`,
+        "misread",
+      ],
+      createdSwapped: [
+        `res = Faraday.get("http://api/created")
+raise "failed" unless res.success?
+return JSON.parse(res.body)["title"] if res.status == 201
+JSON.parse(res.body)["receipt"]`,
+        "misread",
+      ],
+      noTestForFailure: [
+        `return JSON.parse(res.body)["job"] if res.status == 202
+JSON.parse(res.body)["title"]`,
+        "misread",
+      ],
+      noTestForFailureOnEmpty: [
+        `res = Faraday.get("http://api/empty")
+return nil if res.status == 204
+JSON.parse(res.body)["title"]`,
+        "misread",
+      ],
+      elseSwapped: [
+        `raise "failed" unless res.success?
+if res.status == 202
+  JSON.parse(res.body)["title"]
+else
+  JSON.parse(res.body)["job"]
+end`,
+        "misread",
+      ],
+      ternarySwapped: [
+        `raise "failed" unless res.success?
+res.status == 202 ? JSON.parse(res.body)["title"] : JSON.parse(res.body)["job"]`,
+        "misread",
+      ],
+      caseSwapped: [
+        `case res.status
+when 200 then JSON.parse(res.body)["job"]
+when 202 then JSON.parse(res.body)["title"]
+end`,
+        "misread",
+      ],
+    },
+  },
+};
+
 const REPORTED_AS: Record<string, Reported> = {
   "high misreadProviderResponse": "misread",
   "high unhandledProviderCase": "unhandled",
@@ -284,16 +645,19 @@ function clientNamed(
   body: string,
   { template, request }: Client,
 ): string {
-  const lines = body.includes("/item") ? body : `${request}\n${body}`;
+  const makesRequest = /\/(item|created|empty)"/.test(body);
+  const lines = makesRequest ? body : `${request}\n${body}`;
   return template.replace("NAME", name).replace("BODY", indented(lines, "  "));
 }
 
 /** What a check reports about each function, by its name. */
 async function reportedFor(
   language: CachedLanguage,
+  server: string,
+  { handles, reported }: Bodies,
 ): Promise<Record<string, Reported[]>> {
   const client = CLIENTS[language];
-  const { packs, file, header, handles, reported } = client;
+  const { packs, file, header } = client;
   const bodies = [
     ...Object.entries(handles),
     ...Object.entries(reported).map(([name, [body]]) => [name, body] as const),
@@ -303,7 +667,7 @@ async function reportedFor(
       language: "python",
       packs: ["fastapi"],
       file: "server.py",
-      source: SERVER,
+      source: server,
     })),
     ...(await readSmallProject(root, {
       language,
@@ -328,16 +692,29 @@ async function reportedFor(
   return found;
 }
 
+const expectedFor = ({ reported }: Bodies): Record<string, Reported[]> =>
+  Object.fromEntries(
+    Object.entries(reported).map(([name, [, as]]) => [name, [as]]),
+  );
+
 describe("a client that keeps a field for a success", () => {
   it.each(SMALL_CLIENT_LANGUAGES)(
     "is reported in %s only when it can read the field off a failure",
     async (language) => {
-      const { reported } = CLIENTS[language];
-      expect(await reportedFor(language)).toEqual(
-        Object.fromEntries(
-          Object.entries(reported).map(([name, [, as]]) => [name, [as]]),
-        ),
+      const bodies = CLIENTS[language];
+      expect(await reportedFor(language, SERVER, bodies)).toEqual(
+        expectedFor(bodies),
       );
+    },
+  );
+
+  it.each(SMALL_CLIENT_LANGUAGES)(
+    "is reported in %s only when it reads the wrong one of several successes, or no test keeps a failure out",
+    async (language) => {
+      const bodies = WITH_SEVERAL_SUCCESSES[language];
+      expect(
+        await reportedFor(language, SERVER_WITH_SEVERAL_SUCCESSES, bodies),
+      ).toEqual(expectedFor(bodies));
     },
   );
 });

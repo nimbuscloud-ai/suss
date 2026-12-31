@@ -29,16 +29,18 @@ The narrower case, a path that will misread a response, is `misreadProviderRespo
 
 #### Handled statuses
 
-After a status test with no `else`, the rest of the function handles the other statuses in two cases: it throws, or the tests took every success the provider sends.
+After a status test with no `else`, the rest of the function handles the other statuses when it throws, or when a success was tested and the rest doesn't use the body.
 
 ```ts
 if (res.status === 200) {
   return res.json();
 }
-return null; // handles the 404, unless the provider also sends a 204
+return null; // handles the 404
 ```
 
-After `if (res.status === 404) return null`, the rest is written for a success, so a 422 is still reported when it returns.
+It can use the body too, once the tests took every success the provider sends.
+
+After `if (res.status === 404) return null`, the rest is for a success, so a 422 is still reported when it returns.
 
 A consumer can also handle a failure by what the body says instead of by its status:
 

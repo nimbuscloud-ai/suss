@@ -201,9 +201,41 @@ describe("checkProviderCoverage", () => {
       expect(unhandled(sends(200, 404, 422), past(statusEq(404), returns))).toEqual([
         expect.stringContaining("422"),
       ]);
-      expect(unhandled(sends(200, 201, 404), past(statusEq(200), returns))).toEqual([
-        expect.stringContaining("404"),
-      ]);
+    });
+
+    it("covers the failures past one of several successes when it leaves the body alone", () => {
+      const several = sends(200, 201, 404);
+      expect(unhandled(several, past(statusEq(200), returns))).toEqual([]);
+
+      const reads = (body: TypeShape, output: Transition["output"]) => {
+        const c = past(statusEq(200), output);
+        const [guard, leftover] = c.transitions;
+        return {
+          ...c,
+          transitions: [
+            guard,
+            {
+              ...leftover,
+              expectedInput: {
+                type: "record" as const,
+                properties: { body },
+              },
+            },
+          ],
+        };
+      };
+      const unread: TypeShape = { type: "unknown" };
+      const returnsNull: Transition["output"] = {
+        type: "return",
+        value: { type: "null" },
+      };
+      expect(unhandled(several, reads(unread, returnsNull))).toEqual([]);
+
+      const missed = [expect.stringContaining("404")];
+      expect(unhandled(several, reads(unread, returns))).toEqual(missed);
+      expect(
+        unhandled(several, reads(recordBody("title"), returnsNull)),
+      ).toEqual(missed);
     });
 
     it("reads a guard that also tests something else by the statuses it takes", () => {
@@ -227,7 +259,7 @@ describe("checkProviderCoverage", () => {
       const p = provider("getUser", [
         transition("t-404", { output: response(404) }),
       ]);
-      expect(unhandled(p, past(statusEq(200), returns))).toEqual([
+      expect(unhandled(p, past(statusEq(422), returns))).toEqual([
         expect.stringContaining("404"),
       ]);
     });

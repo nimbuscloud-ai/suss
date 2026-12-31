@@ -7,7 +7,6 @@
 import { ownValue } from "@suss/ir-core";
 
 import { flatVariants } from "../body/unionVariants.js";
-import { bodyAccessorsFor } from "../contract/declaredContract.js";
 import {
   extractResponseStatus,
   extractResponseStatusRange,
@@ -134,7 +133,6 @@ export function pathNoun(ct: Transition): string {
 
 /** How one consumer reads a response. */
 export interface ResponseReading extends StatusReading {
-  bodyAccessors: ReadonlySet<string>;
   /** The status, the success flag and the body accessors, none of which is a body field. */
   notBodyFields: ReadonlySet<string>;
 }
@@ -144,14 +142,12 @@ export function responseReadingFor(
   consumer: BehavioralSummary,
 ): ResponseReading {
   const status = statusReadingOf(provider, consumer);
-  const bodyAccessors = new Set(bodyAccessorsFor(consumer));
   return {
     ...status,
-    bodyAccessors,
     notBodyFields: new Set([
       ...status.statusAccessors.members,
       ...status.successAccessors.members,
-      ...bodyAccessors,
+      ...status.bodyAccessors,
     ]),
   };
 }
