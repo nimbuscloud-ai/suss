@@ -36,6 +36,7 @@ import type {
   ElementAccessExpression,
   Identifier,
   PropertyAccessExpression,
+  Statement,
   Symbol as TsSymbol,
   VariableDeclaration,
 } from "ts-morph";
@@ -148,10 +149,37 @@ export function isDefaultedAt(node: Node): boolean {
  */
 function sameRead(read: Node): Tested {
   const text = read.getText();
+  const key = accessKey(read);
   return {
-    is: (expression) => expression.getText() === text,
-    isKeyOf: (key, container) => isKeyOfRead(read, key, container),
+    is: (expression) => {
+      if (expression.getText() === text) {
+        return true;
+      }
+      const other = key === null ? null : accessKey(expression);
+      return (
+        other !== null &&
+        other.container === key?.container &&
+        other.key === key.key
+      );
+    },
+    isKeyOf: (keyNode, container) => isKeyOfRead(read, keyNode, container),
   };
+}
+
+function accessKey(node: Node): { container: string; key: string } | null {
+  if (Node.isPropertyAccessExpression(node)) {
+    return { container: node.getExpression().getText(), key: node.getName() };
+  }
+  if (Node.isElementAccessExpression(node)) {
+    const arg = node.getArgumentExpression();
+    if (arg !== undefined && Node.isStringLiteral(arg)) {
+      return {
+        container: node.getExpression().getText(),
+        key: arg.getLiteralValue(),
+      };
+    }
+  }
+  return null;
 }
 
 /** A test is about a local when it refers to the same binding. */
@@ -196,6 +224,9 @@ export function fallbackOf(read: Node): Node | null {
   return fallbackOperandOf(read);
 }
 
+const FALLBACK_OPERATORS = new Set(["??", "||", "??=", "||="]);
+const VALUE_ASSIGN_OPERATORS = new Set(["=", "??=", "||="]);
+
 function fallbackOperandOf(node: Node): Node | null {
   let child = pastOptionalChain(climbSyntax(node));
   let parent = child.getParent();
@@ -206,7 +237,7 @@ function fallbackOperandOf(node: Node): Node | null {
     // The token text rather than the SyntaxKind enum, which renumbers
     // between TypeScript releases.
     const operator = parent.getOperatorToken().getText();
-    if (operator !== "??" && operator !== "||") {
+    if (!FALLBACK_OPERATORS.has(operator)) {
       return null;
     }
     if (parent.getLeft() === child) {
@@ -295,7 +326,11 @@ function isTestedAt(
 function isPresentAt(node: Node, tested: Tested): boolean {
   let child = node;
   let parent = child.getParent();
+  let crossedFunction = false;
   while (parent !== undefined) {
+    if (Node.isFunctionLikeDeclaration(child)) {
+      crossedFunction = true;
+    }
     const inBranch = testsInto(parent, child).some((passed) =>
       isShownBy(passed.test, passed.outcome, tested),
     );
@@ -304,13 +339,52 @@ function isPresentAt(node: Node, tested: Tested): boolean {
       child,
       (exit) => exit === "leave",
     ).some((passed) => isShownBy(passed.test, passed.outcome, tested));
-    if ((inBranch && !absentPathThrows(parent, tested)) || pastExit) {
+    if (
+      (inBranch && !absentPathThrows(parent, tested)) ||
+      pastExit ||
+      (!crossedFunction && assignedBefore(parent, child, tested))
+    ) {
       return true;
     }
     child = parent;
     parent = child.getParent();
   }
   return false;
+}
+
+/**
+ * Whether an earlier statement in the same block or module assigned a
+ * value to this target (`X = ...`, `X ??= ...`, `X ||= ...`).
+ */
+function assignedBefore(parent: Node, child: Node, tested: Tested): boolean {
+  if (
+    !Node.isBlock(parent) &&
+    !Node.isSourceFile(parent) &&
+    !Node.isCaseClause(parent) &&
+    !Node.isDefaultClause(parent)
+  ) {
+    return false;
+  }
+  const statements = parent.getStatements();
+  const at = statements.indexOf(child as Statement);
+  return statements.slice(0, Math.max(at, 0)).some((stmt) => {
+    if (!Node.isExpressionStatement(stmt)) {
+      return false;
+    }
+    const expr = peelSyntax(stmt.getExpression());
+    if (!Node.isBinaryExpression(expr)) {
+      return false;
+    }
+    const operator = expr.getOperatorToken().getText();
+    if (
+      !VALUE_ASSIGN_OPERATORS.has(operator) ||
+      peelSyntax(expr.getRight()).getText() === "undefined"
+    ) {
+      return false;
+    }
+    const left = peelSyntax(expr.getLeft());
+    return (operator !== "=" || accessKey(left) !== null) && tested.is(left);
+  });
 }
 
 function isKeyOfRead(read: Node, key: Node, container: Node): boolean {

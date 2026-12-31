@@ -369,3 +369,50 @@ describe("isDefaultedAt with a presence test", () => {
     ).toBe(false);
   });
 });
+
+describe("isDefaultedAt with defaulting assignments", () => {
+  it("says yes to ??= and ||= on the read itself", () => {
+    expect(defaulted('env.X ??= "d";')).toBe(true);
+    expect(defaulted('env.X ||= "d";')).toBe(true);
+    expect(defaulted('env["X"] ??= "d";')).toBe(true);
+  });
+
+  it("says no when the read is on the right side of ??= or ||=", () => {
+    expect(defaulted("let y: string | undefined; y ??= env.X;")).toBe(false);
+    expect(defaulted("let y: string | undefined; y ||= env.X;")).toBe(false);
+  });
+
+  it("marks a later read in the same function or module defaulted after ??=, ||=, or =", () => {
+    expect(
+      defaultedReads('function f() { env.X ??= "d"; use(env.X); }'),
+    ).toEqual([true, true]);
+    expect(
+      defaultedReads('function f() { env.X ||= "d"; use(env["X"]); }'),
+    ).toEqual([true, true]);
+    expect(
+      defaultedReads('function f() { env["X"] ??= "d"; use(env.X); }'),
+    ).toEqual([true, true]);
+    expect(defaultedReads('function f() { env.X = "d"; use(env.X); }')).toEqual(
+      [false, true],
+    );
+    expect(
+      defaultedReads('function f() { let v = env.X; v ??= "d"; use(v); }'),
+    ).toEqual([true]);
+    expect(defaultedReads('env.X ??= "d"; use(env.X);')).toEqual([true, true]);
+  });
+
+  it("leaves reads undefaulted when before the assignment, assigned undefined, or in another function", () => {
+    expect(
+      defaultedReads('function f() { use(env.X); env.X ??= "d"; }'),
+    ).toEqual([false, true]);
+    expect(defaultedReads("function f() { other(); use(env.X); }")).toEqual([
+      false,
+    ]);
+    expect(
+      defaultedReads("function f() { env.X = undefined; use(env.X); }"),
+    ).toEqual([false, false]);
+    expect(
+      defaultedReads('env.X ??= "d"; function f() { use(env.X); }'),
+    ).toEqual([true, false]);
+  });
+});

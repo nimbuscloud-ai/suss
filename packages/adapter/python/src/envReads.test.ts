@@ -1563,3 +1563,57 @@ describe("an output stream passed to a helper", () => {
     expect(readsOf(stdlibReads(root, db))).toEqual([]);
   });
 });
+
+describe("defaulting environment assignments", () => {
+  it("marks later reads in the same function defaulted after setdefault or assignment", async () => {
+    expect(
+      await handlerReads([
+        'os.environ.setdefault("A", "d")',
+        'x = os.environ["A"]',
+        'v = os.environ.setdefault("B", default="d")',
+        'y = os.getenv("B")',
+        'os.environ["C"] = "d"',
+        'z = os.environ["C"]',
+        "return (x, v, y, z)",
+      ]),
+    ).toEqual([
+      { name: "A", defaulted: true },
+      { name: "B", defaulted: true },
+      { name: "C", defaulted: true },
+    ]);
+  });
+
+  it("leaves reads undefaulted before setdefault, with None default, or across functions", async () => {
+    expect(
+      await handlerReads([
+        'early = os.environ["EARLY"]',
+        'os.environ.setdefault("EARLY", "d")',
+        'os.environ.setdefault("NONE_DEF", None)',
+        'none_read = os.environ["NONE_DEF"]',
+        'os.environ.setdefault("ONE_ARG")',
+        'one_arg = os.environ["ONE_ARG"]',
+        'other.setdefault("OTHER", "d")',
+        'other_read = os.environ["OTHER"]',
+        'other_call("X")',
+        'os.environ.get("OTHER_METH", "d")',
+        "return (early, none_read, one_arg, other_read)",
+      ]),
+    ).toEqual([
+      { name: "EARLY", defaulted: false },
+      { name: "NONE_DEF", defaulted: false },
+      { name: "ONE_ARG", defaulted: false },
+      { name: "OTHER", defaulted: false },
+      { name: "OTHER_METH", defaulted: true },
+    ]);
+    const crossFn = [
+      "import os",
+      'os.environ.setdefault("TOP", "d")',
+      "def handler():",
+      '    return os.environ["TOP"]',
+      "",
+    ].join("\n");
+    expect(await functionReads(crossFn, "handler")).toEqual([
+      { name: "TOP", defaulted: false },
+    ]);
+  });
+});

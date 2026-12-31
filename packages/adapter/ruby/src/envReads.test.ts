@@ -1782,3 +1782,54 @@ describe("a parameter default", () => {
     ).toEqual([{ name: "LEDGER_REGION", defaulted: true }]);
   });
 });
+
+describe("defaulting environment assignments", () => {
+  it("marks ENV['X'] ||= ... and subsequent reads in the same method defaulted", async () => {
+    expect(
+      await handlerReads([
+        'ENV["A"] ||= "d"',
+        'x = ENV["A"]',
+        'ENV["B"] ||= "d"',
+        'y = ENV.fetch("B")',
+        'ENV["C"] = "d"',
+        'z = ENV["C"]',
+        'loc = ENV["LOC"]',
+        'loc ||= "d"',
+        "[x, y, z, loc]",
+      ]),
+    ).toEqual([
+      { name: "A", defaulted: true },
+      { name: "B", defaulted: true },
+      { name: "C", defaulted: true },
+      { name: "LOC", defaulted: true },
+    ]);
+  });
+
+  it("leaves reads undefaulted before ||=, on the right of ||=, after nil, or across methods", async () => {
+    expect(
+      await handlerReads([
+        'early = ENV["EARLY"]',
+        'ENV["EARLY"] ||= "d"',
+        'x ||= ENV["RHS"]',
+        'ENV["NIL_SET"] = nil',
+        'after_nil = ENV["NIL_SET"]',
+        'other = "v"',
+        "[early, x, after_nil, other]",
+      ]),
+    ).toEqual([
+      { name: "EARLY", defaulted: false },
+      { name: "RHS", defaulted: false },
+      { name: "NIL_SET", defaulted: false },
+    ]);
+    const crossMethod = [
+      'ENV["TOP"] ||= "d"',
+      "def handler",
+      '  ENV["TOP"]',
+      "end",
+      "",
+    ].join("\n");
+    expect(await methodReads(crossMethod, "handler")).toEqual([
+      { name: "TOP", defaulted: false },
+    ]);
+  });
+});

@@ -12,7 +12,12 @@
  */
 
 import { absentPathRaises, continuationRaises } from "./absentPath.js";
-import { enclosingFunction, field, stringLiteralValue } from "./ast.js";
+import {
+  children,
+  enclosingFunction,
+  field,
+  stringLiteralValue,
+} from "./ast.js";
 import { functionBinding, sharedNameKey } from "./facts/values.js";
 import {
   climbParens,
@@ -219,7 +224,11 @@ function isTestedAt(
 function isPresentAt(node: PyNode, tested: Tested): boolean {
   let child = node;
   let parent = node.parent;
+  let crossedFunction = false;
   while (parent !== null) {
+    if (child.type === "function_definition" || child.type === "lambda") {
+      crossedFunction = true;
+    }
     const inBranch = testsInto(parent, child).some((passed) =>
       isShownBy(passed.test, passed.outcome, tested),
     );
@@ -228,13 +237,95 @@ function isPresentAt(node: PyNode, tested: Tested): boolean {
       child,
       (exit) => exit === "leave",
     ).some((passed) => isShownBy(passed.test, passed.outcome, tested));
-    if ((inBranch && !absentPathRaises(parent, tested)) || pastExit) {
+    if (
+      (inBranch && !absentPathRaises(parent, tested)) ||
+      pastExit ||
+      (!crossedFunction && assignedBefore(parent, child, tested))
+    ) {
       return true;
     }
     child = parent;
     parent = parent.parent;
   }
   return false;
+}
+
+/**
+ * Whether an earlier statement in the same block or module populated
+ * this target via `os.environ.setdefault("X", ...)` or `os.environ["X"] = ...`.
+ */
+function assignedBefore(
+  parent: PyNode,
+  child: PyNode,
+  tested: Tested,
+): boolean {
+  if (parent.type !== "block" && parent.type !== "module") {
+    return false;
+  }
+  const statements = children(parent);
+  const at = statements.findIndex(({ id }) => id === child.id);
+  return statements.slice(0, Math.max(at, 0)).some((statement) => {
+    const inner =
+      statement.type === "expression_statement"
+        ? statement.namedChild(0)
+        : null;
+    if (inner === null) {
+      return false;
+    }
+    if (inner.type !== "assignment") {
+      return setsDefaultIn(peelParens(inner), tested);
+    }
+    const left = field(inner, "left");
+    const right = field(inner, "right");
+    return (
+      right !== null &&
+      ((left !== null &&
+        peelParens(right).type !== "none" &&
+        assignsKeyIn(peelParens(left), tested)) ||
+        setsDefaultIn(peelParens(right), tested))
+    );
+  });
+}
+
+/** Whether `target` is `container[key]` for the environment entry `tested` tracks. */
+function assignsKeyIn(target: PyNode, tested: Tested): boolean {
+  if (target.type !== "subscript") {
+    return false;
+  }
+  const container = field(target, "value");
+  const key = field(target, "subscript");
+  return (
+    container !== null &&
+    key !== null &&
+    tested.isKeyOf(peelParens(key), peelParens(container))
+  );
+}
+
+/** Whether `call` is `container.setdefault(key, default)` with a non-None default for `tested`. */
+function setsDefaultIn(call: PyNode, tested: Tested): boolean {
+  if (call.type !== "call") {
+    return false;
+  }
+  const fn = field(call, "function");
+  if (
+    fn === null ||
+    fn.type !== "attribute" ||
+    field(fn, "attribute")?.text !== "setdefault"
+  ) {
+    return false;
+  }
+  const receiver = field(fn, "object");
+  const [key, fallback] = children(field(call, "arguments"));
+  if (receiver === null || key === undefined || fallback === undefined) {
+    return false;
+  }
+  const fallbackValue =
+    fallback.type === "keyword_argument" ? field(fallback, "value") : fallback;
+  return (
+    fallbackValue !== null &&
+    peelParens(fallbackValue).type !== "none" &&
+    tested.isKeyOf(peelParens(key), peelParens(receiver))
+  );
 }
 
 /** A local the read initializes, the function it belongs to, and the key its uses share. */
