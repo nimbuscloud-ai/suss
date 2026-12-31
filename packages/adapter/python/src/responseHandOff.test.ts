@@ -22,6 +22,7 @@ async function raisesWithoutFacts(
     );
   return raisesOnFailure(invocationSites(load), {
     request: request as PyNode,
+    response: {},
     bodyMethods: ["json"],
     raisesOnFailure: {
       method: "raise_for_status",

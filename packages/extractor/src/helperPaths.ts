@@ -29,6 +29,22 @@ const TESTS_LEFT_OUT = unmodeledFlowCondition<never>(
   `other tests in a function with more than ${MAX_HELPER_PATHS} paths`,
 ).sourceText;
 
+/**
+ * The most comparisons a joined test is made of when some of them come
+ * from a helper further down. Those may be joined already, and without a
+ * limit they grow with every level.
+ */
+const MAX_TESTS_JOINED = 64;
+
+const TOO_MANY_TESTS: RawCondition = {
+  sourceText: unmodeledFlowCondition<never>(
+    `more than ${MAX_TESTS_JOINED} tests in the functions called here`,
+  ).sourceText,
+  structured: null,
+  polarity: "positive",
+  source: "explicit",
+};
+
 // The tests here read a response, which stays the same, so their text is enough.
 const conditionKey = (condition: RawCondition): string =>
   `${condition.polarity}:${testKey(condition)}`;
@@ -57,6 +73,36 @@ export function pathsForCaller(
     ),
   }));
 }
+
+/**
+ * The ways a caller's path goes on past the helpers it calls one after
+ * the other, few enough to go on with. Each helper multiplies them, so
+ * past the limit they are joined as one helper's paths are. The path
+ * keeps what it had before the first call.
+ */
+export function fewEnoughWays(
+  before: RawBranch,
+  ways: readonly RawBranch[],
+  readsIt: (test: Predicate) => boolean,
+): RawBranch[] {
+  const isKept = ({ structured }: RawCondition): boolean =>
+    structured !== null && readsIt(structured);
+  const past = ways.map((way) => ({
+    ...way,
+    conditions: way.conditions.slice(before.conditions.length),
+  }));
+  return fewEnough(past, isKept).map((way) => ({
+    ...before,
+    conditions: [...before.conditions, ...way.conditions],
+    isDefault: way.isDefault,
+    ...withReads(way.expectedInput ?? before.expectedInput),
+  }));
+}
+
+const withReads = (
+  expectedInput: TypeShape | null | undefined,
+): Pick<RawBranch, "expectedInput"> =>
+  expectedInput === undefined ? {} : { expectedInput };
 
 /**
  * What two paths with the same ending have in common when they become
@@ -166,9 +212,25 @@ function anyOf(paths: readonly RawCondition[][]): RawCondition[] {
   const rests = paths.map((tests) =>
     tests.filter((test) => !includesTest(inAll, test)),
   );
-  return rests.some((tests) => tests.length === 0)
-    ? inAll
-    : [...inAll, either(withoutElse(rests))];
+  if (rests.some((tests) => tests.length === 0)) {
+    return inAll;
+  }
+
+  const joined = either(withoutElse(rests));
+  const fromFurtherDown = rests.some((tests) =>
+    tests.some(({ from }) => from !== undefined),
+  );
+  const tooMany =
+    fromFurtherDown && testsIn(joined.structured) > MAX_TESTS_JOINED;
+  return [...inAll, tooMany ? TOO_MANY_TESTS : joined];
+}
+
+/** How many comparisons a test is made of. */
+function testsIn(test: Predicate | null): number {
+  if (test?.type === "compound") {
+    return test.operands.reduce((sum, one) => sum + testsIn(one), 0);
+  }
+  return test?.type === "negation" ? testsIn(test.operand) : 1;
 }
 
 function includesTest(tests: readonly RawCondition[], test: RawCondition) {

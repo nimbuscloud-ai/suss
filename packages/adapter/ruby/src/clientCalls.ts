@@ -324,17 +324,20 @@ function clientUnit(
     bodyMethods: accessors.bodyAccessors ?? [],
     facts,
   };
+  const handOff: HandOffOptions = {
+    ...inHand,
+    response,
+    readHelper: (within) =>
+      callerBranches(within.definition, {
+        ...testing,
+        inHand: { ...inHand, within },
+        handOff: { ...handOff, within },
+      }),
+  };
   const reading: CallerReading = {
     ...testing,
     inHand,
-    handOff: {
-      ...inHand,
-      readHelper: (helper, handed) =>
-        callerBranches(helper, {
-          ...testing,
-          inHand: { ...inHand, handed },
-        }),
-    },
+    handOff,
     reads: {
       request: request.call,
       bodyMembers: accessors.bodyAccessors ?? [],
@@ -473,10 +476,7 @@ function callerBranches(method: RbNode, reading: CallerReading): RawBranch[] {
       ? test
       : null;
   };
-  const handOffs =
-    reading.handOff === undefined
-      ? []
-      : responseHandOffs(sites, reading.handOff);
+  const handOffs = responseHandOffs(sites, reading.handOff);
   const paths = returnPathBranches(
     method,
     sites,
@@ -571,8 +571,7 @@ interface CallerReading {
   inHand: ResponseInHand;
   /** The response's method that raises on a failure, when the pack lists one. */
   raises: RaisesByStatus | undefined;
-  /** Unset for a helper, whose own hand-offs are not followed. */
-  handOff?: HandOffOptions;
+  handOff: HandOffOptions;
   /** Unset for a helper, which reads what it was handed rather than the response. */
   reads?: Omit<ResponseReads, "statusTest">;
 }

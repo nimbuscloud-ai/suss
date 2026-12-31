@@ -9,16 +9,25 @@
  * nothing, so every failure looks unhandled. The rules settle which
  * function the call runs, the helper's paths are read the way the
  * caller's were, and a test on its parameter becomes a test on the
- * caller's variable. A helper that never tests what it got is left alone.
+ * caller's variable. A helper that hands the response on is read with what
+ * the next one does, however many there are. A helper that never tests
+ * what it got is left alone.
  */
 
 import { statusWithin } from "@suss/behavioral-ir";
-import { handOffAt, helperPathsOnVariables } from "@suss/extractor";
+import {
+  handOffAt,
+  handsBackTo,
+  helperPathsOnVariables,
+  pathsOfHelper,
+  readsAnyOf,
+} from "@suss/extractor";
 import { fileOfKey } from "@suss/resolution";
 
 import { field, rangeOf } from "./ast.js";
 import { libraryClassRaised } from "./exceptionClasses.js";
 import { callArguments, parameterShapes } from "./facts/values.js";
+import { invocationSites } from "./paths/effects.js";
 import { takesReceiver } from "./receivers.js";
 import {
   calledDefinition,
@@ -29,7 +38,14 @@ import {
 
 import type { ValueRef } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
-import type { HandOffCall, RaisesOnFailure, RawBranch } from "@suss/extractor";
+import type {
+  ClientResponse,
+  HandedHelper,
+  HandedHelperReading,
+  HandOffCall,
+  RaisesOnFailure,
+  RawBranch,
+} from "@suss/extractor";
 import type { PyNode } from "./parser.js";
 import type { InvocationSite } from "./paths/effects.js";
 import type { RaisedResponse } from "./paths/raisedResponses.js";
@@ -37,6 +53,8 @@ import type { RaisedResponse } from "./paths/raisedResponses.js";
 export interface HandOffOptions {
   /** The request call whose response the caller has. */
   request: PyNode;
+  /** What the pack says about the library's responses. */
+  response: ClientResponse;
   /** The response's methods that parse its body, as the pack lists them. */
   bodyMethods: readonly string[];
   /** The response's method that raises on a failure, as the pack lists it. */
@@ -44,10 +62,10 @@ export interface HandOffOptions {
   /** The member the status is read from. */
   statusMember: string;
   facts: Database | undefined;
-  /** The helper's paths, read the way the caller's are, with the parameters it was handed the response in. */
-  readHelper: (helper: PyNode, handed: ReadonlySet<string>) => RawBranch[];
-  /** Set when the body read is itself a helper: the parameters the response is in. Its own calls to helpers are not followed. */
-  handed?: ReadonlySet<string>;
+  /** The helper's paths, read the way the caller's are. */
+  readHelper: (helper: HandedHelper<PyNode>) => RawBranch[];
+  /** Set when the body read is itself a helper. */
+  within?: HandedHelper<PyNode>;
 }
 
 /** The calls among the caller's that hand the response to a helper that tests it. */
@@ -55,15 +73,55 @@ export function responseHandOffs(
   sites: readonly InvocationSite[],
   options: HandOffOptions,
 ): HandOffCall<PyNode>[] {
-  if (options.handed !== undefined) {
-    return [];
-  }
+  const { within } = options;
+  const reading = helperReading(options);
   return sites.flatMap(({ call, site }) => {
-    const helper = helperBranchesAt(call, options);
-    return helper === null
+    const found = helperHandedAt(call, options);
+    if (
+      found === null ||
+      (within !== undefined && handsBackTo(within, found.helper, reading))
+    ) {
+      return [];
+    }
+
+    const { helper, passed } = found;
+    const own = pathsOfHelper(helper, reading);
+    const paths = helperPathsOnVariables(own, passed, {
+      file: fileOfKey(helper.key),
+      name: field(helper.definition, "name")?.text ?? "<anon>",
+    });
+    const readsHanded = readsAnyOf(new Set(passed.values()));
+    return paths === null
       ? []
-      : [handOffAt(call, site, helper, rangeOf(call))];
+      : [handOffAt(call, site, paths, rangeOf(call), readsHanded)];
   });
+}
+
+function helperReading(options: HandOffOptions): HandedHelperReading<PyNode> {
+  const { facts, request, response, readHelper } = options;
+  return {
+    facts,
+    // A function written inside another one can use the variable the
+    // response is in without being handed it.
+    dependsOn: ({ definition }) => [
+      response,
+      isNested(definition) ? resolutionKeyOf(request, facts) : null,
+    ],
+    read: readHelper,
+    handsTo: (helper) =>
+      invocationSites(helper.definition, facts).flatMap(({ call }) => {
+        const next = helperHandedAt(call, { ...options, within: helper });
+        return next === null ? [] : [next.helper];
+      }),
+  };
+}
+
+function isNested(definition: PyNode): boolean {
+  let around = definition.parent;
+  while (around !== null && around.type !== "function_definition") {
+    around = around.parent;
+  }
+  return around !== null;
 }
 
 /** Each `r.raise_for_status()` on the response, as a raise that happens unless the status passes. */
@@ -114,10 +172,14 @@ export function raisesOnFailure(
   });
 }
 
-function helperBranchesAt(
+/** The helper a call hands the response to, and the caller's variable for each parameter it's in. */
+function helperHandedAt(
   call: PyNode,
   options: HandOffOptions,
-): RawBranch[] | null {
+): {
+  helper: HandedHelper<PyNode>;
+  passed: ReadonlyMap<string, string>;
+} | null {
   const handed = callArguments(call).flatMap((argument) => {
     const variable = responseNameOf(argument.node, options);
     return variable === null ? [] : [{ ...argument, variable }];
@@ -135,7 +197,6 @@ function helperBranchesAt(
     return null;
   }
 
-  // Parameter name to the caller's variable for what it was handed.
   const passed = new Map<string, string>();
   const parameters = parameterShapes(helper, takesReceiver(helper) ? 1 : 0);
   for (const argument of handed) {
@@ -150,14 +211,10 @@ function helperBranchesAt(
   }
   return passed.size === 0
     ? null
-    : helperPathsOnVariables(
-        options.readHelper(helper, new Set(passed.keys())),
+    : {
+        helper: { key, definition: helper, handed: new Set(passed.keys()) },
         passed,
-        {
-          file: fileOfKey(key),
-          name: field(helper, "name")?.text ?? "<anon>",
-        },
-      );
+      };
 }
 
 /**
@@ -172,7 +229,7 @@ export function responseNameOf(
   options: HandOffOptions,
 ): string | null {
   if (argument.type === "identifier") {
-    return options.handed?.has(argument.text) === true ||
+    return options.within?.handed.has(argument.text) === true ||
       refersToResponse(argument, options)
       ? argument.text
       : null;

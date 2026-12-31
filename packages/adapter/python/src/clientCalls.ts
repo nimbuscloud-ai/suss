@@ -520,12 +520,16 @@ function clientUnit(
   };
   const handOff: HandOffOptions = {
     request: request.call,
+    response,
     bodyMethods: accessors.bodyAccessors ?? [],
     raisesOnFailure: response.raisesOnFailure,
     statusMember: testing.statusMember,
     facts: options.facts,
-    readHelper: (helper, handed) =>
-      callerBranches(helper, { ...testing, handOff: { ...handOff, handed } }),
+    readHelper: (within) =>
+      callerBranches(within.definition, {
+        ...testing,
+        handOff: { ...handOff, within },
+      }),
   };
   const reading: CallerReading = {
     ...testing,

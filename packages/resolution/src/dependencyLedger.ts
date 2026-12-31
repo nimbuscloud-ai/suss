@@ -282,6 +282,24 @@ export class DependencyLedger {
     this.touchKeys(this.keysIn([row]));
   }
 
+  /** Charge the running work what `earlier` was charged, for a result of `earlier` that it uses again. */
+  chargeAgain(earlier: Dependencies): void {
+    for (const charge of this.active) {
+      for (const file of earlier.files) {
+        charge.files.add(file);
+      }
+
+      for (const [id, digest] of earlier.checks) {
+        charge.checks.set(id, digest);
+      }
+
+      charge.hookThrew ||= earlier.hookThrew;
+    }
+
+    this.touchKeys([...earlier.values]);
+    this.chargeLeads([...(this.openLeads.get(earlier) ?? [])]);
+  }
+
   /** The open group is about to drop its rows, so read what each piece of work needs from them. */
   settleGroup(): void {
     for (const charge of this.openLeads.keys()) {

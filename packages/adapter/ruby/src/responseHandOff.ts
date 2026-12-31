@@ -9,11 +9,19 @@
  * nothing, so every failure looks unhandled. The rules settle which
  * method the call runs, the helper's paths are read the way the caller's
  * were, and a test on its parameter becomes a test on the caller's
- * variable. A helper that never tests what it got is left alone.
+ * variable. A helper that hands the response on is read with what the
+ * next one does, however many there are. A helper that never tests what
+ * it got is left alone.
  */
 
 import { statusWithin } from "@suss/behavioral-ir";
-import { handOffAt, helperPathsOnVariables } from "@suss/extractor";
+import {
+  handOffAt,
+  handsBackTo,
+  helperPathsOnVariables,
+  pathsOfHelper,
+  readsAnyOf,
+} from "@suss/extractor";
 
 import {
   field,
@@ -26,7 +34,8 @@ import {
 import { handlersIn, raisedClassOf, underHandlers } from "./caughtBy.js";
 import { RUBY_EXCEPTIONS } from "./exceptionClasses.js";
 import { parametersOf, paramNameOf } from "./facts/locals.js";
-import { bodyCalls, methodBody } from "./paths/effects.js";
+import { nodeId } from "./facts/values.js";
+import { bodyCalls, invocationSites, methodBody } from "./paths/effects.js";
 import { endingsAtRaises } from "./raisedStatuses.js";
 import { raisedClassRef } from "./raises.js";
 import {
@@ -38,6 +47,9 @@ import {
 import type { ValueRef } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
 import type {
+  ClientResponse,
+  HandedHelper,
+  HandedHelperReading,
   HandOffCall,
   RaisesOnFailure,
   RawBranch,
@@ -100,13 +112,15 @@ export interface ResponseInHand {
   /** The response's members that parse its body, as the pack lists them. */
   bodyMethods: readonly string[];
   facts: Database | undefined;
-  /** Set when the method read is itself a helper: the parameters the response is in. */
-  handed?: ReadonlySet<string>;
+  /** Set when the method read is itself a helper. */
+  within?: HandedHelper<RbNode>;
 }
 
 export interface HandOffOptions extends ResponseInHand {
-  /** The helper's paths, read the way the caller's are, with the parameters it was handed the response in. */
-  readHelper: (helper: RbNode, handed: ReadonlySet<string>) => RawBranch[];
+  /** What the pack says about the library's responses. */
+  response: ClientResponse;
+  /** The helper's paths, read the way the caller's are. */
+  readHelper: (helper: HandedHelper<RbNode>) => RawBranch[];
 }
 
 /** The response's method that raises on a failure, with the member its status is read from. */
@@ -166,18 +180,55 @@ export function responseHandOffs(
   sites: readonly InvocationSite[],
   options: HandOffOptions,
 ): HandOffCall<RbNode>[] {
+  const { within } = options;
+  const reading = helperReading(options);
   return sites.flatMap(({ call, site }) => {
-    const helper = helperBranchesAt(call, options);
-    return helper === null
+    const found = helperHandedAt(call, options);
+    if (
+      found === null ||
+      (within !== undefined && handsBackTo(within, found.helper, reading))
+    ) {
+      return [];
+    }
+
+    const { helper, file, passed } = found;
+    const own = pathsOfHelper(helper, reading);
+    const paths = helperPathsOnVariables(own, passed, {
+      file,
+      name: field(helper.definition, "name")?.text ?? "<anon>",
+    });
+    const readsHanded = readsAnyOf(new Set(passed.values()));
+    return paths === null
       ? []
-      : [handOffAt(call, site, helper, rangeOf(call))];
+      : [handOffAt(call, site, paths, rangeOf(call), readsHanded)];
   });
 }
 
-function helperBranchesAt(
+function helperReading(options: HandOffOptions): HandedHelperReading<RbNode> {
+  const { facts, response, readHelper } = options;
+  return {
+    facts,
+    dependsOn: () => response,
+    read: readHelper,
+    handsTo: (helper) =>
+      invocationSites(helper.definition, undefined, undefined, facts).flatMap(
+        ({ call }) => {
+          const next = helperHandedAt(call, { ...options, within: helper });
+          return next === null ? [] : [next.helper];
+        },
+      ),
+  };
+}
+
+/** The helper a call hands the response to, and the caller's variable for each parameter it's in. */
+function helperHandedAt(
   call: RbNode,
   options: HandOffOptions,
-): RawBranch[] | null {
+): {
+  helper: HandedHelper<RbNode>;
+  file: string;
+  passed: ReadonlyMap<string, string>;
+} | null {
   if (call.type !== "call") {
     return null;
   }
@@ -218,11 +269,15 @@ function helperBranchesAt(
   }
   return passed.size === 0
     ? null
-    : helperPathsOnVariables(
-        options.readHelper(helper, new Set(passed.keys())),
+    : {
+        helper: {
+          key: nodeId(file, helper),
+          definition: helper,
+          handed: new Set(passed.keys()),
+        },
+        file,
         passed,
-        { file, name: field(helper, "name")?.text ?? "<anon>" },
-      );
+      };
 }
 
 /**
@@ -237,7 +292,7 @@ export function responseNameOf(
   options: ResponseInHand,
 ): string | null {
   if (readAsType(argument) === "identifier") {
-    return options.handed?.has(argument.text) === true ||
+    return options.within?.handed.has(argument.text) === true ||
       refersToResponse(argument, options)
       ? argument.text
       : null;

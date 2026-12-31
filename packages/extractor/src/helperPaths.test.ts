@@ -289,6 +289,103 @@ describe("a helper with more paths than a caller takes on", () => {
   });
 });
 
+describe("the ways past several helpers that read the response", () => {
+  const called = (paths: RawBranch[], line: number) => ({
+    helper: paths,
+    line,
+    at: { start: line, end: line },
+    ending: handOffEnding({ start: line, end: line }),
+    readsHanded: readsStatus,
+  });
+  /** A helper that returns early on two statuses and goes on otherwise. */
+  const returnsOn = (code: number) => [
+    path("return", [status(code)]),
+    path("return", [not(status(code)), status(code + 1)]),
+    path("return", [not(status(code)), not(status(code + 1))], {
+      isDefault: true,
+    }),
+  ];
+  const caller = (more: Partial<RawBranch>): RawBranch => {
+    const location = { start: 90, end: 90 };
+    const ended = path("return", [flag("ready")], { location, ...more });
+    return { ...ended, terminal: { ...ended.terminal, location } };
+  };
+  const pastCalls = (count: number, more: Partial<RawBranch> = {}) =>
+    splitAtHandOffs(
+      [caller(more)],
+      upTo(count).map((at) => called(returnsOn(400 + at * 2), 10 + at)),
+    );
+
+  it("lists each way while there are few enough", () => {
+    expect(pastCalls(2)).toHaveLength(9);
+    expect(pastCalls(5)).toHaveLength(243);
+  });
+
+  it("joins them past the limit, however many calls there are", () => {
+    for (const count of [6, 10, 20]) {
+      const past = pastCalls(count);
+      expect(past.length).toBeGreaterThan(0);
+      expect(past.length).toBeLessThan(243);
+    }
+  });
+
+  it("goes on where two helpers saw one test come out both ways, since the variable may have a second response", () => {
+    const onlyMissing = [
+      path("return", [status(404)]),
+      path("throw", [not(status(404))]),
+    ];
+    const neverMissing = [
+      path("throw", [status(404)]),
+      path("return", [not(status(404))]),
+    ];
+
+    const past = splitAtHandOffs(
+      [caller({})],
+      [called(onlyMissing, 10), called(neverMissing, 11)],
+    );
+
+    expect(printed(past)).toHaveLength(1);
+    expect(past[0]?.terminal.kind).toBe("return");
+  });
+
+  it("keeps what the caller tested and read before the calls", () => {
+    const read = reading("title");
+
+    for (const past of pastCalls(6, read)) {
+      expect(past.conditions[0]).toEqual(flag("ready"));
+      expect(past.expectedInput).toEqual(read.expectedInput);
+    }
+  });
+});
+
+describe("a joined test of helpers further down", () => {
+  const STATUSES = 80;
+  const throwing = (from?: RawCondition["from"]) =>
+    upTo(STATUSES).map((at) =>
+      path("throw", [
+        { ...status(400 + at), ...(from === undefined ? {} : { from }) },
+      ]),
+    );
+  const conditionsOf = (paths: RawBranch[]) =>
+    forCaller(paths).flatMap(({ conditions }) => conditions);
+
+  it("is left unread once it is made of too many comparisons", () => {
+    const [joined, ...more] = conditionsOf(throwing(HANDLE));
+
+    expect(more).toEqual([]);
+    expect(joined?.structured).toBeNull();
+    expect(joined?.sourceText).toContain("more than 64 tests");
+  });
+
+  it("is read in full where the helper wrote every comparison itself", () => {
+    const [joined] = conditionsOf(throwing());
+
+    expect(JSON.stringify(joined?.structured)).toContain(
+      String(400 + STATUSES - 1),
+    );
+  });
+});
+
 describe("a joined path next to the paths it replaces", () => {
   const CODES = [200, 204, 400, 401, 404, 409, 422, 500];
 

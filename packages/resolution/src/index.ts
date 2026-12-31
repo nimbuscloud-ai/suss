@@ -274,6 +274,7 @@ export {
   type SettlingFact,
   settlingFacts,
 } from "./settlingFacts.js";
+export { sharedInRun } from "./sharedInRun.js";
 export {
   answersFor,
   earlierBuildsOf,
