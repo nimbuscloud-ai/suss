@@ -444,6 +444,12 @@ export const restSemantics = defineBoundarySemantics({
           pathSpansShapes(normalizePath(semantics.path)))
       );
     },
+    isCatchAll(semantics) {
+      return (
+        semantics.path !== null &&
+        isCatchAll(normalizePath(pathAfterBase(semantics.path)))
+      );
+    },
     bucketsMeet(a, b) {
       return (
         a.path !== null &&

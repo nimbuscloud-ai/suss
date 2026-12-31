@@ -6,6 +6,7 @@ import {
   bucketsMeet,
   compareRanks,
   exchangesHttpResponses,
+  isCatchAllBinding,
   pairRank,
   semanticsAgree,
   spansBuckets,
@@ -162,8 +163,7 @@ function servedBy(
     home !== undefined &&
     agreeing.some((provider) => serviceOf(provider, agreeing) === home)
   ) {
-    // A spec stays beside the caller's own route, so the contract checks
-    // still run.
+    // A client-side route stays beside the caller's own route.
     return agreeing.filter((provider) => {
       const service = serviceOf(provider, agreeing);
       return service === home || service === null;
@@ -218,16 +218,14 @@ export function servicesOf(summaries: readonly BehavioralSummary[]): string[] {
  * `/:feed_type/:timeframe` both match `/admin/stats`, the framework picks
  * by the order it was given, which the run cannot see. A call that picks
  * its URL, `isInvite ? "/invites" : "/users"`, reaches each route on its
- * own requests, so those two do not tie. A contract document describes a
- * route and serves nothing, so it is never a rival.
+ * own requests, so those two do not tie.
  */
 function routesTie(providers: readonly BehavioralSummary[]): boolean {
   const serving = providers.filter(
     (provider) =>
       servesOneRequestAlone(provider) &&
       provider.identity.boundaryBinding !== null &&
-      exchangesHttpResponses(provider.identity.boundaryBinding) &&
-      !isContractDocument(provider),
+      exchangesHttpResponses(provider.identity.boundaryBinding),
   );
   // A template's route and the handler it points at are one function.
   const functionOf = new Map(
@@ -303,6 +301,59 @@ function highestRanked(buckets: RankedBucket[]): RankedBucket[] {
   return winners;
 }
 
+function addToBuckets(
+  buckets: Map<string, Bucket>,
+  key: string,
+  binding: BoundaryBinding,
+  summary: BehavioralSummary,
+): void {
+  const bucket = buckets.get(key);
+  if (bucket !== undefined) {
+    bucket.summaries.push(summary);
+  } else {
+    buckets.set(key, {
+      key,
+      binding,
+      spans: spansBuckets(binding),
+      summaries: [summary],
+    });
+  }
+}
+
+function agreeingBuckets(
+  called: BoundaryBinding,
+  consumers: Bucket,
+  byKey: ReadonlyMap<string, Bucket>,
+  spanning: readonly Bucket[],
+  groundedBinding: ReadonlyMap<BehavioralSummary, BoundaryBinding>,
+): RankedBucket[] {
+  const exact = byKey.get(consumers.key);
+  const meeting = (consumers.spans ? [...byKey.values()] : spanning).filter(
+    (providers) =>
+      providers.key !== consumers.key &&
+      bucketsMeet(providers.binding, consumers.binding),
+  );
+  const candidates = [...(exact === undefined ? [] : [exact]), ...meeting];
+  const agreeing: RankedBucket[] = [];
+  for (const providers of candidates) {
+    const rank = pairRank(providers.binding, called);
+    // Summaries share a bucket by path shape alone, so one in a bucket
+    // that meets the call can still serve none of it, as a spec for
+    // `/search` does not serve the `/search.json` a route also takes.
+    const summaries = providers.summaries.filter((provider) => {
+      const binding = groundedBinding.get(provider) ?? providers.binding;
+      return (
+        bindingsPair(binding, called) &&
+        (providers === exact || bucketsMeet(binding, called))
+      );
+    });
+    if (rank !== null && summaries.length > 0) {
+      agreeing.push({ ...providers, rank, summaries });
+    }
+  }
+  return agreeing;
+}
+
 /**
  * Match providers to consumers across a flat list of summaries.
  *
@@ -311,12 +362,15 @@ function highestRanked(buckets: RankedBucket[]): RankedBucket[] {
  * bucket. A bucket whose key spans other keys, such as a route with a
  * hole that takes some number of segments, is compared with every
  * bucket on the other side through `bucketsMeet`, and the most specific
- * agreeing provider key wins. A summary that cannot take part goes in
+ * agreeing provider key wins. Contract documents are kept apart from
+ * serving providers so they neither outrank a route nor count as rivals
+ * when routes or services tie. A summary that cannot take part goes in
  * `unmatched.unpairable` with the reason, and one with a key but no
  * agreeing counterpart goes in the matching `unmatched` list.
  */
 export function pairSummaries(summaries: BehavioralSummary[]): PairingResult {
   const providersByKey = new Map<string, Bucket>();
+  const documentsByKey = new Map<string, Bucket>();
   const consumersByKey = new Map<string, Bucket>();
   const unpairable: UnpairableSummary[] = [];
   // A consumer whose base URL the deployment fills in buckets on the
@@ -357,20 +411,18 @@ export function pairSummaries(summaries: BehavioralSummary[]): PairingResult {
       continue;
     }
     groundedBinding.set(summary, grounded.binding);
-    const buckets = role === "provider" ? providersByKey : consumersByKey;
-    const bucket = buckets.get(grounded.key);
-    if (bucket !== undefined) {
-      bucket.summaries.push(summary);
-    } else {
-      buckets.set(grounded.key, {
-        key: grounded.key,
-        binding: grounded.binding,
-        spans: spansBuckets(grounded.binding),
-        summaries: [summary],
-      });
-    }
+    const buckets =
+      role === "consumer"
+        ? consumersByKey
+        : isContractDocument(summary)
+          ? documentsByKey
+          : providersByKey;
+    addToBuckets(buckets, grounded.key, grounded.binding, summary);
   }
   const spanningProviders = [...providersByKey.values()].filter(
+    (bucket) => bucket.spans,
+  );
+  const spanningDocuments = [...documentsByKey.values()].filter(
     (bucket) => bucket.spans,
   );
 
@@ -388,66 +440,58 @@ export function pairSummaries(summaries: BehavioralSummary[]): PairingResult {
   const severalMethods: SeveralMethods[] = [];
 
   for (const consumers of consumersByKey.values()) {
-    const exact = providersByKey.get(consumers.key);
-    const meeting = (
-      consumers.spans ? [...providersByKey.values()] : spanningProviders
-    ).filter(
-      (providers) =>
-        providers.key !== consumers.key &&
-        bucketsMeet(providers.binding, consumers.binding),
-    );
-    if (exact === undefined && meeting.length === 0) {
-      continue;
-    }
-
     for (const consumer of consumers.summaries) {
       const called = groundedBinding.get(consumer) ?? consumers.binding;
-      const agreeing: RankedBucket[] = [];
-      for (const providers of [
-        ...(exact === undefined ? [] : [exact]),
-        ...meeting,
-      ]) {
-        const rank = pairRank(providers.binding, called);
-        // Summaries share a bucket by path shape alone, so one in a bucket
-        // that meets the call can still serve none of it, as a spec for
-        // `/search` does not serve the `/search.json` a route also takes.
-        const summaries = providers.summaries.filter((provider) => {
-          const binding = groundedBinding.get(provider) ?? providers.binding;
-          return (
-            bindingsPair(binding, called) &&
-            (providers === exact || bucketsMeet(binding, called))
-          );
-        });
-        if (rank !== null && summaries.length > 0) {
-          agreeing.push({ ...providers, rank, summaries });
-        }
-      }
-      if (agreeing.length === 0) {
+      const agreeing = agreeingBuckets(
+        called,
+        consumers,
+        providersByKey,
+        spanningProviders,
+        groundedBinding,
+      );
+      const agreeingDocuments = agreeingBuckets(
+        called,
+        consumers,
+        documentsByKey,
+        spanningDocuments,
+        groundedBinding,
+      );
+      const hasExactDocument = agreeingDocuments.some(
+        (doc) => doc.key === consumers.key && !isCatchAllBinding(doc.binding),
+      );
+      const agreeingRoutes = hasExactDocument
+        ? agreeing.filter((bucket) => !isCatchAllBinding(bucket.binding))
+        : agreeing;
+      if (agreeingRoutes.length === 0 && agreeingDocuments.length === 0) {
         continue;
       }
       const unread = methodUnread.has(consumer);
-      const methods = unread ? methodsServed(agreeing) : [];
+      const methods = unread
+        ? methodsServed(
+            agreeingRoutes.length > 0 ? agreeingRoutes : agreeingDocuments,
+          )
+        : [];
       if (methods.length > 1) {
         severalMethods.push({ consumer, methods });
         matchedConsumers.add(consumer);
         continue;
       }
-      // The highest ranked buckets are the ones the consumer reaches. A
-      // tie across buckets is judged as one bucket is, so a spec still
-      // pairs beside the handler it describes.
-      const winners = highestRanked(agreeing);
-      const providers = winners.flatMap((bucket) => bucket.summaries);
-      const chosen = servedBy(consumer, providers);
+      const winners = highestRanked(agreeingRoutes);
+      const serving = winners.flatMap((bucket) => bucket.summaries);
+      const chosen = servedBy(consumer, serving);
       if (chosen === null || routesTie(chosen)) {
         ambiguous.push({
           consumer,
-          providers,
-          services: servicesOf(providers),
+          providers: serving,
+          services: servicesOf(serving),
         });
         continue;
       }
 
-      for (const provider of chosen) {
+      const documents = highestRanked(agreeingDocuments).flatMap(
+        (bucket) => bucket.summaries,
+      );
+      for (const provider of [...chosen, ...documents]) {
         pairs.push({
           provider,
           consumer,
@@ -461,7 +505,10 @@ export function pairSummaries(summaries: BehavioralSummary[]): PairingResult {
   }
 
   const unmatchedProviders: BehavioralSummary[] = [];
-  for (const providers of providersByKey.values()) {
+  for (const providers of [
+    ...providersByKey.values(),
+    ...documentsByKey.values(),
+  ]) {
     for (const provider of providers.summaries) {
       if (!matchedProviders.has(provider)) {
         unmatchedProviders.push(provider);
