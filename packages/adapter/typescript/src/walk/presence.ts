@@ -605,6 +605,8 @@ export interface AskedAt {
   compared: boolean;
   negated: boolean;
   throughLogical: boolean;
+  /** Whether the read is on the left side of an `&&`, guarding its right side. */
+  guardsAnd: boolean;
 }
 
 /**
@@ -612,7 +614,12 @@ export interface AskedAt {
  * is there. Null when something on the way uses the value.
  */
 export function testAround(read: Node, followsNames = false): AskedAt | null {
-  const seen = { compared: false, negated: false, throughLogical: false };
+  const seen = {
+    compared: false,
+    negated: false,
+    throughLogical: false,
+    guardsAnd: false,
+  };
   let child = climbSyntax(read);
   let parent = child.getParent();
   while (parent !== undefined) {
@@ -629,6 +636,14 @@ export function testAround(read: Node, followsNames = false): AskedAt | null {
       return { parent, child, ...seen };
     }
     seen[step] = true;
+    if (
+      step === "throughLogical" &&
+      Node.isBinaryExpression(parent) &&
+      parent.getOperatorToken().getText() === "&&" &&
+      parent.getLeft() === child
+    ) {
+      seen.guardsAnd = true;
+    }
     child = climbSyntax(parent);
     parent = child.getParent();
   }

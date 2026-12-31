@@ -271,7 +271,7 @@ function isPresenceTest(node: Node, tested: Tested): boolean {
 
 /** Where a test's value ends up: the condition of a branch, a statement of its own, or a boolean kept for later. */
 function isTestedAt(
-  { parent, child, compared, negated, throughLogical }: AskedAt,
+  { parent, child, compared, negated, throughLogical, guardsAnd }: AskedAt,
   tested: Tested,
 ): boolean {
   if (
@@ -283,7 +283,7 @@ function isTestedAt(
   if (throughLogical && Node.isExpressionStatement(parent)) {
     return !continuationThrows(parent);
   }
-  return compared || negated;
+  return compared || negated || guardsAnd;
 }
 
 /**

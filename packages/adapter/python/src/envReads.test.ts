@@ -569,6 +569,32 @@ describe("a read the program uses only behind a presence test", () => {
     ]);
   });
 
+  it("marks both sides of an `and` guard, while keeping a tail operand, raising read or raising branch undefaulted", async () => {
+    expect(
+      await handlerReads([
+        'trimmed = os.getenv("A") and os.getenv("A").strip()',
+        'chained = ready and os.getenv("B") and os.getenv("B").strip()',
+        'tail = ready and os.getenv("C")',
+        'raises = os.environ["D"] and os.environ["D"].strip()',
+      ]),
+    ).toEqual([
+      { name: "A", defaulted: true },
+      { name: "A", defaulted: true },
+      { name: "B", defaulted: true },
+      { name: "B", defaulted: true },
+      { name: "C", defaulted: false },
+      { name: "D", defaulted: false },
+      { name: "D", defaulted: true },
+    ]);
+    expect(
+      await handlerReads([
+        'if os.getenv("E") and ready:',
+        "    return None",
+        'raise RuntimeError("missing")',
+      ]),
+    ).toEqual([{ name: "E", defaulted: false }]);
+  });
+
   it("knows the value is there after a test of its type, a case, or an else that leaves", async () => {
     expect(
       await handlerReads([
