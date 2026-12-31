@@ -1,28 +1,28 @@
 {
   "total": {
     "lines": {
-      "total": 11500,
-      "covered": 11045,
+      "total": 11511,
+      "covered": 11056,
       "skipped": 0,
       "pct": 96.04
     },
     "statements": {
-      "total": 11883,
-      "covered": 11417,
+      "total": 11894,
+      "covered": 11428,
       "skipped": 0,
-      "pct": 96.07
+      "pct": 96.08
     },
     "functions": {
-      "total": 3428,
-      "covered": 3317,
+      "total": 3432,
+      "covered": 3321,
       "skipped": 0,
       "pct": 96.76
     },
     "branches": {
-      "total": 8542,
-      "covered": 7515,
+      "total": 8544,
+      "covered": 7516,
       "skipped": 0,
-      "pct": 87.97
+      "pct": 87.96
     },
     "branchesTrue": {
       "total": 0,
@@ -3019,6 +3019,32 @@
       "covered": 0,
       "skipped": 0,
       "pct": 100
+    }
+  },
+  "src/__fixtures__/smallClients.ts": {
+    "lines": {
+      "total": 11,
+      "covered": 11,
+      "skipped": 0,
+      "pct": 100
+    },
+    "functions": {
+      "total": 4,
+      "covered": 4,
+      "skipped": 0,
+      "pct": 100
+    },
+    "statements": {
+      "total": 11,
+      "covered": 11,
+      "skipped": 0,
+      "pct": 100
+    },
+    "branches": {
+      "total": 2,
+      "covered": 1,
+      "skipped": 0,
+      "pct": 50
     }
   },
   "src/__fixtures__/tenantSource.ts": {
