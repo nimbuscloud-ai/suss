@@ -1807,6 +1807,48 @@ describe("a request chain over options objects", () => {
     ).toBe("response");
   });
 
+  it("reads a boolean failureOption from the call or its construction", () => {
+    const THROWING = httpRequests({
+      client: imported({ from: ["confhttp"], named: ["api"] }),
+    })
+      .methods({ get: { sends: "GET", url: { at: 0 }, options: { at: 1 } } })
+      .baseUrl({ at: 0, property: ["baseURL"], joins: "appended" })
+      .response({
+        failureDelivery: "response",
+        failureOption: { name: "throwOnError", throwsOn: [true] },
+      });
+
+    const delivery = (
+      options?: Stated,
+      created?: Readonly<Record<string, Stated>>,
+    ) =>
+      claimsOf(THROWING, {
+        method: "get",
+        from: ["confhttp"],
+        args:
+          options === undefined ? [at("/orders")] : [at("/orders"), options],
+        ...(created === undefined ? {} : { receiverValue: builtWith(created) }),
+      })?.[0]?.failureDelivery;
+
+    expect(delivery()).toBe("response");
+    expect(
+      delivery({
+        properties: { throwOnError: { evaluated: true } },
+        object: true,
+      }),
+    ).toBe("exception");
+    expect(
+      delivery({
+        properties: { throwOnError: { evaluated: false } },
+        object: true,
+      }),
+    ).toBe("response");
+    expect(delivery(undefined, { throwOnError: { evaluated: true } })).toBe(
+      "exception",
+    );
+    expect(delivery({})).toBe("response");
+  });
+
   it("says where the call states its URL, its method and its options, and the base apart", () => {
     const [claim] =
       readClaimsOf(CONFIGURED, {

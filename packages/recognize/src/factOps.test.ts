@@ -3713,4 +3713,15 @@ describe("a request's URL and the receiver it is made on, over the facts", () =>
     expect(calleeSettled("bare")).toBe(false);
     expect(calleeSettled("projectBare")).toBeUndefined();
   });
+
+  it("reports alwaysReturns on a function behind a value when the source provides it", () => {
+    const base = builder();
+    expect(factValueOps("arrow", base).alwaysReturns?.()).toBe(false);
+    const withCheck = {
+      ...base,
+      alwaysReturns: (key: string) => key === "arrow",
+    };
+    expect(factValueOps("arrow", withCheck).alwaysReturns?.()).toBe(true);
+    expect(factValueOps("t.j", withCheck).alwaysReturns?.()).toBe(false);
+  });
 });
