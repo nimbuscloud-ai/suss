@@ -496,4 +496,86 @@ func touch(skip bool) {
       ],
     ]);
   });
+
+  it("follows a test kept in a local variable, and stops when the variable is reassigned", async () => {
+    const at = await project(`package app
+
+type reply struct {
+	StatusCode int
+}
+
+func kept(resp *reply, other bool) string {
+	ok := resp.StatusCode >= 200 && resp.StatusCode < 300
+	if !ok {
+		return "bad"
+	}
+	again := ok
+	if !again {
+		return "bad2"
+	}
+	changed := resp.StatusCode == 200
+	if other {
+		changed = false
+	}
+	if !changed {
+		return "changed"
+	}
+	return "good"
+}
+`);
+    const reading = bodyReadingIn(at, at.path("app/app.go"));
+    if (reading === null) {
+      throw new Error("app.go was not read");
+    }
+    const paths = goBodyPaths(
+      at.node("app/app.go", "func kept", "function_declaration"),
+      reading,
+    );
+
+    const statusRange = {
+      type: "compound",
+      op: "and",
+      operands: [
+        {
+          type: "comparison",
+          left: {
+            type: "dependency",
+            name: "resp",
+            accessChain: ["StatusCode"],
+          },
+          op: "gte",
+          right: { type: "literal", value: 200 },
+        },
+        {
+          type: "comparison",
+          left: {
+            type: "dependency",
+            name: "resp",
+            accessChain: ["StatusCode"],
+          },
+          op: "lt",
+          right: { type: "literal", value: 300 },
+        },
+      ],
+    };
+
+    expect(paths.exits[0]?.paths[0]?.unitConditions[0]?.structured).toEqual({
+      type: "negation",
+      operand: statusRange,
+    });
+    expect(paths.exits[1]?.paths[0]?.unitConditions[1]?.structured).toEqual({
+      type: "negation",
+      operand: statusRange,
+    });
+    expect(paths.exits[2]?.paths[0]?.unitConditions.at(-1)?.structured).toEqual(
+      {
+        type: "negation",
+        operand: {
+          type: "truthinessCheck",
+          subject: { type: "unresolved", sourceText: "changed" },
+          negated: false,
+        },
+      },
+    );
+  });
 });
