@@ -21,11 +21,13 @@ import {
   environmentHole,
   hole,
   holePiece,
+  markedMayStartQuery,
   overUnread,
   sequence,
   string,
   text,
   textPiece,
+  unaskedHole,
   type Value,
   withSlashesEscaped,
 } from "./value.js";
@@ -453,5 +455,81 @@ describe("pathIsOnlyHoles", () => {
     expect(pathIsOnlyHoles("{a}/{b}")).toBe(true);
     expect(pathIsOnlyHoles("/")).toBe(false);
     expect(pathIsOnlyHoles("/orders/{id}")).toBe(false);
+  });
+});
+
+describe("hole joined with a query string", () => {
+  it("marks a trailing hole optional in a request path when one branch starts with ? or #", () => {
+    const builtQuery = written([text("?"), hole("params")]);
+    const qsLeft = join(
+      unaskedHole("queryString", () => true),
+      builtQuery,
+    );
+    const qsRight = join(text("#top"), markedMayStartQuery(qsLeft));
+    const qsAlike = join(
+      qsRight,
+      unaskedHole("queryString", () => true),
+    );
+    const qsChain = join(hole("other"), qsAlike);
+    const emptyBranch = join(hole("id"), text(""));
+    const numberBranch = join(hole("id"), constant(1));
+
+    expect(pathOf(written([text("/api/links/export"), qsLeft]))).toBe(
+      "/api/links/export{queryString?}",
+    );
+    expect(pathOf(written([text("/api/links/export"), qsChain]))).toBe(
+      "/api/links/export{other?}",
+    );
+    expect(routePatternOf(written([text("/api/links/export"), qsLeft]))).toBe(
+      "/api/links/export{queryString}",
+    );
+    expect(pathOf(written([text("/api/"), qsLeft, text("/items")]))).toBe(
+      "/api/{queryString}/items",
+    );
+    expect(pathOf(written([text("/api/links/"), emptyBranch]))).toBe(
+      "/api/links/{id}",
+    );
+    expect(pathOf(written([text("/api/links/"), numberBranch]))).toBe(
+      "/api/links/{id}",
+    );
+
+    const inlineJoin = join(
+      string([textPiece(["/api/links/export"]), holePiece("qs")]),
+      string([
+        textPiece(["/api/links/export"]),
+        textPiece(["?a=", "#b="]),
+        holePiece("params"),
+      ]),
+    );
+    expect(pathOf(inlineJoin)).toBe("/api/links/export{value?}");
+
+    const twoHoles = join(
+      written([text("/api/links/export"), qsLeft]),
+      written([text("/api/links/export"), hole("other")]),
+    );
+    expect(pathOf(twoHoles)).toBe("/api/links/export{queryString?}");
+
+    const envMarked = askedOfEnvironment(qsLeft, () => true);
+    const unaskedMarked = join(
+      markedMayStartQuery(unaskedHole("queryString", () => true)),
+      constant(1),
+    );
+    const bothUnasked = join(
+      markedMayStartQuery(unaskedHole("queryString", () => true)),
+      unaskedHole("queryString", () => false),
+    );
+    const emptyPieces = join(hole("id"), string([]));
+    expect(pathOf(written([text("/api/export"), envMarked]))).toBe(
+      "/api/export{queryString?}",
+    );
+    expect(pathOf(written([text("/api/export"), unaskedMarked]))).toBe(
+      "/api/export{queryString?}",
+    );
+    expect(pathOf(written([text("/api/export"), bothUnasked]))).toBe(
+      "/api/export{queryString?}",
+    );
+    expect(pathOf(written([text("/api/links/"), emptyPieces]))).toBe(
+      "/api/links/{id}",
+    );
   });
 });

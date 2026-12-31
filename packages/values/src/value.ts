@@ -328,6 +328,28 @@ export function unaskedHole(name: string, hasAnswer: () => boolean): Value {
  */
 const FROM_ENVIRONMENT = new WeakMap<Value | Piece, () => boolean>();
 
+/**
+ * Holes that met a query or fragment string (`?…` or `#…`) at a branch
+ * join, so at the end of a request URL they may start the query rather
+ * than add to the path.
+ */
+const MAY_START_QUERY = new WeakSet<Value | Piece>();
+
+export function markedMayStartQuery<Hole extends Value | Piece>(
+  unread: Hole,
+): Hole {
+  if (MAY_START_QUERY.has(unread)) {
+    return unread;
+  }
+  const copy = fromSamePlace(unread, copyOfHole(unread));
+  MAY_START_QUERY.add(copy);
+  return copy;
+}
+
+export function mayStartQuery(unread: Value | Piece): boolean {
+  return MAY_START_QUERY.has(unread);
+}
+
 const CERTAINLY = () => true;
 
 /** A hole for an environment variable, or for the environment itself. */
@@ -400,6 +422,9 @@ export function inPlaceOf<Hole extends Value | Piece>(
   if (hasAnswer !== undefined) {
     LEFT_UNASKED.set(to, hasAnswer);
   }
+  if (MAY_START_QUERY.has(from)) {
+    MAY_START_QUERY.add(to);
+  }
   const isRead = FROM_ENVIRONMENT.get(from);
   return isRead === undefined ? to : askedOfEnvironment(to, isRead);
 }
@@ -410,6 +435,9 @@ function copyOfHole<Hole extends Value | Piece>(unread: Hole): Hole {
   if (hasAnswer !== undefined) {
     LEFT_UNASKED.set(copy, hasAnswer);
   }
+  if (MAY_START_QUERY.has(unread)) {
+    MAY_START_QUERY.add(copy);
+  }
   return copy;
 }
 
@@ -418,23 +446,31 @@ export function askingBoth<Hole extends Value | Piece>(
   a: Hole,
   b: Value | Piece,
 ): Hole {
+  const startsQuery = MAY_START_QUERY.has(a) || MAY_START_QUERY.has(b);
+  const withQuery = (holeValue: Hole): Hole =>
+    startsQuery ? markedMayStartQuery(holeValue) : holeValue;
   const first = LEFT_UNASKED.get(a);
   const second = LEFT_UNASKED.get(b);
   if (first === undefined || first === second) {
-    return a;
+    return withQuery(a);
   }
   const made = fromSamePlace(a, { ...a });
   if (second !== undefined) {
     LEFT_UNASKED.set(made, () => first() || second());
   }
-  return made;
+  return withQuery(made);
 }
 
 /** A hole that wins over another value where two branches meet. Which branch runs could change it too, so its own question isn't enough. */
 export function withoutQuestion(unread: Value): Value {
-  return LEFT_UNASKED.has(unread)
-    ? fromSamePlace(unread, { ...unread })
-    : unread;
+  if (!LEFT_UNASKED.has(unread)) {
+    return unread;
+  }
+  const copy = fromSamePlace(unread, { ...unread });
+  if (MAY_START_QUERY.has(unread)) {
+    MAY_START_QUERY.add(copy);
+  }
+  return copy;
 }
 
 /**

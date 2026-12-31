@@ -20,6 +20,7 @@ import {
   force,
   isFromEnvironment,
   literalOf,
+  mayStartQuery,
   takenOverUnread,
 } from "./value.js";
 
@@ -171,10 +172,21 @@ function flattenedPiece(piece: Piece): string {
  * is one of a few texts is written as that set, so a version prefix
  * assigned in a branch comes back as each of its branches.
  */
-function openPiece(piece: Piece): PathPart {
+function openPiece(
+  piece: Piece,
+  end: PathEnd,
+  atEndOfPieces: boolean,
+): PathPart {
   if (piece.kind === "hole") {
+    const range =
+      end === REQUEST_PATH_END &&
+      atEndOfPieces &&
+      piece.range === "one" &&
+      mayStartQuery(piece)
+        ? "optional"
+        : piece.range;
     return {
-      written: rangedHole(piece.name, piece.range),
+      written: rangedHole(piece.name, range),
       unread: piece.name,
       hole: piece,
     };
@@ -203,14 +215,15 @@ function pathPartsOf(pieces: readonly Piece[], end: PathEnd): PathPart[] {
   // Where the piece currently being read starts in the flattened text.
   let at = 0;
 
-  for (const piece of pieces) {
+  for (let i = 0; i < pieces.length; i++) {
+    const piece = pieces[i] as Piece;
     if (stop) {
       break;
     }
     const flattened = flattenedPiece(piece);
     if (flattened === SUBSTITUTION) {
       if (at >= originEnd) {
-        parts.push(openPiece(piece));
+        parts.push(openPiece(piece, end, i === pieces.length - 1));
       }
     } else {
       const read = pathTextIn(
