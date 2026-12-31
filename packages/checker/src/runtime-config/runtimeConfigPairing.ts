@@ -31,6 +31,7 @@ import {
 } from "@suss/behavioral-ir";
 
 import { functionOf } from "../calls/callFacts.js";
+import { markedLow, sideReason } from "../confidence.js";
 import { makeSide } from "../coverage/responseMatch.js";
 import { chargeRuntimes, type RuntimeCharge } from "./chargedReads.js";
 
@@ -737,7 +738,8 @@ function makeUnprovidedFinding(
   read: EnvVarRead,
 ): Finding {
   const semantics = binding.semantics as RuntimeConfigSemantics;
-  return {
+  const runtimeRef = summaryIdentifier(runtime);
+  const finding: Finding = {
     kind: "boundaryFieldUnknown",
     aspect: "read",
     boundary: read.binding ?? readSideBinding(binding),
@@ -745,8 +747,11 @@ function makeUnprovidedFinding(
     consumer: makeSide(read.summary, undefined, read.name),
     description: `${read.spelling ?? readSpelling(semantics, read.name)} read by ${read.summary.identity.name} is not declared in the environment of a deployment that runs it. At runtime it resolves to undefined there, changing which execution paths the code takes.`,
     severity: "error",
-    sources: [summaryIdentifier(runtime)],
+    sources: [runtimeRef],
   };
+  return runtime.confidence.level === "low"
+    ? markedLow(finding, sideReason(runtimeRef, runtime.confidence.reason))
+    : finding;
 }
 
 /** The runtime's binding with its deployment left out, as a read records one. */

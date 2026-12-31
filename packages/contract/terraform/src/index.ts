@@ -32,7 +32,11 @@ import {
 } from "@suss/behavioral-ir";
 import { defaultProjectRoot, pathInProject } from "@suss/behavioral-ir/files";
 
-import { dynamicBlocks, iteratedRecords } from "./blockExpansion.js";
+import {
+  dynamicBlocks,
+  hasUnexpandedDynamic,
+  iteratedRecords,
+} from "./blockExpansion.js";
 import { filterValuesFor, parseFilterQuery } from "./filterQuery.js";
 import { parseHclDocument } from "./hclDocument.js";
 import { arrayOf, asRecord, mapStrings, stringOf } from "./hclValue.js";
@@ -1033,6 +1037,7 @@ interface DeclaredEnv {
   names: string[];
   values: Record<string, string>;
   targets: Record<string, { kind: "ref"; logicalId: string }>;
+  unreadReason: string | null;
 }
 
 /**
@@ -1105,7 +1110,10 @@ function deployableSummary(
     inputs: [],
     transitions: [],
     gaps: [],
-    confidence: { source: "declared", level: "high" },
+    confidence:
+      declared.unreadReason === null
+        ? { source: "declared", level: "high" }
+        : { source: "declared", level: "low", reason: declared.unreadReason },
     metadata: withRuntimeContractMetadata(
       {
         codeScope: declaredCodeScope(
@@ -1248,13 +1256,34 @@ type EnvReaders = {
 
 const ENV_READERS: EnvReaders = {
   map: (body, declaration, into, scope) => {
-    const stated = asRecord(valueAt(body, declaration.attribute)) ?? {};
-    for (const [name, value] of Object.entries(stated)) {
+    const raw = valueAt(body, declaration.attribute);
+    const stated = asRecord(raw);
+    if (raw !== undefined && stated === null) {
+      into.unreadReason ??=
+        "environment variables come from an expression suss could not expand";
+      return;
+    }
+    for (const [name, value] of Object.entries(stated ?? {})) {
       setVariable(into, name, stringOf(value), scope);
     }
   },
   entries: (body, declaration, into, scope) => {
-    for (const entry of blocksAt(body, declaration.block.split("."), scope)) {
+    const steps = declaration.block.split(".");
+    const last = steps[steps.length - 1];
+    const parents =
+      steps.length > 1 ? blocksAt(body, steps.slice(0, -1), scope) : [body];
+    if (
+      last !== undefined &&
+      parents.some(
+        (parent) =>
+          hasUnexpandedDynamic(parent, last, scope) ||
+          hasUnexpandedEntriesValue(parent[last], scope),
+      )
+    ) {
+      into.unreadReason ??=
+        "environment blocks come from an expression suss could not expand";
+    }
+    for (const entry of blocksAt(body, steps, scope)) {
       const name = stringOf(entry[declaration.nameAttribute]);
       if (name === null) {
         continue;
@@ -1275,12 +1304,31 @@ const ENV_READERS: EnvReaders = {
   },
 };
 
+function hasUnexpandedEntriesValue(
+  value: unknown,
+  scope: ReferenceScope,
+): boolean {
+  return (
+    typeof value === "string" &&
+    iteratedRecords(value, scope) === null &&
+    jsonAttributeValue(value) === null
+  );
+}
+
 function declaredEnv(
   body: Record<string, unknown>,
   declarations: EnvDeclaration[],
   scope: ReferenceScope,
 ): DeclaredEnv {
-  const declared: DeclaredEnv = { names: [], values: {}, targets: {} };
+  const declared: DeclaredEnv = {
+    names: [],
+    values: {},
+    targets: {},
+    unreadReason:
+      Array.isArray(body.environmentFiles) && body.environmentFiles.length > 0
+        ? "container loads environmentFiles, whose variables are outside this configuration"
+        : null,
+  };
   for (const declaration of declarations) {
     // The same single cast as in `summariesFor`: the table is typed per
     // style and the lookup is not.

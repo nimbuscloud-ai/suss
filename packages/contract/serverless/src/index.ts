@@ -16,6 +16,7 @@
 import path from "node:path";
 
 import {
+  isRuntimeConfigProvider,
   nestedDocumentLabel,
   withCodeScopeWorkspace,
 } from "@suss/behavioral-ir";
@@ -85,10 +86,22 @@ export function serverlessToSummaries(
   }
 
   const rootLabel = options.source ?? "serverless";
+  const pluginReason = unknownEnvPluginReason(document.plugins);
   const summaries = cloudFormationToSummaries(translated.functions, {
     source: rootLabel,
     recognition: RECOGNITION,
-  });
+  }).map((summary) =>
+    pluginReason !== null && isRuntimeConfigProvider(summary)
+      ? {
+          ...summary,
+          confidence: {
+            source: "declared" as const,
+            level: "low" as const,
+            reason: pluginReason,
+          },
+        }
+      : summary,
+  );
   if (translated.resources === null) {
     return summaries;
   }
@@ -144,4 +157,54 @@ function reportUnread(wiring: UnreadWiring): void {
       ? wiring.kind
       : `${wiring.functionName}.${wiring.kind}`;
   process.stderr.write(`[suss] serverless: ${where}: ${wiring.reason}\n`);
+}
+
+/**
+ * Serverless Framework plugins whose documentation and implementation
+ * bundle code, run local emulators, package dependencies, or manage API
+ * Gateway / IAM / Lambda versions without adding undeclared runtime
+ * `Environment.Variables` to deployed functions.
+ */
+const NON_ENV_PLUGINS = new Set([
+  "serverless-bundle",
+  "serverless-domain-manager",
+  "serverless-esbuild",
+  "serverless-iam-roles-per-function",
+  "serverless-offline",
+  "serverless-plugin-typescript",
+  "serverless-prune-plugin",
+  "serverless-python-requirements",
+  "serverless-webpack",
+  "serverless-wsgi",
+]);
+
+/**
+ * Reason to lower runtime-config confidence when `plugins:` lists a
+ * plugin outside `NON_ENV_PLUGINS`, naming the unknown plugin(s).
+ */
+function unknownEnvPluginReason(plugins: unknown): string | null {
+  const unknown = pluginNamesOf(plugins).filter(
+    (name) => !NON_ENV_PLUGINS.has(name),
+  );
+  if (unknown.length === 0) {
+    return null;
+  }
+  return `the service loads ${unknown.join(", ")}, which can supply environment variables not listed in this file`;
+}
+
+function pluginNamesOf(plugins: unknown): string[] {
+  const raw = Array.isArray(plugins)
+    ? plugins
+    : plugins !== null && typeof plugins === "object"
+      ? (plugins as { modules?: unknown }).modules
+      : undefined;
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  return raw
+    .filter(
+      (entry): entry is string =>
+        typeof entry === "string" && entry.trim().length > 0,
+    )
+    .map((entry) => entry.trim());
 }

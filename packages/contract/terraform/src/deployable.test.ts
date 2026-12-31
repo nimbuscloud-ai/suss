@@ -409,3 +409,83 @@ describe("a function that declares no environment", () => {
     expect(contract?.envVarValues).toBeUndefined();
   });
 });
+
+describe("deployables with unread environment sources", () => {
+  it("lowers confidence when environment.variables is an unexpanded expression", () => {
+    const hcl = `
+variable "extra_env" {
+  type = map(string)
+}
+resource "aws_lambda_function" "dyn" {
+  function_name = "dyn"
+  handler       = "index.handler"
+  environment {
+    variables = var.extra_env
+  }
+}`;
+    const [unit] = deployables(terraformToSummaries(hcl, "main.tf", PACKS));
+    expect(unit?.confidence).toEqual({
+      source: "declared",
+      level: "low",
+      reason:
+        "environment variables come from an expression suss could not expand",
+    });
+  });
+
+  it("lowers confidence when a dynamic env block cannot be expanded", () => {
+    const hcl = `
+variable "env_map" {
+  type = map(string)
+}
+resource "example_service" "dyn" {
+  entry_point = "run"
+  dynamic "env" {
+    for_each = var.env_map
+    content {
+      name  = env.key
+      value = env.value
+    }
+  }
+}`;
+    const [unit] = deployables(terraformToSummaries(hcl, "main.tf", PACKS));
+    expect(unit?.confidence).toEqual({
+      source: "declared",
+      level: "low",
+      reason:
+        "environment blocks come from an expression suss could not expand",
+    });
+  });
+
+  it("lowers confidence when an ECS container uses environmentFiles or unexpanded environment expression", () => {
+    const hcl = `
+variable "env_list" {
+  type = list(object({ name = string, value = string }))
+}
+resource "aws_ecs_task_definition" "svc" {
+  family = "svc"
+  container_definitions = jsonencode([
+    {
+      name = "envfile"
+      image = "app:latest"
+      environmentFiles = [{ value = "arn:aws:s3:::cfg/app.env", type = "s3" }]
+    },
+    {
+      name = "dyn"
+      image = "app:latest"
+      environment = var.env_list
+    },
+    {
+      name = "plain"
+      image = "app:latest"
+      environment = [{ name = "PORT", value = "8080" }]
+    }
+  ])
+}`;
+    const units = deployables(terraformToSummaries(hcl, "main.tf", PACKS));
+    const byName = (n: string) =>
+      units.find((u) => u.identity.deployableUnit?.instanceName === n);
+    expect(byName("svc/envfile")?.confidence.level).toBe("low");
+    expect(byName("svc/dyn")?.confidence.level).toBe("low");
+    expect(byName("svc/plain")?.confidence.level).toBe("high");
+  });
+});

@@ -1703,4 +1703,31 @@ describe("command-line arguments (process.argv)", () => {
     );
     expect(findings).toHaveLength(3);
   });
+
+  it("lowers boundaryFieldUnknown when the runtime provider has low confidence", () => {
+    const provider: BehavioralSummary = {
+      ...makeRuntimeProvider({
+        instanceName: "Fn",
+        envVars: [],
+        codeScope: { kind: "codeUri", path: "src", entry: "src/cli" },
+      }),
+      confidence: {
+        source: "declared",
+        level: "low",
+        reason: "the service loads plugins",
+      },
+    };
+    const code = summaryWithConfigReads([
+      { name: "SECRET", callee: "process.env.SECRET" },
+    ]);
+    const [finding] = checkRuntimeConfig([provider, code]).filter(
+      (f) => f.kind === "boundaryFieldUnknown",
+    );
+    expect(finding?.confidence).toEqual({
+      level: "low",
+      reasons: [
+        "suss read template.yaml::Fn with low confidence: the service loads plugins",
+      ],
+    });
+  });
 });
