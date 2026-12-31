@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { originHost, pathAfterOrigin, statesAnOrigin } from "./urlPath.js";
+import {
+  isLoopbackHost,
+  originHost,
+  pathAfterOrigin,
+  statesAnOrigin,
+} from "./urlPath.js";
 
 describe("pathAfterOrigin", () => {
   it("takes the origin off an absolute URL", () => {
@@ -48,5 +53,24 @@ describe("originHost", () => {
     expect(originHost("//cdn.example.org/a.js")).toBe("cdn.example.org");
     expect(originHost("/orders")).toBeUndefined();
     expect(originHost("file:///etc/hosts")).toBeUndefined();
+  });
+});
+
+describe("isLoopbackHost", () => {
+  it("recognizes localhost and loopback IPs with or without ports", () => {
+    expect(isLoopbackHost("localhost")).toBe(true);
+    expect(isLoopbackHost("LOCALHOST:3000")).toBe(true);
+    expect(isLoopbackHost("api.localhost:8080")).toBe(true);
+    expect(isLoopbackHost("localhost:{port}")).toBe(true);
+    expect(isLoopbackHost("127.0.0.1")).toBe(true);
+    expect(isLoopbackHost("127.0.0.1:33001")).toBe(true);
+    expect(isLoopbackHost("0.0.0.0:8000")).toBe(true);
+    expect(isLoopbackHost("[::1]:8080")).toBe(true);
+
+    expect(isLoopbackHost("api.example.com")).toBe(false);
+    expect(isLoopbackHost("orders.internal:8080")).toBe(false);
+    expect(isLoopbackHost("jaeger:16686")).toBe(false);
+    expect(isLoopbackHost("10.0.0.5:8080")).toBe(false);
+    expect(isLoopbackHost("169.254.169.254")).toBe(false);
   });
 });

@@ -13,15 +13,45 @@
  * which bucket the boundary pairs in.
  */
 
-import { deploymentOf } from "@suss/behavioral-ir";
-import { groundBinding, pairingKey } from "@suss/ir-core";
+import {
+  BOUNDARY_ROLE,
+  deploymentOf,
+  withoutOwnHost,
+} from "@suss/behavioral-ir";
+import {
+  groundBinding,
+  isLoopbackHost,
+  pairingKey,
+  spansBuckets,
+} from "@suss/ir-core";
+
+import {
+  hasDeclaredHost,
+  statedHost,
+  unsettledHostReason,
+} from "../unsettledHost.js";
 
 import type { BehavioralSummary, BoundaryBinding } from "@suss/behavioral-ir";
+
+const EMPTY_HOSTS: ReadonlySet<string> = new Set();
+
+/** A boundary without a declared document host, for pairing with providers that serve that host. */
+export interface DeclaredHostView {
+  readonly key: string;
+  readonly binding: BoundaryBinding;
+  readonly spans: boolean;
+}
 
 /** A boundary as the deployment fills it in, and the bucket it pairs in. */
 export interface GroundedBucket {
   readonly key: string;
   readonly binding: BoundaryBinding;
+  /** Why the call's host leaves which service it reaches unsettled, when it does. */
+  readonly unsettledHost?: string;
+  /** The concrete non-loopback host the consumer states or deploys to, when it does. */
+  readonly calledHost?: string;
+  /** The grounded view with `calledHost` stripped, when at least one document in the run declares `calledHost`. */
+  readonly forDeclaredHost?: DeclaredHostView;
 }
 
 /**
@@ -32,6 +62,7 @@ export interface GroundedBucket {
  */
 export function groundedKeys(
   summaries: BehavioralSummary[],
+  declaredHosts: ReadonlySet<string> = EMPTY_HOSTS,
 ): (
   summary: BehavioralSummary,
   binding: BoundaryBinding,
@@ -39,8 +70,43 @@ export function groundedKeys(
   const deployment = deploymentOf(summaries);
 
   return (summary, binding) => {
-    const grounded = groundBinding(binding, deployment(summary));
+    const deployed = deployment(summary);
+    const grounded = groundBinding(binding, deployed);
     const key = pairingKey(grounded);
-    return key === null ? null : { key, binding: grounded };
+    if (key === null) {
+      return null;
+    }
+    const unsettled = unsettledHostReason(binding, grounded, deployed, {
+      allowLoopback: true,
+    });
+    const host =
+      BOUNDARY_ROLE[summary.kind] === "consumer"
+        ? statedHost(binding, deployed)
+        : null;
+    const calledHost =
+      host !== null && !isLoopbackHost(host) ? host : undefined;
+    let forDeclaredHost: DeclaredHostView | undefined;
+    if (
+      calledHost !== undefined &&
+      hasDeclaredHost(declaredHosts, calledHost)
+    ) {
+      const own = new Set([calledHost, calledHost.replace(/:\d+$/, "")]);
+      const stripped = groundBinding(withoutOwnHost(binding, own), deployed);
+      const strippedKey = pairingKey(stripped);
+      if (strippedKey !== null) {
+        forDeclaredHost = {
+          key: strippedKey,
+          binding: stripped,
+          spans: spansBuckets(stripped),
+        };
+      }
+    }
+    return {
+      key,
+      binding: grounded,
+      ...(unsettled === null ? {} : { unsettledHost: unsettled }),
+      ...(calledHost === undefined ? {} : { calledHost }),
+      ...(forDeclaredHost === undefined ? {} : { forDeclaredHost }),
+    };
   };
 }

@@ -71,6 +71,46 @@ export function withoutOwnHost(
     : { ...binding, semantics };
 }
 
+/**
+ * Why a consumer's host leaves which service in the run it reaches
+ * unsettled, or null when the host is settled.
+ */
+export function unsettledHostReason(
+  written: BoundaryBinding,
+  grounded: BoundaryBinding,
+  deployment: Deployment,
+  options?: {
+    readonly allowLoopback?: boolean;
+    readonly ownHosts?: ReadonlySet<string>;
+  },
+): string | null {
+  if (written.semantics.name !== grounded.semantics.name) {
+    return null;
+  }
+  return (
+    behaviorOf(written.semantics).unsettledHostReason?.(
+      written.semantics,
+      grounded.semantics,
+      deployment,
+      options,
+    ) ?? null
+  );
+}
+
+/**
+ * The concrete host a consumer states or deploys to, lowercased, or null
+ * when it states none or leaves part of the host unread.
+ */
+export function statedHost(
+  binding: BoundaryBinding,
+  deployment: Deployment,
+): string | null {
+  return (
+    behaviorOf(binding.semantics).statedHost?.(binding.semantics, deployment) ??
+    null
+  );
+}
+
 /** The consumer binding `unreadAgreement` gives, or null when the protocol gives none. */
 export function unreadAgreementBinding(
   binding: BoundaryBinding,

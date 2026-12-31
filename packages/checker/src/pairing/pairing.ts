@@ -13,8 +13,10 @@ import {
   unreadAgreementBinding,
 } from "@suss/ir-core";
 
+import { providerServedHosts } from "../contract/contractCompleteness.js";
 import { isContractDocument } from "../contract/declaredContract.js";
-import { groundedKeys } from "./groundedPath.js";
+import { allDeclaredHosts, hasDeclaredHost } from "../unsettledHost.js";
+import { type GroundedBucket, groundedKeys } from "./groundedPath.js";
 import { codeServing, isRoute } from "./servingCode.js";
 import { isTestCode } from "./testCode.js";
 
@@ -33,6 +35,12 @@ export interface SummaryPair {
    * route at its path serves one method, so the pair rests on that guess.
    */
   methodUnread?: true;
+  /**
+   * Set when the call names or deploys to a host that nothing in the run
+   * ties to one of the run's services, so the pair rests on that host
+   * reaching this provider.
+   */
+  unsettledHost?: string;
 }
 
 /** A call whose method suss couldn't read, and the methods the routes at its path serve. */
@@ -62,6 +70,7 @@ export interface AmbiguousPairing {
   consumer: BehavioralSummary;
   providers: BehavioralSummary[];
   services: string[];
+  unsettledHost?: string;
 }
 
 export interface PairingResult {
@@ -320,12 +329,19 @@ function addToBuckets(
   }
 }
 
+interface ConsumerView {
+  readonly key: string;
+  readonly binding: BoundaryBinding;
+  readonly spans: boolean;
+}
+
 function agreeingBuckets(
   called: BoundaryBinding,
-  consumers: Bucket,
+  consumers: ConsumerView,
   byKey: ReadonlyMap<string, Bucket>,
   spanning: readonly Bucket[],
   groundedBinding: ReadonlyMap<BehavioralSummary, BoundaryBinding>,
+  acceptProvider?: (provider: BehavioralSummary) => boolean,
 ): RankedBucket[] {
   const exact = byKey.get(consumers.key);
   const meeting = (consumers.spans ? [...byKey.values()] : spanning).filter(
@@ -341,6 +357,9 @@ function agreeingBuckets(
     // that meets the call can still serve none of it, as a spec for
     // `/search` does not serve the `/search.json` a route also takes.
     const summaries = providers.summaries.filter((provider) => {
+      if (acceptProvider !== undefined && !acceptProvider(provider)) {
+        return false;
+      }
       const binding = groundedBinding.get(provider) ?? providers.binding;
       return (
         bindingsPair(binding, called) &&
@@ -376,8 +395,10 @@ export function pairSummaries(summaries: BehavioralSummary[]): PairingResult {
   // A consumer whose base URL the deployment fills in buckets on the
   // path it reaches, so it meets the provider that serves it. What the
   // summary records is untouched.
-  const keyOf = groundedKeys(summaries);
+  const servedHosts = providerServedHosts(summaries);
+  const keyOf = groundedKeys(summaries, allDeclaredHosts(servedHosts));
   const groundedBinding = new Map<BehavioralSummary, BoundaryBinding>();
+  const consumerInfo = new Map<BehavioralSummary, GroundedBucket>();
   const methodUnread = new Set<BehavioralSummary>();
 
   for (const summary of summaries) {
@@ -411,6 +432,9 @@ export function pairSummaries(summaries: BehavioralSummary[]): PairingResult {
       continue;
     }
     groundedBinding.set(summary, grounded.binding);
+    if (role === "consumer") {
+      consumerInfo.set(summary, grounded);
+    }
     const buckets =
       role === "consumer"
         ? consumersByKey
@@ -439,29 +463,77 @@ export function pairSummaries(summaries: BehavioralSummary[]): PairingResult {
   const ambiguous: AmbiguousPairing[] = [];
   const severalMethods: SeveralMethods[] = [];
 
+  const matchView = (
+    view: ConsumerView,
+    acceptProvider?: (provider: BehavioralSummary) => boolean,
+  ): {
+    readonly agreeingRoutes: RankedBucket[];
+    readonly agreeingDocuments: RankedBucket[];
+  } => {
+    const agreeing = agreeingBuckets(
+      view.binding,
+      view,
+      providersByKey,
+      spanningProviders,
+      groundedBinding,
+      acceptProvider,
+    );
+    const agreeingDocuments = agreeingBuckets(
+      view.binding,
+      view,
+      documentsByKey,
+      spanningDocuments,
+      groundedBinding,
+      acceptProvider,
+    );
+    const hasExactDocument = agreeingDocuments.some(
+      (doc) => doc.key === view.key && !isCatchAllBinding(doc.binding),
+    );
+    const agreeingRoutes = hasExactDocument
+      ? agreeing.filter((bucket) => !isCatchAllBinding(bucket.binding))
+      : agreeing;
+    return { agreeingRoutes, agreeingDocuments };
+  };
+
   for (const consumers of consumersByKey.values()) {
     for (const consumer of consumers.summaries) {
       const called = groundedBinding.get(consumer) ?? consumers.binding;
-      const agreeing = agreeingBuckets(
-        called,
-        consumers,
-        providersByKey,
-        spanningProviders,
-        groundedBinding,
-      );
-      const agreeingDocuments = agreeingBuckets(
-        called,
-        consumers,
-        documentsByKey,
-        spanningDocuments,
-        groundedBinding,
-      );
-      const hasExactDocument = agreeingDocuments.some(
-        (doc) => doc.key === consumers.key && !isCatchAllBinding(doc.binding),
-      );
-      const agreeingRoutes = hasExactDocument
-        ? agreeing.filter((bucket) => !isCatchAllBinding(bucket.binding))
-        : agreeing;
+      const info = consumerInfo.get(consumer);
+      const calledHost = info?.calledHost;
+      let bucketKey = consumers.key;
+      let hostReason = info?.unsettledHost;
+      let matched =
+        calledHost !== undefined && info?.forDeclaredHost !== undefined
+          ? matchView(info.forDeclaredHost, (provider) =>
+              hasDeclaredHost(servedHosts.get(provider), calledHost),
+            )
+          : null;
+      if (
+        matched !== null &&
+        (matched.agreeingRoutes.length > 0 ||
+          matched.agreeingDocuments.length > 0)
+      ) {
+        bucketKey = info?.forDeclaredHost?.key ?? consumers.key;
+        hostReason = undefined;
+      } else {
+        matched = matchView(
+          { key: consumers.key, binding: called, spans: consumers.spans },
+          calledHost === undefined
+            ? undefined
+            : (provider) => {
+                if (!isContractDocument(provider)) {
+                  return true;
+                }
+                const declared = servedHosts.get(provider);
+                return (
+                  declared === undefined ||
+                  declared.size === 0 ||
+                  hasDeclaredHost(declared, calledHost)
+                );
+              },
+        );
+      }
+      const { agreeingRoutes, agreeingDocuments } = matched;
       if (agreeingRoutes.length === 0 && agreeingDocuments.length === 0) {
         continue;
       }
@@ -484,6 +556,7 @@ export function pairSummaries(summaries: BehavioralSummary[]): PairingResult {
           consumer,
           providers: serving,
           services: servicesOf(serving),
+          ...(hostReason === undefined ? {} : { unsettledHost: hostReason }),
         });
         continue;
       }
@@ -495,8 +568,9 @@ export function pairSummaries(summaries: BehavioralSummary[]): PairingResult {
         pairs.push({
           provider,
           consumer,
-          key: pairKeyFor(provider, consumer, consumers.key),
+          key: pairKeyFor(provider, consumer, bucketKey),
           ...(unread ? { methodUnread: true as const } : {}),
+          ...(hostReason === undefined ? {} : { unsettledHost: hostReason }),
         });
         matchedProviders.add(provider);
         matchedConsumers.add(consumer);

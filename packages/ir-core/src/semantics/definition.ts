@@ -207,6 +207,27 @@ export interface BoundaryBehavior<S extends { name: string }> {
   withoutOwnHost?(semantics: S, ownHosts: ReadonlySet<string>): S | null;
 
   /**
+   * Why a consumer's host leaves which service in the run it reaches
+   * unsettled, or null when the host is settled. A protocol whose names
+   * never carry a host leaves this undefined.
+   */
+  unsettledHostReason?(
+    written: S,
+    grounded: S,
+    deployment: Deployment,
+    options?: {
+      readonly allowLoopback?: boolean;
+      readonly ownHosts?: ReadonlySet<string>;
+    },
+  ): string | null;
+
+  /**
+   * The concrete host a consumer states or deploys to, lowercased, or
+   * null when it states none or leaves part of the host unread.
+   */
+  statedHost?(semantics: S, deployment: Deployment): string | null;
+
+  /**
    * Whether a provider produces a status and a body that a consumer
    * reads back. It is required, so a new protocol cannot end up in the
    * HTTP-style checks because nobody remembered to exclude it.

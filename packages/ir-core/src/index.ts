@@ -170,7 +170,9 @@ export {
   semanticsAgree,
   servesRequest,
   spansBuckets,
+  statedHost,
   unreadAgreementBinding,
+  unsettledHostReason,
   withinScope,
   withoutOpenName,
   withoutOwnHost,
@@ -276,6 +278,7 @@ export {
 } from "./typeShapeMatch.js";
 export {
   hostCanBeOwn,
+  isLoopbackHost,
   originHost,
   pathAfterOrigin,
   statesAnOrigin,

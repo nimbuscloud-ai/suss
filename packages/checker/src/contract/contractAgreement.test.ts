@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { restBinding } from "@suss/behavioral-ir";
+import {
+  readHttpMetadata,
+  restBinding,
+  withHttpMetadata,
+} from "@suss/behavioral-ir";
 
 import { checkContractAgreement } from "./contractAgreement.js";
 
@@ -393,6 +397,66 @@ describe("checkContractAgreement", () => {
     expect(
       againstRival.some((f) => /body shape for status 200/.test(f.description)),
     ).toBe(true);
+  });
+
+  it("does not treat documents declaring disjoint servers hosts as disagreeing sources, while still comparing same-host or unhosted sources", () => {
+    const withServers = (
+      summary: BehavioralSummary,
+      servers: string[],
+    ): BehavioralSummary => {
+      const http = readHttpMetadata(summary);
+      return {
+        ...summary,
+        metadata: withHttpMetadata(summary.metadata, {
+          ...http,
+          ...(http?.declaredContract === undefined
+            ? {}
+            : {
+                declaredContract: {
+                  ...http.declaredContract,
+                  servers,
+                },
+              }),
+        }),
+      };
+    };
+    const alpha = withServers(
+      providerWithContract("getPet", "openapi:alpha.yaml", "openapi", {
+        provenance: "derived",
+        responses: [{ statusCode: 200, body: { type: "text" } }],
+      }),
+      ["api.alpha.com"],
+    );
+    const beta = withServers(
+      providerWithContract("getPet", "openapi:beta.yaml", "openapi", {
+        provenance: "derived",
+        responses: [{ statusCode: 200, body: { type: "integer" } }],
+      }),
+      ["api.beta.com"],
+    );
+    expect(checkContractAgreement([alpha, beta])).toEqual([]);
+
+    const alphaBridge = withServers(
+      providerWithContract("getPet", "openapi:bridge.yaml", "openapi", {
+        provenance: "derived",
+        responses: [{ statusCode: 200, body: { type: "boolean" } }],
+      }),
+      ["api.alpha.com", "api.beta.com"],
+    );
+    expect(
+      checkContractAgreement([alpha, beta, alphaBridge]).length,
+    ).toBeGreaterThan(0);
+
+    const alphaCopy = withServers(
+      providerWithContract("getPetV2", "openapi:alpha2.yaml", "openapi", {
+        provenance: "derived",
+        responses: [{ statusCode: 200, body: { type: "integer" } }],
+      }),
+      ["api.alpha.com:8443"],
+    );
+    expect(checkContractAgreement([alpha, alphaCopy]).length).toBeGreaterThan(
+      0,
+    );
   });
 });
 

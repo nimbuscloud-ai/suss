@@ -37,8 +37,10 @@ import {
   runtimeConfigBinding,
   semanticsAgree,
   spansBuckets,
+  statedHost,
   storageBinding,
   unitInvocationBinding,
+  unsettledHostReason,
   withoutOwnHost,
   withRewrittenPaths,
 } from "./index.js";
@@ -316,6 +318,76 @@ describe("boundaryKey", () => {
     for (const host of ["www.googleapis.com", "8.8.8.8", "meta.example.co"]) {
       expect(hostCanBeOwn(host), host).toBe(false);
     }
+  });
+
+  it("explains when a written-out or deployed host leaves the target service unsettled", () => {
+    const example = getAt("/items/{id}", "api.example.com");
+    const groundedExample = groundBinding(example, NOTHING_DEPLOYED);
+    expect(
+      unsettledHostReason(example, groundedExample, NOTHING_DEPLOYED),
+    ).toBe(
+      "the call names the host api.example.com, which may be a service in this run, and it isn't known which one",
+    );
+
+    const loopback = getAt("/items/{id}", "localhost:3000");
+    const groundedLoopback = groundBinding(loopback, NOTHING_DEPLOYED);
+    expect(
+      unsettledHostReason(loopback, groundedLoopback, NOTHING_DEPLOYED),
+    ).toBe(
+      "the call names the host localhost:3000, which may be a service in this run, and it isn't known which one",
+    );
+    expect(
+      unsettledHostReason(loopback, groundedLoopback, NOTHING_DEPLOYED, {
+        allowLoopback: true,
+      }),
+    ).toBeNull();
+
+    const foreign = getAt("/v1/charges", "api.stripe.com");
+    expect(
+      unsettledHostReason(
+        foreign,
+        groundBinding(foreign, NOTHING_DEPLOYED),
+        NOTHING_DEPLOYED,
+      ),
+    ).toBeNull();
+
+    const relative = getAt("/items/{id}");
+    expect(
+      unsettledHostReason(relative, relative, NOTHING_DEPLOYED),
+    ).toBeNull();
+
+    const based = getAt("{API_BASE}/items/{id}");
+    const publicDeploy: Deployment = {
+      ...NOTHING_DEPLOYED,
+      setTo: () => "https://api.payments.com/v1",
+    };
+    const groundedBased = groundBinding(based, publicDeploy);
+    expect(unsettledHostReason(based, groundedBased, publicDeploy)).toBe(
+      "the deployment sets the base URL to the public host api.payments.com, which may be another company's API, and there is no sign that a service in this run serves it",
+    );
+    expect(
+      unsettledHostReason(based, groundedBased, publicDeploy, {
+        ownHosts: new Set(["api.payments.com"]),
+      }),
+    ).toBeNull();
+    expect(unsettledHostReason(based, based, NOTHING_DEPLOYED)).toBeNull();
+
+    const fn = functionCallBinding({
+      transport: "in-process",
+      recognition: "package-exports",
+      exportPath: ["save"],
+    });
+    expect(unsettledHostReason(fn, fn, NOTHING_DEPLOYED)).toBeNull();
+    expect(unsettledHostReason(fn, relative, NOTHING_DEPLOYED)).toBeNull();
+
+    expect(statedHost(example, NOTHING_DEPLOYED)).toBe("api.example.com");
+    expect(statedHost(based, publicDeploy)).toBe("api.payments.com");
+    expect(statedHost(based, NOTHING_DEPLOYED)).toBeNull();
+    expect(statedHost(relative, NOTHING_DEPLOYED)).toBeNull();
+    expect(
+      statedHost(getAt("/items", "{dynHost}"), NOTHING_DEPLOYED),
+    ).toBeNull();
+    expect(statedHost(fn, NOTHING_DEPLOYED)).toBeNull();
   });
 
   it("says two declared route paths meet when they share a request", () => {

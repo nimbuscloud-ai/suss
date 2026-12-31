@@ -24,13 +24,10 @@ import {
   bucketsMeet,
   compareRanks,
   groundBinding,
-  hostCanBeOwn,
   isCatchAll,
   methodsAgree,
-  nameReference,
   normalizePath,
   opensWithBase,
-  originHost,
   routePathsMeet,
 } from "@suss/ir-core";
 
@@ -38,6 +35,7 @@ import { markedLow, markedLowForEach, sideReason } from "../confidence.js";
 import { methodUnreadAt } from "../methodUnread.js";
 import { isRoute } from "../pairing/servingCode.js";
 import { serversNotRead } from "../unread/unreadServers.js";
+import { unsettledHostReason } from "../unsettledHost.js";
 import {
   callLabel,
   type RestCall,
@@ -135,7 +133,14 @@ export function checkUnknownRoutes(
     if (call === null) {
       continue;
     }
-    const target = targetOf(consumer, binding, call, services, deployed);
+    const target = targetOf(
+      consumer,
+      binding,
+      grounded,
+      call,
+      services,
+      deployed,
+    );
     const listed = {
       consumer: summaryIdentifier(consumer),
       name: consumer.identity.name,
@@ -265,6 +270,7 @@ function segmentFullyRead(segment: string): boolean {
 function targetOf(
   consumer: BehavioralSummary,
   written: BoundaryBinding,
+  grounded: BoundaryBinding,
   call: RestCall,
   services: ReadonlyMap<string, Service>,
   deployed: Deployment,
@@ -273,22 +279,13 @@ function targetOf(
   if (semantics.name !== "rest" || call.host !== undefined) {
     return ELSEWHERE;
   }
-  if (semantics.host !== undefined) {
-    return {
-      kind: "unsettled",
-      reason: `the call names the host ${semantics.host}, which may be a service in this run, and it isn't known which one`,
-    };
+  const unsettled = unsettledHostReason(written, grounded, deployed);
+  if (unsettled !== null) {
+    return { kind: "unsettled", reason: unsettled };
   }
   const base = OPENING_HOLE.exec(semantics.path ?? "");
   if (base === null) {
     return ownService(consumer, services);
-  }
-  const host = publicHostDeployed(written, deployed);
-  if (host !== null) {
-    return {
-      kind: "unsettled",
-      reason: `the deployment sets the base URL to the public host ${host}, which may be another company's API, and there is no sign that a service in this run serves it`,
-    };
   }
   return serviceUnderBase(call.path, base[1] ?? "", services);
 }
@@ -307,21 +304,6 @@ function ownService(
     };
   }
   return { kind: "service", service: own, onlyOneRead: false };
-}
-
-/**
- * The host the deployment sets the call's base URL to, when that host
- * cannot be the project's own. A private name, such as `shop.internal`
- * or a container's, is one of the run's services or nothing at all.
- */
-function publicHostDeployed(
-  written: BoundaryBinding,
-  deployed: Deployment,
-): string | null {
-  const reference = nameReference(written);
-  const base = reference === null ? null : deployed.setTo(reference);
-  const host = base === null ? undefined : originHost(base);
-  return host === undefined || hostCanBeOwn(host) ? null : host;
 }
 
 /**

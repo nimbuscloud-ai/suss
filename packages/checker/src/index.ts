@@ -11,7 +11,11 @@ import {
 
 import { checkBodyCompatibility } from "./body/bodyCompatibility.js";
 import { withRunCauses } from "./causes.js";
-import { markedLow, withSideConfidence } from "./confidence.js";
+import {
+  markedLow,
+  markedLowForEach,
+  withSideConfidence,
+} from "./confidence.js";
 import { checkConsumerContract } from "./consumer/consumerContract.js";
 import { checkConsumerSatisfaction } from "./consumer/consumerSatisfaction.js";
 import { checkContractAgreement } from "./contract/contractAgreement.js";
@@ -477,10 +481,10 @@ export interface CheckAllResult {
  * the run says who serves the path and leaves the choice to a reader.
  */
 function twoServicesServeIt(ambiguous: AmbiguousPairing): Finding {
-  const { consumer, providers, services } = ambiguous;
+  const { consumer, providers, services, unsettledHost } = ambiguous;
   const first = providers[0] as BehavioralSummary;
   const binding = consumer.identity.boundaryBinding as BoundaryBinding;
-  return {
+  const finding: Finding = {
     kind: "ambiguousProvider",
     boundary: binding,
     provider: { summary: summaryRef(first), location: first.location },
@@ -491,6 +495,9 @@ function twoServicesServeIt(ambiguous: AmbiguousPairing): Finding {
         : routesTieDescription(consumer, binding, providers),
     severity: "warning",
   };
+  return unsettledHost === undefined
+    ? finding
+    : markedLow(finding, unsettledHost);
 }
 
 function servicesTieDescription(
@@ -581,9 +588,13 @@ export function checkAll(
   for (const pair of restPairs) {
     if (pairIsCheckable(pair)) {
       const found = checkPair(pair.provider, pair.consumer, wrappers);
+      const reasons = [
+        ...(pair.methodUnread === true ? [methodUnreadAt(pair.consumer)] : []),
+        ...(pair.unsettledHost === undefined ? [] : [pair.unsettledHost]),
+      ];
       findings.push(
-        ...(pair.methodUnread === true
-          ? found.map((f) => markedLow(f, methodUnreadAt(pair.consumer)))
+        ...(reasons.length > 0
+          ? found.map((f) => markedLowForEach(f, reasons))
           : found),
       );
     }

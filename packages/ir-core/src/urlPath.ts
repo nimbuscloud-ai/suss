@@ -64,6 +64,8 @@ const PRIVATE_SUFFIXES = [
   "example.org",
 ];
 
+const LOOPBACK_IPV4 = /^(?:127\.|0\.0\.0\.0$)/;
+
 const PRIVATE_IPV4 =
   /^(?:127\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|0\.0\.0\.0$)/;
 
@@ -77,6 +79,20 @@ function hostnameOf(host: string): string {
 }
 
 /**
+ * Whether a host addresses the local machine (`localhost`, `*.localhost`,
+ * `127.0.0.0/8`, `0.0.0.0`, or `[::1]`), with or without a port.
+ */
+export function isLoopbackHost(host: string): boolean {
+  const name = hostnameOf(host);
+  return (
+    name === "localhost" ||
+    name.endsWith(".localhost") ||
+    name === "[::1]" ||
+    LOOPBACK_IPV4.test(name)
+  );
+}
+
+/**
  * Whether a host a client wrote out can belong to the project itself: a
  * loopback or private address, a name with no dot such as a container's
  * service name, or a name under a suffix kept for private networks or
@@ -84,7 +100,11 @@ function hostnameOf(host: string): string {
  */
 export function hostCanBeOwn(host: string): boolean {
   const name = hostnameOf(host);
-  if (name === "[::1]" || /^\[f[cd]/.test(name) || PRIVATE_IPV4.test(name)) {
+  if (
+    isLoopbackHost(host) ||
+    /^\[f[cd]/.test(name) ||
+    PRIVATE_IPV4.test(name)
+  ) {
     return true;
   }
   if (!name.includes(".")) {

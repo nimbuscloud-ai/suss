@@ -2,6 +2,7 @@
 // per declared response status.
 
 import { restBinding, withHttpMetadata } from "@suss/behavioral-ir";
+import { originHost } from "@suss/ir-core";
 
 import { dereferenced } from "./refs.js";
 import { inDirection, newContext, schemaToShape } from "./schemaToShape.js";
@@ -21,6 +22,7 @@ import type {
   OpenApiRequestBody,
   OpenApiResponse,
   OpenApiSchema,
+  OpenApiServer,
   OpenApiSpec,
   PathItem,
   Reference,
@@ -73,7 +75,7 @@ export function specToSummaries(
         continue;
       }
       summaries.push(
-        buildSummary(ctx, servedPath(spec, path), verb, op, item, {
+        buildSummary(ctx, spec, servedPath(spec, path), verb, op, item, {
           file: sourceFile,
           line: options.operationLines?.get(`${path} ${verb}`) ?? 0,
         }),
@@ -86,8 +88,9 @@ export function specToSummaries(
 
 /**
  * Swagger 2.0's `basePath`, or the path of OpenAPI 3's first server URL,
- * goes in front of the route. A server URL's host is dropped, because it
- * picks a deployment and leaves the route the same.
+ * goes in front of the route. A server URL's host is dropped from the
+ * route binding and recorded on `declaredContract.servers` so calls to
+ * that host are recognized as targeting this contract's service.
  */
 function servedPath(spec: OpenApiSpec, path: string): string {
   const prefix = statedPrefix(spec).replace(/\/+$/, "");
@@ -98,7 +101,8 @@ function statedPrefix(spec: OpenApiSpec): string {
   if (spec.basePath !== undefined) {
     return spec.basePath;
   }
-  const url = spec.servers?.[0]?.url;
+  const first = spec.servers?.[0];
+  const url = first === undefined ? undefined : expandServerUrl(first);
   if (url === undefined) {
     return "";
   }
@@ -110,8 +114,63 @@ function statedPrefix(spec: OpenApiSpec): string {
   }
 }
 
+function expandServerUrl(server: OpenApiServer): string | undefined {
+  if (server.url === undefined) {
+    return undefined;
+  }
+  const variables = server.variables;
+  if (variables === undefined) {
+    return server.url;
+  }
+  return server.url.replace(/\{([^{}]+)\}/g, (whole, name: string) => {
+    const fallback = variables[name]?.default;
+    return typeof fallback === "string" ? fallback : whole;
+  });
+}
+
+function normalizedServerHost(url: string): string | undefined {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "http:" || parsed.protocol === "https:"
+      ? parsed.host.toLowerCase()
+      : originHost(url);
+  } catch {
+    return originHost(url);
+  }
+}
+
+function declaredServers(
+  spec: OpenApiSpec,
+  pathItem: PathItem,
+  op: OpenApiOperation,
+): string[] {
+  const entries = op.servers ?? pathItem.servers ?? spec.servers;
+  if (entries !== undefined) {
+    const hosts: string[] = [];
+    for (const entry of entries) {
+      const expanded = expandServerUrl(entry);
+      const host =
+        expanded === undefined ? undefined : normalizedServerHost(expanded);
+      if (host !== undefined && host !== "" && !/[{(]/.test(host)) {
+        hosts.push(host);
+      }
+    }
+    return [...new Set(hosts)];
+  }
+  const swaggerHost = spec.host?.trim().toLowerCase();
+  if (
+    swaggerHost !== undefined &&
+    swaggerHost !== "" &&
+    !/[{(]/.test(swaggerHost)
+  ) {
+    return [swaggerHost];
+  }
+  return [];
+}
+
 function buildSummary(
   ctx: Context,
+  spec: OpenApiSpec,
   path: string,
   method: HttpMethod,
   op: OpenApiOperation,
@@ -164,7 +223,11 @@ function buildSummary(
         // "derived" because the transitions come from the same operation,
         // so the per-summary contract check skips it. checkContractAgreement
         // still compares it with other sources for the same route.
-        declaredContract: buildDeclaredContract(op, ctx),
+        declaredContract: buildDeclaredContract(
+          op,
+          ctx,
+          declaredServers(spec, pathItem, op),
+        ),
       },
     ),
   };
@@ -178,6 +241,7 @@ function buildSummary(
 function buildDeclaredContract(
   op: OpenApiOperation,
   ctx: Context,
+  servers: readonly string[],
 ): HttpDeclaredContract & { provenance: "derived" } {
   const responses: Array<{ statusCode: number; body: TypeShape | null }> = [];
   const responseRanges: Array<{
@@ -221,6 +285,7 @@ function buildDeclaredContract(
     responses,
     ...(responseRanges.length > 0 ? { responseRanges } : {}),
     ...(defaultResponse !== undefined ? { defaultResponse } : {}),
+    ...(servers.length > 0 ? { servers: [...servers] } : {}),
   };
 }
 
