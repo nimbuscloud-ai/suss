@@ -16,6 +16,8 @@ describe("isTestFile", () => {
     "conftest.py",
     "cmd/server/main_test.go",
     "src/components/Button.stories.tsx",
+    "src/stories/Button.stories.ts",
+    "src/__stories__/Card.tsx",
     "src/testing/decorators/RouterDecorator.tsx",
     "src/__fixtures__/orders.ts",
     "src/api/orders.fixture.ts",
@@ -28,6 +30,9 @@ describe("isTestFile", () => {
   it.each([
     "src/routes/orders.ts",
     "app/api/test/route.ts",
+    "app/controllers/stories/articles_search_controller.rb",
+    "app/api/stories/route.ts",
+    "src/stories/feed.ts",
     "src/testing-library.ts",
     "app/controllers/specs_controller.rb",
     "src/contest.py",
