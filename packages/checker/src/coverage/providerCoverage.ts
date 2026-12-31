@@ -283,7 +283,10 @@ function coverageFindings(
       )
       .filter((p) => responseReadOf(p, roots) !== "cannotRead");
 
+    const hasResponseValueTest =
+      (readHttpMetadata(consumer)?.valueTests?.length ?? 0) > 0;
     if (
+      !hasResponseValueTest &&
       consumerNonStatusPredicates.every(
         (p) => responseReadOf(p, roots) === "unsure",
       )

@@ -1,7 +1,11 @@
 import { Node, type Project } from "ts-morph";
 import { describe, expect, it } from "vitest";
 
-import { optionalShape, shapeWhereSent } from "@suss/behavioral-ir";
+import {
+  optionalShape,
+  readHttpMetadata,
+  shapeWhereSent,
+} from "@suss/behavioral-ir";
 import { createTestProject } from "@suss/test-project";
 
 import { fetchRequests } from "../__fixtures__/fetchRequests.js";
@@ -1052,5 +1056,59 @@ describe("expectedInput on client transitions", () => {
         }),
       }),
     );
+  });
+
+  it("records equality, inequality, and array includes tests on response body fields outside branch conditions", async () => {
+    const webPack: PatternPack = {
+      name: "fetch",
+      protocol: "http",
+      languages: ["typescript"],
+      discovery: [],
+      requestRecognizers: fetchRequests({ sends: "GET", url: { at: 0 } }),
+      terminals: [
+        { kind: "return", match: { type: "returnStatement" }, extraction: {} },
+      ],
+      inputMapping: { type: "positionalParams", params: [] },
+      responseSemantics: [
+        {
+          name: "ok",
+          access: "property",
+          semantics: { type: "statusRange", min: 200, max: 299 },
+        },
+        { name: "json", access: "method", semantics: { type: "body" } },
+      ],
+    };
+    const project = createProject();
+    project.createSourceFile(
+      "checks.ts",
+      `
+      declare function setAvailable(v: boolean): void;
+      declare const dynamicTag: string;
+
+      export function checkDomain() {
+        fetch("/domain/validate").then(async (res) => {
+          if (!res.ok) return;
+          const data: any = await res.json();
+          setAvailable(data.status === "available");
+          setAvailable("available" === data.status);
+          setAvailable(data.code !== 200);
+          setAvailable(data.active == true);
+          setAvailable(data.legacy != null);
+          setAvailable(data.count > 0);
+          setAvailable(["ready", "queued", dynamicTag].includes(data.phase));
+        });
+      }
+    `,
+    );
+    const adapter = createTypeScriptAdapter({ project, frameworks: [webPack] });
+    const summaries = await adapter.extractAll();
+    const summary = summaries.find((s) => s.identity.name === "checkDomain");
+    expect(summary && readHttpMetadata(summary)?.valueTests).toEqual([
+      { path: ["status"], op: "eq", value: "available" },
+      { path: ["code"], op: "neq", value: 200 },
+      { path: ["active"], op: "eq", value: true },
+      { path: ["phase"], op: "eq", value: "ready" },
+      { path: ["phase"], op: "eq", value: "queued" },
+    ]);
   });
 });

@@ -332,7 +332,8 @@ import {
 import { addedDeclarationsIn, EVERY_FILE } from "./shapes/addedDeclarations.js";
 import { withDefinitions } from "./shapes/definitions.js";
 import {
-  collectClientFieldAccesses,
+  type ClientValueTests,
+  collectClientResponseReads,
   placeOfHelperCall,
 } from "./shapes/fieldAccesses.js";
 import { stableTypeText } from "./shapes/typeText.js";
@@ -1430,17 +1431,20 @@ function readCodeStructure(
     ),
   ];
 
+  let valueTests: ClientValueTests = [];
   if (unit.callSite !== undefined) {
     const calleeText = unit.callSite.callExpression.getExpression().getText();
     // Read first, while a branch and the guards on a read state one test
     // in the same words.
-    const fieldAccesses = collectClientFieldAccesses(
-      unit.callSite.callExpression,
+    const responseReads = collectClientResponseReads({
+      callExpr: unit.callSite.callExpression,
       func,
       branches,
-      responseMembersOf(pack, unit.callSite),
+      members: responseMembersOf(pack, unit.callSite),
       resolution,
-    );
+    });
+    const { fieldAccesses } = responseReads;
+    valueTests = responseReads.valueTests;
     if (pack.responseSemantics !== undefined) {
       branches = resolveResponseProperties(
         branches,
@@ -1491,6 +1495,7 @@ function readCodeStructure(
     dependencyCalls: depCalls,
     declaredContract: null,
     ...(paramReads.length > 0 ? { extraInputReads: paramReads } : {}),
+    ...(valueTests.length > 0 ? { valueTests } : {}),
     ...responseFields,
     ...platformUnsettledFor(unit, pack, parameters.roles),
   };
