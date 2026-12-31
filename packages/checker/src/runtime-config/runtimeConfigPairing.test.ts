@@ -1625,3 +1625,82 @@ describe("one finding per read", () => {
     expect(kept).toEqual([]);
   });
 });
+
+describe("command-line arguments (process.argv)", () => {
+  function summaryWithConfigReads(
+    reads: Array<{ name: string; callee?: string }>,
+  ): BehavioralSummary {
+    return {
+      kind: "handler",
+      location: {
+        file: "src/cli.ts",
+        range: { start: 1, end: 10 },
+        exportName: "handler",
+      },
+      identity: {
+        name: "handler",
+        exportPath: null,
+        boundaryBinding: null,
+      },
+      inputs: [],
+      transitions: [
+        {
+          id: "t1",
+          conditions: [],
+          output: { type: "void" },
+          effects: reads.map(({ name, callee }) => ({
+            type: "interaction" as const,
+            binding: runtimeConfigBinding({
+              recognition: "@suss/runtime-node",
+            }),
+            ...(callee === undefined ? {} : { callee }),
+            interaction: {
+              class: "config-read" as const,
+              name,
+              defaulted: false,
+            },
+          })),
+          location: { start: 1, end: 10 },
+          isDefault: true,
+        },
+      ],
+      gaps: [],
+      confidence: { source: "inferred_static", level: "high" },
+    };
+  }
+
+  it("skips process.argv, aliased argv, and indexed argv[N] reads during env-var pairing", () => {
+    const provider = makeRuntimeProvider({
+      instanceName: "Fn",
+      envVars: [],
+      codeScope: { kind: "codeUri", path: "src", entry: "src/cli" },
+    });
+    const code = summaryWithConfigReads([
+      { name: "argv", callee: "process.argv" },
+      { name: "argv[2]", callee: "process.argv[2]" },
+      { name: "argv", callee: "argv" },
+      { name: "argv", callee: "proc.argv" },
+    ]);
+    const findings = checkRuntimeConfig([provider, code]);
+    expect(findings.filter((f) => f.kind === "boundaryFieldUnknown")).toEqual(
+      [],
+    );
+  });
+
+  it("still checks an actual environment variable named argv", () => {
+    const provider = makeRuntimeProvider({
+      instanceName: "Fn",
+      envVars: [],
+      codeScope: { kind: "codeUri", path: "src", entry: "src/cli" },
+    });
+    const code = summaryWithConfigReads([
+      { name: "argv", callee: "process.env.argv" },
+      { name: "argv", callee: "env.argv" },
+      { name: "argv" },
+    ]);
+    const findings = checkRuntimeConfig([provider, code]).filter(
+      (f) => f.kind === "boundaryFieldUnknown",
+    );
+    expect(findings).toHaveLength(3);
+  });
+});

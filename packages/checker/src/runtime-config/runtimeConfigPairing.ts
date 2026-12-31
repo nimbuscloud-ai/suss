@@ -564,7 +564,8 @@ function namedRead(
   if (
     effect.type !== "interaction" ||
     effect.interaction.class !== "config-read" ||
-    effect.interaction.name === null
+    effect.interaction.name === null ||
+    isCommandLineArgRead(effect.interaction.name, effect.callee)
   ) {
     return null;
   }
@@ -576,6 +577,30 @@ function namedRead(
     binding: effect.binding,
     ...(effect.callee === undefined ? {} : { spelling: effect.callee }),
   };
+}
+
+/**
+ * Command-line arguments (`process.argv` and `process.argv[N]`) stay in
+ * the summary as config reads, but no deployment declares them in its
+ * environment variables. An environment variable literally named `argv`
+ * (`process.env.argv`, `env.argv`, `ENV["argv"]`) is still paired.
+ */
+function isCommandLineArgRead(
+  name: string,
+  callee: string | undefined,
+): boolean {
+  if (/^argv\[.*\]$/.test(name)) {
+    return true;
+  }
+  if (name !== "argv" || callee === undefined) {
+    return false;
+  }
+  return (
+    callee === "argv" ||
+    (callee.endsWith(".argv") &&
+      callee !== "env.argv" &&
+      !callee.endsWith(".env.argv"))
+  );
 }
 
 function collectEnvVarReads(
