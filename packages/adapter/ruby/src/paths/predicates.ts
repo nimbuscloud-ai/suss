@@ -60,10 +60,14 @@ export type GuardInputs = ReadonlyMap<number, ValueRef>;
 /** The operators that join two tests into one. */
 const JOINING = new Set(["&&", "||", "and", "or"]);
 
+/** How many names a kept test is followed through to what it was written as. */
+const MAX_NAMES = 4;
+
 /** What a condition is read with: where its operands came from, and the run's facts. */
 interface Reads {
   readonly inputs: GuardInputs | undefined;
   readonly facts: Database | undefined;
+  readonly depth: number;
 }
 
 /** What one condition tests. */
@@ -72,7 +76,7 @@ export function predicateOf(
   inputs?: GuardInputs,
   facts?: Database,
 ): Predicate {
-  return predicateIn(node, { inputs, facts });
+  return predicateIn(node, { inputs, facts, depth: 0 });
 }
 
 function predicateIn(node: RbNode, reads: Reads): Predicate {
@@ -114,6 +118,13 @@ function predicateIn(node: RbNode, reads: Reads): Predicate {
     return tested;
   }
 
+  if (node.type === "identifier") {
+    const kept = keptTestOf(node, reads);
+    if (kept !== null) {
+      return kept;
+    }
+  }
+
   if (
     node.type === "identifier" ||
     memberChain(node) !== null ||
@@ -127,6 +138,34 @@ function predicateIn(node: RbNode, reads: Reads): Predicate {
   }
 
   return opaqueOf(node);
+}
+
+const KEPT_TEST_TYPES: ReadonlySet<string> = new Set([
+  "binary",
+  "unary",
+  "parenthesized_statements",
+  "identifier",
+]);
+
+function isKeptTestNode(node: RbNode): boolean {
+  if (KEPT_TEST_TYPES.has(node.type)) {
+    return true;
+  }
+  const method = calledMethod(node);
+  return method === "nil?" || (method !== null && Object.hasOwn(ASKED, method));
+}
+
+/** A name with a test kept in it, `ok = res.is_a?(Net::HTTPSuccess)`, is that test. */
+function keptTestOf(node: RbNode, reads: Reads): Predicate | null {
+  if (reads.inputs?.has(node.id) === true || reads.depth >= MAX_NAMES) {
+    return null;
+  }
+  const written = writtenNodeOf(node, reads.facts);
+  if (written === null || written.id === node.id || !isKeptTestNode(written)) {
+    return null;
+  }
+  const kept = predicateIn(written, { ...reads, depth: reads.depth + 1 });
+  return kept.type === "opaque" ? null : kept;
 }
 
 /**
@@ -248,12 +287,12 @@ const ASKED: Record<
   "cover?": amongReceiver,
   "is_a?": isInstance,
   "kind_of?": isInstance,
-  "between?": (receiver, [first, last], { inputs, facts }) => {
+  "between?": (receiver, [first, last], reads) => {
     const [min, max] = [first, last].map((bound) =>
-      bound === undefined ? null : numberOf(bound, facts),
+      bound === undefined ? null : numberOf(bound, reads.facts),
     );
     return typeof min === "number" && typeof max === "number"
-      ? withinRange(valueRefOf(receiver, { inputs, facts }), {
+      ? withinRange(valueRefOf(receiver, reads), {
           min,
           max,
           excludesMax: false,
