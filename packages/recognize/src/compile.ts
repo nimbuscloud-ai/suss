@@ -2497,17 +2497,102 @@ function readInPlace(value: ValueOps): ValueRead | null {
   return value.form?.() === "name" ? null : (value.read?.() ?? null);
 }
 
-/** The arguments that are themselves columns of the class, each once. */
+/**
+ * The columns a query asks for, each once: narrowed by an option call
+ * such as `load_only`, replaced by a call such as `with_entities`, or
+ * listed directly in the starting call. When none narrows the columns and
+ * the query asks for the model itself, `otherwise` applies (typically `["*"]`).
+ */
 function columnsWritten(subject: CallOps, pick: ColumnsPick): string[] {
   const owner = classNamed(subject, pick.ofClass);
-  if (owner === null) {
+  if (pick.narrowedBy !== undefined) {
+    const narrowed = narrowedColumns(subject, pick, owner);
+    if (narrowed !== null) {
+      return narrowed;
+    }
+  }
+  const replacements =
+    pick.replacedBy === undefined
+      ? []
+      : inOrder(pick.replacedBy).flatMap((one) => callsReached(subject, one));
+  const replaced = replacements[0] !== undefined;
+  const targets =
+    replacements[0] !== undefined
+      ? argumentValues(replacements[0])
+      : conditionsAt(subject, pick.columns);
+  if (owner !== null) {
+    const columns = targets.flatMap((value) => {
+      const column = columnOf(value, owner, pick.ofClass);
+      return column === null ? [] : [column];
+    });
+    if (columns.length > 0) {
+      return [...new Set(columns)];
+    }
+  }
+  if (pick.otherwise === undefined) {
     return [];
   }
-  const columns = conditionsAt(subject, pick.columns).flatMap((value) => {
-    const column = columnOf(value, owner, pick.ofClass);
-    return column === null ? [] : [column];
-  });
-  return [...new Set(columns)];
+  const asksWholeRow =
+    targets.length === 0
+      ? !replaced
+      : targets.some(
+          (value) =>
+            (value.asCall?.() ?? null) === null &&
+            (owner === null ||
+              value.className?.(pick.ofClass.notFrom) === owner),
+        );
+  return asksWholeRow ? [...pick.otherwise] : [];
+}
+
+/**
+ * Columns narrowed by an option call such as `.options(load_only(User.id))`,
+ * or null when no matching narrowing call applies to this model. A narrowing
+ * call chained on a relation loader (`joinedload(Order.items).load_only(...)`)
+ * only counts when it names columns of `owner`.
+ */
+function narrowedColumns(
+  subject: CallOps,
+  pick: ColumnsPick,
+  owner: string | null,
+): string[] | null {
+  const spec = pick.narrowedBy;
+  if (spec === undefined) {
+    return null;
+  }
+  let matched = false;
+  const columns: string[] = [];
+  for (const call of callsReached(subject, spec.in)) {
+    for (const arg of argumentValues(call)) {
+      const inner = arg.asCall?.() ?? null;
+      if (inner === null || !spec.through.includes(operationOf(inner))) {
+        continue;
+      }
+      const ownColumns = argumentValues(inner).flatMap((one) => {
+        const col = owner === null ? null : columnOf(one, owner, pick.ofClass);
+        if (col !== null) {
+          return [col];
+        }
+        const literal = one.text();
+        return literal === null ? [] : [literal];
+      });
+      // A bare narrowing call (`load_only(...)` or `orm.load_only(...)`) always
+      // narrows this model; a chained one (`joinedload(...).load_only(...)`)
+      // only narrows this model when its columns belong to `owner`.
+      if (inner.receiver() === null) {
+        matched = true;
+        columns.push(...ownColumns);
+      } else if (
+        owner !== null &&
+        argumentValues(inner).some(
+          (one) => columnOf(one, owner, pick.ofClass) !== null,
+        )
+      ) {
+        matched = true;
+        columns.push(...ownColumns);
+      }
+    }
+  }
+  return matched ? [...new Set(columns)] : null;
 }
 
 /**

@@ -176,7 +176,7 @@ describe("the chains on a session and a query", () => {
     ]);
 
     expect(await accessesIn("load")).toEqual([
-      ["read", "first", [], ["id"], "Order"],
+      ["read", "first", ["*"], ["id"], "Order"],
     ]);
   });
 
@@ -224,7 +224,7 @@ describe("the chains on a session and a query", () => {
     ]);
 
     expect(await accessesIn("list_orders")).toEqual([
-      ["read", "all", [], [], "Order"],
+      ["read", "all", ["*"], [], "Order"],
     ]);
   });
 
@@ -252,7 +252,7 @@ describe("the chains on a session and a query", () => {
     ]);
 
     expect(await accessesIn("total")).toEqual([
-      ["read", "scalar", [], [], "Order"],
+      ["read", "scalar", ["*"], [], "Order"],
     ]);
   });
 
@@ -296,7 +296,7 @@ describe("the chains on a session and a query", () => {
     ]);
 
     expect(await accessesIn("find")).toEqual([
-      ["read", "first", [], ["owner", "id", "state", "total"], "Order"],
+      ["read", "first", ["*"], ["owner", "id", "state", "total"], "Order"],
     ]);
   });
 
@@ -341,7 +341,43 @@ describe("the chains on a session and a query", () => {
     ]);
 
     expect(await accessesIn("close")).toEqual([
-      ["read", "all", [], ["id"], "Order"],
+      ["read", "all", ["*"], ["id"], "Order"],
+    ]);
+  });
+
+  it("marks whole-row queries as wildcard reads and keeps column-narrowed and aggregate queries specific", async () => {
+    write("app/models.py", MODELS);
+    write("app/__init__.py", [
+      "from sqlalchemy import func, select",
+      "from sqlalchemy.orm import Session, joinedload, load_only",
+      "from app.models import Order",
+      "",
+      "def queries(db: Session, status, cols):",
+      "    db.query(Order).filter(Order.status == status).all()",
+      "    db.query(Order).filter(Order.status == status).count()",
+      "    db.query(Order).filter(Order.status == status).exists()",
+      "    db.query(Order).with_entities(Order.id, Order.total).all()",
+      "    db.query(Order).options(load_only(Order.id, Order.total)).all()",
+      "    db.query(Order).options(load_only(cols)).all()",
+      "    db.query(Order).options(joinedload(Order.items)).all()",
+      "    select(Order).where(Order.status == status)",
+      "    select(Order).options(load_only(Order.id)).where(Order.status == status)",
+      "    select(Order).with_only_columns(Order.id, Order.total)",
+      "    select(func.count(Order.id)).where(Order.status == status)",
+    ]);
+
+    expect(await accessesIn("queries")).toEqual([
+      ["read", "all", ["*"], ["status"], "Order"],
+      ["read", "count", [], ["status"], "Order"],
+      ["read", "exists", [], ["status"], "Order"],
+      ["read", "all", ["id", "total"], [], "Order"],
+      ["read", "all", ["id", "total"], [], "Order"],
+      ["read", "all", [], [], "Order"],
+      ["read", "all", ["*"], [], "Order"],
+      ["read", "select", ["*"], ["status"], "Order"],
+      ["read", "select", ["id"], ["status"], "Order"],
+      ["read", "select", ["id", "total"], [], "Order"],
+      ["read", "select", [], ["status"], "Order"],
     ]);
   });
 });

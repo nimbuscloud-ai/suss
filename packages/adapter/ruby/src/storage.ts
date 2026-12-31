@@ -353,9 +353,10 @@ function selectorOf(
 
 /**
  * The columns a call mentions. For a write they are the keys of the data it
- * is passed. For a read they are the columns it asks for by name. An
- * argument written as a variable gives no columns, and the adapter does
- * not guess at them.
+ * is passed. For a read they are the columns a `columnArguments` call asks
+ * for by name; a read that returns rows without narrowing them asks for
+ * every column (`["*"]`). An argument written as a variable gives no
+ * columns, and the adapter does not guess at them.
  */
 function fieldsOf(
   call: RbNode,
@@ -366,11 +367,19 @@ function fieldsOf(
   if (kind === "write") {
     return [...new Set(keywordKeys(call, facts))];
   }
-  return [
-    ...new Set(
-      chainLinks(call).flatMap((link) => columnsAskedFor(link, pattern, facts)),
-    ),
+  const links = chainLinks(call);
+  const columnMethods = pattern.columnArguments ?? [];
+  const asked = [
+    ...new Set(links.flatMap((link) => columnsAskedFor(link, pattern, facts))),
   ];
+  if (asked.length > 0) {
+    return asked;
+  }
+  const narrowed = links.some((link) => columnMethods.includes(methodOf(link)));
+  if (narrowed || (pattern.nonRowReads ?? []).includes(methodOf(call))) {
+    return [];
+  }
+  return ["*"];
 }
 
 function storageEffect(

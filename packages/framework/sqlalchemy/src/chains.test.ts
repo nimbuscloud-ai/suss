@@ -111,7 +111,7 @@ describe("a query a project method returns", () => {
       {
         kind: "read",
         operation: "first",
-        fields: [],
+        fields: ["*"],
         selector: ["id"],
         container: "Orders",
         callee: "Orders.query().filter_by(id=1).first",
@@ -136,7 +136,7 @@ describe("a query a project method returns", () => {
         ["def handler():", '    return Orders.query(scope="all").first()'],
         { base },
       ),
-    ).toMatchObject([{ operation: "first", fields: [] }]);
+    ).toMatchObject([{ operation: "first", fields: ["*"] }]);
   });
 
   it("reads one whose file imports the type from a module inside the library's", async () => {
@@ -218,7 +218,7 @@ describe("a statement built with a function the file imports", () => {
       { operation: "select", fields: ["email", "id"], container: "User" },
       { operation: "select", fields: ["id"] },
       { operation: "select", fields: ["id"] },
-      { operation: "select", fields: [] },
+      { operation: "select", fields: ["*"] },
     ]);
   });
 

@@ -30,7 +30,11 @@ const ACTIVE_RECORD: RbStoragePattern = {
     "limit",
     "first",
     "count",
+    "exists?",
+    "ids",
+    "sum",
     "pluck",
+    "pick",
     "select",
   ],
   givesBack: ["find", "where", "first"],
@@ -40,7 +44,8 @@ const ACTIVE_RECORD: RbStoragePattern = {
   },
   statements: { find_by_sql: { at: 0 }, count_by_sql: { at: 0 } },
   bindPlaceholder: "?",
-  columnArguments: ["pluck", "select"],
+  columnArguments: ["pluck", "pick", "select"],
+  nonRowReads: ["count", "exists?", "ids", "sum"],
   storageSystem: "postgresql",
 };
 
@@ -318,7 +323,7 @@ describe("the database work a Ruby body does", () => {
       kind: "read",
       operation: "find",
       selector: ["id"],
-      fields: [],
+      fields: ["*"],
     });
   });
 
@@ -345,7 +350,7 @@ describe("the database work a Ruby body does", () => {
       kind: "read",
       operation: "first",
       selector: ["a"],
-      fields: [],
+      fields: ["*"],
     });
   });
 
@@ -378,6 +383,64 @@ describe("the database work a Ruby body does", () => {
       kind: "read",
       operation: "pluck",
       fields: ["name"],
+    });
+  });
+
+  it("does not widen a narrowed or aggregate read to a wildcard", async () => {
+    const selected = await effectsFor(
+      "found = Order.select(:id, :status).where(status: 'open').first\n",
+    );
+    expect(accessOf(selected[0])).toMatchObject({
+      kind: "read",
+      operation: "first",
+      selector: ["status"],
+      fields: ["id", "status"],
+    });
+
+    const dynamic = await effectsFor(
+      "found = Order.select(cols).where(status: 'open').first\n",
+    );
+    expect(accessOf(dynamic[0])).toMatchObject({
+      kind: "read",
+      operation: "first",
+      selector: ["status"],
+      fields: [],
+    });
+
+    const picked = await effectsFor(
+      "id = Order.where(status: 'open').pick(:id)\n",
+    );
+    expect(accessOf(picked[0])).toMatchObject({
+      kind: "read",
+      operation: "pick",
+      selector: ["status"],
+      fields: ["id"],
+    });
+
+    const counted = await effectsFor("n = Order.where(status: 'open').count\n");
+    expect(accessOf(counted[0])).toMatchObject({
+      kind: "read",
+      operation: "count",
+      selector: ["status"],
+      fields: [],
+    });
+
+    const checked = await effectsFor(
+      "ok = Order.where(status: 'open').exists?\n",
+    );
+    expect(accessOf(checked[0])).toMatchObject({
+      kind: "read",
+      operation: "exists?",
+      selector: ["status"],
+      fields: [],
+    });
+
+    const ids = await effectsFor("list = Order.where(status: 'open').ids\n");
+    expect(accessOf(ids[0])).toMatchObject({
+      kind: "read",
+      operation: "ids",
+      selector: ["status"],
+      fields: [],
     });
   });
 

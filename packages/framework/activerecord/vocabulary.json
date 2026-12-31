@@ -70,6 +70,7 @@
   "left_outer_joins": "ActiveRecord::QueryMethods#left_outer_joins: left outer joins the named associations",
   "distinct": "ActiveRecord::QueryMethods#distinct: drops duplicate rows from the relation",
   "select": "language: Ruby spells Array#select the same way. ActiveRecord::QueryMethods#select: picks which columns the relation reads",
+  "reselect": "ActiveRecord::QueryMethods#reselect: replaces which columns the relation reads",
   "group": "ActiveRecord::QueryMethods#group: groups the relation's rows by the given columns",
   "having": "ActiveRecord::QueryMethods#having: filters the groups a grouped relation produced",
   "merge": "ActiveRecord::SpawnMethods#merge: folds another relation's conditions into this one",

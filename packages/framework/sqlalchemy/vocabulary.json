@@ -65,5 +65,10 @@
   "relationship": "SQLAlchemy: sqlalchemy.orm.relationship, the constructor a mapped class's field is given to reach another mapped class",
   "bindparams": "SQLAlchemy: TextClause.bindparams, which binds a text() statement's named parameters by keyword",
   "params": "SQLAlchemy: the keyword Session.execute and Connection.execute take a statement's parameters under",
+  "count": "SQLAlchemy: Query.count, which returns the number of matched rows instead of rows",
+  "exists": "language: Python's os.path.exists and pathlib.Path.exists are spelled the same way. SQLAlchemy: Query.exists, which checks whether any row matches instead of returning rows",
+  "with_entities": "SQLAlchemy: Query.with_entities, which replaces the selected columns or entities on a query",
+  "with_only_columns": "SQLAlchemy: Select.with_only_columns, which replaces the selected columns on a 2.0 select",
+  "load_only": "SQLAlchemy: sqlalchemy.orm.load_only, a loader option that restricts which columns are loaded",
   "python": "suss: language name"
 }

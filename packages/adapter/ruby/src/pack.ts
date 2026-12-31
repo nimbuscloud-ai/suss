@@ -454,6 +454,13 @@ export interface RbStoragePattern {
   byPrimaryKey?: RbPrimaryKeyLookup;
   /** Read methods whose symbol arguments are the columns they ask for. */
   columnArguments?: string[];
+  /**
+   * Read methods that return a scalar, boolean, or primary-key list rather
+   * than whole rows (`count`, `exists?`, `ids`, `sum`, etc.). Every other
+   * read returns whole rows (`["*"]`) unless a `columnArguments` method in
+   * the chain narrowed the columns.
+   */
+  nonRowReads?: string[];
   /** Which database is behind the connection. The project decides this, so the pack passes it in. */
   storageSystem: "postgresql" | "mysql" | "sqlite";
   /** The exception each of these methods raises when the row is missing or does not save, ActiveRecord's `RecordNotFound` from `find`. */
