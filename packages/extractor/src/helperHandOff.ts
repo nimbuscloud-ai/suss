@@ -23,7 +23,11 @@ import {
   inLoopAround,
   unstatedGuards,
 } from "./effectGuards.js";
-import { pathsForCaller } from "./helperPaths.js";
+import {
+  fewEnoughWays,
+  MAX_HELPER_PATHS,
+  pathsForCaller,
+} from "./helperPaths.js";
 import { mergeReadShapes } from "./mergedReads.js";
 import { unmodeledFlowCondition } from "./paths/enumeratePaths.js";
 import { agree, withPlaceOf } from "./sameTest.js";
@@ -153,6 +157,8 @@ export interface HandOffSite extends EffectSite {
   ending: RawTerminal;
   /** Set when the helper writes the response itself, as a Rails helper that renders does, so a path through it that responds ends the caller. */
   writesResponse?: true;
+  /** Whether a test reads what the helper was handed, for a helper that reads a response. */
+  readsHanded?: (test: Predicate) => boolean;
 }
 
 /** A call that hands a helper the response, and the site the split reads. */
@@ -167,8 +173,18 @@ export function handOffAt<N>(
   written: EffectSite,
   helper: readonly RawBranch[],
   at: { start: number; end: number },
+  readsHanded?: (test: Predicate) => boolean,
 ): HandOffCall<N> {
-  return { call, site: { ...written, helper, at, ending: handOffEnding(at) } };
+  return {
+    call,
+    site: {
+      ...written,
+      helper,
+      at,
+      ending: handOffEnding(at),
+      ...(readsHanded === undefined ? {} : { readsHanded }),
+    },
+  };
 }
 
 /** What a path that reaches the hand-off ends in, for the adapter to read those paths as branches. */
@@ -200,13 +216,17 @@ interface PastHandOffs {
   filledIn: boolean;
 }
 
+/** The most ways listed past calls that read the response, enough for two helpers with as many paths as a caller takes on. */
+const MAX_WAYS_LISTED = MAX_HELPER_PATHS ** 2;
+
 /**
  * The branch taken past each hand-off call on it, from `from` up to
  * `until`, along the helper paths that return. When the branch says
  * nothing about a guard on the call, the call runs only where the guard
  * is true, and the branch goes on unchanged where it is false. Each way
  * past a helper that reads a response is listed, one for each status it
- * handles. The ways past helpers that send are counted for each of those.
+ * handles, until there are too many and they are joined by the statuses
+ * they test. The ways past helpers that send are counted for each of those.
  */
 function pastHandOffs(
   branch: RawBranch,
@@ -214,11 +234,29 @@ function pastHandOffs(
   from: number,
   until: number,
 ): PastHandOffs[] {
+  const passed = sites.slice(from, until);
+  const readsHanded = (test: Predicate): boolean =>
+    passed.some((site) => site.readsHanded?.(test) === true);
   let groups: PastHandOffs[][] = [[{ branch, filledIn: false }]];
-  for (let index = from; index < until; index++) {
-    groups = groupsPast(sites[index] as HandOffSite, groups);
+  for (const site of passed) {
+    groups = groupsPast(site, groups);
+    if (groups.length > MAX_WAYS_LISTED && site.readsHanded !== undefined) {
+      groups = joinedByStatus(branch, groups.flat(), readsHanded);
+    }
   }
   return groups.flat();
+}
+
+function joinedByStatus(
+  before: RawBranch,
+  ways: readonly PastHandOffs[],
+  readsHanded: (test: Predicate) => boolean,
+): PastHandOffs[][] {
+  const filledIn = ways.some((way) => way.filledIn);
+  const branches = ways.map(({ branch }) => branch);
+  return fewEnoughWays(before, branches, readsHanded).map((branch) => [
+    { branch, filledIn },
+  ]);
 }
 
 function groupsPast(
@@ -507,10 +545,15 @@ export function helperPathsOnVariables(
           }),
     ),
   }));
-  const variables = new Set(passed.values());
-  return pathsForCaller(renamed, helper, (test) =>
-    predicateRefs(test).some((ref) => variables.has(rootName(ref) ?? "")),
-  );
+  return pathsForCaller(renamed, helper, readsAnyOf(new Set(passed.values())));
+}
+
+/** Whether a test reads one of these variables, or something off one. */
+export function readsAnyOf(
+  variables: ReadonlySet<string>,
+): (test: Predicate) => boolean {
+  return (test) =>
+    predicateRefs(test).some((ref) => variables.has(rootName(ref) ?? ""));
 }
 
 function onCallerVariables(

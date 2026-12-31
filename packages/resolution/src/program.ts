@@ -379,6 +379,11 @@ export function isObserved(db: Database): boolean {
   return observersByDb.has(db);
 }
 
+/** Whoever observes `db`, for work whose charges somebody else takes on later. */
+export function observerOf(db: Database): DependencyLedger | undefined {
+  return observersByDb.get(db);
+}
+
 /**
  * Tell `observer` about every question put to `db` until the returned
  * function is called. One observer per database; a second replaces the

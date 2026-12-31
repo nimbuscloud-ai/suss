@@ -8,21 +8,24 @@
  * `readOrder` throws on `!response.ok`. Read alone, the caller tests
  * nothing, so every failure looks unhandled. The helper's paths are read
  * the way the caller's were, with each parameter replaced by what the
- * caller passed, and each becomes a path of the caller. A helper is
- * followed only when one of its paths tests the response or its parsed
- * body, so a call that logs the response leaves the caller as it was.
+ * caller passed, and each becomes a path of the caller. The helpers that
+ * a helper hands the response to are read into it in the same way first,
+ * however many there are. A helper is followed only when one of its paths
+ * tests the response or its parsed body, so a call that logs the response
+ * leaves the caller as it was.
  */
 
 import { Node } from "ts-morph";
 
 import { predicateRefs } from "@suss/behavioral-ir";
-import { mergeReadShapes, pathsForCaller } from "@suss/extractor";
+import { comesBack, mergeReadShapes, pathsForCaller } from "@suss/extractor";
 
 import { recordFileDependency } from "./depTracking.js";
 import { nodeId } from "./facts/extract.js";
 import { namesTakenAgainIn } from "./helperArguments.js";
 import { substitutePredicate } from "./predicates.js";
 import { thenLikeCall } from "./promiseThen.js";
+import { extractInvocationEffects } from "./resolve/invocationEffects.js";
 import {
   collectParameterFieldAccesses,
   findResponseAccessor,
@@ -44,14 +47,16 @@ import type { ResolutionStore } from "./facts/store.js";
 import type { ResponseMembers } from "./shapes/fieldAccesses.js";
 
 export interface ResponseHandOffOptions {
-  /** The function that makes the request. */
+  /** The function that makes the request, or a helper that was handed the response. */
   caller: FunctionRoot;
-  /** The request call whose response the caller has. */
-  responseCall: CallExpression;
-  /** The callee text the caller's own conditions use for the response. */
-  responseCallee: string;
+  /** The request call whose response the caller has. Null in a helper. */
+  responseCall: CallExpression | null;
+  /** The callee text the caller's own conditions use for the response. Null in a helper. */
+  responseCallee: string | null;
   /** The callee texts they use for its parsed body, such as `res.json`. */
   bodyCallees: readonly string[];
+  /** For a helper, the parameters it was handed the response or its parsed body in. */
+  handedIn?: readonly HandedPlace[];
   /** The pack's response members, to tell a body field from a status read. */
   members: ResponseMembers;
   resolution: ResolutionStore;
@@ -72,9 +77,16 @@ export function bodyCalleesOf(
   if (accessor?.kind !== "identifier") {
     return [];
   }
+  return bodyCalleesOn(accessor.name, semantics);
+}
+
+function bodyCalleesOn(
+  response: string,
+  semantics: readonly ResponsePropertyMapping[] | undefined,
+): string[] {
   return (semantics ?? [])
     .filter((m) => m.access === "method" && m.semantics.type === "body")
-    .map((m) => `${accessor.name}.${m.name}`);
+    .map((m) => `${response}.${m.name}`);
 }
 
 /** A project function a call hands the response to, and what it passed for each parameter. */
@@ -154,7 +166,7 @@ function handedAsArgument(
 /** Reads a helper's body with the patterns that its caller is read with. */
 export interface HelperReader {
   patterns: readonly TerminalPattern[];
-  branchesOf(helper: FunctionRoot): RawBranch[];
+  branchesOf(inHelper: ResponseHandOffOptions): RawBranch[];
 }
 
 /** What a helper does with the parameters that got the response, in its own terms. */
@@ -184,15 +196,19 @@ export function helperPathsFor(
     places,
     declaredIn(options.members),
   ];
-  const read = (): HelperRead => ({
-    branches: withFieldsRead(
-      helper,
-      reader.branchesOf(helper),
-      places,
-      options,
-    ),
-    takenAgain: namesTakenAgainIn(helper),
-  });
+  const read = (): HelperRead => {
+    const takenAgain = namesTakenAgainIn(helper);
+    const inside = optionsInside(helper, options, places, takenAgain);
+    return {
+      branches: withFieldsRead(
+        helper,
+        reader.branchesOf(inside),
+        places,
+        options,
+      ),
+      takenAgain,
+    };
+  };
   const inTermsOfCaller = () => {
     const { branches, takenAgain } = sharedByUnits(
       resolution,
@@ -208,12 +224,66 @@ export function helperPathsFor(
       (test) => readsResponse(test, options),
     );
   };
-  const calledAs = [[...passed], responseCallee, bodyCallees];
+  const calledAs = [[...passed], responseCallee, bodyCallees, options.handedIn];
   return sharedByUnits(
     resolution,
     JSON.stringify(["helper paths", readAs, calledAs]),
     inTermsOfCaller,
   );
+}
+
+/** How the helper's own calls hand on the response that it got at these places. */
+function optionsInside(
+  helper: FunctionRoot,
+  { members, resolution }: ResponseHandOffOptions,
+  places: readonly HandedPlace[],
+  takenAgain: ReadonlySet<string> = namesTakenAgainIn(helper),
+): ResponseHandOffOptions {
+  const handedIn = places.filter(([parameter]) => !takenAgain.has(parameter));
+  return {
+    caller: helper,
+    responseCall: null,
+    responseCallee: null,
+    bodyCallees: handedIn.flatMap(([parameter, prefix]) =>
+      prefix.length === 0
+        ? bodyCalleesOn(parameter, members.responseSemantics)
+        : [],
+    ),
+    handedIn,
+    members,
+    resolution,
+  };
+}
+
+/**
+ * Whether the helper being read gets the response back from one that it
+ * hands it to. Reading those two into each other wouldn't end.
+ */
+export function handsBack(
+  handed: HandedResponse,
+  options: ResponseHandOffOptions,
+): boolean {
+  if (options.handedIn === undefined) {
+    return false;
+  }
+
+  const { resolution } = options;
+  const keyOf = ({ caller, handedIn, members }: ResponseHandOffOptions) =>
+    JSON.stringify([nodeId(caller), handedIn, declaredIn(members)]);
+  const inside = (one: HandedResponse, from: ResponseHandOffOptions) =>
+    optionsInside(one.helper, from, placesHanded(one.passed, from));
+  return comesBack(options, inside(handed, options), {
+    keyOf,
+    passesTo: (helper) =>
+      sharedByUnits(resolution, `helper hands to ${keyOf(helper)}`, () =>
+        extractInvocationEffects(helper.caller).flatMap(({ node }) => {
+          const next = Node.isCallExpression(node)
+            ? responseHandedAt(node, helper)
+            : null;
+          return next === null ? [] : [inside(next, helper)];
+        }),
+      ),
+  });
 }
 
 /**
@@ -266,7 +336,11 @@ function withFieldsRead(
     );
   }
   return branches.map((branch, index) => {
-    const expectedInput = fields[index] ?? null;
+    // A helper it handed the response to may have read fields on this path already.
+    const expectedInput = mergeReadShapes(
+      branch.expectedInput ?? null,
+      fields[index] ?? null,
+    );
     return expectedInput === null ? branch : { ...branch, expectedInput };
   });
 }
@@ -276,6 +350,10 @@ function placeInResponse(
   ref: ValueRef,
   options: ResponseHandOffOptions,
 ): string[] | null {
+  if (ref.type === "input" && ref.path.length === 0) {
+    return handedPlaceOf(ref.inputRef, options);
+  }
+
   if (ref.type !== "dependency" || ref.accessChain.length > 0) {
     return null;
   }
@@ -287,6 +365,14 @@ function placeInResponse(
   }
   const method = ref.name.split(".").pop();
   return method === undefined ? null : [method];
+}
+
+/** Where in the response this parameter's value is, or null for one that wasn't handed any of it. */
+function handedPlaceOf(
+  parameter: string,
+  { handedIn = [] }: ResponseHandOffOptions,
+): string[] | null {
+  return handedIn.find(([name]) => name === parameter)?.[1] ?? null;
 }
 
 /** The function a callee resolved to, when its body is in the project. */
@@ -345,13 +431,13 @@ function handedValueOf(
   argument: Expression,
   options: ResponseHandOffOptions,
 ): ValueRef {
-  const value = peelValue(argument);
-  if (Node.isCallExpression(value) && sameNode(value, options.responseCall)) {
-    return {
-      type: "dependency",
-      name: options.responseCallee,
-      accessChain: [],
-    };
+  const { responseCall, responseCallee } = options;
+  if (
+    responseCall !== null &&
+    responseCallee !== null &&
+    sameNode(peelValue(argument), responseCall)
+  ) {
+    return { type: "dependency", name: responseCallee, accessChain: [] };
   }
   return resolveSubject(argument, options.caller);
 }
@@ -393,7 +479,8 @@ function testsAnyOf(predicate: Predicate, names: ReadonlySet<string>): boolean {
   });
 }
 
-function readsResponse(
+/** Whether a test reads the response or its parsed body. */
+export function readsResponse(
   predicate: Predicate,
   options: ResponseHandOffOptions,
 ): boolean {
@@ -409,7 +496,7 @@ function isResponseValue(
   ref: ValueRef,
   options: ResponseHandOffOptions,
 ): boolean {
-  return ref.type === "dependency" && isFromResponse(ref, options);
+  return placeInResponse(ref, options) !== null;
 }
 
 /** Whether a value is the response or its parsed body, or read off one of them. */
@@ -418,6 +505,10 @@ function isFromResponse(
   options: ResponseHandOffOptions,
 ): boolean {
   const root = rootOf(ref);
+  if (root.type === "input") {
+    return handedPlaceOf(root.inputRef, options) !== null;
+  }
+
   return (
     root.type === "dependency" &&
     root.accessChain.length === 0 &&

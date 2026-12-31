@@ -133,6 +133,13 @@ export {
 } from "./effectGuards.js";
 export { markReturnsAsExitCode } from "./exitCode.js";
 export {
+  comesBack,
+  type HandedHelper,
+  type HandedHelperReading,
+  handsBackTo,
+  pathsOfHelper,
+} from "./handedHelpers.js";
+export {
   type HandlerSyntax,
   type HandlersAround,
   handlersAround,
@@ -145,6 +152,7 @@ export {
   helperPathsOnVariables,
   onHelperNamesAsText,
   reachingEnd,
+  readsAnyOf,
   splitAtHandOffs,
 } from "./helperHandOff.js";
 export { MAX_HELPER_PATHS, pathsForCaller } from "./helperPaths.js";

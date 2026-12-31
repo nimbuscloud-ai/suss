@@ -51,7 +51,12 @@ import {
   runAccessRecognizers,
   runInvocationRecognizers,
 } from "./resolve/invocationEffects.js";
-import { helperPathsFor, responseHandedAt } from "./responseHandOff.js";
+import {
+  handsBack,
+  helperPathsFor,
+  readsResponse,
+  responseHandedAt,
+} from "./responseHandOff.js";
 import { responseHelperCalls } from "./responseHelpers.js";
 import { settledConditionOf } from "./settledConditions.js";
 import { pathCanRun } from "./terminals/boundConditions.js";
@@ -1171,7 +1176,7 @@ function handOffSites(
   const sites: HandOffCall<Node>[] = [];
   const reader: HelperReader = {
     patterns: reading.terminalPatterns,
-    branchesOf: (helper) => readHelper(helper, reading),
+    branchesOf: (inHelper) => readHelper(inHelper, reading),
   };
   for (const site of invocations) {
     if (
@@ -1182,7 +1187,9 @@ function handOffSites(
     }
     const handed = responseHandedAt(site.node, handOff);
     const helper =
-      handed === null ? null : helperPathsFor(handed, reader, handOff);
+      handed === null || handsBack(handed, handOff)
+        ? null
+        : helperPathsFor(handed, reader, handOff);
     if (helper === null) {
       continue;
     }
@@ -1192,6 +1199,7 @@ function handOffSites(
         invocationSite(site),
         helper,
         lineRangeOf(site.node),
+        (test) => readsResponse(test, handOff),
       ),
     );
   }
@@ -1208,6 +1216,10 @@ function wrapperHandOff(
     return [];
   }
   const call = handOff.responseCall;
+  if (call === null) {
+    return [];
+  }
+
   const invoked = invocations.find((one) => one.node === call);
   return [
     handOffAt(
@@ -1226,10 +1238,13 @@ function inOrderRun(calls: HandOffCall<Node>[]): HandOffCall<Node>[] {
   return [...calls].sort((a, b) => a.call.getEnd() - b.call.getEnd());
 }
 
-/** A helper's paths, with none of its own effects or hand-offs. */
-function readHelper(helper: FunctionRoot, reading: HelperReading): RawBranch[] {
-  return extractRawBranches(
-    helper,
+/** A helper's paths, through the helpers it hands the response on to, and without its own effects. */
+function readHelper(
+  inHelper: ResponseHandOffOptions,
+  reading: HelperReading,
+): RawBranch[] {
+  const { branches } = extractRawBranches(
+    inHelper.caller,
     reading.terminalPatterns,
     [],
     [],
@@ -1240,7 +1255,9 @@ function readHelper(helper: FunctionRoot, reading: HelperReading): RawBranch[] {
     reading.resolveCallee,
     false,
     reading.keepsArmsIn,
-  ).branches;
+    inHelper,
+  );
+  return branches.map((branch) => ({ ...branch, effects: [] }));
 }
 
 /**

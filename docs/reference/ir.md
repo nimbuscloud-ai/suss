@@ -147,6 +147,8 @@ Each entry repeats the conditions, because a wrapper or a filter can add one in 
 
 When the function has more than 16 paths, suss joins the ones that end the same way. The joined transition keeps the tests on the response, with an `or` between the paths' own. Tests on anything else are left out, and one more condition says that some are missing: `unmodeled control flow (other tests in a function with more than 16 paths)`.
 
+In TypeScript, Python and Ruby, that function may pass the response on to others, and suss copies their paths too. `tested` says which of them makes the test. Calls between functions that call each other in a circle are left out. A joined test of more than 64 comparisons becomes a condition that suss couldn't read.
+
 #### `metadata.servedBeside`
 
 `metadata.servedBeside` lists what else serves requests in a route's service, such as static files, a proxy or another app. Each entry has the `file` and `line`, and a `path` when suss could read which requests it takes.
