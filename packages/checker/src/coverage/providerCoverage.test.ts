@@ -138,6 +138,59 @@ describe("checkProviderCoverage", () => {
     expect(findings[0].description).toContain("500");
   });
 
+  describe("past a 404 test, with a closing if that has no else", () => {
+    const p = provider("getUser", [
+      transition("t-404", { output: response(404) }),
+      transition("t-422", { output: response(422) }),
+      transition("t-200", { output: response(200), isDefault: true }),
+    ]);
+    const truthy = (subject: ValueRef): Predicate => ({
+      type: "truthinessCheck",
+      subject,
+      negated: false,
+    });
+    const reported = (test: Predicate) => {
+      const past = [negated(statusEq(404))];
+      const goesOn = (id: string, conditions: Predicate[]) =>
+        transition(id, {
+          conditions: [...past, ...conditions],
+          output: { type: "return", value: null },
+          isDefault: conditions.length === 0,
+        });
+      const c = consumer("UserPage", [
+        transition("ct-404", {
+          conditions: [statusEq(404)],
+          output: { type: "throw", exceptionType: "Error", message: null },
+        }),
+        goesOn("ct-rejoined", []),
+        goesOn("ct-arm", [test]),
+        goesOn("ct-other-arm", [negated(test)]),
+      ]);
+      return checkProviderCoverage(p, c).map(({ description }) => description);
+    };
+
+    it("reports the other failure when the if tests something the response can't change", () => {
+      const verbose = truthy({ type: "input", inputRef: "verbose", path: [] });
+      expect(reported(verbose)).toEqual([expect.stringContaining("422")]);
+    });
+
+    it("reports nothing when the if may test the response", () => {
+      const isFailure = truthy({
+        type: "dependency",
+        name: "isFailure",
+        accessChain: [],
+      });
+      const unread: Predicate = {
+        type: "opaque",
+        sourceText: "isFailure(res)",
+        reason: "unsupportedSyntax",
+      };
+      expect(reported(isFailure)).toEqual([]);
+      expect(reported(unread)).toEqual([]);
+      expect(reported(statusInRange(400, 599))).toEqual([]);
+    });
+  });
+
   it("reads an else arm as covering every status its guard left over", () => {
     const p = provider("getUser", [
       transition("t-404", { output: response(404) }),

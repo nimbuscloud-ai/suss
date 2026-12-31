@@ -518,23 +518,3 @@ export function isStatusPredicate(
     }) !== null
   );
 }
-
-/**
- * Whether any of the consumer's branches handles `status`. Two checks use
- * this, so they cannot disagree about a consumer and report the same code
- * twice, once as covered and once as not.
- */
-export function consumerHandlesStatus(
-  provider: BehavioralSummary,
-  consumer: BehavioralSummary,
-): (status: number) => boolean {
-  const reading = statusReadingOf(provider, consumer);
-  return (status) =>
-    consumer.transitions.some((ct) =>
-      branchHandlesStatus(
-        ct.conditions,
-        { ...guardsForBranch(ct, reading), countsPartOfOr: true },
-        status,
-      ),
-    );
-}

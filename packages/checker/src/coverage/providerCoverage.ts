@@ -15,6 +15,7 @@ import {
 import { predicatesMatch } from "../match.js";
 import { bodiesTellApart } from "./bodyDifferences.js";
 import { consumerDiscriminatesByContent } from "./contentDiscrimination.js";
+import { branchesToRead } from "./rejoinedPaths.js";
 import {
   responseReadOf,
   responseRootsOf,
@@ -35,9 +36,9 @@ import {
 import {
   branchHandlesStatus,
   branchStatusRanges,
-  consumerHandlesStatus,
   fallthroughGuards,
   guardsForBranch,
+  type StatusReading,
   statusReadingOf,
 } from "./statusRanges.js";
 
@@ -57,6 +58,51 @@ import type {
 const FOLLOWED_REDIRECTS: ReadonlySet<number> = new Set([
   301, 302, 303, 307, 308,
 ]);
+
+/** Whether any of the consumer's branches handles `status`. */
+function consumerHandlesStatus(
+  provider: BehavioralSummary,
+  consumer: BehavioralSummary,
+): (status: number) => boolean {
+  const reading = statusReadingOf(provider, consumer);
+  const branches = branchesForStatus(consumer, reading);
+  return (status) =>
+    branches.some((ct) =>
+      branchHandlesStatus(
+        ct.conditions,
+        { ...guardsForBranch(ct, reading), countsPartOfOr: true },
+        status,
+      ),
+    );
+}
+
+/**
+ * The consumer's branches, with the arms of a closing `if` such as
+ * `if (verbose) { log(); }` marked as part of the fall-through. Without
+ * that, such an arm looks written for every status an earlier test left
+ * over. An arm whose test may read the response stays as it is, since
+ * `if (isFailure(res))` may well be where a failure is handled.
+ */
+function branchesForStatus(
+  consumer: BehavioralSummary,
+  { statusAccessors, successAccessors }: StatusReading,
+): Transition[] {
+  const roots = responseRootsOf(consumer, statusAccessors, successAccessors);
+  const inFallThrough = new Set(
+    branchesToRead(consumer)
+      .filter(
+        (arm) =>
+          arm.isDefault &&
+          getNonStatusConditions(arm, statusAccessors, successAccessors).every(
+            (test) => responseReadOf(test, roots) === "cannotRead",
+          ),
+      )
+      .map(({ id }) => id),
+  );
+  return consumer.transitions.map((ct) =>
+    inFallThrough.has(ct.id) ? { ...ct, isDefault: true } : ct,
+  );
+}
 
 /**
  * Whether the consumer has anything at all for a status the provider
