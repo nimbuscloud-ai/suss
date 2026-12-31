@@ -11,7 +11,11 @@
  * README beside this file says why.
  */
 
+import { isCatchEntry } from "@suss/behavioral-ir";
+
 import {
+  bodyAccessorsFor,
+  failureDeliveryFor,
   statusAccessorsFor,
   successAccessorsFor,
 } from "../contract/declaredContract.js";
@@ -29,6 +33,7 @@ import type {
   BehavioralSummary,
   Predicate,
   Transition,
+  TypeShape,
   ValueRef,
 } from "@suss/behavioral-ir";
 
@@ -288,8 +293,11 @@ export function branchHandlesStatus(
 export interface StatusReading {
   statusAccessors: StatusAccessors;
   successAccessors: StatusAccessors;
+  bodyAccessors: ReadonlySet<string>;
   /** Every 2xx the provider sends, or null when suss can't list them. */
   successesSent: ReadonlySet<number> | null;
+  /** Whether the client throws for a failure, so that only a `catch` gets one. */
+  throwsFailures: boolean;
 }
 
 export function statusReadingOf(
@@ -299,7 +307,9 @@ export function statusReadingOf(
   return {
     statusAccessors: statusAccessorsFor(consumer),
     successAccessors: successAccessorsFor(consumer),
+    bodyAccessors: new Set(bodyAccessorsFor(consumer)),
     successesSent: successesSentBy(provider),
+    throwsFailures: failureDeliveryFor(consumer) === "exception",
   };
 }
 
@@ -352,24 +362,75 @@ function isPastSuccessGuard(pred: Predicate, guards: StatusGuards): boolean {
   );
 }
 
+const everyTestRead = ({
+  statusAccessors,
+  successAccessors,
+}: StatusReading): StatusGuards => ({
+  accessors: statusAccessors,
+  successAccessors,
+  readsEquality: true,
+});
+
+/** The outputs that are the same whatever came back in the body. */
+const FIXED_VALUES: ReadonlySet<TypeShape["type"]> = new Set([
+  "null",
+  "undefined",
+  "literal",
+]);
+
+/**
+ * Whether a path does anything with the body it got. Reading it and then
+ * returning null counts as no: a client often reads the body once, before
+ * its first test of the status.
+ */
+function usesBody(
+  { expectedInput, output }: Transition,
+  bodyAccessors: ReadonlySet<string>,
+): boolean {
+  if (expectedInput === undefined || expectedInput === null) {
+    return false;
+  }
+
+  const read =
+    expectedInput.type === "record"
+      ? (Object.entries(expectedInput.properties).find(([name]) =>
+          bodyAccessors.has(name),
+        )?.[1] ?? expectedInput)
+      : expectedInput;
+  if (read.type === "record") {
+    return true;
+  }
+  return !(
+    output.type === "return" &&
+    output.value !== null &&
+    FIXED_VALUES.has(output.value.type)
+  );
+}
+
 /**
  * Whether the path left over after a consumer's guards is the one it
- * wrote for a failure: it throws, or the guards took every success the
- * provider sends, as `if (res.status === 200) return ...` does.
+ * wrote for a failure. It is when it throws, when the guards took every
+ * success the provider sends, or when they took one success and the path
+ * then leaves the body alone.
  */
 function isWrittenForFailures(
-  { conditions, output }: Transition,
-  { statusAccessors, successAccessors, successesSent }: StatusReading,
+  transition: Transition,
+  reading: StatusReading,
 ): boolean {
+  const { conditions, output } = transition;
   if (output.type === "throw") {
     return true;
   }
 
-  const guards = {
-    accessors: statusAccessors,
-    successAccessors,
-    readsEquality: true,
-  };
+  const guards = everyTestRead(reading);
+  if (
+    conditions.some((condition) => isPastSuccessGuard(condition, guards)) &&
+    !usesBody(transition, reading.bodyAccessors)
+  ) {
+    return true;
+  }
+
+  const { successesSent } = reading;
   const left = branchStatusRanges(
     conditions.filter(
       (condition) =>
@@ -386,6 +447,34 @@ function isWrittenForFailures(
 }
 
 /**
+ * Whether a response with `status` can get onto a path at all. Every test
+ * of the status on the path has to let it through, whoever the path was
+ * written for, and a client that throws keeps a failure off every path
+ * outside of a `catch`.
+ */
+function canArrive(
+  { conditions }: Transition,
+  status: number,
+  reading: StatusReading,
+): boolean {
+  if (
+    reading.throwsFailures &&
+    !isSuccessStatus(status) &&
+    !conditions.some(isCatchEntry)
+  ) {
+    return false;
+  }
+
+  const guards = everyTestRead(reading);
+  return conditions.every((condition) => {
+    const admitted = testsOnlyStatus(condition, guards)
+      ? statusSetOf(condition, guards)
+      : null;
+    return admitted === null || rangesInclude(admitted, status);
+  });
+}
+
+/**
  * Whether a consumer branch runs on `status`, with each status guard read
  * the way round it is written. `branchHandlesStatus` counts a status a
  * guard mentions either way round, which is right for coverage and wrong
@@ -397,6 +486,10 @@ export function branchRunsOnStatus(
   status: number,
   reading: StatusReading,
 ): boolean {
+  if (!canArrive(ct, status, reading)) {
+    return false;
+  }
+
   const guards = guardsForBranch(ct, reading);
   const inGuards = branchStatusRanges(ct.conditions, guards)?.some(
     (range) => status >= range.min && status <= range.max,

@@ -8,6 +8,7 @@ import {
 
 import {
   bodyFieldTruthy,
+  catchEntry,
   consumer,
   opaqueResponse,
   provider,
@@ -15,6 +16,7 @@ import {
   response,
   statusEq,
   successFlag,
+  throwsOnFailure,
   transition,
   unreadOutcomeGap,
 } from "../__fixtures__/pairs.js";
@@ -239,6 +241,44 @@ describe("checkResponseMisread", () => {
     ]);
 
     expect(checkResponseMisread(p, c)).toEqual([]);
+  });
+
+  describe("a route with two successes", () => {
+    const p = provider("api", [
+      transition("t-200", { output: response(200, record({ title: text })) }),
+      transition("t-202", { output: response(202, record({ job: text })) }),
+      transition("t-404", { output: response(404, record({ error: text })) }),
+    ]);
+    const notLater: Predicate = { type: "negation", operand: statusEq(202) };
+    const rest = (
+      field: string,
+      { isDefault, caught }: { isDefault: boolean; caught?: boolean },
+    ) =>
+      consumer("client", [
+        reading("ct-rest", {
+          isDefault,
+          conditions: caught === true ? [catchEntry(), notLater] : [notLater],
+          fields: [field],
+        }),
+      ]);
+    const misread = (c: BehavioralSummary) =>
+      checkResponseMisread(p, c).map((f) => f.provider.transitionId);
+
+    it("keeps the path after `if (res.status === 202) return` off the 202", () => {
+      expect(misread(rest("title", { isDefault: true }))).toEqual([]);
+      expect(misread(rest("job", { isDefault: true }))).toEqual(["t-200"]);
+    });
+
+    it("keeps a failure off a path when the client throws for one, except in a catch", () => {
+      const elseArm = rest("title", { isDefault: false });
+      expect(misread(elseArm)).toEqual(["t-404"]);
+      expect(misread(throwsOnFailure(elseArm))).toEqual([]);
+      expect(
+        misread(
+          throwsOnFailure(rest("title", { isDefault: false, caught: true })),
+        ),
+      ).toEqual(["t-404"]);
+    });
   });
 
   it("checks each status a consumer branches on independently", () => {
