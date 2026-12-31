@@ -16,6 +16,7 @@ import {
 } from "@suss/datalog";
 import {
   ASKING_RELATIONS,
+  closeGroup,
   closeIfFull,
   keepNotes,
   once,
@@ -71,6 +72,12 @@ export class OpenQuestion {
   finish(): boolean {
     this.asked.clear();
     return closeIfFull(this.db);
+  }
+
+  /** Drop the open group's derived rows between stages. */
+  close(): void {
+    this.asked.clear();
+    closeGroup(this.db);
   }
 }
 

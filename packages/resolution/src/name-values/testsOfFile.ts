@@ -91,6 +91,11 @@ export class TestsOfFile {
     });
   }
 
+  /** Drop the cached body walk while keeping the file's identity and prior answers. */
+  dropBodies(): void {
+    this.bodies = null;
+  }
+
   private inFile(): Bodies {
     this.bodies ??= new Bodies(this.file());
     return this.bodies;

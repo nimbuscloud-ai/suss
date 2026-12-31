@@ -1328,6 +1328,15 @@ function moduleScopeOf(
   return lookup.bySuffix(seed.location.file);
 }
 
+/**
+ * Close the open resolution group every this many reached summaries during
+ * Phase 2 of `expandReachableClosure`. Single-package runs stay below this
+ * threshold (zero extra closings), while a monorepo closure with tens of
+ * thousands of reached functions avoids carrying over a gigabyte of stale
+ * derived rows from earlier packages into the end of the stage.
+ */
+const REACHED_BEFORE_CLOSING_GROUP = 5_000;
+
 export function expandReachableClosure(
   seeds: BehavioralSummary[],
   project: Project,
@@ -1517,6 +1526,8 @@ export function expandReachableClosure(
       callsByKey.set(key, called);
     }
   }
+  finding.storeAnswers.clear();
+  recognizers.resolution?.closeGroup();
 
   // Emit library summaries in derivation order (the engine appends
   // facts as it derives them, so this tracks the old BFS order).
@@ -1571,6 +1582,9 @@ export function expandReachableClosure(
     facts?.unitKeyBySummary.set(summary, key);
     rememberSummary(summariesByKey, key, summary);
     reached.push(summary);
+    if (reached.length % REACHED_BEFORE_CLOSING_GROUP === 0) {
+      recognizers.resolution?.closeGroup();
+    }
   }
 
   recordStops(stopsByKey, summariesByKey, options);

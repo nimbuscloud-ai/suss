@@ -273,6 +273,14 @@ describe("two tests in a file", () => {
     expect(asked).toBe(0);
     expect(tests.readSame(one, other)).toBe(tests.readSame(other, one));
     expect(asked).toBe(1);
+
+    // Dropping cached bodies keeps prior answers and rebuilds on an unseen pair.
+    tests.dropBodies();
+    expect(tests.readSame(one, other)).toBe(tests.readSame(other, one));
+    expect(asked).toBe(1);
+    const third = [place()];
+    expect(tests.readSame(one, third)).toBe(tests.readSame(third, one));
+    expect(asked).toBe(2);
   });
 });
 

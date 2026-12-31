@@ -4059,7 +4059,7 @@ function readWalkedFiles(reading: FileReading): FilesRead {
     caching,
     plan,
   } = reading;
-  const resolution = ResolutionStore.forPacks(frameworks, tallies);
+  const resolution = ResolutionStore.forPacks(frameworks, tallies, caching);
   const packsByFile = timer.time("preFilter", () =>
     computePackApplicability(
       reading.sourceFiles,
@@ -4382,6 +4382,9 @@ function readWalkedFiles(reading: FileReading): FilesRead {
           ),
         }),
   };
+  if (includeReachable) {
+    resolution.closeGroup();
+  }
   const withClosure = includeReachable
     ? timer.time("expandReachableClosure", () =>
         expandReachableClosure(
@@ -4406,6 +4409,7 @@ function readWalkedFiles(reading: FileReading): FilesRead {
         ),
       )
     : withSubUnits;
+  resolution.closeGroup();
 
   // Attribute each reached library summary to the walked files
   // whose seeds reach it, before merge decides what survives.
