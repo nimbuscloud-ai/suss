@@ -7,6 +7,7 @@ import type {
   BehavioralSummary,
   Effect,
   MessageBusTechnology,
+  TypeShape,
 } from "@suss/behavioral-ir";
 import type { RecordedArgument } from "../calls/passedArguments.js";
 import type { ComparedPair } from "../pairing/comparedPair.js";
