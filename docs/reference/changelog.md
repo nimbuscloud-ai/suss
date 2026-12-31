@@ -7,6 +7,68 @@ description: What changed in each suss release, newest first.
 
 One section per release, newest first.
 
+## 0.43.3 (2026-12-31)
+
+0.43.3 stops more findings on code that's right: clients that check the response in a helper or add their own fields to it, columns that a query does use, and message fields that a consumer can do without. It also finds three kinds of mistakes that 0.43.2 missed.
+
+### Checks in a helper below a helper
+
+```ts
+async function parseError(res: Response) {
+  if (!res.ok) {
+    throw new Error(await res.text());
+  }
+}
+async function check(res: Response) {
+  await parseError(res);
+}
+
+const res = await fetch("/item"); // 200 { title }, 404 { error }
+await check(res);
+return (await res.json()).title;
+```
+
+suss read `check`, but not the function that `check` calls, so it said that nobody handles the 404. It now reads the helpers below a helper too, however many there are, in TypeScript, Python and Ruby ([#2136](https://github.com/nimbuscloud-ai/suss/pull/2136)).
+
+suss doesn't follow a helper that returns whether the request failed yet, as in `if (failed(res)) { return null; }`. In Go and Rust it doesn't read a check in a helper at all.
+
+### Fields that the client sets itself
+
+```ts
+const body = await res.json(); // the server sends { title }
+body.localTag = 1;
+return [body.title, body.localTag];
+```
+
+suss gave an error because the server doesn't send `localTag`. That error is gone, and so is the one for `body.count ??= 0`, for `Object.assign`, and for the same code in Python and Ruby ([#2141](https://github.com/nimbuscloud-ai/suss/pull/2141)).
+
+### Columns that a query uses
+
+```sql
+SELECT o.id, u.email FROM orders o JOIN users u ON o.user_id = u.id
+```
+
+suss warned that `orders.user_id` is unused, although the join reads it. A column now counts as read wherever it appears in a statement. A query that loads whole rows, such as `db.query(Order).all()` in SQLAlchemy or `Order.find(id)` in ActiveRecord, counts as reading every column ([#2137](https://github.com/nimbuscloud-ai/suss/pull/2137)).
+
+Summaries say `["*"]` for such a query, where the list of fields was empty before, so a comparison with an older run shows those reads as changed.
+
+### Message fields that a consumer can do without
+
+```ts
+const msg = JSON.parse(record.body); // the producer sends { id }
+const note = msg.note ?? "none";
+```
+
+suss no longer warns that no producer sends `note`. For `msg.note ?? msg.title` it gives one warning when the producer sends neither ([#2140](https://github.com/nimbuscloud-ai/suss/pull/2140)).
+
+### Mistakes that suss missed
+
+A project can get new findings from these, and some of them are errors:
+
+- **axios with `validateStatus`:** suss reads the option on a call and in `axios.create`. With `validateStatus: () => true`, a 404 doesn't throw, so code that reads `res.data.title` without a test gets a finding ([#2138](https://github.com/nimbuscloud-ai/suss/pull/2138)).
+- **A helper that ends in an `if`:** when a helper throws for a 404 and then ends in `if (verbose) { ... }`, suss warns again that nobody handles the 422 ([#2139](https://github.com/nimbuscloud-ai/suss/pull/2139)).
+- **Fields in brackets:** in TypeScript, `body["title"]` counts as a read of `title` ([#2140](https://github.com/nimbuscloud-ai/suss/pull/2140)).
+
 ## 0.43.2 (2026-12-30)
 
 0.43.2 stops reporting clients that handle a failed response correctly. Some of these findings were errors, so they could fail a build. It also needs less memory on large TypeScript projects.
