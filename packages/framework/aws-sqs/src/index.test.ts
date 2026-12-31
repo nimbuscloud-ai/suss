@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
 
+import { type Effect, neededKeys } from "@suss/behavioral-ir";
 import { boundaryKey } from "@suss/ir-core";
 import { interactionsOf, packUnderTest } from "@suss/pack-harness";
 import { examplesMissing } from "@suss/recognize";
 
 import { sqsFramework } from "./index.js";
-
-import type { Effect } from "@suss/behavioral-ir";
 
 const raise = (msg: string): never => {
   throw new Error(msg);
@@ -790,6 +789,59 @@ describe("the fields a receive reads", () => {
         use(message?.id, JSON.parse(record.body));
       `),
     ).toEqual([null, null, null]);
+  });
+
+  it("marks defaulted and presence-guarded fields as optional in reads so neededKeys excludes them", () => {
+    const neededFor = (body: string): string[][] => {
+      const source = `
+        import type { SQSEvent } from "aws-lambda";
+        declare function use(...values: unknown[]): void;
+        export async function handler(event: SQSEvent): Promise<void> {
+          for (const record of event.Records) {
+            ${body}
+          }
+        }
+      `;
+      const [receive] = messageReceiveEffectsOf(recognizeAll(source));
+      if (
+        receive === undefined ||
+        receive.interaction.class !== "message-receive" ||
+        receive.interaction.reads?.type !== "record"
+      ) {
+        return [];
+      }
+      return neededKeys(receive.interaction.reads);
+    };
+
+    expect(
+      neededFor(`
+        const body = JSON.parse(record.body);
+        const note = body.note ?? "none";
+        use(body.orderId, note);
+      `),
+    ).toEqual([["orderId"]]);
+
+    expect(
+      neededFor(`
+        const body = JSON.parse(record.body);
+        if (body.note) use(body.note);
+        use(body.orderId);
+      `),
+    ).toEqual([["orderId"]]);
+
+    expect(
+      neededFor(`
+        const { orderId, note = "none" } = JSON.parse(record.body);
+        use(orderId, note);
+      `),
+    ).toEqual([["orderId"]]);
+
+    expect(
+      neededFor(`
+        const body = JSON.parse(record.body);
+        use(body.orderId, body.note ?? body.title);
+      `),
+    ).toEqual([["orderId"], ["note", "title"]]);
   });
 });
 

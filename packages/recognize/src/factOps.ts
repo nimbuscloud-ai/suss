@@ -1450,6 +1450,10 @@ class FactValue implements ValueOps {
     return keysReadOff(this.key, this.facts);
   }
 
+  readShape(): TypeShape | null {
+    return this.facts.readShapeOf?.(this.key) ?? null;
+  }
+
   member(name: string, singleton = false): ValueOps | null {
     const held = heldMember(
       this.key,

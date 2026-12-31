@@ -43,6 +43,8 @@ export function compileReceives(
       return null;
     }
     const keys = decoded.result.keysRead?.() ?? [];
+    const reads =
+      keys.length === 0 ? null : (decoded.result.readShape?.() ?? null);
     return [
       {
         type: "interaction",
@@ -57,6 +59,7 @@ export function compileReceives(
           ...(keys.length === 0
             ? {}
             : { body: { kind: "object", fields: fieldsNamed(keys) } }),
+          ...(reads === null ? {} : { reads }),
         },
       },
     ];

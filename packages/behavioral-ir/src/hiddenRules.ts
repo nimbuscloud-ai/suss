@@ -98,6 +98,7 @@ const TYPE_KEYS: ReadonlySet<string> = new Set([
   "definitions",
   "expectedInput",
   "payload",
+  "reads",
   "responseShape",
   "returnType",
   "shape",

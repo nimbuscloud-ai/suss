@@ -13,7 +13,8 @@ import {
   readsOn,
 } from "@suss/extractor";
 
-import { factKeyOf, nodeId } from "../facts/extract.js";
+import { factKeyOf, literalIndexOf, nodeId } from "../facts/extract.js";
+import { declaringFunctionOf } from "../facts/localUses.js";
 import {
   callbackReturnExpression,
   thenLikeCall,
@@ -263,7 +264,10 @@ function valueReadsIn(
   const reads: ValueRead[] = [];
   for (const node of ownDescendants(subtree)) {
     if (isReadRoot(node, declared)) {
-      reads.push(readOff(node));
+      const read = readOff(node);
+      if (read !== null) {
+        reads.push(read);
+      }
     }
   }
   return reads;
@@ -274,12 +278,20 @@ function isReadRoot(node: Node, declared: ReadonlySet<string>): boolean {
     return declared.has(node.getText()) && isNameRead(node);
   }
   const parent = node.getParent();
+  if (
+    parent === undefined ||
+    !(
+      (Node.isPropertyAccessExpression(parent) ||
+        Node.isElementAccessExpression(parent)) &&
+      parent.getExpression() === node
+    )
+  ) {
+    return false;
+  }
   return (
-    Node.isParenthesizedExpression(node) &&
-    parent !== undefined &&
-    Node.isPropertyAccessExpression(parent) &&
-    parent.getExpression() === node &&
-    Node.isCallExpression(peelValue(node))
+    Node.isCallExpression(node) ||
+    (Node.isParenthesizedExpression(node) &&
+      Node.isCallExpression(peelValue(node)))
   );
 }
 
@@ -303,22 +315,44 @@ function isNameRead(node: Node): boolean {
   return true;
 }
 
-function readOff(root: Node): ValueRead {
+function readOff(root: Node): ValueRead | null {
   const segments: string[] = [];
   const nullSafe: number[] = [];
   let top: Node = root;
   let parent = top.getParent();
-  while (
-    parent !== undefined &&
-    Node.isPropertyAccessExpression(parent) &&
-    parent.getExpression() === top
-  ) {
-    if (parent.hasQuestionDotToken()) {
-      nullSafe.push(segments.length);
+  while (parent !== undefined) {
+    if (
+      Node.isPropertyAccessExpression(parent) &&
+      parent.getExpression() === top
+    ) {
+      if (parent.hasQuestionDotToken()) {
+        nullSafe.push(segments.length);
+      }
+      segments.push(parent.getName());
+      top = parent;
+      parent = top.getParent();
+      continue;
     }
-    segments.push(parent.getName());
-    top = parent;
-    parent = top.getParent();
+    if (
+      Node.isElementAccessExpression(parent) &&
+      parent.getExpression() === top
+    ) {
+      const key = literalIndexOf(parent.getArgumentExpression());
+      if (key === null) {
+        break;
+      }
+      if (parent.hasQuestionDotToken()) {
+        nullSafe.push(segments.length);
+      }
+      segments.push(key);
+      top = parent;
+      parent = top.getParent();
+      continue;
+    }
+    break;
+  }
+  if (segments.length > 0 && isAssignment(parent) && parent.getLeft() === top) {
+    return null;
   }
   const called =
     segments.length > 0 &&
@@ -338,8 +372,10 @@ function fieldsOfRead(
   read: ValueRead,
   place: readonly string[],
   throwsWithoutRoot: boolean,
+  keepRootMethods: boolean,
 ): ResponseRead {
-  const onResponse = place.length === 0 && read.segments.length === 1;
+  const onResponse =
+    keepRootMethods && place.length === 0 && read.segments.length === 1;
   const segments =
     read.called && !onResponse ? read.segments.slice(0, -1) : read.segments;
   return {
@@ -437,7 +473,12 @@ function storeReads(
     const id = reading.idOf(read.root);
     const readsAt = (place: PlaceInResponse): ResponseRead[] => {
       const throwsWithoutRoot = !orWritten.has(id) && !copesWithoutRoot(read);
-      const fields = fieldsOfRead(read, place, throwsWithoutRoot);
+      const fields = fieldsOfRead(
+        read,
+        place,
+        throwsWithoutRoot,
+        bodyDepth > 0,
+      );
       return orWritten.has(id)
         ? readsWithDefault(fields, place, id)
         : [whereSet(fields, { place, bodyDepth, name: read.root })];
@@ -648,6 +689,30 @@ export function placeOfHelperCall(
     "wantedSource",
   );
   return placesInResponse([call], reading)(call);
+}
+
+/**
+ * The fields the enclosing function reads off an already-decoded value
+ * (such as `JSON.parse(record.body)`), as a `TypeShape` record with the
+ * same optionality and `requiredAnyOf` rules HTTP response reads use.
+ */
+export function collectValueReadShape(
+  value: Node,
+  resolution: ResolutionStore,
+): TypeShape | null {
+  const func = declaringFunctionOf(value);
+  if (func === null) {
+    return null;
+  }
+  const target = peelValue(value);
+  const reads = storeReads(
+    func,
+    (node) => node === target,
+    new Set(),
+    resolution,
+    0,
+  );
+  return readShapeOf(reads.map(({ read }) => read));
 }
 
 /**

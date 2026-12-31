@@ -16,6 +16,7 @@
 import {
   deployedRefs,
   deploymentScope,
+  neededKeys,
   parameterNamed,
   placeDeclared,
   readMessageBusMetadata,
@@ -1089,12 +1090,14 @@ function checkBodyShapes(opts: {
       }
       for (const path of result.unsupplied) {
         findings.push(
-          makeBodyShapeFinding(
-            cfnConsumer,
-            semantics,
-            receive,
+          makeBodyShapeFinding(cfnConsumer, semantics, receive, [
             formatPath(path),
-          ),
+          ]),
+        );
+      }
+      for (const group of result.unsuppliedAnyOf ?? []) {
+        findings.push(
+          makeBodyShapeFinding(cfnConsumer, semantics, receive, group),
         );
       }
     }
@@ -1141,6 +1144,24 @@ function destructuredReceives(summary: BehavioralSummary): ReceiveRecord[] {
         effect.type !== "interaction" ||
         effect.interaction.class !== "message-receive"
       ) {
+        continue;
+      }
+      const reads = effect.interaction.reads;
+      if (reads?.type === "record") {
+        const groups = neededKeys(reads);
+        const paths = groups
+          .filter((keys) => keys.length === 1)
+          .map(([key]) => [key as string]);
+        const anyOf = groups.filter((keys) => keys.length > 1);
+        out.push({
+          summary,
+          transitionId: transition.id,
+          reads: {
+            paths,
+            ...(anyOf.length > 0 ? { anyOf } : {}),
+            rootedAtPayload: true,
+          },
+        });
         continue;
       }
       const fields = readObjectBodyFields(effect.interaction.body);
@@ -1237,16 +1258,21 @@ function makeBodyShapeFinding(
   cfnConsumer: BehavioralSummary,
   semantics: MessageBusSemantics,
   receive: ReceiveRecord,
-  missingField: string,
+  missingFields: readonly string[],
 ): Finding {
   const binding = cfnConsumer.identity.boundaryBinding as BoundaryBinding;
+  const quoted = missingFields.map((field) => `"${field}"`).join(" or ");
+  const description =
+    missingFields.length === 1
+      ? `${receive.summary.identity.name} reads ${quoted} off a message on ${semantics.messageBus} channel "${semantics.channel}" but this run has no producer that sends ${quoted}. Either a producer renamed or removed the field, or the consumer expects a field that was never sent.`
+      : `${receive.summary.identity.name} reads ${quoted} off a message on ${semantics.messageBus} channel "${semantics.channel}" but this run has no producer that sends any of them. Either a producer renamed or removed the fields, or the consumer expects one of them that was never sent.`;
   return {
     kind: "boundaryFieldUnknown",
     aspect: "receive",
     boundary: binding,
     provider: makeSide(cfnConsumer),
     consumer: makeSide(receive.summary, receive.transitionId),
-    description: `${receive.summary.identity.name} reads "${missingField}" off a message on ${semantics.messageBus} channel "${semantics.channel}" but this run has no producer that sends "${missingField}". Either a producer renamed or removed the field, or the consumer expects a field that was never sent.`,
+    description,
     severity: "warning",
   };
 }

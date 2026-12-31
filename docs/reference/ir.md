@@ -733,7 +733,7 @@ type Interaction =
   | { class: "service-call"; method?: string; payload?: unknown;
       responseShape?: TypeShape }
   | { class: "message-send"; body?: unknown; routingKey?: string }
-  | { class: "message-receive"; body?: unknown }
+  | { class: "message-receive"; body?: unknown; reads?: TypeShape }
   | { class: "unit-invoke"; payload?: unknown }
   | { class: "config-read"; name: string | null; defaulted: boolean;
       default?: string | number | boolean }

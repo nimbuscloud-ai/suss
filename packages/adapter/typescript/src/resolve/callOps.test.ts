@@ -2019,4 +2019,62 @@ describe("the calls a route table reads through a project wrapper, over the fact
     expect(ops.callerSite?.()).not.toBeNull();
     expect(ops.dropped?.(new Set(["get"]))).toBe(false);
   });
+
+  it("reads the shape accessed off a decoded call result over both nodes and facts, and returns null without a store or function", () => {
+    const project = createTestProject();
+    const file = project.createSourceFile(
+      "/reads.ts",
+      `
+        export const topLevel = JSON.parse("{}");
+        export function consume(raw: string, dynamicKey: string) {
+          const msg = JSON.parse(raw);
+          const a = msg.orderId;
+          const b = msg?.["note"] ?? "";
+          const c = msg[dynamicKey];
+          return [a, b, c];
+        }
+      `,
+    );
+    const calls = file.getDescendantsOfKind(SyntaxKind.CallExpression);
+    const topCall = calls.find((one) => one.getText() === 'JSON.parse("{}")');
+    const inFnCall = calls.find((one) => one.getText() === "JSON.parse(raw)");
+    if (topCall === undefined || inFnCall === undefined) {
+      throw new Error("expected JSON.parse calls");
+    }
+    const store = new ResolutionStore();
+    const reading: CallReading = {
+      resolve: (value) => store.resolveWrittenValue(value),
+      resolution: store,
+    };
+
+    const nodeShape = callOpsFor(inFnCall, reading)
+      .decodes?.()
+      ?.result.readShape?.();
+    const factShape = opsOverFacts(inFnCall, reading)
+      .decodes?.()
+      ?.result.readShape?.();
+    expect(nodeShape).toEqual({
+      type: "record",
+      properties: {
+        orderId: { type: "unknown" },
+        note: {
+          type: "union",
+          variants: [{ type: "unknown" }, { type: "undefined" }],
+        },
+      },
+      readsWithDefault: [{ paths: [["note"]] }],
+    });
+    expect(factShape).toEqual(nodeShape);
+
+    expect(
+      callOpsFor(topCall, reading).decodes?.()?.result.readShape?.(),
+    ).toBeNull();
+    expect(
+      callOpsFor(inFnCall, {
+        resolve: (value) => store.resolveWrittenValue(value),
+      })
+        .decodes?.()
+        ?.result.readShape?.(),
+    ).toBeNull();
+  });
 });
