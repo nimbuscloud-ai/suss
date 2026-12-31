@@ -16,7 +16,8 @@
 import { withSecrets } from "@suss/behavioral-ir";
 import { constantOf, literalOf, secretsIn } from "@suss/values";
 
-import { evaluatedValue } from "../values/evaluator.js";
+import { evaluatedValue, writtenNodeOf } from "../values/evaluator.js";
+import { isDerived } from "../values/nodes.js";
 
 import type { ComparisonOp, Predicate, ValueRef } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
@@ -43,9 +44,20 @@ const JOINS: Record<string, "and" | "or"> = {
  */
 export type GuardInputs = ReadonlyMap<number, ValueRef>;
 
+/** How many names a kept test is followed through to what it was written as. */
+const MAX_NAMES = 4;
+
+const KEPT_TESTS: ReadonlySet<string> = new Set([
+  "binary_expression",
+  "unary_expression",
+  "parenthesized_expression",
+  "identifier",
+]);
+
 interface Reading {
   readonly facts: Database | undefined;
   readonly inputs: GuardInputs | undefined;
+  readonly depth: number;
 }
 
 function valueRefOf(node: GoNode, reading: Reading): ValueRef {
@@ -268,10 +280,29 @@ const READERS: Record<string, ConditionReader> = {
   expression_case: expressionCaseOf,
   type_case: typeCaseOf,
   for_clause: forClauseOf,
-  identifier: truthinessOf,
+  identifier: nameOf,
   selector_expression: truthinessOf,
   index_expression: truthinessOf,
 };
+
+/** A name with a test kept in it, `ok := resp.StatusCode >= 200 && resp.StatusCode < 300`, is that test. */
+function nameOf(node: GoNode, reading: Reading): Predicate {
+  if (reading.inputs?.has(node.id) !== true && reading.depth < MAX_NAMES) {
+    const written = writtenNodeOf(node, reading.facts);
+    if (
+      written !== null &&
+      !isDerived(written) &&
+      written.id !== node.id &&
+      KEPT_TESTS.has(written.type)
+    ) {
+      const kept = read(written, { ...reading, depth: reading.depth + 1 });
+      if (kept.type !== "opaque") {
+        return kept;
+      }
+    }
+  }
+  return truthinessOf(node, reading);
+}
 
 /** A bool read on its own, `if ok` or `if cfg.Debug`. */
 function truthinessOf(node: GoNode, reading: Reading): Predicate {
@@ -298,7 +329,7 @@ export function predicateOf(
   facts?: Database | undefined,
   inputs?: GuardInputs | undefined,
 ): Predicate {
-  return read(node, { facts, inputs });
+  return read(node, { facts, inputs, depth: 0 });
 }
 
 /** The subjects a guard can test whose source the walk can follow. */

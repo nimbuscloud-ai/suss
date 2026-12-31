@@ -628,6 +628,61 @@ describe("the class of a response", () => {
       type: "opaque",
     });
   });
+
+  it("reads a class test kept in a local variable, and stops when it is reassigned", async () => {
+    const summaries = await summariesOf(
+      [
+        "class OrderClient",
+        "  def kept",
+        '    response = Net::HTTP.get_response(URI("https://api.example.com/orders"))',
+        "    ok = response.is_a?(Net::HTTPSuccess)",
+        "    return nil unless ok",
+        "",
+        "    response.body",
+        "  end",
+        "",
+        "  def reassigned(other)",
+        '    response = Net::HTTP.get_response(URI("https://api.example.com/orders"))',
+        "    ok = response.is_a?(Net::HTTPSuccess)",
+        "    ok = false if other",
+        "    return nil unless ok",
+        "",
+        "    response.body",
+        "  end",
+        "end",
+      ].join("\n"),
+    );
+
+    const kept = summaries.find((s) => s.identity.name === "kept");
+    expect(kept?.transitions[0]?.conditions[0]).toMatchObject({
+      type: "negation",
+      operand: {
+        type: "compound",
+        op: "and",
+        operands: [
+          {
+            left: { type: "dependency", accessChain: ["code"] },
+            op: "gte",
+            right: { value: 200 },
+          },
+          {
+            left: { type: "dependency", accessChain: ["code"] },
+            op: "lte",
+            right: { value: 299 },
+          },
+        ],
+      },
+    });
+
+    const reassigned = summaries.find((s) => s.identity.name === "reassigned");
+    expect(reassigned?.transitions[0]?.conditions.at(-1)).toMatchObject({
+      type: "negation",
+      operand: {
+        type: "truthinessCheck",
+        subject: { type: "unresolved", sourceText: "ok" },
+      },
+    });
+  });
 });
 
 describe("a hash an earlier request was given", () => {
