@@ -70,12 +70,14 @@ export function wranglerToSummaries(
       sourceFile: options.source,
       scriptName: deployment.scriptName,
     };
-    summaries.push(
-      runtimeConfigSummary(deployment, {
-        sourceFile: options.source,
-        codeScope: codeScopeFor(deployment.merged, options.codeScope),
-      }),
-    );
+    if (!isAssetsOnly(deployment.merged)) {
+      summaries.push(
+        runtimeConfigSummary(deployment, {
+          sourceFile: options.source,
+          codeScope: codeScopeFor(deployment.merged, options.codeScope),
+        }),
+      );
+    }
     for (const summary of [
       ...storeSummaries(deployment.merged, context),
       ...queueSummaries(deployment.merged, context),
@@ -136,4 +138,14 @@ function codeScopeFor(
     path.posix.join(scope, main.replace(/\.[cm]?[jt]sx?$/, "")),
   );
   return { kind: "codeUri", path: scope, entry };
+}
+
+/**
+ * A Worker with `assets` and no `main` serves static files and runs no
+ * code, so it provides no runtime environment for files in its directory.
+ */
+function isAssetsOnly(document: WranglerDocument): boolean {
+  const hasMain =
+    typeof document.main === "string" && document.main.trim().length > 0;
+  return !hasMain && document.assets !== undefined && document.assets !== null;
 }

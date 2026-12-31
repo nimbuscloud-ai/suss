@@ -39,6 +39,7 @@ export type WranglerRecord = Record<string, unknown>;
 export interface WranglerDocument {
   name?: string;
   main?: string;
+  assets?: WranglerRecord;
   vars?: Record<string, unknown>;
   kv_namespaces?: WranglerRecord[];
   r2_buckets?: WranglerRecord[];

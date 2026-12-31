@@ -75,6 +75,22 @@ SHARED_ORIGIN = "https://example.invalid"
        "vars": { "GREETING_TABLE": "prod-greetings-v2" },
      }`,
   );
+  write(
+    "static-site/wrangler.jsonc",
+    `{
+       "name": "static-site",
+       "assets": { "directory": "./dist" }
+     }`,
+  );
+  write(
+    "worker-with-assets/wrangler.jsonc",
+    `{
+       "name": "worker-with-assets",
+       "main": "src/worker.ts",
+       "assets": { "directory": "./dist" },
+       "vars": { "API_BASE": "https://example.invalid" }
+     }`,
+  );
 });
 
 afterAll(() => {
@@ -224,5 +240,20 @@ describe("wranglerFileToSummaries", () => {
 
   it("says so when the path contains no configuration", () => {
     expect(() => read("nowhere")).toThrow(/not found/);
+  });
+
+  it("emits no runtime-config provider for an assets-only site with no main script", () => {
+    expect(read("static-site")).toEqual([]);
+  });
+
+  it("keeps the runtime-config provider when assets is paired with a main script", () => {
+    const runtime = runtimeFor(
+      read("worker-with-assets"),
+      "worker-with-assets",
+    );
+    expect(runtime).toBeDefined();
+    expect(
+      readRuntimeContractMetadata(runtime as BehavioralSummary)?.envVars,
+    ).toEqual(["API_BASE"]);
   });
 });

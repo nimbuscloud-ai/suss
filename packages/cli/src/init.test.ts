@@ -1513,4 +1513,36 @@ describe("a folder an extract would read nothing in", () => {
       "tsconfig.json here doesn't include any source file",
     );
   });
+
+  it("skips an assets-only wrangler.jsonc with no main script during init", async () => {
+    fs.writeFileSync(
+      path.join(dir, "wrangler.jsonc"),
+      JSON.stringify({ name: "site", assets: { directory: "./dist" } }),
+    );
+    const report = await inspectProject(dir);
+    expect(report.suggestions.filter((s) => s.name === "wrangler")).toEqual([]);
+  });
+
+  it("suggests wrangler when main is set or the file cannot be parsed", async () => {
+    fs.writeFileSync(
+      path.join(dir, "wrangler.jsonc"),
+      JSON.stringify({
+        name: "worker",
+        main: "src/index.ts",
+        assets: { directory: "./dist" },
+      }),
+    );
+    expect(
+      (await inspectProject(dir)).suggestions.filter(
+        (s) => s.name === "wrangler",
+      ),
+    ).toHaveLength(1);
+
+    fs.writeFileSync(path.join(dir, "wrangler.jsonc"), "not-an-object");
+    expect(
+      (await inspectProject(dir)).suggestions.filter(
+        (s) => s.name === "wrangler",
+      ),
+    ).toHaveLength(1);
+  });
 });
