@@ -2039,5 +2039,35 @@ describe("railsFramework", () => {
       const pack = railsFramework({ configDirectory: dir });
       expect(pack.bootTemplates?.()).toEqual([]);
     });
+
+    it("preserves declaration order across controllers in declaredRoutes and marks constrained routes narrowed", () => {
+      const dir = makeTempDir("suss-rails-order-");
+      fs.mkdirSync(path.join(dir, "config"), { recursive: true });
+      fs.mkdirSync(path.join(dir, "app/controllers"), { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, "config/routes.rb"),
+        [
+          "Rails.application.routes.draw do",
+          '  get "/:sitemap", to: "sitemaps#show", constraints: { format: /xml/ }',
+          "  constraints(subdomain: 'api') do",
+          '    get "/ping", to: "pings#show"',
+          "  end",
+          '  get "/items/:id", to: "items#show"',
+          '  get "/items/special", to: "specials#show"',
+          '  get "/:slug", to: "sitemaps#fallback"',
+          "end",
+        ].join("\n"),
+      );
+      const pack = railsFramework({ configDirectory: dir });
+      expect(pack.routesInOrder).toBe(true);
+      const declared = pattern(pack).declaredRoutes?.() ?? [];
+      expect(declared.map((r) => [r.path, r.to, r.narrowed ?? false])).toEqual([
+        ["/:sitemap", "sitemaps#show", true],
+        ["/ping", "pings#show", true],
+        ["/items/:id", "items#show", false],
+        ["/items/special", "specials#show", false],
+        ["/:slug", "sitemaps#fallback", false],
+      ]);
+    });
   });
 });

@@ -199,13 +199,13 @@ const BY_VALUE: Record<string, [BehavioralSummary[], number]> = {
     ],
     1,
   ],
-  // A client's path is read as a route, so a text in it is no value for a parameter.
+  // `<hidden>` stays one literal segment, so hiding the token pairs with the same parameterized route.
   "a Slack webhook and a route with three parameters": [
     [
       providerWithPath("receive", "POST", "/services/{team}/{channel}/{token}"),
       consumerWithPath("notify", "POST", SLACK),
     ],
-    0,
+    1,
   ],
   "two Slack webhooks in one app, each with its own server": [
     [

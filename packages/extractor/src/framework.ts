@@ -2903,6 +2903,8 @@ export interface PatternPack {
    */
   discoveryInputs?: (files: readonly string[]) => string[];
   languages: string[];
+  /** True when the framework matches routes in registration order rather than by path specificity. */
+  routesInOrder?: boolean;
   discovery: DiscoveryPattern[];
   terminals: TerminalPattern[];
   /**

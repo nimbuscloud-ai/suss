@@ -101,7 +101,11 @@ export interface BoundaryBehavior<S extends { name: string }> {
   isCatchAll?(semantics: S): boolean;
 
   /** Whether two buckets describe at least one boundary in common. */
-  bucketsMeet?(a: S, b: S): boolean;
+  bucketsMeet?(
+    a: S,
+    b: S,
+    options?: { readonly literalMeetsParameter?: boolean },
+  ): boolean;
 
   /**
    * How well a provider fits what a consumer states, compared
@@ -227,6 +231,18 @@ export interface BoundaryBehavior<S extends { name: string }> {
    * null when it states none or leaves part of the host unread.
    */
   statedHost?(semantics: S, deployment: Deployment): string | null;
+
+  /**
+   * Whether a literal segment in a consumer's path may meet a parameter
+   * in a provider's route: true when the call has no host, or a host
+   * known to belong to that service.
+   */
+  hostAllowsLiteralToMeetParameter?(
+    written: S,
+    grounded: S,
+    deployment: Deployment,
+    ownHosts?: ReadonlySet<string>,
+  ): boolean;
 
   /**
    * Whether a provider produces a status and a body that a consumer

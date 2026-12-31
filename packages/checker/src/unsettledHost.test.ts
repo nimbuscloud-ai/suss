@@ -414,4 +414,78 @@ describe("unknown written-out host confidence (424)", () => {
         .sort(),
     ).toEqual(["openapi:Shop::getItem", "src/handlers/getItem.ts::getItem"]);
   });
+
+  it("leaves a literal client path unpaired against a parameterized route when the host is not known to be that service (411)", () => {
+    // Unknown written-out host: stays unpaired and reports unchecked.routes
+    const unknown = checkAll([
+      routeAt("/items/:id"),
+      misreadingCall("/items/7", "api.example.com"),
+    ]);
+    expect(unknown.pairs).toEqual([]);
+    expect(unknown.findings).toEqual([]);
+    expect(unknown.unchecked.routes).toEqual([
+      {
+        consumer: "src/ui/fetchTitle.ts::fetchTitle",
+        name: "fetchTitle",
+        call: "GET /items/7",
+        reason:
+          "the call names the host api.example.com, which may be a service in this run, and it isn't known which one",
+      },
+    ]);
+
+    // Partner document host on an app-only route (hostPair3): both literal and parameterized calls stay completely unpaired
+    const hostPair3 = checkAll([
+      routeAt("/items/:id"),
+      openApiRoute("/invoices/{id}", ["api.partner.com"], {
+        doc: "openapi:Partner",
+        field: "total",
+      }),
+      misreadingCall("/items/7", "api.partner.com", "callLiteral"),
+      misreadingCall("/items/{id}", "api.partner.com", "callParam"),
+    ]);
+    expect(hostPair3.pairs).toEqual([]);
+    expect(hostPair3.findings).toEqual([]);
+    expect(hostPair3.unchecked.routes).toEqual([]);
+
+    // Literal call to the partner document's own operation pairs with that document at high confidence
+    const partnerLiteral = checkAll([
+      routeAt("/items/:id"),
+      openApiRoute("/invoices/{id}", ["api.partner.com"], {
+        doc: "openapi:Partner",
+        field: "total",
+      }),
+      misreadingCall("/invoices/7", "api.partner.com"),
+    ]);
+    expect(partnerLiteral.pairs.map((p) => p.provider)).toEqual([
+      "openapi:Partner::getItem",
+    ]);
+    expect(
+      partnerLiteral.findings.some((f) => f.confidence?.level === "high"),
+    ).toBe(true);
+
+    // Unread non-loopback host: also stays unpaired against a parameterized route
+    const dynamic = checkAll([
+      routeAt("/items/:id"),
+      misreadingCall("/items/7", "{remoteHost}"),
+    ]);
+    expect(dynamic.pairs).toEqual([]);
+    expect(dynamic.findings).toEqual([]);
+
+    // Relative path, localhost, and OpenAPI servers host: pairs literal with parameter at high confidence
+    for (const summaries of [
+      [routeAt("/items/:id"), misreadingCall("/items/7")],
+      [routeAt("/items/:id"), misreadingCall("/items/7", "localhost:3000")],
+      [
+        routeAt("/items/:id"),
+        openApiRoute("/items/{id}", ["api.myshop.com"]),
+        misreadingCall("/items/7", "api.myshop.com"),
+      ],
+    ]) {
+      const paired = checkAll(summaries);
+      expect(paired.pairs.length).toBeGreaterThan(0);
+      expect(paired.findings.some((f) => f.confidence?.level === "high")).toBe(
+        true,
+      );
+    }
+  });
 });

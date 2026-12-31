@@ -1075,6 +1075,36 @@ function respondingHelpersOf(
   };
 }
 
+const declaredRouteOrders = new WeakMap<
+  ControllerActions,
+  ReadonlyMap<string, number>
+>();
+
+function routeOrderLookup(
+  pack: RubyPack,
+  pattern: ControllerActions,
+): ReadonlyMap<string, number> {
+  if (pack.routesInOrder !== true) {
+    return new Map();
+  }
+  const known = declaredRouteOrders.get(pattern);
+  if (known !== undefined) {
+    return known;
+  }
+  const declared = pattern.declaredRoutes?.() ?? [];
+  const orders = new Map<string, number>();
+  if (declared.length >= 2) {
+    for (const [at, one] of declared.entries()) {
+      const key = `${one.method} ${one.path}`;
+      if (!orders.has(key)) {
+        orders.set(key, one.narrowed === true ? -1 : at);
+      }
+    }
+  }
+  declaredRouteOrders.set(pattern, orders);
+  return orders;
+}
+
 /** Rails, like a framework modelled on it, adds no format to a path that ends in a slash. */
 export function servesFormat(
   pattern: ControllerActions,
@@ -1116,6 +1146,14 @@ function buildControllerActionUnit(
       raises,
     },
   );
+  const orderAt =
+    route === null
+      ? undefined
+      : routeOrderLookup(pack, pattern).get(`${route.method} ${route.path}`);
+  const routeOrder =
+    orderAt !== undefined && orderAt >= 0
+      ? { router: pack.name, at: orderAt }
+      : undefined;
   return {
     identity: {
       name: actionName,
@@ -1180,6 +1218,7 @@ function buildControllerActionUnit(
     dependencyCalls: [],
     declaredContract: null,
     ...(wrappers.length > 0 ? { wrappers: [...wrappers] } : {}),
+    ...(routeOrder === undefined ? {} : { routeOrder }),
     ...(pack.requestSpelling === undefined
       ? {}
       : { requestSpelling: pack.requestSpelling }),

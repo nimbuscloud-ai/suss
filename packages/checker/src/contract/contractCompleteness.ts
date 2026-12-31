@@ -8,6 +8,9 @@ import {
   bucketsMeet,
   isCatchAllBinding,
   operationKey,
+  pairingKey,
+  pairRank,
+  pathAfterBase,
   semanticsAgree,
   spansBuckets,
 } from "@suss/ir-core";
@@ -105,7 +108,10 @@ export function checkContractCompleteness(
     }
 
     implemented.push(summary);
-    if (spansBuckets(binding)) {
+    if (
+      spansBuckets(binding) &&
+      readHttpMetadata(summary)?.unreadPath === undefined
+    ) {
       spanning.push(binding);
     }
   }
@@ -123,10 +129,19 @@ export function checkContractCompleteness(
       continue;
     }
 
-    const missing = stubs.filter(
-      (stub) => !isServed(stub) && !servedBySpanningRoute(stub, spanning),
-    );
     const handlers = [...served.values()].flat();
+    const servingOwnShape = new Set(
+      handlers.flatMap((handler) =>
+        handler.identity.boundaryBinding === null
+          ? []
+          : [handler.identity.boundaryBinding],
+      ),
+    );
+    const missing = stubs.filter(
+      (stub) =>
+        !isServed(stub) &&
+        !servedBySpanningRoute(stub, spanning, servingOwnShape),
+    );
     const { elsewhere, ...why } = servedElsewhere(missing, handlers, unread);
     if (elsewhere.size > 0) {
       unchecked?.push({
@@ -200,7 +215,11 @@ export function providerServedHosts(
       continue;
     }
     implemented.push(summary);
-    if (spansBuckets(binding) && !isCatchAllBinding(binding)) {
+    if (
+      spansBuckets(binding) &&
+      !isCatchAllBinding(binding) &&
+      readHttpMetadata(summary)?.unreadPath === undefined
+    ) {
       spanning.push(summary);
     }
   }
@@ -216,6 +235,15 @@ export function providerServedHosts(
     if (docHosts.length === 0) {
       continue;
     }
+    const servingOwnShape = new Set(
+      [...served.values()].flatMap((handlers) =>
+        handlers.flatMap((handler) =>
+          handler.identity.boundaryBinding === null
+            ? []
+            : [handler.identity.boundaryBinding],
+        ),
+      ),
+    );
     for (const [stub, handlers] of served) {
       const own = contractServersOf(stub);
       const hosts = own.length > 0 ? own : docHosts;
@@ -237,7 +265,10 @@ export function providerServedHosts(
         const route = handler.identity.boundaryBinding;
         if (
           route !== null &&
+          (!servingOwnShape.has(route) || variesInShape(route)) &&
+          pairingKey(route) !== pairingKey(stubBinding) &&
           bucketsMeet(route, stubBinding) &&
+          pairRank(route, stubBinding) !== null &&
           semanticsAgree(route.semantics, stubBinding.semantics)
         ) {
           addHosts(handler, hosts);
@@ -328,21 +359,39 @@ function comparedWithNothing(
 }
 
 /**
- * Whether a route with a hole spanning segments, such as `/:pk/:file?`,
- * serves the operation, the way pairing lets it meet a client's call.
+ * Whether a route with a hole covers the operation, the way pairing lets
+ * it meet a client's call. A single-segment parameter route that already
+ * implements an operation of its own shape does not also count as
+ * implementing a distinct literal operation in the same document.
  */
 function servedBySpanningRoute(
   stub: BehavioralSummary,
   spanning: readonly BoundaryBinding[],
+  servingOwnShape: ReadonlySet<BoundaryBinding>,
 ): boolean {
   const binding = stub.identity.boundaryBinding;
   return (
     binding !== null &&
     spanning.some(
       (route) =>
+        (!servingOwnShape.has(route) || variesInShape(route)) &&
+        pairingKey(route) !== pairingKey(binding) &&
         bucketsMeet(route, binding) &&
+        pairRank(route, binding) !== null &&
         semanticsAgree(route.semantics, binding.semantics),
     )
+  );
+}
+
+function variesInShape(route: BoundaryBinding): boolean {
+  const { semantics } = route;
+  return (
+    semantics.name !== "rest" ||
+    semantics.optionalFormat === true ||
+    (semantics.path !== null &&
+      /\{[^{}]*[?+*]\}|\(|(?:^|\/)\*|\*(?:\/|$)/.test(
+        pathAfterBase(semantics.path),
+      ))
   );
 }
 

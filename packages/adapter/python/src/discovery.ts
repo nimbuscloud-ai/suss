@@ -726,6 +726,8 @@ interface RoutePathEntry {
   routePath: Reading<PathTemplateReading>;
   /** Set when several mounts serve the router and this is one of them. */
   mount?: { siblings: number; prefix: string };
+  /** Where the route sits in its router's registration order. */
+  routeOrder?: { readonly router: string; readonly at: number };
   /** Set when the path may be missing a prefix or have the wrong one. */
   uncertainPath?: UncertainPath;
   /** Set when a part of the path wasn't read, which leaves the binding without one. */
@@ -817,7 +819,7 @@ function declaredRoutePaths(
     ];
   }
   const siblings = route.prefixes.length;
-  return route.prefixes.map(({ prefix, doubt }) => {
+  return route.prefixes.map(({ prefix, doubt, routeOrder }) => {
     // `@ns.route("")` below a prefix that wasn't read leaves nothing, and
     // a binding can't have an empty path.
     const nothing = doubt === undefined ? "" : "/";
@@ -831,6 +833,7 @@ function declaredRoutePaths(
       ...unreadIn,
       routePath,
       ...(siblings === 1 ? {} : { mount: { siblings, prefix } }),
+      ...(routeOrder === undefined ? {} : { routeOrder }),
     };
     if (written === null) {
       return { ...at, unreadPath: knownStart(pattern, prefix, doubt) };
@@ -2001,6 +2004,9 @@ function buildRouteUnit(options: BuildRouteUnitOptions): RawCodeStructure {
       : {}),
     ...(unsettledKeys.length > 0 ? { packMetadata: { unsettledKeys } } : {}),
     ...(options.mount !== undefined ? { mount: options.mount } : {}),
+    ...(pack.routesInOrder === true && options.routeOrder !== undefined
+      ? { routeOrder: options.routeOrder }
+      : {}),
     ...(options.uncertainPath !== undefined
       ? { uncertainPath: options.uncertainPath }
       : {}),

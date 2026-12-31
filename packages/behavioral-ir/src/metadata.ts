@@ -1187,6 +1187,13 @@ export const HttpMetadataSchema = z.object({
   answeredFor: z.array(z.string()).optional(),
   /** Code that implements this declared route, when the manifest says which. */
   implementingHandler: HttpHandlerPointerSchema.optional(),
+  /**
+   * Where this route sits in its router's registration order, when the
+   * framework matches routes in the order they were registered rather than
+   * by specificity. Two routes with the same `router` run on one stack,
+   * smaller `at` first.
+   */
+  routeOrder: z.object({ router: z.string(), at: z.number() }).optional(),
   /** The range spec ("2XX", "5xx", and so on) this transition's response covers. */
   statusRange: z
     .object({ min: z.number(), max: z.number(), spec: z.string() })

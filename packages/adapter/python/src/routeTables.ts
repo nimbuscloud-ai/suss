@@ -50,6 +50,7 @@ export interface MountHop {
 export interface ServedPrefix {
   readonly prefix: string;
   readonly doubt?: PrefixDoubt;
+  readonly routeOrder?: { readonly router: string; readonly at: number };
 }
 
 /** Why a prefix may be wrong, and what of it surely comes right before the route's own path, for each way the table reaches the route. Null when that isn't known. */
@@ -124,6 +125,10 @@ type Why = Pick<
 /** What one pattern's table gave, by decorator and by router. */
 interface PatternRoutes {
   readonly byDecorator: ReadonlyMap<string, readonly Walked[]>;
+  readonly orders: ReadonlyMap<
+    Walked,
+    { readonly router: string; readonly at: number }
+  >;
   readonly chains: ReadonlyMap<
     string,
     ReadonlyMap<string, readonly TableHop[]>
@@ -188,6 +193,7 @@ export function buildRouteTables(
       const found = foldedRoutes(
         routes.byDecorator.get(decorator) ?? [],
         sentencesOf(pattern),
+        routes.orders,
       );
       routes.folded.set(decorator, found);
       return found;
@@ -267,7 +273,101 @@ function indexOutcomes(
     );
     chains.set(own, ways);
   }
-  return { byDecorator, chains, rootsAbove, folded: new Map() };
+  return {
+    byDecorator,
+    orders: outcomeOrders(outcomes),
+    chains,
+    rootsAbove,
+    folded: new Map(),
+  };
+}
+
+function outcomeOrders(
+  outcomes: readonly RouteOutcome[],
+): ReadonlyMap<Walked, { readonly router: string; readonly at: number }> {
+  const walked = outcomes.filter(
+    (outcome): outcome is Walked =>
+      "handler" in outcome &&
+      outcome.entry.form === "call" &&
+      outcome.doubt === undefined &&
+      (outcome.kind === "route" || outcome.reason === "pathUnread"),
+  );
+  const filesByRouter = new Map<string, Set<string>>();
+  const noteCallOn = (router: string | null, call: CallOps): void => {
+    if (router === null) {
+      return;
+    }
+    const files = filesByRouter.get(router) ?? new Set<string>();
+    files.add(call.file?.() ?? "");
+    filesByRouter.set(router, files);
+  };
+  for (const outcome of walked) {
+    const root = rootOf(outcome);
+    const mounts = outcome.mounts ?? [];
+    for (const [at, hop] of mounts.entries()) {
+      const parent = at === 0 ? root : (mounts[at - 1]?.value.site?.() ?? null);
+      noteCallOn(parent, hop.call);
+    }
+    const own =
+      mounts.length === 0
+        ? root
+        : (mounts[mounts.length - 1]?.value.site?.() ?? null);
+    if (outcome.entry.form === "call") {
+      noteCallOn(own, outcome.entry.call);
+    }
+  }
+  const routerKeyOf = (outcome: Walked): string | null => {
+    const root = rootOf(outcome);
+    if (root === null || outcome.entry.form !== "call") {
+      return null;
+    }
+    const mounts = outcome.mounts ?? [];
+    const steps: Array<readonly [string | null, CallOps]> = [
+      ...mounts.map(
+        (hop, at) =>
+          [
+            at === 0 ? root : (mounts[at - 1]?.value.site?.() ?? null),
+            hop.call,
+          ] as const,
+      ),
+      [
+        mounts.length === 0
+          ? root
+          : (mounts[mounts.length - 1]?.value.site?.() ?? null),
+        outcome.entry.call,
+      ],
+    ];
+    const parts = [root];
+    for (const [router, call] of steps) {
+      if (router !== null && (filesByRouter.get(router)?.size ?? 0) > 1) {
+        parts.push(`${router}:${call.file?.() ?? ""}`);
+      }
+    }
+    return parts.join("@");
+  };
+  const byRouter = new Map<string, Walked[]>();
+  for (const outcome of walked) {
+    const router = routerKeyOf(outcome);
+    if (router === null) {
+      continue;
+    }
+    const list = byRouter.get(router) ?? [];
+    list.push(outcome);
+    byRouter.set(router, list);
+  }
+  const orders = new Map<
+    Walked,
+    { readonly router: string; readonly at: number }
+  >();
+  for (const [router, list] of byRouter) {
+    if (list.length < 2) {
+      continue;
+    }
+    for (const [at, outcome] of list.entries()) {
+      orders.set(outcome, { router, at });
+    }
+  }
+  return orders;
 }
 
 /**
@@ -359,6 +459,7 @@ interface Sentences {
 function foldedRoutes(
   outcomes: readonly Walked[],
   sentences: Sentences,
+  orders: ReadonlyMap<Walked, { readonly router: string; readonly at: number }>,
 ): DeclaredRoute[] {
   const byMethod = new Map<string, Walked[]>();
   for (const outcome of outcomes) {
@@ -368,7 +469,7 @@ function foldedRoutes(
     byMethod.set(method, list);
   }
   return [...byMethod].map(([method, found]) =>
-    foldedRoute(method, found, sentences),
+    foldedRoute(method, found, sentences, orders),
   );
 }
 
@@ -381,6 +482,7 @@ function foldedRoute(
   method: string,
   outcomes: readonly Walked[],
   sentences: Sentences,
+  orders: ReadonlyMap<Walked, { readonly router: string; readonly at: number }>,
 ): DeclaredRoute {
   const made = outcomes[0]?.made?.site?.();
   const router = outcomes[0]?.on?.site?.();
@@ -402,7 +504,7 @@ function foldedRoute(
   return {
     kind: "served",
     method,
-    prefixes: servedPrefixes(outcomes, sentences),
+    prefixes: servedPrefixes(outcomes, sentences, orders),
     ...through,
   };
 }
@@ -415,19 +517,33 @@ function foldedRoute(
 function servedPrefixes(
   outcomes: readonly Walked[],
   sentences: Sentences,
+  orders: ReadonlyMap<Walked, { readonly router: string; readonly at: number }>,
 ): ServedPrefix[] {
   const served = new Map<string, PrefixDoubt | null>();
+  const ordersByPrefix = new Map<
+    string,
+    Array<{ readonly router: string; readonly at: number } | undefined>
+  >();
   for (const outcome of outcomes) {
     const prefix = outcome.prefix ?? "";
     served.set(
       prefix,
       eitherDoubt(served.get(prefix) ?? null, doubtSaid(outcome, sentences)),
     );
+    const list = ordersByPrefix.get(prefix) ?? [];
+    list.push(orders.get(outcome));
+    ordersByPrefix.set(prefix, list);
   }
-  return [...served].map(([prefix, doubt]) => ({
-    prefix,
-    ...(doubt === null ? {} : { doubt }),
-  }));
+  return [...served].map(([prefix, doubt]) => {
+    const seen = ordersByPrefix.get(prefix) ?? [];
+    const routeOrder =
+      doubt === null && seen.length === 1 ? seen[0] : undefined;
+    return {
+      prefix,
+      ...(doubt === null ? {} : { doubt }),
+      ...(routeOrder === undefined ? {} : { routeOrder }),
+    };
+  });
 }
 
 /** Two doubts about one prefix as one, with the first reason and every end either gives. */

@@ -404,8 +404,9 @@ export function railsFramework(options: RailsPackOptions = {}): RubyPack {
 
   return {
     name: "rails",
-    version: "9",
+    version: "10",
     protocol: "http",
+    routesInOrder: true,
     discovery: [pattern],
     servedBeside: {
       // Rails serves the files under `public` ahead of its routes.

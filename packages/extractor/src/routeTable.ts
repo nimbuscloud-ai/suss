@@ -389,6 +389,8 @@ export interface ServesRole {
   };
   /** A flag that turns the format suffix off, when the pick reads `when`. */
   readonly formatless?: { readonly pick: EntryPick; readonly when: boolean };
+  /** Set when the entry, or the argument picked here, narrows matching beyond method and path. */
+  readonly narrows?: true | EntryPick;
 }
 
 /**
@@ -438,6 +440,8 @@ export interface ExpandsRole {
    * path too, and the collection routes stay where they are.
    */
   readonly shallow?: EntryPick;
+  /** Set when the entry, or the argument picked here, narrows matching beyond method and path. */
+  readonly narrows?: true | EntryPick;
   readonly children: ChildrenIn;
 }
 
@@ -475,6 +479,8 @@ export interface ScopesRole {
    * `With(auth)` write them. They go in front of each route's own.
    */
   readonly wrappers?: { readonly from: number };
+  /** Set when the scope, or the argument picked here, narrows matching beyond method and path. */
+  readonly narrows?: true | EntryPick;
   readonly children: ChildrenIn;
 }
 
@@ -721,6 +727,8 @@ export interface TableRoute {
   readonly path: string;
   /** Set for a route whose format suffix is turned off. */
   readonly formatless?: true;
+  /** Set for a route whose matching is narrowed beyond method and path, such as a Rails `constraints` block or keyword. */
+  readonly narrowed?: true;
 }
 
 /** A mount whose router the table couldn't read, for a reader that can look further into the value. */

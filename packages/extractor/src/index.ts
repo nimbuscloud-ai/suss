@@ -953,6 +953,8 @@ export interface RawCodeStructure {
   sourceDocumentLabel?: string;
   /** Set when several mounts serve the declaration and this unit is one of them. */
   mount?: { siblings: number; prefix: string };
+  /** Where this route sits in its router's registration order, for frameworks that match routes in registration order. */
+  routeOrder?: { router: string; at: number };
   /** The wrappers registered around this unit: middleware, error handlers. */
   wrappers?: WrapperReference[];
   /** Whether the framework hands this unit's rejections to the error handlers, set where it may not. */
@@ -1555,6 +1557,9 @@ function buildHttpMetadataValue(raw: RawCodeStructure): HttpMetadata | null {
   }
   if (raw.requestRoute !== undefined) {
     http.requestRoute = raw.requestRoute;
+  }
+  if (raw.routeOrder !== undefined) {
+    http.routeOrder = raw.routeOrder;
   }
   return Object.keys(http).length > 0 ? http : null;
 }

@@ -738,4 +738,87 @@ func main() {
         .map((f) => f.consumer.summary),
     ).toEqual(["client.go::fetchMissing"]);
   });
+
+  it("matches routes in registration order on a mux router while skipping narrowed routes and ServeMux", async () => {
+    const { routes } = await readMuxProject(
+      {
+        "main.go": `package main
+
+import (
+	"net/http"
+
+	"github.com/gorilla/mux"
+)
+
+func filtered(w http.ResponseWriter, r *http.Request) { w.WriteHeader(202) }
+func byID(w http.ResponseWriter, r *http.Request)     { w.WriteHeader(200) }
+func special(w http.ResponseWriter, r *http.Request)  { w.WriteHeader(201) }
+func orderSpecial(w http.ResponseWriter, r *http.Request) { w.WriteHeader(201) }
+func solo(w http.ResponseWriter, r *http.Request)     { w.WriteHeader(204) }
+func muxExact(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) }
+
+func main() {
+	r := mux.NewRouter()
+	r.HandleFunc("/items/{id}", filtered).Methods("GET").Queries("q", "{q}")
+	r.HandleFunc("/items/special", special).Methods("GET")
+	r.HandleFunc("/orders/{id}", byID).Methods("GET")
+	r.HandleFunc("/orders/special", orderSpecial).Methods("GET")
+
+	other := mux.NewRouter()
+	other.HandleFunc("/solo", solo).Methods("GET")
+	_ = http.ListenAndServe(":8081", other)
+
+	sm := http.NewServeMux()
+	sm.HandleFunc("GET /sm/{id}", byID)
+	sm.HandleFunc("GET /sm/exact", muxExact)
+	_ = http.ListenAndServe(":8082", sm)
+
+	_ = http.ListenAndServe(":8080", r)
+}
+`,
+      },
+      [NET_HTTP_SERVE_MUX],
+    );
+
+    const call = (name: string, callPath: string): BehavioralSummary =>
+      assembleSummary({
+        identity: {
+          name,
+          kind: "client",
+          file: "client.go",
+          range: { start: 1, end: 3 },
+          span: { start: 0, end: 10 },
+          exportName: name,
+          exportPath: null,
+        },
+        boundaryBinding: restBinding({
+          transport: "http",
+          method: "GET",
+          path: callPath,
+          recognition: "net-http",
+        }),
+        parameters: [],
+        branches: [],
+        bodyContent: "statements",
+        dependencyCalls: [],
+        declaredContract: null,
+      });
+
+    const result = checkAll([
+      ...routes.map((r) => r.summary),
+      call("getItemSpecial", "/items/special"),
+      call("getOrderSpecial", "/orders/special"),
+      call("getServeMuxExact", "/sm/exact"),
+    ]);
+
+    const providerFor = (consumerName: string) =>
+      result.pairs.find((p) => p.consumer.endsWith(consumerName))?.provider;
+
+    // A narrowed route with Queries() does not shadow /items/special registered after it.
+    expect(providerFor("getItemSpecial")).toBe("main.go::special");
+    // On gorilla/mux, /orders/{id} (byID) is registered before /orders/special and shadows it.
+    expect(providerFor("getOrderSpecial")).toBe("main.go::byID");
+    // On Go 1.22 ServeMux, specificity wins over registration order.
+    expect(providerFor("getServeMuxExact")).toBe("main.go::muxExact");
+  });
 });

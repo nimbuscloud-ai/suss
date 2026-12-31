@@ -891,4 +891,14 @@ describe("what a pack read beside its routes", () => {
       } as typeof statement),
     ).toThrow();
   });
+
+  it("round-trips routeOrder on http metadata", () => {
+    const carried = summaryWith(
+      withHttpMetadata(undefined, { routeOrder: { router: "app", at: 2 } }),
+    );
+    expect(readHttpMetadata(carried)?.routeOrder).toEqual({
+      router: "app",
+      at: 2,
+    });
+  });
 });

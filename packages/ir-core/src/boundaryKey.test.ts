@@ -16,6 +16,7 @@ import {
   graphqlResolverBinding,
   groundBinding,
   groundedPairingKey,
+  hostAllowsLiteralToMeetParameter,
   hostCanBeOwn,
   isCatchAllBinding,
   isUnsettledJob,
@@ -211,7 +212,9 @@ describe("boundaryKey", () => {
     expect(pairingKey(route("/api/{version}/{tenant?}/orders/{id}"))).toBe(
       "rest /api/{}/{?}/orders/{}",
     );
-    expect(spansBuckets(route("/api/{version}/orders/{id}"))).toBe(false);
+    expect(spansBuckets(route("/api/orders"))).toBe(false);
+    expect(spansBuckets(route("{API_BASE}/api/orders"))).toBe(false);
+    expect(spansBuckets(route("/api/{version}/orders/{id}"))).toBe(true);
     expect(spansBuckets(route("/api/{version}/{tenant?}/orders/{id}"))).toBe(
       true,
     );
@@ -265,11 +268,16 @@ describe("boundaryKey", () => {
     ).not.toBeNull();
   });
 
-  it("keeps a call whose host it could not read off a catch-all route", () => {
+  it("keeps a call whose host it could not read off a catch-all or parameter-only route", () => {
     const catchAll = getAt("/{url+}");
+    const paramOnly = getAt("/{bucketId}");
     expect(pairRank(catchAll, getAt("/posts/{id}"))).not.toBeNull();
     expect(pairRank(catchAll, getAt("{base}/health"))).toBeNull();
     expect(pairRank(catchAll, getAt("/health", "{target}:{port}"))).toBeNull();
+    expect(pairRank(paramOnly, getAt("/buckets/public"))).toBeNull();
+    expect(pairRank(paramOnly, getAt("/public"))).not.toBeNull();
+    expect(pairRank(paramOnly, getAt("{metadataUri}/task"))).toBeNull();
+    expect(pairRank(getAt("/"), getAt("{base}/"))).not.toBeNull();
     expect(pairRank(getAt("/health"), getAt("{base}/health"))).not.toBeNull();
   });
 
@@ -403,6 +411,74 @@ describe("boundaryKey", () => {
       statedHost(getAt("/items", "{dynHost}"), NOTHING_DEPLOYED),
     ).toBeNull();
     expect(statedHost(fn, NOTHING_DEPLOYED)).toBeNull();
+  });
+
+  it("allows a literal segment to meet a route parameter only when the host is absent or known to be that service", () => {
+    const relative = getAt("/items/7");
+    expect(
+      hostAllowsLiteralToMeetParameter(relative, relative, NOTHING_DEPLOYED),
+    ).toBe(true);
+
+    const loopback = getAt("/items/7", "localhost:3000");
+    expect(
+      hostAllowsLiteralToMeetParameter(
+        loopback,
+        groundBinding(loopback, NOTHING_DEPLOYED),
+        NOTHING_DEPLOYED,
+      ),
+    ).toBe(true);
+
+    const example = getAt("/items/7", "api.example.com");
+    expect(
+      hostAllowsLiteralToMeetParameter(
+        example,
+        groundBinding(example, NOTHING_DEPLOYED),
+        NOTHING_DEPLOYED,
+      ),
+    ).toBe(false);
+
+    const dynamic = getAt("/items/7", "{remoteHost}");
+    expect(
+      hostAllowsLiteralToMeetParameter(
+        dynamic,
+        groundBinding(dynamic, NOTHING_DEPLOYED),
+        NOTHING_DEPLOYED,
+      ),
+    ).toBe(false);
+
+    const fn = functionCallBinding({
+      transport: "in-process",
+      recognition: "package-exports",
+      exportPath: ["save"],
+    });
+    expect(hostAllowsLiteralToMeetParameter(fn, fn, NOTHING_DEPLOYED)).toBe(
+      true,
+    );
+    expect(
+      hostAllowsLiteralToMeetParameter(fn, relative, NOTHING_DEPLOYED),
+    ).toBe(true);
+
+    expect(
+      bucketsMeet(getAt("/items/:id"), relative, {
+        literalMeetsParameter: true,
+      }),
+    ).toBe(true);
+    expect(
+      bucketsMeet(getAt("/items/:id"), relative, {
+        literalMeetsParameter: false,
+      }),
+    ).toBe(false);
+    expect(
+      bucketsMeet(getAt("/{splat*}"), getAt("/"), {
+        literalMeetsParameter: false,
+      }),
+    ).toBe(false);
+    expect(
+      bucketsMeet(getAt("/files/{name}.json"), getAt("/files/report.json"), {
+        literalMeetsParameter: false,
+      }),
+    ).toBe(false);
+    expect(bucketsMeet(fn, relative)).toBe(false);
   });
 
   it("says two declared route paths meet when they share a request", () => {
