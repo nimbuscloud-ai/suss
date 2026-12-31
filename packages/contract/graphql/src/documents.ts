@@ -314,7 +314,10 @@ function buildOperationSummary(
     kind: "client",
     location: {
       file,
-      range: { start: op.loc?.start ?? 0, end: op.loc?.end ?? 0 },
+      range: {
+        start: op.loc?.startToken.line ?? 0,
+        end: op.loc?.endToken.line ?? 0,
+      },
       exportName: null,
     },
     identity: {

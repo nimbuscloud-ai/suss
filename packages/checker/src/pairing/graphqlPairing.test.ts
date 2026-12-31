@@ -572,18 +572,35 @@ describe("pairGraphqlOperations", () => {
     expect(result.pairs).toHaveLength(1);
   });
 
-  it("emits graphqlFieldNotImplemented when a selection has no provider", () => {
+  it("emits graphqlFieldNotImplemented when a selection has no provider in the run's service", () => {
+    const petResolver = resolver("Query", "pet");
     const op = operation(
       "useDeletedAt",
       "GetDeletedAt",
       "query",
       "query GetDeletedAt { deletedAt }",
     );
-    const result = pairGraphqlOperations([op]);
+    const result = pairGraphqlOperations([petResolver, op]);
     expect(result.pairs).toEqual([]);
     expect(result.findings).toHaveLength(1);
     expect(result.findings[0].kind).toBe("boundaryFieldUnknown");
     expect(result.findings[0].description).toContain("Query.deletedAt");
+  });
+
+  it("says nothing about root fields when the run has no GraphQL server or schema", () => {
+    const op = operation(
+      "useProducts",
+      "ProductList",
+      "query",
+      "query ProductList { products { id } }",
+    );
+    const result = pairGraphqlOperations([op]);
+    expect(result).toEqual({
+      pairs: [],
+      findings: [],
+      unchecked: [],
+      uncheckedFields: [],
+    });
   });
 
   it("still pairs the matched fields when one is unimplemented", () => {
@@ -1369,10 +1386,17 @@ describe("checkAll — graphql pairing integration", () => {
   });
 
   it("includes graphqlFieldNotImplemented findings in the top-level findings list", () => {
+    const petResolver = resolver("Query", "pet");
     const op = operation("useGone", "Gone", "query", "query Gone { gone }");
-    const result = checkAll([op]);
+    const result = checkAll([petResolver, op]);
     const kinds = result.findings.map((f) => f.kind);
     expect(kinds).toContain("boundaryFieldUnknown");
+  });
+
+  it("emits no boundaryFieldUnknown when checkAll has no GraphQL server or schema", () => {
+    const op = operation("useGone", "Gone", "query", "query Gone { gone }");
+    const result = checkAll([op]);
+    expect(result.findings).toEqual([]);
   });
 
   it("does not run the REST per-pair checks against graphql pairs", () => {
