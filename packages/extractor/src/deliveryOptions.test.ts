@@ -27,4 +27,13 @@ describe("failureDeliveryWhenSet", () => {
   it("hands the failure back for any other value", () => {
     expect(failureDeliveryWhenSet(throwing, false)).toBe("response");
   });
+
+  it("hands back false and leaves other scalars as either for handsBackWhenSet", () => {
+    const validate = {
+      name: "validateStatus",
+      handsBackWhenSet: true as const,
+    };
+    expect(failureDeliveryWhenSet(validate, false)).toBe("response");
+    expect(failureDeliveryWhenSet(validate, true)).toBe("either");
+  });
 });

@@ -32,7 +32,7 @@ import type {
 } from "@suss/recognize";
 
 /** The build of this pack, which the extraction cache keys on. */
-const PACK_VERSION = "3";
+const PACK_VERSION = "4";
 
 /**
  * A project function that builds an axios instance the way
@@ -96,6 +96,7 @@ const RESPONSE = {
 const CHAIN_RESPONSE: ClientResponse = {
   ...clientResponseOf(RESPONSE),
   redirectOption: { name: "maxRedirects", handsBack: [0] },
+  failureOption: { name: "validateStatus", handsBackWhenSet: true },
   plainObject: true,
 };
 

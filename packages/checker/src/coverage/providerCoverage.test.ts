@@ -6,6 +6,7 @@ import {
   bodyFieldTruthy,
   catchEntry,
   consumer,
+  failureMayGoEitherWay,
   followsRedirects,
   negated,
   opaqueResponse,
@@ -693,6 +694,23 @@ describe("checkProviderCoverage", () => {
     ]);
     // `const { data } = await api.get(url)`: a 404 rejects out of here.
     const c = throwsOnFailure(
+      consumer("loadUser", [
+        transition("ct-default", {
+          output: { type: "return", value: null },
+          isDefault: true,
+        }),
+      ]),
+    );
+    expect(checkProviderCoverage(p, c)).toEqual([]);
+  });
+
+  it("does not report an unhandled failure when failures may either throw or return", () => {
+    const p = provider("getUser", [
+      transition("t-404", { output: response(404) }),
+      transition("t-500", { output: response(500) }),
+      transition("t-200", { output: response(200), isDefault: true }),
+    ]);
+    const c = failureMayGoEitherWay(
       consumer("loadUser", [
         transition("ct-default", {
           output: { type: "return", value: null },

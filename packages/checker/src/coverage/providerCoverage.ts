@@ -130,10 +130,11 @@ export function coverageOf(
     provider,
     consumer,
   );
-  // A client that throws on failure sends it to this consumer's catch,
-  // or out of the function to a caller this pair does not include.
-  // Neither path drops the status in a branch written for a success.
-  const throwsFailuresElsewhere = failureDeliveryFor(consumer) === "exception";
+  // A client that throws on failure (or may either throw or return it,
+  // as with an unreadable axios `validateStatus`) can send the failure
+  // to this consumer's catch or out to its caller, so leaving it out of
+  // a status guard is not known to be unhandled.
+  const throwsFailuresElsewhere = failureDeliveryFor(consumer) !== "response";
   // A client that returns the response hands every status to its caller,
   // which this pair does not include.
   const returned = returnsItsResponse(consumer);

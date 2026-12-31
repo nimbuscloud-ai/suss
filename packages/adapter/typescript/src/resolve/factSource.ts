@@ -219,6 +219,7 @@ export function factSourceFor(
         }),
       ),
     typeShapeOf: (key) => at(key, null, writtenShapeOf),
+    alwaysReturns: (key) => at(key, false, functionAlwaysReturns),
     spellsGlobal: (key, path) =>
       at(key, false, (node) => dottedPathOf(node) === path),
     callsGlobal: (call, path) =>
@@ -601,4 +602,72 @@ function literalOf(node: Node): string | boolean | null {
 
 function writesNothing(node: Node): boolean {
   return Node.isNullLiteral(node) || writesUndefined(node);
+}
+
+function statementReturnsValue(statement: Node): boolean {
+  if (Node.isReturnStatement(statement)) {
+    return statement.getExpression() !== undefined;
+  }
+  if (Node.isBlock(statement)) {
+    return statement.getStatements().some(statementReturnsValue);
+  }
+  if (Node.isIfStatement(statement)) {
+    const elseBranch = statement.getElseStatement();
+    return (
+      elseBranch !== undefined &&
+      statementReturnsValue(statement.getThenStatement()) &&
+      statementReturnsValue(elseBranch)
+    );
+  }
+  return false;
+}
+
+function hasBareReturnOrThrow(node: Node): boolean {
+  if (
+    (Node.isReturnStatement(node) && node.getExpression() === undefined) ||
+    Node.isThrowStatement(node)
+  ) {
+    return true;
+  }
+  for (const child of node.getChildren()) {
+    if (
+      Node.isArrowFunction(child) ||
+      Node.isFunctionExpression(child) ||
+      Node.isFunctionDeclaration(child) ||
+      Node.isMethodDeclaration(child) ||
+      Node.isClassDeclaration(child) ||
+      Node.isClassExpression(child)
+    ) {
+      continue;
+    }
+    if (hasBareReturnOrThrow(child)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Whether a function returns a value on every path without falling off the end or throwing. */
+function functionAlwaysReturns(node: Node): boolean {
+  const bare = peelValue(node);
+  if (
+    !Node.isArrowFunction(bare) &&
+    !Node.isFunctionExpression(bare) &&
+    !Node.isFunctionDeclaration(bare) &&
+    !Node.isMethodDeclaration(bare)
+  ) {
+    return false;
+  }
+  const body = bare.getBody();
+  if (body === undefined) {
+    return false;
+  }
+  if (Node.isExpression(body)) {
+    return true;
+  }
+  return (
+    Node.isBlock(body) &&
+    !hasBareReturnOrThrow(body) &&
+    statementReturnsValue(body)
+  );
 }

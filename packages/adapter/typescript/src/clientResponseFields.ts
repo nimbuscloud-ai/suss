@@ -193,7 +193,9 @@ export function clientResponseFieldsThroughWrapper(
   );
   const failureDelivery = throwsEveryFailure(wrapper)
     ? "exception"
-    : http?.failureDelivery;
+    : http?.failureDeliveryUncertain === true
+      ? "either"
+      : http?.failureDelivery;
   return {
     ...(failureDelivery === undefined || catches ? {} : { failureDelivery }),
     ...(http?.redirectDelivery === undefined

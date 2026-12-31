@@ -941,3 +941,89 @@ describe("the environment a name is reached by", () => {
     ).toEqual(["process.env", "process.env", undefined, undefined]);
   });
 });
+
+const ALWAYS_RETURNS_SOURCE = `
+  declare function ambient(s: number): boolean;
+  export const exprArrow = (s: number) => true;
+  export const blockReturn = (s: number) => {
+    return true;
+  };
+  export const nestedBlock = (s: number) => {
+    {
+      return true;
+    }
+  };
+  export const ifElseBoth = (s: number) => {
+    if (s < 500) {
+      return true;
+    } else {
+      return false;
+    }
+  };
+  export const ifWithoutElse = (s: number) => {
+    if (s < 500) {
+      return true;
+    }
+  };
+  export const bareReturn = (s: number) => {
+    if (s < 500) {
+      return;
+    }
+    return true;
+  };
+  export const throwsInside = (s: number) => {
+    if (s >= 500) {
+      throw new Error("boom");
+    }
+    return true;
+  };
+  export const innerThrowIgnored = (s: number) => {
+    const nested = () => {
+      throw new Error("inner");
+    };
+    void nested;
+    return true;
+  };
+  export const notAFunction = 42;
+  export const refs = [
+    ambient,
+    exprArrow,
+    blockReturn,
+    nestedBlock,
+    ifElseBoth,
+    ifWithoutElse,
+    bareReturn,
+    throwsInside,
+    innerThrowIgnored,
+    notAFunction,
+  ];
+`;
+
+describe("alwaysReturns on TypeScript functions", () => {
+  it("distinguishes functions that return a value on every path from those that throw, fall off, or are not functions", () => {
+    const project = createTestProject();
+    const file = project.createSourceFile("/always.ts", ALWAYS_RETURNS_SOURCE);
+    const store = new ResolutionStore();
+    const source = factSourceFor(store);
+    const check = (name: string): boolean => {
+      const decl = file.getVariableDeclaration(name);
+      if (decl !== undefined) {
+        const init = decl.getInitializerOrThrow();
+        return source.alwaysReturns?.(statedFactKey(init, store)) ?? false;
+      }
+      const fn = file.getFunctionOrThrow(name);
+      return source.alwaysReturns?.(statedFactKey(fn, store)) ?? false;
+    };
+
+    expect(check("exprArrow")).toBe(true);
+    expect(check("blockReturn")).toBe(true);
+    expect(check("nestedBlock")).toBe(true);
+    expect(check("ifElseBoth")).toBe(true);
+    expect(check("innerThrowIgnored")).toBe(true);
+    expect(check("ifWithoutElse")).toBe(false);
+    expect(check("bareReturn")).toBe(false);
+    expect(check("throwsInside")).toBe(false);
+    expect(check("notAFunction")).toBe(false);
+    expect(check("ambient")).toBe(false);
+  });
+});

@@ -1515,7 +1515,10 @@ function buildHttpMetadataValue(raw: RawCodeStructure): HttpMetadata | null {
   if (raw.successAccessors !== undefined && raw.successAccessors.length > 0) {
     http.successAccessors = raw.successAccessors;
   }
-  if (raw.failureDelivery !== undefined) {
+  if (raw.failureDelivery === "either") {
+    http.failureDelivery = "exception";
+    http.failureDeliveryUncertain = true;
+  } else if (raw.failureDelivery !== undefined) {
     http.failureDelivery = raw.failureDelivery;
   }
   if (raw.redirectDelivery !== undefined) {
