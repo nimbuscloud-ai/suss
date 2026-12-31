@@ -1008,10 +1008,22 @@ export interface ConditionsPick {
  * The arguments that are themselves columns of the class, written as a
  * read off it: `select(User.id, User.name)` reads `id` and `name`, and
  * `select(func.count(User.id))` reads none.
+ *
+ * `replacedBy` names calls later in the chain whose arguments replace the
+ * original column list when present (`with_entities`, `with_only_columns`).
+ * `narrowedBy` names option calls whose arguments may contain a narrowing
+ * call (`options(load_only(User.id))`). When neither narrows the columns
+ * and the query asks for the model itself, `otherwise` is what it reads.
  */
 export interface ColumnsPick {
   readonly columns: ArgumentsFrom;
   readonly ofClass: ClassPick;
+  readonly replacedBy?: CallsReached | readonly CallsReached[];
+  readonly narrowedBy?: {
+    readonly in: CallsReached;
+    readonly through: readonly string[];
+  };
+  readonly otherwise?: readonly string[];
 }
 
 /**

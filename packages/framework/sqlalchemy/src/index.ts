@@ -286,10 +286,26 @@ export const TABLE_NAMING: readonly ClassNaming[] = [
   "className",
 ];
 
+/** Query methods that return an integer or boolean rather than model rows. */
+const NON_ROW_READS = ["count", "exists"];
+
+/** Methods later in a chain that replace the selected columns. */
+const REPLACES_COLUMNS = ["with_entities", "with_only_columns"];
+
+/** Methods carrying loader options, where `load_only` narrows selected columns. */
+const OPTIONS_METHODS = ["options"];
+
+/** Loader option calls that narrow a whole-row read to listed columns. */
+const NARROWING_OPTIONS = ["load_only"];
+
+/** What a read that returns whole rows asks for. */
+const WHOLE_ROW = ["*"];
+
 /** What a chain reads, the class it works on and the names it states for each kind of access. */
 interface ChainReading {
   readonly model: ClassPick;
   readonly reads: StorageMethod;
+  readonly nonRowReads: StorageMethod;
   readonly writes: StorageMethod;
 }
 
@@ -333,13 +349,35 @@ function chainReading(
     { keywordsOf: { of: [{ to: "chainStart", method: values }] } },
     { keywordsOf: { of: [{ ...later, method: values }], itself: true } },
   ];
-  const fields: NamePick[] = [
+  const readFields: NamePick[] = [
+    {
+      columns: { of: [CHAIN_START], from: 0 },
+      ofClass: model,
+      replacedBy: [
+        {
+          of: [{ ...later, method: [...REPLACES_COLUMNS, ...values] }],
+          itself: true,
+        },
+        ...(values.length === 0
+          ? []
+          : [{ of: [{ to: "chainStart" as const, method: values }] }]),
+      ],
+      narrowedBy: {
+        in: { of: [{ ...later, method: OPTIONS_METHODS }], itself: true },
+        through: NARROWING_OPTIONS,
+      },
+      otherwise: WHOLE_ROW,
+    },
+    ...(values.length === 0 ? [] : valuesKeywords),
+  ];
+  const writeFields: NamePick[] = [
     { columns: { of: [CHAIN_START], from: 0 }, ofClass: model },
     ...(values.length === 0 ? [] : valuesKeywords),
   ];
+  const selectorSkip = [...values, ...REPLACES_COLUMNS, ...OPTIONS_METHODS];
   const selector: ConditionsPick = {
     conditions: {
-      of: [values.length === 0 ? later : { ...later, except: values }],
+      of: [{ ...later, except: selectorSkip }],
       itself: true,
     },
     ofClass: model,
@@ -349,8 +387,9 @@ function chainReading(
   };
   return {
     model,
-    reads: { kind: "read", fields, selector },
-    writes: { kind: "write", fields, selector },
+    reads: { kind: "read", fields: readFields, selector },
+    nonRowReads: { kind: "read", selector },
+    writes: { kind: "write", fields: writeFields, selector },
   };
 }
 
@@ -377,7 +416,7 @@ export function queryCalls(
     },
     { to: "chained", fromItself: true, every: true },
   ];
-  const { model, reads, writes } = chainReading(
+  const { model, reads, nonRowReads, writes } = chainReading(
     session,
     types.values ?? [],
     libraries,
@@ -391,7 +430,10 @@ export function queryCalls(
     },
     { outermost: true },
   )
-    .methods(Object.fromEntries(types.writes.map((name) => [name, writes])))
+    .methods({
+      ...Object.fromEntries(types.writes.map((name) => [name, writes])),
+      ...Object.fromEntries(NON_ROW_READS.map((name) => [name, nonRowReads])),
+    })
     .otherwise(reads)
     .container(tableOf(model, naming))
     .example("db.query(User).filter(User.id == 1).first()");

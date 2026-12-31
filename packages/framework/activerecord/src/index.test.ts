@@ -55,6 +55,15 @@ describe("the ActiveRecord pack", () => {
     const [pattern] = activeRecordStorage({ storageSystem: "postgresql" });
     expect(pattern?.givesBack).not.toContain("count");
     expect(pattern?.givesBack).not.toContain("exists?");
+    expect(pattern?.nonRowReads).toContain("count");
+    expect(pattern?.nonRowReads).toContain("exists?");
+    expect(pattern?.nonRowReads).toContain("ids");
+    expect(pattern?.columnArguments).toEqual([
+      "select",
+      "reselect",
+      "pluck",
+      "pick",
+    ]);
   });
 
   it("takes the database from the caller, since ActiveRecord talks to all of them", () => {
