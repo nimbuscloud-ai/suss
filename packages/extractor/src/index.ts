@@ -2144,6 +2144,11 @@ export { copyOfSummary } from "./summaryCopy.js";
 export { isGone, isRefusal, machineRanOut } from "./systemErrors.js";
 export { createTimer, noopTimer } from "./timing.js";
 export { wholeRun } from "./wholeRun.js";
+export {
+  canRunBefore,
+  resolvedFieldWrites,
+  withoutFieldsSetBefore,
+} from "./writtenFields.js";
 
 export type {
   AdapterCodeStamp,
@@ -2257,3 +2262,8 @@ export type {
   WholeRunCacheOptions,
   WholeRunInput,
 } from "./wholeRun.js";
+export type {
+  FieldWrite,
+  RawFieldWrite,
+  UnitSyntax,
+} from "./writtenFields.js";

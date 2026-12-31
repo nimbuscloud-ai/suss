@@ -3052,4 +3052,73 @@ describe("a method suss can't read", () => {
       "? /orders/shifted",
     ]);
   });
+
+  it("drops reads of response keys the client sets first while keeping earlier reads and += writes", async () => {
+    const units = await unitsIn(
+      [
+        "class ItemClient",
+        "  def writes_then_reads(flag, dyn)",
+        '    res = HttpClient.get("/item")',
+        "    data = JSON.parse(res.body)",
+        "    other = {}",
+        '    other["ignored"] = 1',
+        '    data["tag"] = 1',
+        '    data["or_tag"] ||= 0',
+        '    data.store("stored", 1)',
+        "    other.store(dyn, 1)",
+        '    data.merge!("merged" => 1, sym_key: 2)',
+        '    data.update({ **other, "updated" => 1 })',
+        "    other.merge!()",
+        '    data["meta"] = { "inner" => 1 }',
+        '    data["nested"] ||= {}',
+        '    data["branch_tag"] = 1 if flag',
+        '    1.times { data["block_tag"] }',
+        '    data["block_tag"] = 1',
+        "    while flag",
+        '      _ = data["loop_tag"]',
+        '      data["loop_tag"] = 1',
+        "    end",
+        '    [data["title"], data["tag"], data["or_tag"], data["stored"], data["merged"], data["sym_key"], data["updated"], data["meta"]["inner"], data["nested"]["missing_inner"], data["branch_tag"]]',
+        "  end",
+        "",
+        "  def reads_before_write(flag)",
+        '    res = HttpClient.get("/item")',
+        "    data = JSON.parse(res.body)",
+        '    before = data["read_first"]',
+        '    data["read_first"] = 1',
+        '    before_loop = data["read_before_loop"]',
+        "    while flag",
+        '      data["read_before_loop"] = 1',
+        "    end",
+        '    data["self_read"] = data["self_read"] + 1',
+        '    data["total"] += 1',
+        '    [before, before_loop, data["title"]]',
+        "  end",
+        "end",
+      ].join("\n"),
+      requestCalls({ response: { statusCode: ["status"], body: ["body"] } }),
+    );
+    expect(units[0]?.branches[0]?.expectedInput).toEqual({
+      type: "record",
+      properties: {
+        body: {
+          type: "record",
+          properties: {
+            title: { type: "unknown" },
+            nested: {
+              type: "record",
+              properties: { missing_inner: { type: "unknown" } },
+            },
+          },
+        },
+      },
+    });
+    expect(keysNeededIn(units[1], "body").sort()).toEqual([
+      ["read_before_loop"],
+      ["read_first"],
+      ["self_read"],
+      ["title"],
+      ["total"],
+    ]);
+  });
 });

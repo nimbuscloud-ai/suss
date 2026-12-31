@@ -11,6 +11,8 @@ import {
   readShapeOf,
   readsAfterTests,
   readsOn,
+  resolvedFieldWrites,
+  withoutFieldsSetBefore,
 } from "@suss/extractor";
 
 import { factKeyOf, literalIndexOf, nodeId } from "../facts/extract.js";
@@ -23,9 +25,10 @@ import {
 import { symbolBehind } from "../resolve/functionBehind.js";
 import { siteOf } from "../resolve/invocationEffects.js";
 import { propertyTakenBy } from "../walk/bindingPattern.js";
-import { isDescentStop } from "../walk/descent.js";
+import { isDescentStop, runsInline } from "../walk/descent.js";
 import { bodyRunBefore } from "../walk/loopBody.js";
 import { membersOff } from "../walk/presence.js";
+import { propertyNameOf } from "../walk/propertyName.js";
 import { climbSyntax, peelValue } from "../walk/unwrap.js";
 import { PRESENCE, withoutValue } from "./missingFields.js";
 
@@ -34,11 +37,13 @@ import type {
   BranchEnding,
   EffectSite,
   PlaceInResponse,
+  RawFieldWrite,
   ReadHop,
   ReadStop,
   ResponsePropertyMapping,
   ResponseRead,
   ResponseReading,
+  UnitSyntax,
   WhenMissing,
   WrittenRead,
   WrittenReads,
@@ -351,7 +356,11 @@ function readOff(root: Node): ValueRead | null {
     }
     break;
   }
-  if (segments.length > 0 && isAssignment(parent) && parent.getLeft() === top) {
+  if (
+    segments.length > 0 &&
+    isFieldWriteAssignment(parent) &&
+    parent.getLeft() === top
+  ) {
     return null;
   }
   const called =
@@ -438,11 +447,13 @@ function storeReads(
   resolution: ResolutionStore,
   bodyDepth: number,
 ): FieldRead[] {
-  const reads = valueReadsIn(func, declaredNamesIn(func));
+  const declared = declaredNamesIn(func);
+  const reads = valueReadsIn(func, declared);
+  const writes = fieldWritesIn(func, declared);
   const reading = responseReading(isResponse, bodyMethods, resolution);
   const orWritten = new Set<string | number>();
   const placesOf = everyPlaceInResponse(
-    reads.map((read) => read.root),
+    [...reads.map((read) => read.root), ...writes.map((write) => write.target)],
     {
       ...reading,
       stopsOf: (values, endsAt) => {
@@ -460,6 +471,7 @@ function storeReads(
   const placesOfRoot = new Map(
     reads.map(({ root }) => [root, placesOf(root)] as const),
   );
+  const resolvedWrites = resolvedFieldWrites(writes, placesOf);
   const onlyPlaceOf = (root: Node): PlaceInResponse | null => {
     const [place, another] = placesOfRoot.get(root) ?? [];
     return another !== undefined || orWritten.has(reading.idOf(root))
@@ -486,14 +498,21 @@ function storeReads(
     const places = placesOfRoot.get(read.root) ?? [];
     return { node: read.top, of: id, atEach: places.map(readsAt) };
   });
-  return readsAfterTests(written, PRESENCE, {
+  const afterTests = readsAfterTests(written, PRESENCE, {
     placesOf: (expression) => {
       const { root, read } = membersOff(expression);
       const places = placesOfRoot.get(root) ?? [];
       return places.map((place) => [...place, ...read]);
     },
     bodyDepth,
-  }).map((one) => ({ ...one, site: siteOf(one.node, func) }));
+  });
+  return withoutFieldsSetBefore(
+    afterTests,
+    resolvedWrites,
+    TS_UNIT_SYNTAX,
+    func,
+    bodyDepth,
+  ).map((one) => ({ ...one, site: siteOf(one.node, func) }));
 }
 
 /**
@@ -536,6 +555,124 @@ function isAssignment(node: Node | undefined): node is BinaryExpression {
     node.getOperatorToken().getKind() === SyntaxKind.EqualsToken
   );
 }
+
+/** Operators that set a field without requiring the provider to have sent it. */
+const DEFAULTING_WRITE_OPS = new Set<SyntaxKind>([
+  SyntaxKind.QuestionQuestionEqualsToken,
+  SyntaxKind.BarBarEqualsToken,
+]);
+
+function isFieldWriteAssignment(
+  node: Node | undefined,
+): node is BinaryExpression {
+  if (!Node.isBinaryExpression(node)) {
+    return false;
+  }
+  const kind = node.getOperatorToken().getKind();
+  return kind === SyntaxKind.EqualsToken || DEFAULTING_WRITE_OPS.has(kind);
+}
+
+/**
+ * Every write in `func` that sets a property on a local value:
+ * `body.tag = 1`, `body["tag"] = 1`, `body.count ??= 0`, `body.count ||= 0`,
+ * and `Object.assign(body, { tag: 1 })`.
+ */
+function fieldWritesIn(
+  func: Node,
+  declared: ReadonlySet<string>,
+): RawFieldWrite<Node>[] {
+  const writes: RawFieldWrite<Node>[] = [];
+  for (const node of ownDescendants(func)) {
+    if (isFieldWriteAssignment(node)) {
+      const chain = memberChainOf(node.getLeft(), declared);
+      if (chain !== null && chain.segments.length > 0) {
+        writes.push({
+          node,
+          target: chain.root,
+          segments: [chain.segments],
+          onlyWhenMissing: DEFAULTING_WRITE_OPS.has(
+            node.getOperatorToken().getKind(),
+          ),
+        });
+      }
+      continue;
+    }
+    if (
+      Node.isCallExpression(node) &&
+      node.getExpression().getText() === "Object.assign"
+    ) {
+      const [target, ...sources] = node.getArguments();
+      if (target === undefined || sources.length === 0) {
+        continue;
+      }
+      const chain = memberChainOf(target, declared);
+      if (chain === null) {
+        continue;
+      }
+      const keys = sources.flatMap((src) => {
+        const peeled = peelValue(src);
+        if (!Node.isObjectLiteralExpression(peeled)) {
+          return [];
+        }
+        return peeled
+          .getProperties()
+          .flatMap((prop) => propertyNameOf(prop) ?? []);
+      });
+      if (keys.length > 0) {
+        writes.push({
+          node,
+          target: chain.root,
+          segments: keys.map((key) => [...chain.segments, key]),
+          onlyWhenMissing: false,
+        });
+      }
+    }
+  }
+  return writes;
+}
+
+/** Peel `body.a["b"]` into `{ root: body, segments: ["a", "b"] }` when the base is a declared name. */
+function memberChainOf(
+  node: Node,
+  declared: ReadonlySet<string>,
+): { root: Node; segments: string[] } | null {
+  const segments: string[] = [];
+  let current = peelValue(node);
+  for (;;) {
+    if (Node.isPropertyAccessExpression(current)) {
+      segments.unshift(current.getName());
+      current = peelValue(current.getExpression());
+      continue;
+    }
+    if (Node.isElementAccessExpression(current)) {
+      const key = literalIndexOf(current.getArgumentExpression());
+      if (key === null) {
+        return null;
+      }
+      segments.unshift(key);
+      current = peelValue(current.getExpression());
+      continue;
+    }
+    break;
+  }
+  return Node.isIdentifier(current) && declared.has(current.getText())
+    ? { root: current, segments }
+    : null;
+}
+
+const TS_UNIT_SYNTAX: UnitSyntax<Node> = {
+  parentOf: (node) => node.getParent() ?? null,
+  idOf: (node) => node,
+  startOf: (node) => node.getStart(),
+  endOf: (node) => node.getEnd(),
+  isLoop: (node) =>
+    Node.isForStatement(node) ||
+    Node.isForInStatement(node) ||
+    Node.isForOfStatement(node) ||
+    Node.isWhileStatement(node) ||
+    Node.isDoStatement(node),
+  runsLater: runsInline,
+};
 
 /**
  * A read through a name declared without a value, as in
