@@ -449,7 +449,8 @@ def attempt(file, work):
         count, first = strange.get(said, (0, file))
         strange[said] = (count + 1, first)
 
-for file in sorted(one for one in os.listdir(folder) if one.endswith(".py") and one != "runner.py"):
+files = open(sys.argv[3]).read().splitlines() if len(sys.argv) > 3 else sorted(one for one in os.listdir(folder) if one.endswith(".py") and one != "runner.py")
+for file in files:
     state["seen"] = {}
     code = compile(open(os.path.join(folder, file)).read(), file, "exec")
     for i in range(runs):

@@ -13,6 +13,7 @@ import {
   canRun,
   type LinesSeen,
   linesSeenIn,
+  MAX_INTERPRETER_CRASHES,
   type NameLanguage,
   randomNameProgram,
 } from "./nameProgram.js";
@@ -62,14 +63,31 @@ describe.each(Object.entries(SUBJECTS))("names in %s", (_, subject) => {
       randomNameProgram(SEED + i, language),
     );
     const sources = [...random, ...language.fixed];
-    const { seen, strange } = linesSeenIn(sources, 60, language);
+    const titleOf = (i: number): string =>
+      i < PROGRAMS ? `program ${SEED + i}` : `fixed program ${i - PROGRAMS}`;
+    const { seen, strange, crashed } = linesSeenIn(sources, 60, language, {
+      maxCrashes: MAX_INTERPRETER_CRASHES,
+      titleOf,
+    });
+    for (const { index, detail } of crashed) {
+      process.stderr.write(
+        `${language.command} crashed on ${titleOf(index)} (${detail}):\n${numbered(sources[index] ?? "")}\n`,
+      );
+    }
+    expect(
+      crashed.length,
+      `${language.command} crashed on more than ${MAX_INTERPRETER_CRASHES} programs: ${crashed.map(({ index, detail }) => `${titleOf(index)} (${detail})`).join("; ")}`,
+    ).toBeLessThanOrEqual(MAX_INTERPRETER_CRASHES);
     expect(strange).toEqual({});
 
+    const crashedIndices = new Set(crashed.map(({ index }) => index));
     let compared = 0;
     for (const [i, source] of sources.entries()) {
+      if (crashedIndices.has(i)) {
+        continue;
+      }
       const lines = await listed(source);
-      const title =
-        i < PROGRAMS ? `program ${SEED + i}` : `fixed program ${i - PROGRAMS}`;
+      const title = titleOf(i);
       for (const [read, got] of seen[i] ?? []) {
         const known = lines.get(read);
         if (known === undefined) {

@@ -503,7 +503,8 @@ stopped = lambda do |error, file|
   strange[said] = [count + 1, first]
 end
 
-Dir.children(folder).select { |one| one.end_with?(".rb") && one != "runner.rb" }.sort.each do |file|
+files = ARGV[2] ? File.readlines(ARGV[2], chomp: true) : Dir.children(folder).select { |one| one.end_with?(".rb") && one != "runner.rb" }.sort
+files.each do |file|
   $seen = {}
   begin
     code = RubyVM::InstructionSequence.compile(File.read(File.join(folder, file)), file, file)

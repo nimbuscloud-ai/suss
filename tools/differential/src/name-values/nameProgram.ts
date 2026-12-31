@@ -198,49 +198,201 @@ interface Ran {
   readonly strange: Record<string, readonly [number, string]>;
 }
 
+/** One program that crashed the interpreter itself instead of finishing. */
+export interface CrashedProgram {
+  readonly index: number;
+  readonly detail: string;
+}
+
+/**
+ * How many programs may crash the interpreter before the test fails.
+ * Keeps a single interpreter bug (such as Ruby's stack consistency crash)
+ * from discarding the rest of the batch while refusing to go quiet if many
+ * programs crash.
+ */
+export const MAX_INTERPRETER_CRASHES = 3;
+
 /** Whether an interpreter is there and ends the probe well. */
 export function canRun(command: string, probe: readonly string[]): boolean {
   return spawnSync(command, probe, { stdio: "ignore" }).status === 0;
 }
 
-/** Runs each program `runs` times, and gives what its reads got, in the order of the programs. */
+/** Signals from outside the interpreter (OOM killer, timeout), not interpreter bugs. */
+const EXTERNAL_SIGNALS: ReadonlySet<NodeJS.Signals> = new Set([
+  "SIGKILL",
+  "SIGTERM",
+]);
+
+function isInterpreterCrash(signal: NodeJS.Signals | null): boolean {
+  return signal !== null && !EXTERNAL_SIGNALS.has(signal);
+}
+
+function parseBatchOutput(stdout: string): Ran | null {
+  // Ruby prints the code of a program that it can't compile before this.
+  const printed = stdout.trimEnd().split("\n").at(-1) ?? "";
+  if (printed === "") {
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(printed);
+    if (
+      typeof parsed === "object" &&
+      parsed !== null &&
+      "seen" in parsed &&
+      "strange" in parsed
+    ) {
+      return parsed as Ran;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function describeFailure(
+  run: ReturnType<typeof spawnSync>,
+  extra?: string,
+): string {
+  const ended =
+    run.signal !== null ? `signal ${run.signal}` : `exit ${String(run.status)}`;
+  const output = (run.stderr || run.stdout || "").toString();
+  const lines = output
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0)
+    .slice(0, 3)
+    .join(" | ");
+  const parts = [ended, extra, lines].filter(
+    (part): part is string => part !== undefined && part.length > 0,
+  );
+  return parts.join(": ");
+}
+
+function mentionedTitle(
+  text: string,
+  extension: string,
+  titleOf: (index: number) => string,
+  total: number,
+): string | null {
+  const escaped = extension.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = new RegExp(`\\bp(\\d+)\\.${escaped}\\b`).exec(text);
+  if (match === null) {
+    return null;
+  }
+  const index = Number(match[1]);
+  return index >= 0 && index < total ? titleOf(index) : null;
+}
+
+export interface RunOptions {
+  /** Maximum number of interpreter crashes before stopping bisection. */
+  readonly maxCrashes?: number;
+  /** Human-readable title for each program index, used in error messages. */
+  readonly titleOf?: (index: number) => string;
+}
+
+/**
+ * Runs each program `runs` times, and gives what its reads got, in the order of
+ * the programs. If the interpreter crashes with a fatal signal (such as SIGABRT
+ * or SIGSEGV), bisects the batch so crashing programs are isolated and reported
+ * without losing the others. Ordinary non-zero exits, unreadable output, and
+ * SIGKILL/SIGTERM throw immediately.
+ */
 export function linesSeenIn(
   sources: readonly string[],
   runs: number,
   { extension, runner, command }: NameLanguage,
-): { seen: LinesSeen[]; strange: Ran["strange"] } {
+  options: RunOptions = {},
+): {
+  seen: LinesSeen[];
+  strange: Ran["strange"];
+  crashed: CrashedProgram[];
+} {
+  const maxCrashes = options.maxCrashes ?? MAX_INTERPRETER_CRASHES;
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), "suss-name-values-"));
   const fileOf = (i: number): string => `p${i}.${extension}`;
+  const titleOf = options.titleOf ?? fileOf;
   try {
     sources.forEach((source, i) =>
       fs.writeFileSync(path.join(folder, fileOf(i)), source),
     );
     const started = path.join(folder, `runner.${extension}`);
     fs.writeFileSync(started, runner);
-    const run = spawnSync(command, [started, folder, String(runs)], {
-      encoding: "utf8",
-      maxBuffer: 256 * 1024 * 1024,
-    });
-    if (run.status !== 0) {
-      throw new Error(
-        `${command} could not run the programs: ${run.error?.message ?? run.stderr}`,
+    const batchPath = path.join(folder, "batch.txt");
+
+    const seen: LinesSeen[] = sources.map(() => new Map());
+    const strange: Record<string, [number, string]> = {};
+    const crashed: CrashedProgram[] = [];
+
+    const batchLabel = (indices: readonly number[], stderr: string): string => {
+      if (indices.length === 1) {
+        return titleOf(indices[0] as number);
+      }
+      return (
+        mentionedTitle(stderr, extension, titleOf, sources.length) ??
+        `${titleOf(indices[0] as number)}..${titleOf(indices.at(-1) as number)}`
       );
-    }
-    // Ruby prints the code of a program that it can't compile before this.
-    const printed = run.stdout.trimEnd().split("\n").at(-1) ?? "";
-    const { seen, strange } = JSON.parse(printed) as Ran;
-    return {
-      seen: sources.map(
-        (_, i) =>
-          new Map(
-            Object.entries(seen[fileOf(i)] ?? {}).map(([read, lines]) => [
-              read,
-              new Set(lines),
-            ]),
-          ),
-      ),
-      strange,
     };
+
+    const runBatch = (indices: readonly number[]): void => {
+      if (indices.length === 0 || crashed.length > maxCrashes) {
+        return;
+      }
+      fs.writeFileSync(batchPath, `${indices.map(fileOf).join("\n")}\n`);
+      const run = spawnSync(
+        command,
+        [started, folder, String(runs), batchPath],
+        {
+          encoding: "utf8",
+          maxBuffer: 256 * 1024 * 1024,
+        },
+      );
+      if (run.error !== undefined) {
+        throw new Error(
+          `${command} could not run the programs: ${run.error.message}`,
+        );
+      }
+      if (isInterpreterCrash(run.signal)) {
+        if (indices.length === 1) {
+          crashed.push({
+            index: indices[0] as number,
+            detail: describeFailure(run),
+          });
+          return;
+        }
+        const mid = Math.ceil(indices.length / 2);
+        runBatch(indices.slice(0, mid));
+        runBatch(indices.slice(mid));
+        return;
+      }
+      if (run.status !== 0 || run.signal !== null) {
+        const where = batchLabel(indices, String(run.stderr ?? ""));
+        throw new Error(
+          `${command} could not run ${where}: ${describeFailure(run)}`,
+        );
+      }
+      const parsed = parseBatchOutput(run.stdout);
+      if (parsed === null) {
+        const where = batchLabel(indices, String(run.stderr ?? ""));
+        throw new Error(
+          `${command} returned unreadable output for ${where}: ${describeFailure(run, "invalid JSON")}`,
+        );
+      }
+      for (const index of indices) {
+        seen[index] = new Map(
+          Object.entries(parsed.seen[fileOf(index)] ?? {}).map(
+            ([read, lines]) => [read, new Set(lines)],
+          ),
+        );
+      }
+      for (const [said, [count, first]] of Object.entries(parsed.strange)) {
+        const prior = strange[said];
+        strange[said] =
+          prior === undefined ? [count, first] : [prior[0] + count, prior[1]];
+      }
+    };
+
+    runBatch(sources.map((_, i) => i));
+    return { seen, strange, crashed };
   } finally {
     fs.rmSync(folder, { recursive: true, force: true });
   }
