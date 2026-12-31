@@ -100,7 +100,7 @@ const CLIENTS: Record<CachedLanguage, Client> = {
     packs: ["fetch", "axios"],
     file: "client.ts",
     header:
-      'import axios from "axios";\ndeclare function show(value: unknown): void;',
+      'import axios from "axios";\nimport { isFailure } from "failures";\ndeclare function show(value: unknown): void;\nfunction no404(r: Response, wanted: boolean) {\n  if (r.status === 404) { throw new Error("missing"); }\n  if (wanted) { show("found"); }\n}\nfunction showsFailure(r: Response) {\n  if (r.status === 404) { throw new Error("missing"); }\n  if (isFailure(r)) { show("failed"); }\n}\nfunction onlyOk(r: Response, wanted: boolean) {\n  if (!r.ok) { throw new Error("failed"); }\n  if (wanted) { show("found"); }\n}',
     template: "export async function NAME(wanted: boolean) {\nBODY\n}\n",
     request: 'const res = await fetch("/item");',
     handles: {
@@ -129,6 +129,9 @@ const CLIENTS: Record<CachedLanguage, Client> = {
         "if (res.status === 200) { return (await res.json()).title; } return null;",
       readsErrorAfterSuccess:
         "if (res.status === 200) { return (await res.json()).title; } throw new Error((await res.json()).error);",
+      helperEndsInIf: "onlyOk(res, wanted);\nreturn (await res.json()).title;",
+      helperMayTestResponseLast:
+        "showsFailure(res);\nreturn (await res.json()).title;",
       catchesAxiosError: `
         try {
           const res = await axios.get("/item");
@@ -162,6 +165,10 @@ const CLIENTS: Record<CachedLanguage, Client> = {
       ],
       returnsAfterOtherStatus: [
         "if (res.status === 404) { return null; }\nreturn (await res.json()).title;",
+        "unhandled",
+      ],
+      helperOtherStatusEndsInIf: [
+        "no404(res, wanted);\nreturn (await res.json()).title;",
         "unhandled",
       ],
       tryAroundFetch: [

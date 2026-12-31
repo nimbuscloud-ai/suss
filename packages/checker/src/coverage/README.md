@@ -26,7 +26,7 @@ They emit `unhandledProviderCase`, `misreadProviderResponse` and `lowConfidence`
 - `responseMatch.ts:extractResponseStatus` pulls a literal status code out of a transition's response output.
 - `responseMatch.ts:consumerExpectedStatuses` collects literal status numbers from consumer predicates.
 - `responseMatch.ts:refLooksLikeStatus` is the heuristic for whether a ValueRef points at something that looks like a status property.
-- `statusRanges.ts:consumerHandlesStatus` returns whether any consumer branch handles one status, either by the number or by a range.
+- `statusRanges.ts:branchHandlesStatus` returns whether one consumer branch handles a status, either by the number or by a range.
 - `contentDiscrimination.ts:consumerDiscriminatesByContent` returns whether the consumer tells a status apart by a body field instead of by the status code.
 - `contentDiscrimination.ts:bodyFieldsConsumerTests` collects the body fields the consumer's guards test anywhere. The misread check treats those as discriminators and does not count them as reads.
 - `responseConditions.ts:responseReadOf` says whether a consumer's condition may read the response: it reads it, it can't, or suss can't tell.
@@ -130,6 +130,8 @@ Complementing the first would call the 422 handled by code that doesn't mention 
 - The guards took one success, and the path then leaves the body alone. `if (res.status === 200) { ... } return null` handles the 404 even when the provider also sends a 204. `usesBody` decides what leaving it alone means. A client that reads the body once before its first test and then returns a fixed value counts as leaving it alone, so one that passes the body to another function and then returns `true` isn't reported.
 
 After `if (res.status === 202) return null`, a path that goes on to read `title` was written for the 200, so the 404 stays reported.
+
+The arms of a closing `if (verbose) { log(); }` are paths of their own and aren't marked as a fall-through, so `branchesForStatus` marks them. Otherwise they would count as handling every status that an earlier test left over. It leaves an arm alone when its test may read the response, as `if (isFailure(res))` may, because that can be where the consumer handles a failure.
 
 `consumerExpectedStatuses` also settles a second question: which statuses does the consumer *name*. `deadConsumerBranch` asks it, and so does the contract check's "consumer expects a status the contract does not declare". A range must not feed those, because `if (res.ok)` does not mean the consumer expects 203.
 
