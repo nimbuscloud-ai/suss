@@ -301,6 +301,99 @@ describe("checkContractAgreement", () => {
     expect(findings).toHaveLength(1);
     expect(findings[0].description).toMatch(/status 500/);
   });
+
+  it("does not treat trailing-slash operations in the same OpenAPI document as disagreeing sources", () => {
+    const withPath = (
+      summary: BehavioralSummary,
+      routePath: string,
+    ): BehavioralSummary => ({
+      ...summary,
+      identity: {
+        ...summary.identity,
+        boundaryBinding: restBinding({
+          transport: "http",
+          method: "GET",
+          path: routePath,
+          recognition: "openapi",
+        }),
+      },
+    });
+    const accountMetrics = withPath(
+      providerWithContract(
+        "getAccountMetrics",
+        "openapi:index.yml",
+        "openapi",
+        {
+          provenance: "derived",
+          responses: [
+            {
+              statusCode: 200,
+              body: {
+                type: "record",
+                properties: { open: { type: "integer" } },
+              },
+            },
+            { statusCode: 401 },
+          ],
+          defaultResponse: {},
+        },
+      ),
+      "/reports/conversations",
+    );
+    const agentMetrics = withPath(
+      providerWithContract("getAgentMetrics", "openapi:index.yml", "openapi", {
+        provenance: "derived",
+        responses: [
+          {
+            statusCode: 200,
+            body: {
+              type: "array",
+              items: {
+                type: "record",
+                properties: { id: { type: "integer" } },
+              },
+            },
+          },
+          { statusCode: 403, body: { type: "text" } },
+        ],
+      }),
+      "/reports/conversations/",
+    );
+
+    expect(checkContractAgreement([accountMetrics, agentMetrics])).toEqual([]);
+
+    const noDefaultsA = withPath(
+      providerWithContract("listA", "openapi:plain.yml", "openapi", {
+        provenance: "derived",
+        responses: [{ statusCode: 200, body: { type: "text" } }],
+      }),
+      "/plain",
+    );
+    const noDefaultsB = withPath(
+      providerWithContract("listB", "openapi:plain.yml", "openapi", {
+        provenance: "derived",
+        responses: [{ statusCode: 200 }],
+      }),
+      "/plain/",
+    );
+    expect(checkContractAgreement([noDefaultsA, noDefaultsB])).toEqual([]);
+
+    const rival = withPath(
+      providerWithContract("getReportsV2", "openapi:other.yml", "openapi", {
+        provenance: "derived",
+        responses: [{ statusCode: 200, body: { type: "boolean" } }],
+      }),
+      "/reports/conversations",
+    );
+    const againstRival = checkContractAgreement([
+      accountMetrics,
+      agentMetrics,
+      rival,
+    ]);
+    expect(
+      againstRival.some((f) => /body shape for status 200/.test(f.description)),
+    ).toBe(true);
+  });
 });
 
 describe("what contract agreement takes for granted", () => {
