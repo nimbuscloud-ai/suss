@@ -159,6 +159,8 @@ export { MAX_HELPER_PATHS, pathsForCaller } from "./helperPaths.js";
 export {
   type LibraryEnvVars,
   libraryEnvReadMarkers,
+  type RuntimeEnvVarsEntry,
+  runtimeEnvReadMarkers,
 } from "./libraryEnvReads.js";
 export {
   doubtedOutcomes,

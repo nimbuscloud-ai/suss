@@ -65,3 +65,39 @@ export const PLATFORM_INJECTED_ENV_VARS: Record<
   // takes, and Cloudflare puts nothing of its own on it.
   worker: [],
 };
+
+/**
+ * The variables a deployment platform's own bootstrap or execution
+ * wrapper reads when a configuration sets them.
+ *
+ * Unlike `PLATFORM_INJECTED_ENV_VARS`, the platform does not set every
+ * one of these on a function that leaves them out, so an unguarded read
+ * in code still requires the template to declare the variable. When the
+ * template does declare one, the platform consumes it before user code
+ * runs, so it never counts as unused.
+ *
+ * Sourced from AWS Lambda's documentation:
+ *   https://docs.aws.amazon.com/lambda/latest/dg/configuration-envvars.html
+ *     "Defined runtime environment variables" -> "Unreserved environment variables"
+ *   https://docs.aws.amazon.com/lambda/latest/dg/runtimes-modify.html
+ *     `AWS_LAMBDA_EXEC_WRAPPER`
+ */
+export const PLATFORM_READ_ENV_VARS: Record<
+  DeployableUnit["deploymentTarget"],
+  ReadonlyArray<string>
+> = {
+  lambda: [
+    "AWS_LAMBDA_DOTNET_PREJIT",
+    "AWS_LAMBDA_EXEC_WRAPPER",
+    "AWS_XRAY_CONTEXT_MISSING",
+    "AWS_XRAY_DAEMON_ADDRESS",
+    "LANG",
+    "LD_LIBRARY_PATH",
+    "PATH",
+    "TZ",
+  ],
+  "ecs-task": [],
+  container: [],
+  "k8s-deployment": [],
+  worker: [],
+};

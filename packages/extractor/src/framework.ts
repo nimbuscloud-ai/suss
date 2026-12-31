@@ -3032,6 +3032,11 @@ export interface PatternPack {
    */
   libraryEnvVars?: LibraryEnvVars[];
   /**
+   * Environment variables the language or execution runtime itself reads on
+   * startup, such as `NODE_OPTIONS` or `AWS_LAMBDA_EXEC_WRAPPER`.
+   */
+  runtimeEnvVars?: readonly string[];
+  /**
    * Library wrappers that return the function they were handed. A call to
    * the `name` that `module` exports resolves to its `argument`-th
    * argument. See `TransparentWrapper`.

@@ -84,6 +84,7 @@ const entryPack: RubyPack = {
       },
     },
   ],
+  runtimeEnvVars: ["AWS_LAMBDA_EXEC_WRAPPER"],
 };
 
 let root: string;
@@ -140,5 +141,20 @@ describe("a method a deploy manifest points at", () => {
     expect(named("Fn.missing")).toBeUndefined();
     expect(named("Fn.Missing.run")).toBeUndefined();
     expect(named("Fn.Empty.run")).toBeUndefined();
+  });
+
+  it("emits runtime env read markers for Ruby and for packs declaring runtimeEnvVars", () => {
+    expect(
+      named("ruby-env env reads")?.metadata?.libraryEnvReads,
+    ).toMatchObject({
+      module: "ruby-env",
+      names: expect.arrayContaining(["RUBYOPT", "RUBYLIB"]),
+    });
+    expect(
+      named("entry-inline-test-pack env reads")?.metadata?.libraryEnvReads,
+    ).toEqual({
+      module: "entry-inline-test-pack",
+      names: ["AWS_LAMBDA_EXEC_WRAPPER"],
+    });
   });
 });

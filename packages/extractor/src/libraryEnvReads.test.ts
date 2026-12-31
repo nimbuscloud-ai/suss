@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { libraryEnvReadMarkers } from "./libraryEnvReads.js";
+import { runtimeConfigBinding } from "@suss/behavioral-ir";
+
+import {
+  libraryEnvReadMarkers,
+  runtimeEnvReadMarkers,
+} from "./libraryEnvReads.js";
+
+import type { BehavioralSummary } from "@suss/behavioral-ir";
 
 const IMPORTERS: Record<string, string> = {
   aws_lambda_powertools: "app.py",
@@ -78,5 +85,86 @@ describe("libraryEnvReadMarkers", () => {
       ["first", "a.ts"],
       ["second", "app.py"],
     ]);
+  });
+});
+
+describe("runtimeEnvReadMarkers", () => {
+  const readerSummary = (workspace?: string): BehavioralSummary => ({
+    kind: "handler",
+    location: {
+      file: "src/app.ts",
+      range: { start: 1, end: 5 },
+      exportName: "handler",
+      ...(workspace === undefined ? {} : { workspace }),
+    },
+    identity: {
+      name: "handler",
+      exportPath: ["handler"],
+      boundaryBinding: null,
+    },
+    inputs: [],
+    transitions: [
+      {
+        id: "t-0",
+        conditions: [],
+        output: { type: "return", value: null },
+        effects: [
+          {
+            type: "interaction",
+            binding: runtimeConfigBinding({
+              recognition: "@suss/runtime-node",
+            }),
+            interaction: {
+              class: "config-read",
+              name: "TABLE_NAME",
+              defaulted: false,
+            },
+          },
+        ],
+        location: { start: 2, end: 2 },
+        isDefault: true,
+      },
+    ],
+    gaps: [],
+    confidence: { source: "inferred_static", level: "high" },
+  });
+
+  it("emits nothing when no summary in the run reads runtime config", () => {
+    const empty: BehavioralSummary = {
+      ...readerSummary(),
+      transitions: [],
+    };
+    expect(
+      runtimeEnvReadMarkers(
+        [{ recognition: "node", names: ["NODE_OPTIONS"] }],
+        [empty],
+      ),
+    ).toEqual([]);
+  });
+
+  it("emits one marker per non-empty runtime entry and preserves the reader's workspace", () => {
+    const plain = runtimeEnvReadMarkers(
+      [
+        { recognition: "empty", names: [] },
+        { recognition: "node", names: ["NODE_OPTIONS", "TZ"] },
+      ],
+      [readerSummary()],
+    );
+    expect(plain).toHaveLength(1);
+    expect(plain[0]?.location).toEqual({
+      file: "src/app.ts",
+      range: { start: 0, end: 0 },
+      exportName: null,
+    });
+    expect(plain[0]?.metadata?.libraryEnvReads).toEqual({
+      module: "node",
+      names: ["NODE_OPTIONS", "TZ"],
+    });
+
+    const withWs = runtimeEnvReadMarkers(
+      [{ recognition: "node", names: ["NODE_OPTIONS"] }],
+      [readerSummary("services/api")],
+    );
+    expect(withWs[0]?.location.workspace).toBe("services/api");
   });
 });

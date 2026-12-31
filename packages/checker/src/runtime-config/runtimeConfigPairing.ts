@@ -55,6 +55,7 @@ import type { ComparedPair } from "../pairing/comparedPair.js";
 interface ScopedRuntime {
   runtime: BehavioralSummary;
   binding: BoundaryBinding;
+  scope: UnitScope;
   provided: string[];
   sources: Record<string, EnvVarSource>;
   /**
@@ -266,6 +267,7 @@ export function checkRuntimeConfig(
     scoped.push({
       runtime,
       binding,
+      scope,
       provided,
       sources: readEnvVarSources(runtime),
       readNames: new Set(inScope.map((r) => r.name)),
@@ -282,15 +284,21 @@ export function checkRuntimeConfig(
     }
   }
 
-  // A pack-declared library reads its variables from inside
-  // node_modules, so a declared name a marker covers counts as read.
-  const markers = summaries
-    .map(readLibraryEnvReads)
-    .filter((m): m is LibraryEnvReads => m !== undefined);
+  // A pack-declared library or runtime reads its variables outside user
+  // source, so a declared name a marker in this runtime's scope covers
+  // counts as read.
+  const markers = summaries.flatMap((summary) => {
+    const reads = readLibraryEnvReads(summary);
+    return reads === undefined ? [] : [{ summary, reads }];
+  });
   if (markers.length > 0) {
     for (const s of scoped) {
+      const applicable = markers.filter(
+        ({ summary }) =>
+          summary === s.runtime || markerAppliesToScope(summary, s.scope),
+      );
       for (const name of s.provided) {
-        if (markers.some((m) => libraryReads(m, name))) {
+        if (applicable.some(({ reads }) => libraryReads(reads, name))) {
           s.readNames.add(name);
         }
       }
@@ -345,6 +353,15 @@ function libraryReads(marker: LibraryEnvReads, name: string): boolean {
     return true;
   }
   return marker.prefixes?.some((prefix) => name.startsWith(prefix)) === true;
+}
+
+function markerAppliesToScope(
+  marker: BehavioralSummary,
+  scope: UnitScope,
+): boolean {
+  return scope.codeScope !== undefined
+    ? inScopeDirectory(marker, scope)
+    : sameProject(marker.location.workspace, scope.workspace);
 }
 
 /** The entry a runtime states when no file of its project that the run read matches it. */

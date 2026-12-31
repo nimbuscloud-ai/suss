@@ -20,6 +20,11 @@ export interface LibraryEnvVars {
   names?: string[];
 }
 
+export interface RuntimeEnvVarsEntry {
+  readonly recognition: string;
+  readonly names: readonly string[];
+}
+
 /**
  * One marker for each library a pack declares that some project file
  * imports, in pack order, at the first file `firstImporter` finds whose
@@ -40,6 +45,63 @@ export function libraryEnvReadMarkers(
         : [libraryEnvReadMarker(pack.name, declared, importer)];
     }),
   );
+}
+
+/**
+ * One marker per runtime whose environment variables the runtime itself
+ * reads on startup, placed at the first summary in the run that records a
+ * config read. With no config read in the run, runtime-config pairing
+ * reports no unused variables, so no marker is written.
+ */
+export function runtimeEnvReadMarkers(
+  entries: ReadonlyArray<RuntimeEnvVarsEntry>,
+  summaries: ReadonlyArray<BehavioralSummary>,
+): BehavioralSummary[] {
+  const reader = firstConfigReader(summaries);
+  if (reader === undefined) {
+    return [];
+  }
+  return entries.flatMap(({ recognition, names }) => {
+    if (names.length === 0) {
+      return [];
+    }
+    const marker = libraryEnvReadMarker(
+      recognition,
+      { module: recognition, names: [...names] },
+      reader.file,
+    );
+    return [
+      reader.workspace === undefined
+        ? marker
+        : {
+            ...marker,
+            location: { ...marker.location, workspace: reader.workspace },
+          },
+    ];
+  });
+}
+
+function firstConfigReader(
+  summaries: ReadonlyArray<BehavioralSummary>,
+): { file: string; workspace?: string } | undefined {
+  for (const summary of summaries) {
+    const readsConfig = summary.transitions.some((transition) =>
+      transition.effects.some(
+        (effect) =>
+          effect.type === "interaction" &&
+          effect.interaction.class === "config-read",
+      ),
+    );
+    if (readsConfig) {
+      return {
+        file: summary.location.file,
+        ...(summary.location.workspace === undefined
+          ? {}
+          : { workspace: summary.location.workspace }),
+      };
+    }
+  }
+  return undefined;
 }
 
 function libraryEnvReadMarker(

@@ -15,6 +15,7 @@
 
 import { z } from "zod";
 
+import { PLATFORM_READ_ENV_VARS } from "@suss/behavioral-ir";
 import { compile, declarationsIn, describeDiscovery } from "@suss/recognize";
 
 import { nodeFunctions, typescriptHandlerEntries } from "./discovery.js";
@@ -48,7 +49,7 @@ export { clearTemplateCache } from "./templateIndex.js";
  * What the extraction cache keys this pack's results on. Bump it on any
  * change to the units it finds or what it reads into them.
  */
-const VERSION = "3";
+const VERSION = "4";
 
 /** The handlers the template points at in each file, found by the path the `Handler` spells, and all the functions it deploys in the language. */
 function handlers(
@@ -150,6 +151,7 @@ export function awsLambdaFramework(
         prefixes: ["POWERTOOLS_"],
       },
     ],
+    runtimeEnvVars: PLATFORM_READ_ENV_VARS.lambda,
 
     // A pack-level `requiresImport` would gate the handler pattern too.
     // Each declaration already checks which SDK its command class came from.
@@ -200,6 +202,7 @@ export function awsLambdaPython(): PythonPack {
     libraryEnvVars: [
       { module: "aws_lambda_powertools", prefixes: ["POWERTOOLS_"] },
     ],
+    runtimeEnvVars: PLATFORM_READ_ENV_VARS.lambda,
   };
 }
 
@@ -225,6 +228,7 @@ export function awsLambdaRuby(): RubyPack {
     discovery: [],
     declaredDiscovery: [handlers(rubyHandlerEntries, rubyFunctions)],
     discoveryInputs: templatesForFiles,
+    runtimeEnvVars: PLATFORM_READ_ENV_VARS.lambda,
   };
 }
 

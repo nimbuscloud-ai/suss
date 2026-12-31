@@ -5,7 +5,10 @@
 import { describe, expect, it } from "vitest";
 
 import { DeployableUnitSchema } from "./deployableUnit.js";
-import { PLATFORM_INJECTED_ENV_VARS } from "./platformEnvVars.js";
+import {
+  PLATFORM_INJECTED_ENV_VARS,
+  PLATFORM_READ_ENV_VARS,
+} from "./platformEnvVars.js";
 
 describe("PLATFORM_INJECTED_ENV_VARS", () => {
   it("answers for every target a deployable unit can name", () => {
@@ -35,5 +38,14 @@ describe("PLATFORM_INJECTED_ENV_VARS", () => {
     expect(PLATFORM_INJECTED_ENV_VARS["k8s-deployment"]).toContain(
       "KUBERNETES_SERVICE_HOST",
     );
+  });
+
+  it("lists the variables Lambda's bootstrap reads when configured", () => {
+    for (const target of DeployableUnitSchema.shape.deploymentTarget.options) {
+      expect(PLATFORM_READ_ENV_VARS[target]).toBeInstanceOf(Array);
+    }
+    expect(PLATFORM_READ_ENV_VARS.lambda).toContain("AWS_LAMBDA_EXEC_WRAPPER");
+    expect(PLATFORM_READ_ENV_VARS.lambda).toContain("AWS_LAMBDA_DOTNET_PREJIT");
+    expect(PLATFORM_READ_ENV_VARS.container).toEqual([]);
   });
 });

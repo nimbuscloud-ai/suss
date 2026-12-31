@@ -987,6 +987,74 @@ describe("checkRuntimeConfig", () => {
       expect(unused).toHaveLength(1);
       expect(unused[0].description).toContain("POWERTOOLS_SERVICE_NAME");
     });
+
+    it("scopes a runtime marker to the runtime whose directory or summary owns it", () => {
+      const nodeRuntime = makeRuntimeProvider({
+        instanceName: "nodeFn",
+        envVars: ["NODE_OPTIONS", "PYTHONUNBUFFERED", "TABLE_NAME"],
+        codeScope: { kind: "codeUri", path: "services/node/" },
+      });
+      const pyMarker: BehavioralSummary = {
+        ...marker,
+        location: {
+          file: "services/python/app.py",
+          range: { start: 0, end: 0 },
+          exportName: null,
+        },
+        metadata: {
+          libraryEnvReads: {
+            module: "python-env",
+            names: ["PYTHONUNBUFFERED"],
+          },
+        },
+      };
+      const nodeMarker: BehavioralSummary = {
+        ...marker,
+        location: {
+          file: "services/node/index.ts",
+          range: { start: 0, end: 0 },
+          exportName: null,
+        },
+        metadata: {
+          libraryEnvReads: { module: "node", names: ["NODE_OPTIONS"] },
+        },
+      };
+      const nodeCode = makeCodeSummary({
+        name: "nodeHandler",
+        file: "services/node/index.ts",
+        envReads: ["TABLE_NAME"],
+      });
+      const findings = checkRuntimeConfig([
+        nodeRuntime,
+        nodeCode,
+        nodeMarker,
+        pyMarker,
+      ]);
+      const unused = findings.filter((f) => f.kind === "boundaryFieldUnused");
+      expect(unused).toHaveLength(1);
+      expect(unused[0]?.description).toContain("PYTHONUNBUFFERED");
+
+      const unplacedDirRuntime = makeRuntimeProvider({
+        instanceName: "tfFn",
+        envVars: ["AWS_LAMBDA_EXEC_WRAPPER", "NODE_OPTIONS", "TABLE_NAME"],
+        codeScope: { kind: "unknown", entry: "services/node/index" },
+      });
+      const withSelfReads: BehavioralSummary = {
+        ...unplacedDirRuntime,
+        metadata: {
+          ...unplacedDirRuntime.metadata,
+          libraryEnvReads: {
+            module: "lambda",
+            names: ["AWS_LAMBDA_EXEC_WRAPPER"],
+          },
+        },
+      };
+      expect(
+        checkRuntimeConfig([withSelfReads, nodeCode, nodeMarker]).filter(
+          (f) => f.kind === "boundaryFieldUnused",
+        ),
+      ).toEqual([]);
+    });
   });
 
   describe("runtimes scoped by their handler entry's import closure", () => {

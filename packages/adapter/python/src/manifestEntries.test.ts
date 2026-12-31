@@ -55,6 +55,7 @@ const entryPack: PythonPack = {
     { module: "tracing_lib", prefixes: ["TRACE_"] },
     { module: "unused_lib", prefixes: ["UNUSED_"] },
   ],
+  runtimeEnvVars: ["AWS_LAMBDA_EXEC_WRAPPER"],
 };
 
 let summaries: BehavioralSummary[] = [];
@@ -91,7 +92,10 @@ beforeAll(async () => {
   );
   ({ summaries } = await extractPythonProject({
     files: findPythonFiles(root),
-    packs: [entryPack],
+    packs: [
+      entryPack,
+      { name: "no-runtime-vars", protocol: "http", discovery: [] },
+    ],
     roots: [root],
     workspaceRoot: root,
     cacheDir: null,
@@ -148,6 +152,21 @@ describe("a function a deploy manifest points at", () => {
     expect(marker?.metadata?.libraryEnvReads).toEqual({
       module: "tracing_lib",
       prefixes: ["TRACE_"],
+    });
+
+    const pythonRuntime = summaries.find(
+      (s) => s.identity.name === "python-env env reads",
+    );
+    expect(pythonRuntime?.metadata?.libraryEnvReads).toMatchObject({
+      module: "python-env",
+      names: expect.arrayContaining(["PYTHONUNBUFFERED", "PYTHONPATH"]),
+    });
+    const lambdaRuntime = summaries.find(
+      (s) => s.identity.name === "entry-inline-test-pack env reads",
+    );
+    expect(lambdaRuntime?.metadata?.libraryEnvReads).toEqual({
+      module: "entry-inline-test-pack",
+      names: ["AWS_LAMBDA_EXEC_WRAPPER"],
     });
   });
 });

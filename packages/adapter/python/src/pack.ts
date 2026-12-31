@@ -59,6 +59,8 @@ export interface PythonPack {
   declaredDiscovery?: DeclaredDiscoveryPattern[];
   /** Environment variables the library reads from its own installed code, where no walk over the project goes. */
   libraryEnvVars?: LibraryEnvVars[];
+  /** Environment variables the execution runtime itself reads on startup. */
+  runtimeEnvVars?: readonly string[];
   /**
    * Wrapper modules around the library that a person lists when
    * configuring the pack. The library's own module does not go here. The adapter

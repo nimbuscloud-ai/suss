@@ -49,6 +49,7 @@ import {
   pooledWords,
   runDigest,
   runRootOf,
+  runtimeEnvReadMarkers,
   runUnreadOf,
   SkippedFiles,
   stampModuleImports,
@@ -126,6 +127,10 @@ import { stampPythonServedBeside } from "./servedBeside.js";
 import { pythonSourceRoots } from "./sourceRoots.js";
 import { emitStarImportFacts } from "./starImports.js";
 import { stdlibReads } from "./stdlib/dispatch.js";
+import {
+  PYTHON_ENV_RECOGNITION,
+  PYTHON_RUNTIME_ENV_VARS,
+} from "./stdlib/environment.js";
 import { claimsLambdas, subUnitClaims } from "./subUnits.js";
 import { pythonTestIndex } from "./testCases.js";
 import { bindEvaluator, forgetEvaluations } from "./values/evaluator.js";
@@ -1206,6 +1211,20 @@ async function runPython(
         bound.find(
           (one) => !skipped.has(one.file) && importsModule(one, prefix),
         )?.displayPath,
+    ),
+    ...runtimeEnvReadMarkers(
+      [
+        {
+          recognition: PYTHON_ENV_RECOGNITION,
+          names: PYTHON_RUNTIME_ENV_VARS,
+        },
+        ...options.packs.flatMap((pack) =>
+          pack.runtimeEnvVars === undefined
+            ? []
+            : [{ recognition: pack.name, names: pack.runtimeEnvVars }],
+        ),
+      ],
+      summaries,
     ),
   );
 

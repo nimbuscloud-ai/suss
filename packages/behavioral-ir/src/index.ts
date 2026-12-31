@@ -90,6 +90,7 @@ export {
   namesAgree,
   namesNothing,
   PLATFORM_INJECTED_ENV_VARS,
+  PLATFORM_READ_ENV_VARS,
   packageExportBinding,
   parseBoundaryName,
   parseHandler,

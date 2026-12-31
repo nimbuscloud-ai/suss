@@ -48,7 +48,40 @@ export { TIMER_MATCHES } from "./timers.js";
 // The adapter's extraction cache includes this version in its key, so
 // bump it whenever the pack changes which units it finds or which
 // effects it emits.
-const PACK_VERSION = "0.13.0";
+const PACK_VERSION = "0.14.0";
+
+/**
+ * Environment variables the Node.js runtime itself reads on startup, from
+ * https://nodejs.org/api/cli.html#environment-variables.
+ */
+export const NODE_RUNTIME_ENV_VARS: readonly string[] = [
+  "FORCE_COLOR",
+  "NO_COLOR",
+  "NODE_COMPILE_CACHE",
+  "NODE_DEBUG",
+  "NODE_DEBUG_NATIVE",
+  "NODE_DISABLE_COLORS",
+  "NODE_EXTRA_CA_CERTS",
+  "NODE_NO_WARNINGS",
+  "NODE_OPTIONS",
+  "NODE_PATH",
+  "NODE_PENDING_DEPRECATION",
+  "NODE_PENDING_PIPE_INSTANCES",
+  "NODE_PRESERVE_SYMLINKS",
+  "NODE_PRESERVE_SYMLINKS_MAIN",
+  "NODE_REDIRECT_WARNINGS",
+  "NODE_REPL_EXTERNAL_MODULE",
+  "NODE_REPL_HISTORY",
+  "NODE_SKIP_PLATFORM_CHECK",
+  "NODE_TLS_REJECT_UNAUTHORIZED",
+  "NODE_USE_SYSTEM_CA",
+  "NODE_V8_COVERAGE",
+  "OPENSSL_CONF",
+  "SSL_CERT_DIR",
+  "SSL_CERT_FILE",
+  "TZ",
+  "UV_THREADPOOL_SIZE",
+];
 
 /**
  * Every timer call writes a timer's name or imports one from Node's
@@ -133,6 +166,7 @@ export function nodeRuntimePack(
     inputMapping: { type: "positionalParams", params: [] },
     invocationRecognizers: [...timerRecognizers, ...streamWriteRecognizers],
     environmentObjects: [...ENVIRONMENT_OBJECTS],
+    runtimeEnvVars: NODE_RUNTIME_ENV_VARS,
     streamObjects: PROCESS_STREAMS,
     declarations: declarationsIn([
       ...TIMER_MATCHES,

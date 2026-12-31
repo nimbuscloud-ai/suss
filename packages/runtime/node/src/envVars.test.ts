@@ -245,14 +245,14 @@ describe("env-var recognizer — happy path", () => {
     ]);
   });
 
-  it("does NOT mark defaulted under an operator that supplies nothing", () => {
+  it("marks short-circuit && as defaulted and keeps + undefaulted", () => {
     const file = makeProject(`
       declare function warm(): void;
       const gated = process.env.FEATURE_ON && warm();
       const label = process.env.STAGE + "-suffix";
     `);
     const reads = configReadEffectsOf(recognizeAll(file));
-    expect(reads.map((r) => r.interaction.defaulted)).toEqual([false, false]);
+    expect(reads.map((r) => r.interaction.defaulted)).toEqual([true, false]);
   });
 
   it("looks a helper's callers up once and reuses the answer", () => {
@@ -679,7 +679,10 @@ describe("node runtime pack — env-var wiring", () => {
   });
 
   it("declares a version stamp so the merge invalidates warm caches", () => {
-    expect(nodeRuntimePack().version).toBe("0.13.0");
+    expect(nodeRuntimePack().version).toBe("0.14.0");
+    expect(nodeRuntimePack().runtimeEnvVars).toContain("NODE_OPTIONS");
+    expect(nodeRuntimePack().runtimeEnvVars).toContain("NODE_EXTRA_CA_CERTS");
+    expect(nodeRuntimePack().runtimeEnvVars).not.toContain("NODE_OPTION_TYPO");
   });
 
   it("reads the environment off a local that later writes replace, wherever the read is", () => {
