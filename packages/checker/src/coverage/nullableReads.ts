@@ -11,7 +11,7 @@
  * file says which guards count.
  */
 
-import { shapeWhereSent } from "@suss/behavioral-ir";
+import { isHandedOn, shapeWhereSent } from "@suss/behavioral-ir";
 
 import {
   containerAllowsStatedNull,
@@ -134,7 +134,7 @@ function containerReads(
     const isAccessor = (key: string): boolean =>
       containerPath.length === 0 && reading.bodyAccessors.has(key);
     for (const key of Object.keys(node.properties)) {
-      if (!isAccessor(key)) {
+      if (!isAccessor(key) && !isHandedOn(node, key)) {
         record(containerPath, key);
       }
     }

@@ -900,6 +900,64 @@ follows a name to the call it is the first result of.
 `json.NewDecoder(r.Body).Decode(&req)` fills `req`. A handler's
 request body and a client's response body are both read through it.
 
+A field that a response leaves out keeps its zero value, and the decode
+goes on. So one struct often has the fields of both the good body and
+the error body:
+
+```go
+var reply Reply // has Title and Error
+json.NewDecoder(res.Body).Decode(&reply)
+if res.StatusCode != http.StatusOK {
+	return nil, errors.New(reply.Error)
+}
+return &reply, nil
+```
+
+The error branch needs `error`, because the code reads it there, and it
+doesn't need `title`. The last branch returns the whole struct, and
+another function may read any field of it or none. Each field is listed
+there under `handedOn`, with the fields of a nested struct too. The
+checker then doesn't report `error`, which the 404 has. It does report a
+field that no response has, at low confidence. Passing the value to a
+call and storing it count the same way, and `return reply.Data` needs
+`data` and hands on the fields in it.
+
+A function literal may run later or never, so a field it reads counts as
+handed on as well. `reply.Data == nil` gives the value to nobody, so it
+hands nothing on.
+
+An index into a map, as in `reply["title"]`, isn't listed. Code that
+decodes into a map usually tests each key with `v, ok := reply["title"]`,
+and suss doesn't read that test yet.
+
+Code asks whether the server sent a field by comparing it with its zero
+value:
+
+```go
+text := reply.Message
+if text == "" {
+	text = reply.Error
+}
+return errors.New(text)
+```
+
+This needs `error` and copes without `message`. `presence.ts` gives the
+shared rule in `@suss/extractor` the tests in front of a read, and
+`defaulted.ts` says which way each one comes out on an empty value. It's
+the same code that decides whether an environment read has a default. The
+zero values are `""`, `0`, `nil`, a false bool and an empty `len`. The
+test can be on the field or on a name it was assigned to, and
+`cmp.Or(reply.Message, "failed")` counts as well.
+
+A field that the code returns an error without is still needed, since
+every call fails once the server renames it. A branch that returns an
+error either way copes without it. The path reader settles only
+`errors.New`, `fmt.Errorf` and `nil`, so an error such as `ErrMissing` or
+`&APIError{}` counts as a failure for both of those rules, and so does
+the result of a call. That means suss misses a renamed `id` when a
+function returns an error without it and then ends in
+`return save(reply.ID)`, because `save` may return an error too.
+
 ### The pack runner
 
 `pack.ts` gives `@suss/recognize`'s runner what it needs to know about

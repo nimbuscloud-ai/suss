@@ -57,7 +57,8 @@ export interface CopingReading {
 
 /** What a test can be about: the read, the names it is assigned to, and other reads of its variable. */
 interface Subject {
-  readonly read: GoNode;
+  /** Whether an expression, with no parentheses around it, is the read. */
+  is(expression: GoNode): boolean;
   /** Where the assignment of the read ends. A test of one of its names before there tests an earlier value. */
   readonly from: number;
   /** The keys of the names the value is assigned to. */
@@ -154,7 +155,7 @@ function subjectOf(read: GoNode, reading: CopingReading): Subject {
   const list = value.parent;
   const owner = list?.type === "expression_list" ? list.parent : null;
   const alone: Subject = {
-    read,
+    is: (expression) => expression.id === read.id,
     from: read.endIndex,
     values: new Set(),
     flags: new Set(),
@@ -597,6 +598,20 @@ function contains(outer: GoNode, inner: GoNode): boolean {
   );
 }
 
+/** Which way a test comes out when the value `is` picks has its type's zero value, or null when that doesn't decide it. */
+export function emptyGoes(
+  test: GoNode,
+  is: Subject["is"],
+  reading: CopingReading,
+): boolean | null {
+  const none: ReadonlySet<string> = new Set();
+  return missingGoes(test, {
+    subject: { is, from: 0, values: none, flags: none, variable: null },
+    reading,
+    asked: new Map(),
+  });
+}
+
 /** How each kind of test comes out when the read came back empty. */
 const MISSING_GOES: Record<string, (node: GoNode, asking: Asking) => Missing> =
   {
@@ -626,12 +641,14 @@ const MISSING_GOES: Record<string, (node: GoNode, asking: Asking) => Missing> =
         sideMissing(node, "right", asking),
       );
     },
-    identifier: (node, asking) => (isFlag(node, asking) ? false : null),
     expression_case: (node, asking) => caseWhenMissing(node, asking),
   };
 
 function missingGoes(node: GoNode, asking: Asking): Missing {
-  return MISSING_GOES[node.type]?.(node, asking) ?? null;
+  // A flag, or a bool the test is made of.
+  return isFlag(node, asking) || isValue(node, asking)
+    ? false
+    : (MISSING_GOES[node.type]?.(node, asking) ?? null);
 }
 
 function sideMissing(node: GoNode, side: string, asking: Asking): Missing {
@@ -681,14 +698,14 @@ function comparedWhenMissing(
   if (compare === undefined || left === null || right === null) {
     return null;
   }
-  const leftZero = zeroOf(left, asking);
+  const leftZero = zeroOf(left, right, asking);
   if (leftZero !== null) {
     const other = settledOf(right, asking);
     return typeof other === typeof leftZero && other !== null
       ? compare(leftZero, other)
       : null;
   }
-  const rightZero = zeroOf(right, asking);
+  const rightZero = zeroOf(right, left, asking);
   if (rightZero === null) {
     return null;
   }
@@ -698,10 +715,14 @@ function comparedWhenMissing(
     : null;
 }
 
-/** What a side of a test is when the read came back empty, or null for a side that isn't the read. */
-function zeroOf(side: GoNode, asking: Asking): Scalar | null {
+/**
+ * What a side of a test is when the read came back empty, or null for a
+ * side that isn't the read. Go only compares values of one type, so the
+ * other side says which zero value it is.
+ */
+function zeroOf(side: GoNode, other: GoNode, asking: Asking): Scalar | null {
   if (isValue(side, asking)) {
-    return "";
+    return zeroLike(settledOf(other, asking));
   }
   if (isFlag(side, asking)) {
     return false;
@@ -725,8 +746,18 @@ function lengthOf(call: GoNode, asking: Asking): GoNode | null {
   return only === undefined || more.length > 0 ? null : only;
 }
 
+function zeroLike(value: Scalar | null): Scalar {
+  if (typeof value === "number") {
+    return 0;
+  }
+  return typeof value === "boolean" ? false : "";
+}
+
 function settledOf(node: GoNode, asking: Asking): Scalar | null {
-  return scalarOf(evaluatedValue(node, asking.reading.source.db));
+  // A nil is the zero value of what it's compared with, as "" is of a string.
+  return peelParens(node).type === "nil"
+    ? ""
+    : scalarOf(evaluatedValue(node, asking.reading.source.db));
 }
 
 /**
@@ -751,14 +782,14 @@ function caseWhenMissing(clause: GoNode, asking: Asking): Missing {
 
 function equalsEmpty(value: GoNode, asking: Asking): Missing {
   const settled = settledOf(value, asking);
-  return typeof settled === "string" ? settled === "" : null;
+  return settled === null ? null : settled === zeroLike(settled);
 }
 
 /** The read, a name it was assigned to, or another read of the same variable. */
 function isValue(node: GoNode, asking: Asking): boolean {
   const { subject, reading } = asking;
   const value = peelParens(node);
-  if (value.id === subject.read.id) {
+  if (subject.is(value)) {
     return true;
   }
   if (value.type === "identifier") {
@@ -805,7 +836,7 @@ function isKeptTest(read: GoNode, asking: Asking): boolean {
 }
 
 /** `!a`, `a && b` and `a || b` pass a test's outcome on to the test around them. */
-function isJoinedTest(node: GoNode): boolean {
+export function isJoinedTest(node: GoNode): boolean {
   const operator = node.childForFieldName("operator")?.text ?? "";
   if (node.type === "unary_expression") {
     return operator === "!";
@@ -814,7 +845,7 @@ function isJoinedTest(node: GoNode): boolean {
 }
 
 /** A test an `if`, a `for` or a case of a switch with no tag branches on. */
-function isBranchedOn(test: GoNode): boolean {
+export function isBranchedOn(test: GoNode): boolean {
   const owner = test.parent;
   if (owner?.type === "if_statement" || owner?.type === "for_statement") {
     return owner.childForFieldName("condition")?.id === test.id;
@@ -833,7 +864,7 @@ function peelParens(node: GoNode): GoNode {
   return inner === undefined ? node : peelParens(inner);
 }
 
-function climbParens(node: GoNode): GoNode {
+export function climbParens(node: GoNode): GoNode {
   let current = node;
   while (current.parent?.type === "parenthesized_expression") {
     current = current.parent;

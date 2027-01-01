@@ -11,7 +11,7 @@
  */
 
 import { stringLiteralValue, unquoteGo } from "./facts/literals.js";
-import { isExported } from "./facts/names.js";
+import { baseOfType, isExported } from "./facts/names.js";
 
 import type { GoNode } from "./parser.js";
 
@@ -386,6 +386,88 @@ export function jsonFieldsOf(struct: GoNode, resolve: ResolveType): JsonFields {
     }
   }
   return { fields: dominantFields(found), unresolved };
+}
+
+/** The JSON fields of the struct a type is, also through a pointer, or none for any other type. */
+function fieldsOfStruct(type: GoNode, resolve: ResolveType): JsonField[] {
+  const struct = underlyingOf(baseOfType(type), resolve);
+  return struct?.type === "struct_type"
+    ? jsonFieldsOf(struct, resolve).fields
+    : [];
+}
+
+/** How many structs deep the fields of a type are listed, since a struct can have a pointer to its own type. */
+const MAX_DEPTH = 4;
+
+/** The path of each field a struct type has a tag for, with a nested struct's own fields after it. */
+export function taggedPathsOf(
+  type: GoNode,
+  resolve: ResolveType,
+  depth = MAX_DEPTH,
+): string[][] {
+  if (depth === 0) {
+    return [];
+  }
+  return fieldsOfStruct(type, resolve)
+    .filter((field) => field.tagged)
+    .flatMap(({ name, declaration }) => {
+      const inner = declaration.childForFieldName("type");
+      const inside =
+        inner === null ? [] : taggedPathsOf(inner, resolve, depth - 1);
+      return [[name], ...inside.map((path) => [name, ...path])];
+    });
+}
+
+/** What a selector reads: the JSON keys that lead to it, and the type it has. */
+export interface ReadField {
+  readonly keys: readonly string[];
+  /** Null when the keys end before the selector does. */
+  readonly type: GoNode | null;
+}
+
+/**
+ * What `members`, read one after the other off a value of this type,
+ * take: the keys `["customer", "name"]` for `order.Customer.Name`. They
+ * end at the first member no tag writes the key of, and at a list or a
+ * map, whose entries have no key a struct gives.
+ */
+export function fieldReadAt(
+  type: GoNode,
+  members: readonly string[],
+  resolve: ResolveType,
+): ReadField {
+  if (members.length === 0) {
+    return { keys: [], type };
+  }
+  const [found] = fieldsOfStruct(type, resolve)
+    .map((field) => ({ field, taken: membersTaken(field.path, members) }))
+    .filter(({ taken }) => taken > 0)
+    .sort((a, b) => a.field.path.length - b.field.path.length);
+  if (found === undefined || !found.field.tagged) {
+    return { keys: [], type: null };
+  }
+  const { field, taken } = found;
+  const inner = field.declaration.childForFieldName("type");
+  const inside: ReadField =
+    inner === null
+      ? { keys: [], type: null }
+      : fieldReadAt(inner, members.slice(taken), resolve);
+  return { keys: [field.name, ...inside.keys], type: inside.type };
+}
+
+/**
+ * How many of the members it takes to reach the field at `path`, or 0
+ * when they go elsewhere. A selector can leave out the embedded structs,
+ * so `reply.ID` and `reply.Base.ID` are both the field at `Base.ID`.
+ */
+function membersTaken(
+  path: readonly string[],
+  members: readonly string[],
+): number {
+  const written = path.findIndex((_, from) =>
+    path.slice(from).every((name, step) => members[step] === name),
+  );
+  return written === -1 ? 0 : path.length - written;
 }
 
 /** Each name's dominant field, in the order the fields are written. */

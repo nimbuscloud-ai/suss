@@ -6,7 +6,8 @@
  * needs one of two fields, and `body.message ?? "failed"` needs none.
  * The adapters write a field the code can do without as optional, and
  * list the ones it takes one of under `requiredAnyOf`. The ones it has a
- * default for are under `readsWithDefault`.
+ * default for are under `readsWithDefault`, and the ones it only hands on,
+ * as `return order` does, under `handedOn`.
  */
 
 import type { TypeShape } from "@suss/ir-core";
@@ -68,6 +69,11 @@ export function neededKeys(reads: ReadRecord): string[][] {
     copesWithout(shape) ? [] : [[key]],
   );
   return [...alone, ...(reads.requiredAnyOf ?? []).map(({ keys }) => keys)];
+}
+
+/** Whether the consumer only hands the field `key` on with the object, and neither reads nor tests it. */
+export function isHandedOn(reads: ReadRecord, key: string): boolean {
+  return reads.handedOn?.includes(key) === true;
 }
 
 /**

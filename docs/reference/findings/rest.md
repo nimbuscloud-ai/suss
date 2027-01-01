@@ -135,6 +135,27 @@ suss reports it when the path runs on a 2xx, it read the body of every response 
 
 A failure path stays quiet. One error reader with `body.message ?? "failed"` usually serves many routes, and some of them don't send a message.
 
+#### A struct the consumer hands on
+
+Most Go clients decode the body into a struct and return it, so the code that reads the fields is somewhere else:
+
+```go
+type Order struct {
+	Title string `json:"title"`
+	Total string `json:"total"` // the route sends { title, amount }
+}
+
+var order Order
+if err := json.NewDecoder(res.Body).Decode(&order); err != nil {
+	return nil, err
+}
+return &order, nil
+```
+
+suss reports `total` when no response of the operation has it, at low confidence, because it can't see whether anybody reads the field. Storing the struct and passing it to a function count the same way. When the path also reads `order.Total` itself, the finding is high confidence.
+
+A field that another response has isn't reported. One struct often has the fields of both the result and the error body, and the caller knows which of the two it got.
+
 #### A field the consumer tests first
 
 A client that reads a field only after a test for it works with a body that doesn't have the field, and suss doesn't report it:
@@ -148,9 +169,9 @@ if (typeof body.error === "string") {
 }
 ```
 
-Any way to ask whether the field is there counts, such as `"error" in body`, or `if (!body.error) return` before the read. suss still checks `body.error.message` against the responses that do send an `error`.
+Any way to ask whether the field is there counts, such as `"error" in body`, or `if (!body.error) return` before the read. In Go that's a comparison with the field's zero value, such as `reply.Error != ""` or `reply.Extra == nil`. suss still checks `body.error.message` against the responses that do send an `error`.
 
-suss still reports a field the consumer throws without. With `if (!body.user) throw new Error("No user.")` before the read, every call fails after the provider renames `user`. When the consumer throws with the field as well, as in `throw new Error(body.error.message)` for a 400, it does without it.
+suss still reports a field the consumer throws without. With `if (!body.user) throw new Error("No user.")` before the read, every call fails after the provider renames `user`. When the consumer throws with the field as well, as in `throw new Error(body.error.message)` for a 400, it does without it. Returning an error in Go counts as throwing.
 
 A comparison with a value, such as `body.code === "LIMIT"`, doesn't ask whether the field is there. After a provider renames `code` it's false every time, and suss reports the read.
 

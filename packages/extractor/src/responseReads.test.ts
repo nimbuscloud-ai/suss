@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { optionalShape } from "@suss/behavioral-ir";
 
+import { mergeReadShapes } from "./mergedReads.js";
 import {
   decidesResponse,
   everyPlaceInResponse,
@@ -11,7 +12,12 @@ import {
 
 import type { Predicate, StatusMembers, TypeShape } from "@suss/behavioral-ir";
 import type { RawCondition, RawTerminal } from "./index.js";
-import type { ReadHop, ReadStop, ResponseReading } from "./responseReads.js";
+import type {
+  ReadHop,
+  ReadStop,
+  ResponseRead,
+  ResponseReading,
+} from "./responseReads.js";
 
 const TERMINAL: RawTerminal = {
   kind: "return",
@@ -535,8 +541,8 @@ describe("readShapeOf", () => {
         properties: { id: { type: "unknown" } },
         nullSafe: true,
       };
-      const shapeOn = (kind: RawTerminal["kind"]) =>
-        readShapeOf(reads, { terminal: { ...TERMINAL, kind } });
+      const shapeOn = (kind: RawTerminal["kind"], more = {}) =>
+        readShapeOf(reads, { terminal: { ...TERMINAL, kind }, ...more });
       expect(readShapeOf(reads)).toEqual({
         type: "record",
         properties: { a: id },
@@ -545,10 +551,13 @@ describe("readShapeOf", () => {
         type: "record",
         properties: { a: id },
       });
-      expect(shapeOn("throw")).toEqual({
+      const without = {
         type: "record",
         properties: { a: optionalShape(id) },
-      });
+      };
+      expect(shapeOn("throw")).toEqual(without);
+      // Go's `return nil, errors.New(..)`.
+      expect(shapeOn("return", { mayReturnFailure: true })).toEqual(without);
     });
 
     it("needs an object that a read goes through without a test, whatever that read has for its own field", () => {
@@ -613,6 +622,75 @@ describe("readShapeOf", () => {
       page({}),
     );
     expect(readShapeOf([through])).toEqual(page({}));
+  });
+
+  describe("fields the code only hands on", () => {
+    // `return order`, where an order has an id and a customer with a name.
+    const handedOn = ["id", "customer", "customer.name"].map((path) => ({
+      path: ["json", ...path.split(".")],
+      whenMissing: { is: "handedOn" } as const,
+    }));
+    const unknown: TypeShape = { type: "unknown" };
+    const mayNeed = optionalShape(unknown);
+    const customer: TypeShape = {
+      type: "record",
+      properties: { name: mayNeed },
+      handedOn: ["name"],
+    };
+    const whole: TypeShape = {
+      type: "record",
+      properties: {
+        json: {
+          type: "record",
+          properties: { id: mayNeed, customer: optionalShape(customer) },
+          handedOn: ["id", "customer"],
+        },
+      },
+    };
+    const jsonOf = (reads: ResponseRead[]) => {
+      const shape = readShapeOf([...handedOn, ...reads]);
+      return shape?.type === "record" ? shape.properties.json : undefined;
+    };
+
+    it("lists them, and needs none of them", () => {
+      expect(readShapeOf(handedOn)).toEqual(whole);
+    });
+
+    it("leaves out one that the code also reads or tests", () => {
+      expect(jsonOf([{ path: ["json", "id"] }])).toMatchObject({
+        properties: { id: unknown },
+        handedOn: ["customer"],
+      });
+      expect(
+        jsonOf([{ path: ["json", "id"], whenMissing: { is: "tested" } }]),
+      ).toMatchObject({
+        properties: { id: mayNeed },
+        handedOn: ["customer"],
+      });
+      expect(jsonOf([{ path: ["json", "customer", "name"] }])).toEqual({
+        type: "record",
+        properties: {
+          id: mayNeed,
+          customer: { type: "record", properties: { name: unknown } },
+        },
+        handedOn: ["id"],
+      });
+    });
+
+    it("keeps one when two readers are merged, unless either of them reads it", () => {
+      const reads = (...path: string[]) =>
+        readShapeOf([{ path: ["json", ...path] }]);
+
+      expect(mergeReadShapes(whole, whole)).toEqual(whole);
+      expect(mergeReadShapes(whole, reads("total"))).toMatchObject({
+        properties: { json: { handedOn: ["id", "customer"] } },
+      });
+      expect(mergeReadShapes(whole, reads("id"))).toMatchObject({
+        properties: {
+          json: { properties: { id: unknown }, handedOn: ["customer"] },
+        },
+      });
+    });
   });
 
   it("counts a read through a name for the steps after the name", () => {

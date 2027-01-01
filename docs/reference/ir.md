@@ -460,6 +460,27 @@ The client reads `body.name` and `body.email`. A provider `200` without `email` 
 
 A field the client can do without is a `union` with `undefined`. `body.message ?? "failed"` gives an optional `message`. `body.message ?? body.error` gives two optional fields, with the pair under [`requiredAnyOf`](#typeshape), since the client needs one of them. A field is optional too when the client tests for it before every read, as in `if (body.error) { show(body.error.message); }`. The record under `error` is then `nullSafe` as well, because a null doesn't get past the test.
 
+In Go a field counts where the code reads it, as in `reply.Title`, and not where the body is decoded.
+
+`handedOn` lists the keys the client only gives to other code, along with the object they're in. This client reads `title` and returns the whole order:
+
+```go
+var order Order // has title and total
+json.NewDecoder(res.Body).Decode(&order)
+log.Println(order.Title)
+return &order, nil
+```
+
+`total` is then optional, and the body's record has:
+
+```json
+{ "handedOn": ["total"] }
+```
+
+Whoever gets the order may read `total` or not, and the summary doesn't say. When no response of the operation has the field, the checker reports it at low confidence. When another response has it, the checker doesn't report it, because one struct often has the fields of both the result and the error.
+
+A field the same path also reads or tests isn't in the list. Only the Go adapter writes `handedOn` so far. A reader that skips it sees a field the client can do without.
+
 `readsWithDefault` lists the fields the client has a default for, one entry per default. `body.data?.items ?? body.items ?? []` gives this on the body's record:
 
 ```json
@@ -982,7 +1003,8 @@ type TypeShape =
   | { type: "record"; properties: Record<string, TypeShape>;
       spreads?: Array<{ sourceText: string }>;
       requiredAnyOf?: Array<{ keys: string[] }>;
-      readsWithDefault?: Array<{ paths: string[][] }> }
+      readsWithDefault?: Array<{ paths: string[][] }>;
+      handedOn?: string[] }
   | { type: "dictionary"; values: TypeShape }
   | { type: "array"; items: TypeShape }
   | { type: "literal"; value: string | number | boolean; raw?: string }

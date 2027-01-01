@@ -462,6 +462,8 @@ A default may also replace an object, as in `(body.error ?? {}).message`. The co
 
 A default that isn't a field also goes in `readsWithDefault`, with the fields before it. An optional `items` alone doesn't say whether the code has a default for it or tests it first, and the checker warns only about a default that no response ever replaces. The list is on the deepest record that has all of the fields, so `body.data?.items ?? body.items ?? []` is on the body. A choice that may take the body or the response itself, such as `body.items ?? body` or `body.items ?? normalize(body)`, is left out, because the code still gets a value from the provider. In Python and Ruby `body` is a name and not a read, so their adapters collect the names in a default with `namesInDefaults`.
 
+A field can also leave the function with the object it's in, as in `return &order` in Go, and nothing here says whether anybody reads it. The adapter gives each such field `handedOn`, and `readShapeOf` makes it optional and lists its key under `handedOn` on the record. A read or a test of the same field on that path takes it off the list. An optional field alone would say that the code copes without it, and the checker could then never report a field that the server renamed.
+
 In Python and Ruby a read is a key read and never a name. So `keyedReads` also takes the uses of a name that a key read was given to, and `message = body.get("message")` followed by `message or "failed"` doesn't need the message.
 
 ### A field the client tests first
@@ -489,6 +491,8 @@ The adapter's presence reader treats all of these as the same question:
 | the key | `"error" in body`, `Object.hasOwn` | `"error" in body` | `key?` |
 | the type | `typeof`, `Array.isArray`, `instanceof` | `isinstance`, a `case` | `is_a?`, a `when` |
 
+Go has no value for "not sent". A field that the body leaves out keeps its zero value, so a Go client asks with `reply.Error != ""`, `reply.Code != 0`, `reply.Extra != nil`, `len(reply.Items) == 0` or a plain `if reply.Active`, and the Go adapter reads those the same way.
+
 It doesn't matter whether an `if`, a ternary, an `&&`, a loop or a `switch` makes the test, or an `if` before the read that returns. A test through a name counts as well, as in `const { error } = body; if (error)`. In Python and Ruby, a read that raises for a missing key counts as tested when a handler around it catches exactly that error.
 
 A name can be written more than once, and a test of it is only about the value it has there:
@@ -513,7 +517,7 @@ if (!body.user) {
 return body.user.name;
 ```
 
-`throwsWithout` asks the adapter whether a missing value ends in a throw, in an arm of the test or in the code after it, and `thrownWithoutAt` lists those members on the read. `readShapeOf` gets the branch along with its reads. A branch that returns needs the members it throws without. A branch that ends in a throw doesn't: most code for a 400 throws with the server's message when there is one, and with its own when there isn't.
+`throwsWithout` asks the adapter whether a missing value ends in a throw, in an arm of the test or in the code after it, and `thrownWithoutAt` lists those members on the read. `readShapeOf` gets the branch along with its reads. A branch that returns needs the members it throws without. A branch that ends in a throw doesn't: most code for a 400 throws with the server's message when there is one, and with its own when there isn't. In Go a failure is a returned error, so the adapter sets `mayReturnFailure` on a branch that returns one, and the rule reads it as a throw.
 
 The two things a test can rule out are kept apart. `body.error !== null` is true for `{}`, and `"error" in body` is true for `{ error: null }`.
 

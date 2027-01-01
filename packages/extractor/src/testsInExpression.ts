@@ -5,8 +5,8 @@
  *   return resp.ok and resp.json()["title"]
  *
  * An `if` around a read is on the paths to its statement, and these tests
- * aren't, since the statement runs whichever way they come out. The Python
- * and the Ruby adapter add them to the read's guards here. TypeScript has
+ * aren't, since the statement runs whichever way they come out. The Python,
+ * Ruby and Go adapters add them to the read's guards here. TypeScript has
  * them already, because it finds guards by walking up from the read.
  */
 
@@ -23,7 +23,8 @@ export interface TestsInExpression<N extends MirroredNode> {
   readonly passed: readonly PassedTest<N>[];
   /** Null for a test that doesn't ask about the status, which rules no response out. */
   readonly statusTest: (test: N) => Predicate | null;
-  readonly readsPlace: ReadsPlace<N>;
+  /** Null for an adapter that compares its tests by their text. */
+  readonly readsPlace: ReadsPlace<N> | null;
 }
 
 export function behindTestsInExpression<N extends MirroredNode>(

@@ -70,6 +70,27 @@ function said(findings: Finding[]): Array<[string, string, string[]]> {
 }
 
 describe("checkNullableReads", () => {
+  it("counts no field the path only hands on, since nothing here reads it", () => {
+    const p = provider("api", [
+      transition("t-200", {
+        output: response(200, orNull(record({ id: text, label: text }))),
+      }),
+    ]);
+    const body = record({
+      id: unknown,
+      label: optionalShape(unknown),
+    });
+    const handsOn = (handedOn: string[]) =>
+      consumer("client", [
+        reads("ct-200", [statusEq(200)], { ...body, handedOn } as TypeShape),
+      ]);
+
+    expect(checkNullableReads(p, handsOn(["id", "label"]))).toEqual([]);
+    expect(
+      checkNullableReads(p, handsOn(["label"])).map((f) => f.description),
+    ).toEqual([expect.stringContaining('reads "id" off the 200 body')]);
+  });
+
   it("reports an unguarded read off a nullable body at low confidence", () => {
     const p = provider("api", [
       transition("t-200", {

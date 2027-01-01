@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, it } from "vitest";
 
+import { optionalShape } from "@suss/behavioral-ir";
 import {
   anyOf,
   httpRequests,
@@ -352,7 +353,7 @@ func Second() (error, any) {
 });
 
 describe("the body fields a Go client unit reads", () => {
-  it("puts the fields read on the branches that reach the decode, and none on a branch a status test turns away", async () => {
+  it("puts the fields of a returned value on the branch that returns it, and none on a branch a test turns away", async () => {
     const units = await unitsOf(`type Customer struct {
 	Name string \`json:"name"\`
 }
@@ -379,29 +380,26 @@ func Fetch() (*Order, error) {
 }
 `);
     const [fetch] = units;
+    const mayNeed = optionalShape({ type: "unknown" });
+    const customer = optionalShape({
+      type: "record",
+      properties: { name: mayNeed },
+      handedOn: ["name"],
+    });
     const read = {
       type: "record",
       properties: {
         Body: {
           type: "record",
-          properties: {
-            id: { type: "unknown" },
-            customer: {
-              type: "record",
-              properties: { name: { type: "unknown" } },
-            },
-            shipping: {
-              type: "record",
-              properties: { name: { type: "unknown" } },
-            },
-          },
+          properties: { id: mayNeed, customer, shipping: customer },
+          handedOn: ["id", "customer", "shipping"],
         },
       },
     };
 
     expect(
       fetch?.branches.map((branch) => branch.expectedInput ?? null),
-    ).toEqual([null, null, read, read]);
+    ).toEqual([null, null, null, read]);
   });
 });
 
@@ -474,7 +472,11 @@ func Build() {
     expect(create?.branches.at(-1)?.expectedInput).toEqual({
       type: "record",
       properties: {
-        Body: { type: "record", properties: { id: { type: "unknown" } } },
+        Body: {
+          type: "record",
+          properties: { id: optionalShape({ type: "unknown" }) },
+          handedOn: ["id"],
+        },
       },
     });
     expect(forward?.handsResponseToCaller).toBe(true);
