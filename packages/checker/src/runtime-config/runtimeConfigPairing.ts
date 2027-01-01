@@ -13,6 +13,8 @@
  * runtime-config README covers the rest.
  */
 
+import path from "node:path";
+
 import {
   contestedFiles,
   entryFileAmong,
@@ -29,6 +31,7 @@ import {
   summaryIdentifier,
   unitsByFile,
 } from "@suss/behavioral-ir";
+import { LANGUAGE_READ_ENV_VARS, PLATFORM_READ_ENV_VARS } from "@suss/ir-core";
 
 import { functionOf } from "../calls/callFacts.js";
 import { markedLow, sideReason } from "../confidence.js";
@@ -64,6 +67,11 @@ interface ScopedRuntime {
    * is never reported as unused.
    */
   readNames: Set<string>;
+  /**
+   * Names the platform or a language reads itself. They are never
+   * unused, and they don't show that any code here was read.
+   */
+  readByPlatformOrLanguage: ReadonlySet<string>;
   /**
    * The entry file the runtime says it runs, when no file in the run
    * matches it. A build step usually writes it, and what it bundles from
@@ -264,12 +272,19 @@ export function checkRuntimeConfig(
       }
     }
 
+    const sources = readEnvVarSources(runtime);
     scoped.push({
       runtime,
       binding,
       provided,
-      sources: readEnvVarSources(runtime),
+      sources,
       readNames: new Set(inScope.map((r) => r.name)),
+      readByPlatformOrLanguage: readByPlatformOrLanguage(
+        one,
+        provided.filter((name) => sources[name] !== "platform"),
+        summaries,
+        byFile,
+      ),
       unreadEntry: unreadEntryOf(runtime, summaries),
     });
   }
@@ -346,6 +361,48 @@ function libraryReads(marker: LibraryEnvReads, name: string): boolean {
     return true;
   }
   return marker.prefixes?.some((prefix) => name.startsWith(prefix)) === true;
+}
+
+/** Every name that some language reads itself. */
+const READ_BY_SOME_LANGUAGE: ReadonlySet<string> = new Set(
+  Object.values(LANGUAGE_READ_ENV_VARS).flat(),
+);
+
+/**
+ * The names that the runtime's platform reads itself, and the ones that
+ * the languages of the files it runs read. With none of its code in the
+ * run, it may run any language, so every language's names count.
+ */
+function readByPlatformOrLanguage(
+  { binding, scope }: PlacedRuntime,
+  declared: readonly string[],
+  summaries: BehavioralSummary[],
+  byFile: UnitsByFile,
+): ReadonlySet<string> {
+  const { deploymentTarget } = binding.semantics as RuntimeConfigSemantics;
+  const ofPlatform =
+    deploymentTarget === undefined
+      ? []
+      : PLATFORM_READ_ENV_VARS[deploymentTarget];
+  // Most runtimes declare no such name, and finding the files one runs
+  // goes over every summary.
+  if (!declared.some((name) => READ_BY_SOME_LANGUAGE.has(name))) {
+    return new Set(ofPlatform);
+  }
+
+  const ofLanguagesRun = new Set(
+    summaries
+      .filter((summary) => runsIn(summary, scope, byFile))
+      .map((summary) => path.extname(summary.location.file))
+      .filter((ending) => ending in LANGUAGE_READ_ENV_VARS)
+      .map((ending) => LANGUAGE_READ_ENV_VARS[ending]),
+  );
+  return new Set([
+    ...ofPlatform,
+    ...(ofLanguagesRun.size === 0
+      ? READ_BY_SOME_LANGUAGE
+      : [...ofLanguagesRun].flat()),
+  ]);
 }
 
 /** The entry a runtime states when no file of its project that the run read matches it. */
@@ -468,7 +525,7 @@ function unusedFindings(
   }
   const findings: Finding[] = [];
   const readPerDocument = readNamesPerDocument(scoped);
-  const reported = new Set<string>();
+  const judged = new Set<string>();
 
   for (const entry of scoped) {
     if (entry.unreadEntry !== undefined) {
@@ -477,7 +534,7 @@ function unusedFindings(
     }
     const document = entry.runtime.location.file;
     for (const name of entry.provided) {
-      if (entry.readNames.has(name) || entry.sources[name] === "platform") {
+      if (isReadOrInjected(entry, name)) {
         continue;
       }
       if (entry.sources[name] !== "globals") {
@@ -491,13 +548,16 @@ function unusedFindings(
       if (readHere.size === 0 || readHere.has(name)) {
         continue;
       }
-      if (reported.has(key)) {
+      if (judged.has(key)) {
         continue;
       }
-      reported.add(key);
+      judged.add(key);
       const documentEntries = scoped.filter(
         (other) => other.runtime.location.file === document,
       );
+      if (documentEntries.some((e) => e.readByPlatformOrLanguage.has(name))) {
+        continue;
+      }
       findings.push(
         makeDocumentUnusedFinding(
           entry.runtime,
@@ -510,6 +570,15 @@ function unusedFindings(
   }
 
   return findings;
+}
+
+/** Whether something reads the name in this runtime, or the platform sets it, so nothing about it is reported. */
+function isReadOrInjected(entry: ScopedRuntime, name: string): boolean {
+  return (
+    entry.readNames.has(name) ||
+    entry.readByPlatformOrLanguage.has(name) ||
+    entry.sources[name] === "platform"
+  );
 }
 
 function readNamesPerDocument(
@@ -863,10 +932,7 @@ function unreadEntryFindings(
   unreadEntry: string,
 ): Finding[] {
   const unseen = entry.provided
-    .filter(
-      (name) =>
-        !entry.readNames.has(name) && entry.sources[name] !== "platform",
-    )
+    .filter((name) => !isReadOrInjected(entry, name))
     .sort();
   if (unseen.length === 0) {
     return [];

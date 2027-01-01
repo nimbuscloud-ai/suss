@@ -987,6 +987,172 @@ describe("checkRuntimeConfig", () => {
       expect(unused).toHaveLength(1);
       expect(unused[0].description).toContain("POWERTOOLS_SERVICE_NAME");
     });
+
+    it("counts a library for a function that imports it through another folder", () => {
+      const libraryInShared: BehavioralSummary = {
+        ...marker,
+        location: { ...marker.location, file: "shared/logger.ts" },
+      };
+      const findings = checkRuntimeConfig([runtime, code, libraryInShared]);
+      expect(findings.filter((f) => f.kind === "boundaryFieldUnused")).toEqual(
+        [],
+      );
+    });
+  });
+
+  describe("variables the platform or a language reads itself", () => {
+    const functionIn = (folder: string, envVars: string[]) =>
+      makeRuntimeProvider({
+        instanceName: folder,
+        envVars,
+        codeScope: {
+          kind: "codeUri",
+          path: `functions/${folder}/`,
+          entry: `functions/${folder}/index`,
+        },
+      });
+    const handlerIn = (
+      folder: string,
+      file = "index.ts",
+      envReads = ["TABLE_NAME"],
+    ) =>
+      makeCodeSummary({
+        name: folder,
+        file: `functions/${folder}/${file}`,
+        envReads,
+      });
+    const unusedIn = (summaries: BehavioralSummary[]) =>
+      checkRuntimeConfig(summaries)
+        .filter((f) => f.kind === "boundaryFieldUnused")
+        .map((f) => f.description);
+
+    it("reports another language's variable on a function that doesn't run it", () => {
+      const envVars = ["TABLE_NAME", "NODE_OPTIONS", "PYTHONUNBUFFERED"];
+      expect(
+        unusedIn([
+          functionIn("node", envVars),
+          functionIn("python", envVars),
+          handlerIn("node"),
+          handlerIn("python", "index.py"),
+        ]),
+      ).toEqual([
+        expect.stringContaining(
+          "node declares environment variable PYTHONUNBUFFERED",
+        ),
+        expect.stringContaining(
+          "python declares environment variable NODE_OPTIONS",
+        ),
+      ]);
+    });
+
+    it("counts a language's variables for a function whose code reads none", () => {
+      expect(
+        unusedIn([
+          functionIn("a", ["TABLE_NAME"]),
+          functionIn("quiet", ["NODE_OPTIONS"]),
+          handlerIn("a"),
+          handlerIn("quiet", "index.ts", []),
+        ]),
+      ).toEqual([]);
+    });
+
+    it.each([
+      { language: "Ruby", file: "index.rb", own: "RUBYOPT" },
+      { language: "Go", file: "main.go", own: "GOMEMLIMIT" },
+      { language: "Rust", file: "main.rs", own: "RUST_BACKTRACE" },
+    ])(
+      "counts $own for a $language function and not Node's variables",
+      ({ file, own }) => {
+        expect(
+          unusedIn([
+            makeRuntimeProvider({
+              instanceName: "fn",
+              envVars: ["TABLE_NAME", own, "NODE_OPTIONS"],
+              codeScope: { kind: "codeUri", path: "functions/fn/" },
+            }),
+            handlerIn("fn", file),
+          ]),
+        ).toEqual([expect.stringContaining("variable NODE_OPTIONS")]);
+      },
+    );
+
+    it("counts every language's variables when none of the function's code is in the run", () => {
+      expect(
+        unusedIn([
+          makeRuntimeProvider({
+            instanceName: "elsewhere",
+            envVars: ["NODE_OPTIONS", "PYTHONUNBUFFERED", "LOG_LEVEL"],
+            codeScope: { kind: "codeUri", path: "functions/elsewhere/" },
+          }),
+          functionIn("a", ["TABLE_NAME"]),
+          handlerIn("a"),
+        ]),
+      ).toEqual([expect.stringContaining("variable LOG_LEVEL")]);
+    });
+
+    it("counts a variable that Lambda reads on a Lambda and not on a container", () => {
+      const envVars = ["TABLE_NAME", "AWS_LAMBDA_EXEC_WRAPPER"];
+      const lambda = functionIn("a", envVars);
+      const container: BehavioralSummary = {
+        ...functionIn("b", envVars),
+        identity: {
+          ...lambda.identity,
+          name: "b",
+          boundaryBinding: runtimeConfigBinding({
+            recognition: "cloudformation",
+            deploymentTarget: "ecs-task",
+            instanceName: "b",
+          }),
+        },
+      };
+      expect(
+        unusedIn([lambda, container, handlerIn("a"), handlerIn("b")]),
+      ).toEqual([expect.stringContaining("b declares")]);
+    });
+
+    it("still requires a declaration when code reads a variable that Lambda or Node reads", () => {
+      const findings = checkRuntimeConfig([
+        functionIn("a", []),
+        handlerIn("a", "index.ts", ["AWS_LAMBDA_EXEC_WRAPPER", "NODE_OPTIONS"]),
+      ]);
+      expect(findings.map((f) => f.kind)).toEqual([
+        "boundaryFieldUnknown",
+        "boundaryFieldUnknown",
+      ]);
+    });
+
+    describe("declared in a template's Globals", () => {
+      const withGlobals = (folder: string, envVars: string[]) =>
+        makeRuntimeProvider({
+          instanceName: folder,
+          envVars,
+          envVarSources: Object.fromEntries(
+            envVars.map((name) => [name, "globals" as const]),
+          ),
+          codeScope: { kind: "codeUri", path: `functions/${folder}/` },
+        });
+
+      it("counts a variable that one function's language reads for the whole template", () => {
+        const envVars = ["TABLE_NAME", "NODE_OPTIONS", "PYTHONUNBUFFERED"];
+        expect(
+          unusedIn([
+            withGlobals("node", envVars),
+            withGlobals("python", envVars),
+            handlerIn("node"),
+            handlerIn("python", "index.py"),
+          ]),
+        ).toEqual([]);
+      });
+
+      it("doesn't take a language's read as a sign that the template's code was read", () => {
+        expect(
+          unusedIn([
+            withGlobals("elsewhere", ["LOG_LEVEL", "NODE_OPTIONS"]),
+            handlerIn("a"),
+          ]),
+        ).toEqual([]);
+      });
+    });
   });
 
   describe("runtimes scoped by their handler entry's import closure", () => {
