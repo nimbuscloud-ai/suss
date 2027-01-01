@@ -135,6 +135,27 @@ suss reports it when the path runs on a 2xx, it read the body of every response 
 
 A failure path stays quiet. One error reader with `body.message ?? "failed"` usually serves many routes, and some of them don't send a message.
 
+#### A struct the consumer hands on
+
+Most Go clients decode the body into a struct and return it, so the code that reads the fields is somewhere else:
+
+```go
+type Order struct {
+	Title string `json:"title"`
+	Total string `json:"total"` // the route sends { title, amount }
+}
+
+var order Order
+if err := json.NewDecoder(res.Body).Decode(&order); err != nil {
+	return nil, err
+}
+return &order, nil
+```
+
+suss reports `total` when no response of the operation has it, at low confidence, because it can't see whether anybody reads the field. Storing the struct and passing it to a function count the same way. When the path also reads `order.Total` itself, the finding is high confidence.
+
+A field that another response has isn't reported. One struct often has the fields of both the result and the error body, and the caller knows which of the two it got.
+
 #### A field the consumer tests first
 
 A client that reads a field only after a test for it works with a body that doesn't have the field, and suss doesn't report it:

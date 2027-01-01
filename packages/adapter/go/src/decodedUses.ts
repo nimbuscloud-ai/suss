@@ -34,8 +34,13 @@ interface Use {
   readonly key: string;
   /** Where it's used: for a name a function literal captures, the literal, and for a write, the whole statement. */
   readonly node: GoNode;
-  /** `named` only gives the value another name, whose own uses are listed as well. */
-  readonly is: "used" | "named" | "written";
+  /**
+   * `named` only gives the value another name, whose own uses are listed
+   * as well. An `operand` is one side of `reply.Data == nil`, which gives
+   * the value to nobody. `captured` is a use in a function literal, which
+   * runs at a time suss can't tell.
+   */
+  readonly is: "used" | "named" | "written" | "operand" | "captured";
 }
 
 /** An expression at a place in one of the values asked about. */
@@ -119,21 +124,22 @@ function onlyPlace(leaves: readonly SourceLeaf[]): Place | null {
 
 type ReadUses = (node: GoNode, names: GoFileNames, fn: GoNode) => Use[];
 
-const USES: Record<string, ReadUses> = {
+const VALUE_USES: Record<string, ReadUses> = {
   identifier: (name, names) => useAt(name, names),
   selector_expression: (selector, names) => [
     ...useAt(selector, names),
     ...useAsReceiver(selector, names),
   ],
-  func_literal: (literal, names) =>
+};
+
+const USES: Record<string, ReadUses> = {
+  ...VALUE_USES,
+  func_literal: (literal, names, fn) =>
     literal
-      .descendantsOfType(new Set(["identifier"]))
-      .filter(isNameRead)
-      .map((name) => ({
-        key: valueKeyOf(names, name),
-        node: literal,
-        is: "used",
-      })),
+      .descendantsOfType(new Set(Object.keys(VALUE_USES)))
+      .flatMap((node) => VALUE_USES[node.type]?.(node, names, fn) ?? [])
+      .filter(({ is }) => is !== "written" && is !== "named")
+      .map(({ key }) => ({ key, node: literal, is: "captured" })),
   // A bare return gives back the results the signature names.
   return_statement: (statement, names, fn) => {
     const results = fn.childForFieldName("result");
@@ -195,6 +201,10 @@ function withWrappers(node: GoNode): GoNode {
 function roleOf(expression: GoNode): Use["is"] {
   const list = expression.parent;
   const statement = list?.parent ?? null;
+  if (list?.type === "binary_expression") {
+    return "operand";
+  }
+
   if (list?.type !== "expression_list" || statement === null) {
     return "used";
   }

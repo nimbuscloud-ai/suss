@@ -3172,6 +3172,12 @@
                 "additionalProperties": false
               }
             },
+            "handedOn": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
             "nullSafe": {
               "type": "boolean",
               "const": true

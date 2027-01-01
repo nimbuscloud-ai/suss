@@ -14,6 +14,7 @@
  */
 
 import {
+  isOptionalShape,
   needsNothingOf,
   optionalShape,
   testsStatus,
@@ -330,11 +331,17 @@ export interface ResponseRead {
  * `named` only gives the value a name, so the reads through that name
  * decide. `another` takes another of `among` values instead, and `of` is
  * the same for each of them. `tested` asks whether the value is there.
+ *
+ * `handedOn` is for a field nothing here reads. It goes along with an
+ * object the code returns, stores or passes on, and whoever gets the
+ * object may read it. An adapter that gives `["data", "name"]` this way
+ * gives `["data"]` a read of its own too.
  */
 export type WhenMissing =
   | { is: "named" }
   | { is: "another"; of: string | number; among: number }
-  | { is: "tested" };
+  | { is: "tested" }
+  | { is: "handedOn" };
 
 /**
  * The record of fields a set of reads takes. Reads that share a prefix
@@ -342,9 +349,9 @@ export type WhenMissing =
  * record with both fields. A leaf is `unknown`, since a read says the
  * caller needs the field and nothing about its type, or optional when
  * the code copes without it. Fields the code takes one of are listed
- * together under `requiredAnyOf`, and fields it has a default for under
- * `readsWithDefault`. A record is `nullSafe` when every read of a field
- * off it is. A read through a name only counts for the steps after it.
+ * together under `requiredAnyOf`, fields it has a default for under
+ * `readsWithDefault`, and fields it does nothing with but hand on under
+ * `handedOn`. A record is `nullSafe` when every read of a field off it is. A read through a name only counts for the steps after it.
  * What the program throws without is needed, unless `branch` throws too.
  */
 export function readShapeOf(
@@ -413,6 +420,9 @@ function shapeOf(
   const requiredAnyOf = oneOfEach(leaves).filter(({ keys }) =>
     keys.every((key) => optional.has(key) && !nested.has(key)),
   );
+  const usedHere = new Set(
+    counted.flatMap((read) => (isHandedOn(read) ? [] : read.path.slice(0, 1))),
+  );
   const readHere = counted.filter((read) => !isReadElsewhere(read, 0));
   const nullSafe =
     readHere.length > 0 &&
@@ -422,8 +432,20 @@ function shapeOf(
     properties,
     ...(requiredAnyOf.length > 0 ? { requiredAnyOf } : {}),
     ...readsWithDefaultOf(withDefault),
+    ...handedOnOf(
+      Object.keys(properties).filter(
+        (key) => !usedHere.has(key) && isOptionalShape(properties[key]),
+      ),
+    ),
     ...(nullSafe ? { nullSafe } : {}),
   };
+}
+
+/** The record's own entry for the keys it only hands on. */
+export function handedOnOf(
+  keys: readonly string[],
+): Pick<Extract<TypeShape, { type: "record" }>, "handedOn"> {
+  return keys.length > 0 ? { handedOn: [...keys] } : {};
 }
 
 /**
@@ -469,12 +491,15 @@ const isReadElsewhere = (
 const isTested = ({ whenMissing }: ResponseRead): boolean =>
   whenMissing?.is === "tested";
 
+const isHandedOn = ({ whenMissing }: ResponseRead): boolean =>
+  whenMissing?.is === "handedOn";
+
 const isShown = ({ shownAt }: ResponseRead): boolean =>
   shownAt?.has(0) === true;
 
 /** What a read needs of the first member on its path. */
 function needOfFirst(read: ResponseRead): "needed" | "named" | "nothing" {
-  if (isShown(read)) {
+  if (isShown(read) || isHandedOn(read)) {
     return "nothing";
   }
   // `body.error.message ?? ""` throws where there's no error.

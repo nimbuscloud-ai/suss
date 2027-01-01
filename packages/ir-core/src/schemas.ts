@@ -175,6 +175,14 @@ export type TypeShape =
        */
       readsWithDefault?: Array<{ paths: string[][] }> | undefined;
       /**
+       * The keys of the fields a consumer only hands on with the whole
+       * value, as in `return order`. Nothing in the summary says whether
+       * the code that gets the value reads them. Each key is optional in
+       * `properties`, so a reader that skips this sees fields the
+       * consumer does without.
+       */
+      handedOn?: string[] | undefined;
+      /**
        * Set on the shape of what a consumer reads when it reads every
        * field off this value null-safe, as `value?.field` does in
        * TypeScript. A null or undefined value then gives undefined back,
@@ -255,6 +263,7 @@ export const TypeShapeSchema: z.ZodType<TypeShape> = z.lazy(() =>
       readsWithDefault: z
         .array(z.object({ paths: z.array(z.array(z.string())) }))
         .optional(),
+      handedOn: z.array(z.string()).optional(),
       nullSafe: z.literal(true).optional(),
     }),
     z.object({ type: z.literal("dictionary"), values: TypeShapeSchema }),

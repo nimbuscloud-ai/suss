@@ -916,10 +916,15 @@ return &reply, nil
 The error branch needs `error`, because the code reads it there, and it
 doesn't need `title`. The last branch returns the whole struct, and
 another function may read any field of it or none. Each field is listed
-there as one the code can do without, so the checker knows that `error`
-may be looked at and doesn't report one that the body leaves out.
-Passing the value to a call, storing it and using it in a function
-literal count the same way.
+there under `handedOn`, with the fields of a nested struct too. The
+checker then doesn't report `error`, which the 404 has. It does report a
+field that no response has, at low confidence. Passing the value to a
+call and storing it count the same way, and `return reply.Data` needs
+`data` and hands on the fields in it.
+
+A function literal may run later or never, so a field it reads counts as
+handed on as well. `reply.Data == nil` gives the value to nobody, so it
+hands nothing on.
 
 An index into a map, as in `reply["title"]`, isn't listed. Code that
 decodes into a map usually tests each key with `v, ok := reply["title"]`,

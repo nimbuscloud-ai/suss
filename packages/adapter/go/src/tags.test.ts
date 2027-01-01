@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import { parseGo } from "./parser.js";
 import {
+  fieldReadAt,
   jsonFieldsOf,
-  jsonKeysRead,
   jsonTagOf,
   lookupStructTag,
   parseStructTag,
-  taggedNamesOf,
+  taggedPathsOf,
 } from "./tags.js";
 
 import type { GoNode } from "./parser.js";
@@ -179,7 +179,7 @@ describe("jsonFieldsOf", () => {
   it("gives the JSON keys of the members a selector reads, with or without the embedded struct", async () => {
     const types = await declared(TYPES);
     const keys = (...members: string[]) =>
-      jsonKeysRead(types.struct("Order"), members, types.resolve);
+      fieldReadAt(types.struct("Order"), members, types.resolve).keys;
 
     expect(keys("ID")).toEqual(["id"]);
     expect(keys("Base", "ID")).toEqual(["id"]);
@@ -187,14 +187,39 @@ describe("jsonFieldsOf", () => {
     expect(keys("Total", "String")).toEqual(["total"]);
     expect(keys("Created")).toEqual([]);
     expect(keys("Missing")).toEqual([]);
-    expect(taggedNamesOf(types.struct("Order"), types.resolve)).toEqual([
+  });
+
+  it("gives the type a selector has, and none where the keys end before it", async () => {
+    const types = await declared(TYPES);
+    const typeAt = (...members: string[]) =>
+      fieldReadAt(types.struct("Order"), members, types.resolve).type?.text;
+
+    expect(typeAt("Audit")).toBe("Audit");
+    expect(typeAt("Labels")).toBe("[]string");
+    expect(typeAt("Labels", "0")).toBeUndefined();
+    expect(typeAt("Created")).toBeUndefined();
+  });
+
+  it("lists the path of every tagged field, and ends in a struct that has a pointer to its own type", async () => {
+    const types = await declared(TYPES);
+    const tree = await declared(
+      'package shop\n\ntype Node struct {\n\tID int `json:"id"`\n\tNext *Node `json:"next"`\n}\n',
+    );
+    const paths = (from: typeof types, name: string) =>
+      taggedPathsOf(from.struct(name), from.resolve).map((path) =>
+        path.join("."),
+      );
+
+    expect(paths(types, "Order")).toEqual([
       "id",
       "audit",
+      "audit.by",
       "total",
       "-",
       "ref",
       "labels",
     ]);
+    expect(paths(tree, "Node").at(-1)).toBe("next.next.next.next");
   });
 
   it("applies ,string only to a bool, a number or a string", async () => {

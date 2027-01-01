@@ -963,6 +963,88 @@ describe("a read the consumer has something to use in place of", () => {
     expect(checkResponseMisread(p, nullSafe)).toEqual([]);
   });
 
+  describe("fields it only hands on", () => {
+    // `if (res.ok) { return order; }`, where an order has these fields.
+    const handingOn = (properties: Record<string, TypeShape>): TypeShape => ({
+      type: "record",
+      properties,
+      handedOn: Object.keys(properties),
+    });
+    const returning = (body: TypeShape): BehavioralSummary =>
+      consumer("client", [
+        {
+          ...reading("ct", { conditions: [successFlag(false)], fields: [] }),
+          expectedInput: record({ body }),
+        },
+      ]);
+    const sends = provider("api", [
+      transition("t-200", {
+        output: response(200, record({ title: text, data: record({}) })),
+      }),
+      transition("t-404", { output: response(404, record({ error: text })) }),
+    ]);
+    const said = (body: TypeShape) =>
+      checkResponseMisread(sends, returning(body)).map((finding) => [
+        finding.severity,
+        finding.confidence?.level ?? "high",
+        finding.description.match(/reads (".*?")/)?.[1],
+      ]);
+
+    it("reports one that no response has at low confidence, and says why", () => {
+      const findings = checkResponseMisread(
+        sends,
+        returning(handingOn({ title: optional, total: optional })),
+      );
+
+      expect(findings).toHaveLength(1);
+      expect(findings[0]).toMatchObject({
+        kind: "misreadProviderResponse",
+        severity: "error",
+        confidence: {
+          level: "low",
+          reasons: [
+            'the consumer returns, stores or passes on the whole object "total" is in, and suss can\'t see whether anybody reads this field',
+          ],
+        },
+      });
+      expect(findings[0]?.description).toContain(
+        'reads "total", but the 200 body the provider sends does not include it, and neither does any other response',
+      );
+    });
+
+    it("says nothing about one that another response has", () => {
+      expect(said(handingOn({ error: optional }))).toEqual([]);
+    });
+
+    it("is sure of one the path also reads", () => {
+      expect(
+        said({
+          ...handingOn({ title: optional }),
+          properties: { title: optional, total: unknown },
+        } as TypeShape),
+      ).toEqual([["error", "high", '"total"']]);
+    });
+
+    it("looks inside an object the response has, and reports one it lacks once", () => {
+      const inside = handingOn({ size: optional });
+      expect(
+        said(
+          handingOn({
+            data: optionalShape(inside),
+            owner: optionalShape(inside),
+          }),
+        ),
+      ).toEqual([
+        ["error", "low", '"data.size"'],
+        ["error", "low", '"owner"'],
+      ]);
+      // `return order.Data` needs the data and hands on what's in it.
+      expect(said(record({ data: inside }))).toEqual([
+        ["error", "low", '"data.size"'],
+      ]);
+    });
+  });
+
   describe("fields of an object it tests first", () => {
     // `if (body.problem) { show(body.problem.title); }`
     const tested = failureReading(

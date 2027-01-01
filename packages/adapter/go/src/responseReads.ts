@@ -15,9 +15,10 @@
  * tag writes its name counts.
  *
  * A value that is returned, passed on or stored may have any of its
- * fields read elsewhere. Each of them counts there as a field the code
- * can do without, so none is reported as missing. An index into a map the
- * body was decoded into doesn't count.
+ * fields read elsewhere, so each of them counts there as handed on. So
+ * does a field that a function literal reads, since nothing says when or
+ * whether the literal runs. An index into a map the body was decoded into
+ * doesn't count.
  */
 
 import { testsStatus } from "@suss/behavioral-ir";
@@ -39,7 +40,7 @@ import { goReadSites } from "./pack.js";
 import { lowerGoBody } from "./paths/lowering.js";
 import { predicateOf } from "./paths/predicates.js";
 import { decodedTypeOf } from "./requestBodies.js";
-import { jsonKeysRead, taggedNamesOf } from "./tags.js";
+import { fieldReadAt, taggedPathsOf } from "./tags.js";
 
 import type { Predicate, StatusMembers } from "@suss/behavioral-ir";
 import type {
@@ -56,7 +57,7 @@ import type {
 import type { Place, PlacedUse } from "./decodedUses.js";
 import type { GoNode } from "./parser.js";
 import type { GoRun } from "./paths/bodyPaths.js";
-import type { ResolveType } from "./tags.js";
+import type { ReadField, ResolveType } from "./tags.js";
 
 /** What reading a caller's response needs. */
 export interface ResponseReads {
@@ -281,32 +282,21 @@ function readsAfter(
       use.node.startIndex >= call.endIndex &&
       !decodes.some((other) => isInside(use.node, other.call)),
   );
-  const keysAt = (inner: Place): string[] =>
-    jsonKeysRead(type, inner.members.slice(place.members.length), resolve);
-  const readsOf = (use: PlacedUse): ResponseRead[] => {
-    if (isWholeOf(use.place, place)) {
-      // The code that gets the value may need any of its fields, or none.
-      return use.is === "used"
-        ? taggedNamesOf(type, resolve).map((name) => ({
-            path: [...body, name],
-            whenMissing: { is: "tested" },
-          }))
-        : [];
-    }
-    const keys = use.is === "written" ? [] : keysAt(use.place);
-    return keys.length === 0 ? [] : [{ path: [...body, ...keys] }];
-  };
+  const fieldAt = (inner: Place): ReadField =>
+    fieldReadAt(type, inner.members.slice(place.members.length), resolve);
   const writes = later
     .filter(({ is }) => is === "written")
     .flatMap((use): FieldWrite<GoNode>[] => {
-      const isWhole = isWholeOf(use.place, place);
-      const keys = isWhole ? [] : keysAt(use.place);
-      return isWhole || keys.length > 0
+      const { keys } = fieldAt(use.place);
+      return isWholeOf(use.place, place) || keys.length > 0
         ? [{ node: use.node, paths: [[...body, ...keys]] }]
         : [];
     });
   const reads = later.flatMap((use) =>
-    readsOf(use).map((read) => ({ node: use.node, read })),
+    readsOf(use, fieldAt(use.place), resolve).map((read) => ({
+      node: use.node,
+      read: { ...read, path: [...body, ...read.path] },
+    })),
   );
   return withoutFieldsSetBefore(reads, writes, syntaxAfter(call), fn, 0).map(
     ({ node, read }) => ({
@@ -321,6 +311,31 @@ function readsAfter(
       ),
     }),
   );
+}
+
+/** What one use reads off the body: the field it uses, and the fields inside it that go along to whoever gets it. */
+function readsOf(
+  { is }: PlacedUse,
+  { keys, type }: ReadField,
+  resolve: ResolveType,
+): ResponseRead[] {
+  if (is === "written") {
+    return [];
+  }
+  const handsOn = type !== null && (is === "used" || is === "captured");
+  const inside = handsOn ? taggedPathsOf(type, resolve) : [];
+  // Nobody knows if a captured field is read, so each step to it counts as handed on.
+  const steps = keys.map((_, at) => keys.slice(0, at + 1));
+  const handedOn = [
+    ...(is === "captured" ? steps : []),
+    ...inside.map((path) => [...keys, ...path]),
+  ];
+  return [
+    ...(is === "captured" || keys.length === 0 ? [] : [{ path: keys }]),
+    ...handedOn.map(
+      (path): ResponseRead => ({ path, whenMissing: { is: "handedOn" } }),
+    ),
+  ];
 }
 
 /** Whether the place has all of the decoded value, itself or as a part of it. */

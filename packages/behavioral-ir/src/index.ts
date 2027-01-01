@@ -331,6 +331,7 @@ export {
 export {
   copesWithout,
   fieldsWithDefault,
+  isHandedOn,
   isOptionalShape,
   neededKeys,
   needsNothingOf,

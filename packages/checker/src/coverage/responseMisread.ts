@@ -15,6 +15,7 @@
 
 import {
   fieldsWithDefault,
+  isHandedOn,
   isOptionalShape,
   neededKeys,
   shapeWhereSent,
@@ -24,7 +25,7 @@ import { coverageOnBranch } from "../body/bodyCompatibility.js";
 import { narrowShape } from "../body/narrowUnion.js";
 import { withoutVariants } from "../body/unionVariants.js";
 import { lowWhereKeysUnsettled } from "../body/unsettledKeys.js";
-import { markedLow } from "../confidence.js";
+import { markedLowForEach } from "../confidence.js";
 import { unwrapBodyField } from "../contract/declaredContract.js";
 import {
   everyBodyRead,
@@ -90,11 +91,14 @@ interface NeededRead {
    * message of a response that has an error.
    */
   ifSent: readonly string[] | null;
+  /** Set for a field the branch only hands on, which somebody else may need. */
+  handedOn?: true;
 }
 
 /**
- * Every field a consumer branch needs off the body, leaving out the
- * body accessors and the top-level fields the consumer's guards test.
+ * Every field a consumer branch needs off the body, or hands on to code
+ * that may need it, leaving out the body accessors and the top-level
+ * fields the consumer's guards test.
  */
 function readsNeeded(
   shape: ReadRecord,
@@ -144,7 +148,32 @@ function readsNeeded(
       return [...own, ...insideOptional(child, path)];
     });
 
-  return [...walk(shape, [], null), ...insideOptional(shape, [])];
+  const handedOn = (
+    node: ReadRecord,
+    container: readonly string[],
+    ifSent: readonly string[] | null,
+  ): NeededRead[] =>
+    Object.entries(node.properties).flatMap(([key, field]) => {
+      if (skipped(container, key)) {
+        return [];
+      }
+
+      const path = [...container, key];
+      const child = shapeWhereSent(field);
+      const inside =
+        child.type === "record"
+          ? handedOn(child, path, isOptionalShape(field) ? path : ifSent)
+          : [];
+      return isHandedOn(node, key)
+        ? [{ container, keys: [key], ifSent, handedOn: true }, ...inside]
+        : inside;
+    });
+
+  return [
+    ...walk(shape, [], null),
+    ...insideOptional(shape, []),
+    ...handedOn(shape, [], null),
+  ];
 }
 
 /** The arrivals that have the object at `path`, each without the variants of its body that don't. */
@@ -214,15 +243,17 @@ interface Misread {
   outcome: Exclude<ReadOutcome, null>;
   /** A response on another status whose body may include the field. */
   carrier: string | null;
+  /** Whether the branch only hands the field on, so suss never saw the read. */
+  handedOn: boolean;
 }
 
-/** The finding for a read that finds nothing, marked low where suss can't be sure the path gets that body. */
+/** The finding for a read that finds nothing, marked low where suss can't be sure the path gets that body, or that anybody reads the field. */
 function misreadFinding(
   misread: Misread,
   provider: BehavioralSummary,
   consumer: BehavioralSummary,
 ): Finding {
-  const { ct, span, arrivals, paths, outcome, carrier } = misread;
+  const { ct, span, arrivals, paths, outcome, carrier, handedOn } = misread;
   const fields = paths.map((path) => path.join("."));
   const [field = ""] = fields;
   const finding: Finding = {
@@ -253,10 +284,14 @@ function misreadFinding(
     provider,
     cited.map(({ transitionId }) => transitionId),
   );
-  const marked = [variantsDoubt, neverSent]
-    .filter((reason) => reason !== null)
-    .reduce((low, reason) => markedLow(low, reason), finding);
-  return lowWhereKeysUnsettled(marked, provider, cited);
+  const unseenRead = handedOn
+    ? `the consumer returns, stores or passes on the whole object "${field}" is in, and suss can't see whether anybody reads this field`
+    : null;
+  return lowWhereKeysUnsettled(
+    markedLowForEach(finding, [variantsDoubt, neverSent, unseenRead]),
+    provider,
+    cited,
+  );
 }
 
 /** What suss says about a field none of the responses it read includes, where one it couldn't read may. */
@@ -324,8 +359,10 @@ export function checkResponseMisread(
             reads: shape,
             success,
             successes: onBranch.filter(isSuccess),
-            needed: reads.flatMap(({ container, keys, ifSent }) =>
-              ifSent === null ? keys.map((key) => [...container, key]) : [],
+            needed: reads.flatMap(({ container, keys, ifSent, handedOn }) =>
+              ifSent === null && handedOn !== true
+                ? keys.map((key) => [...container, key])
+                : [],
             ),
             notAFieldRead: (name) =>
               tested.has(name) || reading.bodyAccessors.has(name),
@@ -375,6 +412,14 @@ export function checkResponseMisread(
             continue;
           }
 
+          // One struct for the result and the error has fields only the
+          // other response sends, and the caller may know which it got.
+          const handedOn = read.handedOn === true;
+          const carrier = carrierOf(responses, span, paths);
+          if (handedOn && (outcome !== "absent" || carrier !== null)) {
+            break;
+          }
+
           const claim = paths.map((path) => path.join(".")).join("\0");
           const already = claimed.get(claim) ?? [];
           if (already.some((prior) => spansIntersect(prior, span))) {
@@ -382,7 +427,6 @@ export function checkResponseMisread(
           }
 
           claimed.set(claim, [...already, span]);
-          const carrier = carrierOf(responses, span, paths);
           const misread = {
             ct,
             span: cited,
@@ -390,6 +434,7 @@ export function checkResponseMisread(
             paths,
             outcome,
             carrier,
+            handedOn,
           };
           findings.push(
             inFront !== null &&

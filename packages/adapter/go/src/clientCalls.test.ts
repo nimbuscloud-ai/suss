@@ -381,12 +381,18 @@ func Fetch() (*Order, error) {
 `);
     const [fetch] = units;
     const mayNeed = optionalShape({ type: "unknown" });
+    const customer = optionalShape({
+      type: "record",
+      properties: { name: mayNeed },
+      handedOn: ["name"],
+    });
     const read = {
       type: "record",
       properties: {
         Body: {
           type: "record",
-          properties: { id: mayNeed, customer: mayNeed, shipping: mayNeed },
+          properties: { id: mayNeed, customer, shipping: customer },
+          handedOn: ["id", "customer", "shipping"],
         },
       },
     };
@@ -469,6 +475,7 @@ func Build() {
         Body: {
           type: "record",
           properties: { id: optionalShape({ type: "unknown" }) },
+          handedOn: ["id"],
         },
       },
     });

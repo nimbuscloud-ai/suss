@@ -111,22 +111,47 @@ const NEEDED: TypeShape = { type: "unknown" };
 /** A field the code can do without, or may never read. */
 const MAY_NEED = optionalShape(NEEDED);
 
+type ReadRecord = Extract<TypeShape, { type: "record" }>;
+
+/** An object whose fields the code only hands on. */
+const handedOn = (properties: Record<string, TypeShape>): ReadRecord => ({
+  type: "record",
+  properties,
+  handedOn: Object.keys(properties),
+});
+
+const CUSTOMER_HANDED_ON = handedOn({ name: MAY_NEED });
+
+const ORDER_HANDED_ON = handedOn({
+  id: MAY_NEED,
+  customer: optionalShape(CUSTOMER_HANDED_ON),
+  shipping: optionalShape(CUSTOMER_HANDED_ON),
+});
+
+function bodyShapeOn(branch: RawBranch | undefined): ReadRecord | null {
+  const read = branch?.expectedInput;
+  const body = read?.type === "record" ? read.properties.Body : undefined;
+  return body?.type === "record" ? body : null;
+}
+
 function bodyOn(
   branch: RawBranch | undefined,
 ): Record<string, TypeShape> | null {
-  const read = branch?.expectedInput;
-  const body = read?.type === "record" ? read.properties.Body : undefined;
-  return body?.type === "record" ? body.properties : null;
+  return bodyShapeOn(branch)?.properties ?? null;
 }
 
 /** What is read of the body on a branch that runs the whole function, or null when that's nothing. */
-function bodyRead(
-  caller: Caller | undefined,
-): Record<string, TypeShape> | null {
+function bodyShape(caller: Caller | undefined): ReadRecord | null {
   if (caller === undefined) {
     throw new Error("the function was not read");
   }
-  return bodyOn(withResponseReads([WHOLE], caller.fn, caller.reads)[0]);
+  return bodyShapeOn(withResponseReads([WHOLE], caller.fn, caller.reads)[0]);
+}
+
+function bodyRead(
+  caller: Caller | undefined,
+): Record<string, TypeShape> | null {
+  return bodyShape(caller)?.properties ?? null;
 }
 
 /** The body fields read on a branch that runs the whole function, or null when it reads none. */
@@ -192,7 +217,7 @@ func use(values ...any) {}
     ]);
   });
 
-  it("lists the tagged fields of a value it returns as ones it can do without, through io.ReadAll and a decoder kept in a name", async () => {
+  it("hands on the tagged fields of a value it returns, through io.ReadAll and a decoder kept in a name", async () => {
     const callers = await callersOf(`func Streamed() Order {
 	resp, _ := relayhttp.Get("/streamed")
 	var order Order
@@ -217,11 +242,10 @@ func Kept() *Order {
 	return into
 }
 `);
-    const fields = { id: MAY_NEED, customer: MAY_NEED, shipping: MAY_NEED };
 
-    expect(bodyRead(callers.get("Streamed"))).toEqual(fields);
-    expect(bodyRead(callers.get("Raw"))).toEqual(fields);
-    expect(bodyRead(callers.get("Kept"))).toEqual(fields);
+    expect(bodyShape(callers.get("Streamed"))).toEqual(ORDER_HANDED_ON);
+    expect(bodyShape(callers.get("Raw"))).toEqual(ORDER_HANDED_ON);
+    expect(bodyShape(callers.get("Kept"))).toEqual(ORDER_HANDED_ON);
   });
 
   it("needs the fields it reads, through a pointer, another name, a nested struct, a list and an embedded struct", async () => {
@@ -359,7 +383,7 @@ func use(values ...any) {}
     expect(perBranch("DecodeInOneArm")).toEqual([["", null]]);
   });
 
-  it("can do without the fields of a value it stores, captures, prints, calls a method of or gives back from a bare return", async () => {
+  it("hands on the fields of a value it stores, captures, prints, calls a method of or gives back from a bare return", async () => {
     const callers = await callersOf(`type Failure struct {
 	Status int
 	Body   Order
@@ -382,7 +406,35 @@ func Captured() {
 	resp, _ := relayhttp.Get("/orders")
 	var order Order
 	json.NewDecoder(resp.Body).Decode(&order)
-	defer func() { use(order.Note) }()
+	defer func() { use(order) }()
+}
+
+func CapturesField() {
+	resp, _ := relayhttp.Get("/orders")
+	var order Order
+	json.NewDecoder(resp.Body).Decode(&order)
+	defer func() {
+		again := order
+		again.ID = 1
+		use(again.Customer.Name)
+	}()
+}
+
+func HandsOnPart() *Customer {
+	resp, _ := relayhttp.Get("/orders")
+	var order Order
+	json.NewDecoder(resp.Body).Decode(&order)
+	if order.Shipping == nil {
+		return nil
+	}
+	return &order.Customer
+}
+
+func Compared() bool {
+	resp, _ := relayhttp.Get("/orders")
+	order := &Order{}
+	json.NewDecoder(resp.Body).Decode(order)
+	return order == nil
 }
 
 func Printed() {
@@ -421,8 +473,6 @@ func AlsoRead() (*Order, int) {
 
 func use(values ...any) {}
 `);
-    const fields = { id: MAY_NEED, customer: MAY_NEED, shipping: MAY_NEED };
-
     for (const name of [
       "Stored",
       "Captured",
@@ -431,12 +481,24 @@ func use(values ...any) {}
       "Bare",
       "Around",
     ]) {
-      expect([name, bodyRead(callers.get(name))]).toEqual([name, fields]);
+      expect([name, bodyShape(callers.get(name))]).toEqual([
+        name,
+        ORDER_HANDED_ON,
+      ]);
     }
-    expect(bodyRead(callers.get("AlsoRead"))).toEqual({
-      ...fields,
-      id: NEEDED,
+    expect(bodyShape(callers.get("AlsoRead"))).toEqual({
+      ...ORDER_HANDED_ON,
+      properties: { ...ORDER_HANDED_ON.properties, id: NEEDED },
+      handedOn: ["customer", "shipping"],
     });
+    expect(bodyShape(callers.get("CapturesField"))).toEqual(
+      handedOn({ customer: optionalShape(CUSTOMER_HANDED_ON) }),
+    );
+    expect(bodyRead(callers.get("HandsOnPart"))).toEqual({
+      shipping: NEEDED,
+      customer: CUSTOMER_HANDED_ON,
+    });
+    expect(bodyShape(callers.get("Compared"))).toBeNull();
   });
 
   it("leaves out a field the function set itself and a value another decode filled since", async () => {

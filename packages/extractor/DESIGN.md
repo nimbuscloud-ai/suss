@@ -462,6 +462,8 @@ A default may also replace an object, as in `(body.error ?? {}).message`. The co
 
 A default that isn't a field also goes in `readsWithDefault`, with the fields before it. An optional `items` alone doesn't say whether the code has a default for it or tests it first, and the checker warns only about a default that no response ever replaces. The list is on the deepest record that has all of the fields, so `body.data?.items ?? body.items ?? []` is on the body. A choice that may take the body or the response itself, such as `body.items ?? body` or `body.items ?? normalize(body)`, is left out, because the code still gets a value from the provider. In Python and Ruby `body` is a name and not a read, so their adapters collect the names in a default with `namesInDefaults`.
 
+A field can also leave the function with the object it's in, as in `return &order` in Go, and nothing here says whether anybody reads it. The adapter gives each such field `handedOn`, and `readShapeOf` makes it optional and lists its key under `handedOn` on the record. A read or a test of the same field on that path takes it off the list. An optional field alone would say that the code copes without it, and the checker could then never report a field that the server renamed.
+
 In Python and Ruby a read is a key read and never a name. So `keyedReads` also takes the uses of a name that a key read was given to, and `message = body.get("message")` followed by `message or "failed"` doesn't need the message.
 
 ### A field the client tests first

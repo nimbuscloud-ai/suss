@@ -1,4 +1,5 @@
 import {
+  isHandedOn,
   isOptionalShape,
   optionalShape,
   shapeWhereSent,
@@ -6,6 +7,7 @@ import {
 import { ownValue, setOwnValue } from "@suss/ir-core";
 
 import { mergedReadsWithDefault } from "./readsWithDefault.js";
+import { handedOnOf } from "./responseReads.js";
 
 import type { TypeShape } from "@suss/behavioral-ir";
 
@@ -14,7 +16,7 @@ import type { TypeShape } from "@suss/behavioral-ir";
  * records of field names a branch's `expectedInput` lists. A record
  * stays null-safe only when both read it that way, since one plain read
  * throws on a null value, and a field stays optional only when both can
- * do without it.
+ * do without it. A field one of them reads or tests isn't only handed on.
  */
 export function mergeReadShapes(
   a: TypeShape | null,
@@ -48,11 +50,18 @@ function mergedWhereSent(a: TypeShape, b: TypeShape): TypeShape {
     .filter(({ keys }) =>
       keys.every((key) => isOptionalShape(properties[key])),
     );
+  const handedOn = Object.keys(properties).filter((key) =>
+    [a, b].every(
+      (shape) =>
+        ownValue(shape.properties, key) === undefined || isHandedOn(shape, key),
+    ),
+  );
   return {
     type: "record",
     properties,
     ...(requiredAnyOf.length > 0 ? { requiredAnyOf } : {}),
     ...mergedReadsWithDefault(a, b),
+    ...handedOnOf(handedOn),
     ...(a.nullSafe === true && b.nullSafe === true ? { nullSafe: true } : {}),
   };
 }
