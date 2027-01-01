@@ -3,9 +3,11 @@ import { describe, expect, it } from "vitest";
 import { parseGo } from "./parser.js";
 import {
   jsonFieldsOf,
+  jsonKeysRead,
   jsonTagOf,
   lookupStructTag,
   parseStructTag,
+  taggedNamesOf,
 } from "./tags.js";
 
 import type { GoNode } from "./parser.js";
@@ -172,6 +174,27 @@ describe("jsonFieldsOf", () => {
       ["labels", true, "Labels"],
     ]);
     expect(unresolved.map((type) => type.text)).toEqual(["external.Model"]);
+  });
+
+  it("gives the JSON keys of the members a selector reads, with or without the embedded struct", async () => {
+    const types = await declared(TYPES);
+    const keys = (...members: string[]) =>
+      jsonKeysRead(types.struct("Order"), members, types.resolve);
+
+    expect(keys("ID")).toEqual(["id"]);
+    expect(keys("Base", "ID")).toEqual(["id"]);
+    expect(keys("Base")).toEqual([]);
+    expect(keys("Total", "String")).toEqual(["total"]);
+    expect(keys("Created")).toEqual([]);
+    expect(keys("Missing")).toEqual([]);
+    expect(taggedNamesOf(types.struct("Order"), types.resolve)).toEqual([
+      "id",
+      "audit",
+      "total",
+      "-",
+      "ref",
+      "labels",
+    ]);
   });
 
   it("applies ,string only to a bool, a number or a string", async () => {

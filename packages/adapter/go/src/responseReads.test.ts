@@ -1,10 +1,13 @@
 import { afterAll, describe, expect, it } from "vitest";
 
-import { statusMembersOf } from "@suss/behavioral-ir";
+import { optionalShape, statusMembersOf } from "@suss/behavioral-ir";
 
 import { packProject, removePackProjects } from "./__fixtures__/packProject.js";
+import { bodyReadingIn, goBodyPaths } from "./paths/bodyPaths.js";
+import { functionBranches } from "./paths/unitBranches.js";
 import { readAt, responsePlaces, withResponseReads } from "./responseReads.js";
 
+import type { TypeShape } from "@suss/behavioral-ir";
 import type { RawBranch } from "@suss/extractor";
 import type { PackProject } from "./__fixtures__/packProject.js";
 import type { GoNode } from "./parser.js";
@@ -103,15 +106,59 @@ ${body}`,
   return callers;
 }
 
-/** The body fields read on a branch that runs the whole function, or null when it reads none. */
-function bodyFields(caller: Caller | undefined): string[] | null {
-  if (caller === undefined) {
-    return null;
-  }
-  const [branch] = withResponseReads([WHOLE], caller.fn, caller.reads);
+const NEEDED: TypeShape = { type: "unknown" };
+
+/** A field the code can do without, or may never read. */
+const MAY_NEED = optionalShape(NEEDED);
+
+function bodyOn(
+  branch: RawBranch | undefined,
+): Record<string, TypeShape> | null {
   const read = branch?.expectedInput;
   const body = read?.type === "record" ? read.properties.Body : undefined;
-  return body?.type === "record" ? Object.keys(body.properties) : null;
+  return body?.type === "record" ? body.properties : null;
+}
+
+/** What is read of the body on a branch that runs the whole function, or null when that's nothing. */
+function bodyRead(
+  caller: Caller | undefined,
+): Record<string, TypeShape> | null {
+  if (caller === undefined) {
+    throw new Error("the function was not read");
+  }
+  return bodyOn(withResponseReads([WHOLE], caller.fn, caller.reads)[0]);
+}
+
+/** The body fields read on a branch that runs the whole function, or null when it reads none. */
+function bodyFields(caller: Caller | undefined): string[] | null {
+  const body = bodyRead(caller);
+  return body === null ? null : Object.keys(body);
+}
+
+/** Each of the function's own branches, as its tests and the body fields read on it. */
+function readsPerBranch(
+  caller: Caller | undefined,
+): [string, string[] | null][] {
+  const reading =
+    caller === undefined
+      ? null
+      : bodyReadingIn(caller.reads.run, caller.reads.file);
+  if (caller === undefined || reading === null) {
+    throw new Error("the function was not read");
+  }
+  const branches = functionBranches(
+    caller.fn,
+    goBodyPaths(caller.fn, reading),
+    caller.reads.run.db,
+  );
+  return withResponseReads(branches, caller.fn, caller.reads).map((branch) => {
+    const body = bodyOn(branch);
+    const tests = branch.conditions.map(
+      ({ polarity, sourceText }) =>
+        `${polarity === "negative" ? "!" : ""}${sourceText}`,
+    );
+    return [tests.join(", "), body === null ? null : Object.keys(body)];
+  });
 }
 
 describe("Go response reads", () => {
@@ -145,7 +192,7 @@ func use(values ...any) {}
     ]);
   });
 
-  it("reads the tagged fields of what the body is decoded into, through io.ReadAll and a decoder kept in a name", async () => {
+  it("lists the tagged fields of a value it returns as ones it can do without, through io.ReadAll and a decoder kept in a name", async () => {
     const callers = await callersOf(`func Streamed() Order {
 	resp, _ := relayhttp.Get("/streamed")
 	var order Order
@@ -170,40 +217,320 @@ func Kept() *Order {
 	return into
 }
 `);
-    const streamed = callers.get("Streamed");
-    const [branch] = streamed
-      ? withResponseReads([WHOLE], streamed.fn, streamed.reads)
-      : [];
+    const fields = { id: MAY_NEED, customer: MAY_NEED, shipping: MAY_NEED };
 
-    expect(branch?.expectedInput).toEqual({
-      type: "record",
-      properties: {
-        Body: {
-          type: "record",
-          properties: {
-            id: { type: "unknown" },
-            customer: {
-              type: "record",
-              properties: { name: { type: "unknown" } },
-            },
-            shipping: {
-              type: "record",
-              properties: { name: { type: "unknown" } },
-            },
-          },
+    expect(bodyRead(callers.get("Streamed"))).toEqual(fields);
+    expect(bodyRead(callers.get("Raw"))).toEqual(fields);
+    expect(bodyRead(callers.get("Kept"))).toEqual(fields);
+  });
+
+  it("needs the fields it reads, through a pointer, another name, a nested struct, a list and an embedded struct", async () => {
+    const callers = await callersOf(`type Base struct {
+	Tag string \`json:"tag"\`
+}
+
+type Full struct {
+	Base
+	Order Order   \`json:"order"\`
+	Lines []Order \`json:"lines"\`
+	Total int     \`json:"total"\`
+}
+
+func Reads() {
+	resp, _ := relayhttp.Get("/orders")
+	var full Full
+	json.NewDecoder(resp.Body).Decode(&full)
+	again := &full
+	order := (*again).Order
+	use(full.Tag, order.Customer.Name, full.Lines[0].ID, full.Total.String())
+}
+
+func Untagged() {
+	resp, _ := relayhttp.Get("/orders")
+	var order Order
+	json.NewDecoder(resp.Body).Decode(&order)
+	use(order.Note, order.Secret)
+}
+
+func Ignored() error {
+	resp, _ := relayhttp.Get("/orders")
+	var order Order
+	return json.NewDecoder(resp.Body).Decode(&order)
+}
+
+func Before() {
+	resp, _ := relayhttp.Get("/orders")
+	var order Order
+	use(order.ID)
+	json.NewDecoder(resp.Body).Decode(&order)
+}
+
+func Either(other Order) {
+	resp, _ := relayhttp.Get("/orders")
+	var order Order
+	json.NewDecoder(resp.Body).Decode(&order)
+	one := &other
+	if order.ID == 1 {
+		one = &order
+	}
+	use(one.Customer)
+}
+
+func use(values ...any) {}
+`);
+
+    expect(bodyRead(callers.get("Reads"))).toEqual({
+      tag: NEEDED,
+      order: {
+        type: "record",
+        properties: {
+          customer: { type: "record", properties: { name: NEEDED } },
         },
       },
+      lines: NEEDED,
+      total: NEEDED,
     });
-    expect(bodyFields(callers.get("Raw"))).toEqual([
-      "id",
+    expect(bodyRead(callers.get("Untagged"))).toBeNull();
+    expect(bodyRead(callers.get("Ignored"))).toBeNull();
+    expect(bodyRead(callers.get("Before"))).toBeNull();
+    expect(bodyRead(callers.get("Either"))).toEqual({ id: NEEDED });
+  });
+
+  it("puts each read on the branch that makes it, wherever the decode is", async () => {
+    const callers = await callersOf(`type Reply struct {
+	Title string \`json:"title"\`
+	Error string \`json:"error"\`
+}
+
+func DecodeThenTest() string {
+	resp, _ := relayhttp.Get("/orders")
+	var reply Reply
+	json.NewDecoder(resp.Body).Decode(&reply)
+	if resp.StatusCode != 200 {
+		return reply.Error
+	}
+	return reply.Title
+}
+
+func TestThenDecode() string {
+	resp, _ := relayhttp.Get("/orders")
+	if resp.StatusCode != 200 {
+		var reply Reply
+		json.NewDecoder(resp.Body).Decode(&reply)
+		return reply.Error
+	}
+	var reply Reply
+	json.NewDecoder(resp.Body).Decode(&reply)
+	return reply.Title
+}
+
+func TestInExpression() string {
+	resp, _ := relayhttp.Get("/orders")
+	var reply Reply
+	json.NewDecoder(resp.Body).Decode(&reply)
+	if resp.StatusCode != 200 {
+		use(resp.StatusCode == 200 && reply.Title == "a")
+		return reply.Error
+	}
+	return reply.Title
+}
+
+func DecodeInOneArm() string {
+	resp, _ := relayhttp.Get("/orders")
+	var reply Reply
+	if resp.StatusCode != 200 {
+		json.NewDecoder(resp.Body).Decode(&reply)
+	}
+	return reply.Error
+}
+
+func use(values ...any) {}
+`);
+    const perBranch = (name: string) => readsPerBranch(callers.get(name));
+    const both = [
+      ["resp.StatusCode != 200", ["error"]],
+      ["!resp.StatusCode != 200", ["title"]],
+    ];
+
+    expect(perBranch("DecodeThenTest")).toEqual(both);
+    expect(perBranch("TestThenDecode")).toEqual(both);
+    expect(perBranch("TestInExpression")).toEqual(both);
+    // Its one branch also covers the 200, which it never decodes.
+    expect(perBranch("DecodeInOneArm")).toEqual([["", null]]);
+  });
+
+  it("can do without the fields of a value it stores, captures, prints, calls a method of or gives back from a bare return", async () => {
+    const callers = await callersOf(`type Failure struct {
+	Status int
+	Body   Order
+}
+
+type Keeper struct {
+	last *Order
+}
+
+func (o *Order) Valid() bool { return o.ID > 0 }
+
+func Stored(keeper *Keeper) {
+	resp, _ := relayhttp.Get("/orders")
+	var order Order
+	json.NewDecoder(resp.Body).Decode(&order)
+	keeper.last = &order
+}
+
+func Captured() {
+	resp, _ := relayhttp.Get("/orders")
+	var order Order
+	json.NewDecoder(resp.Body).Decode(&order)
+	defer func() { use(order.Note) }()
+}
+
+func Printed() {
+	resp, _ := relayhttp.Get("/orders")
+	var order Order
+	json.NewDecoder(resp.Body).Decode(&order)
+	use(order)
+}
+
+func Asked() bool {
+	resp, _ := relayhttp.Get("/orders")
+	var order Order
+	json.NewDecoder(resp.Body).Decode(&order)
+	return order.Valid()
+}
+
+func Bare() (order Order, err error) {
+	resp, _ := relayhttp.Get("/orders")
+	err = json.NewDecoder(resp.Body).Decode(&order)
+	return
+}
+
+func Around() *Failure {
+	resp, _ := relayhttp.Get("/orders")
+	var order Order
+	json.NewDecoder(resp.Body).Decode(&order)
+	return &Failure{Status: 1, Body: order}
+}
+
+func AlsoRead() (*Order, int) {
+	resp, _ := relayhttp.Get("/orders")
+	var order Order
+	json.NewDecoder(resp.Body).Decode(&order)
+	return &order, order.ID
+}
+
+func use(values ...any) {}
+`);
+    const fields = { id: MAY_NEED, customer: MAY_NEED, shipping: MAY_NEED };
+
+    for (const name of [
+      "Stored",
+      "Captured",
+      "Printed",
+      "Asked",
+      "Bare",
+      "Around",
+    ]) {
+      expect([name, bodyRead(callers.get(name))]).toEqual([name, fields]);
+    }
+    expect(bodyRead(callers.get("AlsoRead"))).toEqual({
+      ...fields,
+      id: NEEDED,
+    });
+  });
+
+  it("leaves out a field the function set itself and a value another decode filled since", async () => {
+    const callers = await callersOf(`func SetsField() {
+	resp, _ := relayhttp.Get("/orders")
+	var order Order
+	json.NewDecoder(resp.Body).Decode(&order)
+	order.ID = order.Customer.Size + 1
+	order.Note = "none"
+	use(order.ID, order.Shipping)
+}
+
+func SetsWhole(other Order) {
+	resp, _ := relayhttp.Get("/orders")
+	order := &Order{}
+	json.NewDecoder(resp.Body).Decode(order)
+	use(order.Customer)
+	*order = other
+	use(order.ID)
+}
+
+func AddsTo() {
+	resp, _ := relayhttp.Get("/orders")
+	var order Order
+	json.NewDecoder(resp.Body).Decode(&order)
+	order.ID += 1
+}
+
+func FilledAgain(other io.Reader) {
+	resp, _ := relayhttp.Get("/orders")
+	var order Order
+	json.NewDecoder(resp.Body).Decode(&order)
+	use(order.ID)
+	json.NewDecoder(other).Decode(&order)
+	use(order.Customer)
+}
+
+func TwoValues(other io.Reader) {
+	resp, _ := relayhttp.Get("/orders")
+	var order, draft Order
+	json.NewDecoder(resp.Body).Decode(&order)
+	json.NewDecoder(other).Decode(&draft)
+	use(order.ID, draft.Customer, draft)
+}
+
+func TwoFields(other io.Reader) {
+	resp, _ := relayhttp.Get("/orders")
+	both := &struct{ Order, Draft Order }{}
+	var order Order
+	json.NewDecoder(resp.Body).Decode(&order)
+	json.NewDecoder(other).Decode(&both.Draft)
+	use(order.ID, both.Order.Customer, both.Draft.Shipping)
+}
+
+func EachPass() int {
+	var order Order
+	for page := 0; page < 3; page++ {
+		resp, _ := relayhttp.Get("/orders")
+		json.NewDecoder(resp.Body).Decode(&order)
+		if order.ID > 0 {
+			return order.ID
+		}
+		order = Order{}
+	}
+	return 0
+}
+
+func use(values ...any) {}
+`);
+
+    expect(bodyFields(callers.get("SetsField"))).toEqual([
       "customer",
       "shipping",
     ]);
-    expect(bodyFields(callers.get("Kept"))).toEqual([
-      "id",
-      "customer",
-      "shipping",
-    ]);
+    expect(bodyFields(callers.get("SetsWhole"))).toEqual(["customer"]);
+    expect(bodyFields(callers.get("AddsTo"))).toEqual(["id"]);
+    expect(bodyFields(callers.get("FilledAgain"))).toEqual(["id"]);
+    expect(bodyRead(callers.get("TwoValues"))).toEqual({ id: NEEDED });
+    expect(bodyRead(callers.get("TwoFields"))).toEqual({ id: NEEDED });
+    expect(
+      readsPerBranch(callers.get("EachPass")).map(([, fields]) => fields),
+    ).toContainEqual(["id"]);
+  });
+
+  it("reads nothing off a map the body is decoded into", async () => {
+    const callers = await callersOf(`func Mapped() any {
+	resp, _ := relayhttp.Get("/orders")
+	var order map[string]any
+	json.NewDecoder(resp.Body).Decode(&order)
+	return order["id"]
+}
+`);
+
+    expect(bodyRead(callers.get("Mapped"))).toBeNull();
   });
 
   it("reads nothing from a decode of another stream, a struct with no tags, or a body read after the decode", async () => {
@@ -264,7 +591,7 @@ func Unknown() any {
     expect(bodyFields(callers.get("Anonymous"))).toEqual(["total"]);
   });
 
-  it("reads a list, a map, and a struct with no tags as one field each, and stops four fields deep", async () => {
+  it("reads a list, a map, and a struct with no tags as one field each, and follows nested structs all the way down", async () => {
     const callers = await callersOf(`type Plain struct {
 	Name string
 }
@@ -288,11 +615,12 @@ type Page struct {
 	Second Second           \`json:"second"\`
 }
 
-func Paged() Page {
+func Paged() []any {
 	resp, _ := relayhttp.Get("/orders")
 	var page Page
 	json.NewDecoder(resp.Body).Decode(&page)
-	return page
+	fifth := page.Second.Third.Fourth.Fifth
+	return []any{page.Orders[0].ID, page.Counts["a"].ID, page.Plain.Name, fifth.Name}
 }
 
 func Listed() []Order {
@@ -302,27 +630,20 @@ func Listed() []Order {
 	return orders
 }
 `);
-    const paged = callers.get("Paged");
-    const [branch] = paged
-      ? withResponseReads([WHOLE], paged.fn, paged.reads)
-      : [];
-    const unknown = { type: "unknown" };
     const nest = (key: string, inner: object) => ({
       type: "record",
       properties: { [key]: inner },
     });
 
-    expect(branch?.expectedInput).toEqual(
-      nest("Body", {
-        type: "record",
-        properties: {
-          orders: unknown,
-          counts: unknown,
-          plain: unknown,
-          second: nest("third", nest("fourth", nest("fifth", unknown))),
-        },
-      }),
-    );
+    expect(bodyRead(callers.get("Paged"))).toEqual({
+      orders: NEEDED,
+      counts: NEEDED,
+      plain: NEEDED,
+      second: nest(
+        "third",
+        nest("fourth", nest("fifth", nest("name", NEEDED))),
+      ),
+    });
     expect(bodyFields(callers.get("Listed"))).toBeNull();
   });
 

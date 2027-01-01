@@ -460,6 +460,8 @@ The client reads `body.name` and `body.email`. A provider `200` without `email` 
 
 A field the client can do without is a `union` with `undefined`. `body.message ?? "failed"` gives an optional `message`. `body.message ?? body.error` gives two optional fields, with the pair under [`requiredAnyOf`](#typeshape), since the client needs one of them. A field is optional too when the client tests for it before every read, as in `if (body.error) { show(body.error.message); }`. The record under `error` is then `nullSafe` as well, because a null doesn't get past the test.
 
+In Go a field counts where the code reads it, as in `reply.Title`, and not where the body is decoded. A client that returns, stores or passes on the whole struct gives each of its fields as optional.
+
 `readsWithDefault` lists the fields the client has a default for, one entry per default. `body.data?.items ?? body.items ?? []` gives this on the body's record:
 
 ```json

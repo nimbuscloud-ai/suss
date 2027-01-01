@@ -282,7 +282,7 @@ export function decodedShapeOf(
   source: GoFactSource,
 ): DecodedShape {
   const { resolveType } = source;
-  const type = source.declaredTypeOf(into) ?? literalTypeOf(into, source);
+  const type = decodedTypeOf(into, source);
   if (type === null) {
     return { shape: null, untagged: [] };
   }
@@ -291,6 +291,14 @@ export function decodedShapeOf(
   return struct === null
     ? { shape, untagged: [] }
     : taggedOnly(shape, struct, resolveType, 0);
+}
+
+/** The type of what a decode into the key fills, or null when suss can't find it. */
+export function decodedTypeOf(
+  into: string,
+  source: GoFactSource,
+): GoNode | null {
+  return source.declaredTypeOf(into) ?? literalTypeOf(into, source);
 }
 
 /** The type of the literal the key is written as, `Order` for `req := &Order{}`. */

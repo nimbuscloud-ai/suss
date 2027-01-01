@@ -900,6 +900,32 @@ follows a name to the call it is the first result of.
 `json.NewDecoder(r.Body).Decode(&req)` fills `req`. A handler's
 request body and a client's response body are both read through it.
 
+A field that a response leaves out keeps its zero value, and the decode
+goes on. So one struct often has the fields of both the good body and
+the error body:
+
+```go
+var reply Reply // has Title and Error
+json.NewDecoder(res.Body).Decode(&reply)
+if res.StatusCode != http.StatusOK {
+	return nil, errors.New(reply.Error)
+}
+return &reply, nil
+```
+
+The error branch needs `error`, because the code reads it there, and it
+doesn't need `title`. The last branch returns the whole struct, and
+another function may read any field of it or none. Each field is listed
+there as one the code can do without, so the checker knows that `error`
+may be looked at and doesn't report one that the body leaves out.
+Passing the value to a call, storing it and using it in a function
+literal count the same way.
+
+An index into a map, as in `reply["title"]`, isn't listed. Code that
+decodes into a map usually tests each key with `v, ok := reply["title"]`,
+and suss doesn't read that test yet. A test against a zero value, such as
+`if reply.Message == ""`, doesn't make a field optional yet either.
+
 ### The pack runner
 
 `pack.ts` gives `@suss/recognize`'s runner what it needs to know about

@@ -11,7 +11,7 @@
  */
 
 import { stringLiteralValue, unquoteGo } from "./facts/literals.js";
-import { isExported } from "./facts/names.js";
+import { baseOfType, isExported } from "./facts/names.js";
 
 import type { GoNode } from "./parser.js";
 
@@ -386,6 +386,63 @@ export function jsonFieldsOf(struct: GoNode, resolve: ResolveType): JsonFields {
     }
   }
   return { fields: dominantFields(found), unresolved };
+}
+
+/** The JSON fields of the struct a type is, also through a pointer, or none for any other type. */
+function fieldsOfStruct(type: GoNode, resolve: ResolveType): JsonField[] {
+  const struct = underlyingOf(baseOfType(type), resolve);
+  return struct?.type === "struct_type"
+    ? jsonFieldsOf(struct, resolve).fields
+    : [];
+}
+
+/** The names the tags of a struct type write for its own fields. */
+export function taggedNamesOf(type: GoNode, resolve: ResolveType): string[] {
+  return fieldsOfStruct(type, resolve)
+    .filter((field) => field.tagged)
+    .map((field) => field.name);
+}
+
+/**
+ * The JSON keys that `members`, read one after the other off a value of
+ * this type, take: `["customer", "name"]` for `order.Customer.Name`. It
+ * ends at the first member no tag writes the key of, and at a list or a
+ * map, whose entries have no key a struct gives.
+ */
+export function jsonKeysRead(
+  type: GoNode,
+  members: readonly string[],
+  resolve: ResolveType,
+): string[] {
+  const [found] = fieldsOfStruct(type, resolve)
+    .map((field) => ({ field, taken: membersTaken(field.path, members) }))
+    .filter(({ taken }) => taken > 0)
+    .sort((a, b) => a.field.path.length - b.field.path.length);
+  if (found === undefined || !found.field.tagged) {
+    return [];
+  }
+  const { field, taken } = found;
+  const inner = field.declaration.childForFieldName("type");
+  const rest = members.slice(taken);
+  return [
+    field.name,
+    ...(inner === null ? [] : jsonKeysRead(inner, rest, resolve)),
+  ];
+}
+
+/**
+ * How many of the members it takes to reach the field at `path`, or 0
+ * when they go elsewhere. A selector can leave out the embedded structs,
+ * so `reply.ID` and `reply.Base.ID` are both the field at `Base.ID`.
+ */
+function membersTaken(
+  path: readonly string[],
+  members: readonly string[],
+): number {
+  const written = path.findIndex((_, from) =>
+    path.slice(from).every((name, step) => members[step] === name),
+  );
+  return written === -1 ? 0 : path.length - written;
 }
 
 /** Each name's dominant field, in the order the fields are written. */
