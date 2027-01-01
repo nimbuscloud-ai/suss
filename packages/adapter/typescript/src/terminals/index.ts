@@ -146,6 +146,7 @@ export function findTerminals(
   originatesFrom?: OriginatesFrom,
   resolveCallee?: ResolveCallee,
   within?: HelperCall,
+  skipReturnedNodes?: ReadonlySet<Node>,
 ): FoundTerminal[] {
   const results: FoundTerminal[] = [];
   const substitutions = within?.substitutions;
@@ -262,6 +263,9 @@ export function findTerminals(
     if (isDescentStop(node, func, barriers)) {
       return true;
     }
+    if (skipReturnedNodes?.has(node)) {
+      return false;
+    }
 
     const nested = crossesNestedFunctionScope(node, func);
 
@@ -303,7 +307,11 @@ export function findTerminals(
   // in the expression, `id ?? notFound()`, leaves its value to be returned.
   if (results.every(isThrowingCall) && Node.isArrowFunction(func)) {
     const body = func.getBody();
-    if (body !== undefined && !Node.isBlock(body)) {
+    if (
+      body !== undefined &&
+      !Node.isBlock(body) &&
+      !skipReturnedNodes?.has(body)
+    ) {
       for (const pattern of patterns) {
         let found: FoundTerminal | null = null;
         if (pattern.match.type === "parameterMethodCall") {

@@ -15,6 +15,7 @@ import {
   classTestsOn,
   firesOn,
   handOffAt,
+  mergeReadShapes,
   pathsThatRespond,
   runsBefore,
   skippedBy,
@@ -59,7 +60,10 @@ import {
 } from "./responseHandOff.js";
 import { responseHelperCalls } from "./responseHelpers.js";
 import { settledConditionOf } from "./settledConditions.js";
-import { pathCanRun } from "./terminals/boundConditions.js";
+import {
+  conditionSettledToTrue,
+  pathCanRun,
+} from "./terminals/boundConditions.js";
 import { branchCanRun } from "./terminals/helperResolution.js";
 import {
   coversFallthrough,
@@ -69,6 +73,11 @@ import {
   isDoneWhereWritten,
   makeFallthroughTerminal,
 } from "./terminals/index.js";
+import {
+  type HelperCall,
+  type ReturnedHelperSite,
+  returnedHelperCalls,
+} from "./terminals/returnedHelper.js";
 import { isOnParameter, parameterNameAt } from "./terminals/shared.js";
 import {
   findStatusWrites,
@@ -128,7 +137,6 @@ import type {
 } from "./responseHandOff.js";
 import type { StatusFromError } from "./terminals/errorStatus.js";
 import type { ResolveCallee } from "./terminals/helperResolution.js";
-import type { HelperCall } from "./terminals/returnedHelper.js";
 
 // ---------------------------------------------------------------------------
 // Internal helpers
@@ -565,6 +573,42 @@ export function extractRawBranches(
   unreadSends: readonly UnreadSendPattern[] = [],
 ): RawBranchResult {
   const keepsArms = keepsArmsIn?.(func);
+  const returnedSites = returnedHelperCalls(
+    func,
+    terminalPatterns,
+    barriers,
+    {
+      resolution,
+      originatesFrom,
+      resolveCallee,
+      ...(within === undefined ? {} : { within }),
+    },
+    (helper, helperPatterns, call) => {
+      const read = extractRawBranches(
+        helper,
+        helperPatterns,
+        [],
+        [],
+        NO_BARRIERS,
+        resolution,
+        originatesFrom,
+        anchorCallsOf,
+        resolveCallee,
+        false,
+        keepsArmsIn,
+        undefined,
+        [],
+        call,
+        [],
+        [],
+      );
+      return { branches: read.branches, unreadReturns: read.unreadReturns };
+    },
+  );
+  const skipReturnedNodes =
+    returnedSites.length === 0
+      ? undefined
+      : new Set(returnedSites.map((site) => site.visitNode));
   const walk = () => ({
     terminals: reachableWith(
       within,
@@ -576,6 +620,7 @@ export function extractRawBranches(
         originatesFrom,
         resolveCallee,
         within,
+        skipReturnedNodes,
       ),
     ),
     invocations: extractInvocationEffects(func, barriers),
@@ -625,9 +670,15 @@ export function extractRawBranches(
     within === undefined ? unreadSends : [],
   );
   // `return reply` hands the response on, so it is never a returned value.
-  const found = walked.terminals.filter(
-    ({ node }) => !elsewhere.returns.has(node),
-  );
+  const returnedMarkers: FoundTerminal[] = returnedSites.map((site) => ({
+    node: site.anchor,
+    source: site.source,
+    terminal: site.ending,
+  }));
+  const found = [
+    ...walked.terminals.filter(({ node }) => !elsewhere.returns.has(node)),
+    ...returnedMarkers.filter(({ node }) => !elsewhere.returns.has(node)),
+  ].sort((a, b) => a.node.getStart() - b.node.getStart());
   // `res.status(404)` inside `res.status(404).json(body)` is part of the
   // terminal, which reads its status already.
   const matched = new Set(
@@ -811,9 +862,9 @@ export function extractRawBranches(
   const responseHandOffs = handOffs.flatMap(({ call, site }) =>
     site.writesResponse === true ? [call] : [],
   );
-  // A helper's unread returns are left out, since its caller has the call.
+  // A helper's unread returns are left out unless it returns the caller's response.
   const unread =
-    within === undefined
+    within === undefined || within.returnedValue === true
       ? unreadReturnsOf(func, terminals, {
           barriers,
           handOffs: new Set(responseHandOffs),
@@ -1034,6 +1085,12 @@ export function extractRawBranches(
       if (within !== undefined && !pathCanRun(infos, within.substitutions)) {
         return [];
       }
+      const keptInfos =
+        within === undefined
+          ? infos
+          : infos.filter(
+              (info) => !conditionSettledToTrue(info, within.substitutions),
+            );
       const caughtThrows = caughtOnPaths[at] ?? [];
       const text = unreadOn[at] ?? null;
       const here: RawTerminal =
@@ -1041,14 +1098,14 @@ export function extractRawBranches(
           ? terminal
           : { ...terminal, statusCode: { type: "dynamic", sourceText: text } };
       if (sendsWrittenStatus === undefined) {
-        return [branchOn(infos, caughtThrows, here, [whenAlso])];
+        return [branchOn(keptInfos, caughtThrows, here, [whenAlso])];
       }
       const kept = writeKept(marksOnPaths[at] ?? [], sendsWrittenStatus);
       const sentAs = (
         sent: RawTerminal,
         alsoWhen: readonly (RawCondition | undefined)[],
       ): BranchOnPath<Node> =>
-        withStatusDoubt(branchOn(infos, caughtThrows, sent, alsoWhen), {
+        withStatusDoubt(branchOn(keptInfos, caughtThrows, sent, alsoWhen), {
           handedOn,
           kept: kept?.node,
           keeps: sendsWrittenStatus,
@@ -1135,18 +1192,32 @@ export function extractRawBranches(
     recordProvenance(func, firing, resolution);
   }
 
+  const afterHandOffs = splitAtHandOffs(
+    placed,
+    handOffs.map(({ site }) => site),
+  );
+  const { branches: splicedBranches, helperUnreadReturns } =
+    spliceReturnedHelperBranches(afterHandOffs, returnedSites);
+  const survivingUnread = unreadReached.filter(
+    (one) =>
+      isStillUnread(one) &&
+      (within === undefined ||
+        distinctBranches.some(
+          (branch) =>
+            branch.location.start === one.terminal.location.start &&
+            branch.terminal.kind === one.terminal.kind &&
+            branch.terminal.unreadSend === one.terminal.unreadSend,
+        )),
+  );
   return {
-    branches: splitAtHandOffs(
-      placed,
-      handOffs.map(({ site }) => site),
-    ),
+    branches: splicedBranches,
     terminals,
-    unreadReturns: unreadReached.filter(isStillUnread).length,
+    unreadReturns: survivingUnread.length + helperUnreadReturns,
     unfollowed,
     ...(collectCallAccounting
       ? {
           callAccounting: invocations.map((site) =>
-            accountFor(site, terminalNodes, distinctBranches),
+            accountFor(site, terminalNodes, splicedBranches),
           ),
         }
       : {}),
@@ -1290,5 +1361,74 @@ function accountFor(
     callee,
     line,
     outcome: reachable ? "unrecorded" : "unreachable",
+  };
+}
+
+/**
+ * Replace each returned-helper marker branch with the spliced branches from the
+ * returned helper, preserving caller guards, helper conditions, and unread returns.
+ */
+function spliceReturnedHelperBranches(
+  branches: readonly RawBranch[],
+  sites: readonly ReturnedHelperSite[],
+): { branches: RawBranch[]; helperUnreadReturns: number } {
+  if (sites.length === 0) {
+    return { branches: [...branches], helperUnreadReturns: 0 };
+  }
+  const byEnding = new Map(sites.map((site) => [site.ending, site]));
+  const reached = new Set<ReturnedHelperSite>();
+  const spliced = branches.flatMap((branch) => {
+    const site = byEnding.get(branch.terminal);
+    if (site === undefined) {
+      return [branch];
+    }
+    reached.add(site);
+    return site.branches.map((helper) => spliceReturnedBranch(branch, helper));
+  });
+  const helperUnreadReturns = [...reached].reduce(
+    (sum, site) => sum + site.unreadReturns,
+    0,
+  );
+  return { branches: spliced, helperUnreadReturns };
+}
+
+function spliceReturnedBranch(caller: RawBranch, helper: RawBranch): RawBranch {
+  const skipped = [...(caller.skipped ?? []), ...(helper.skipped ?? [])];
+  const expectedInput = mergeReadShapes(
+    caller.expectedInput ?? null,
+    helper.expectedInput ?? null,
+  );
+  return {
+    ...caller,
+    conditions: [...caller.conditions, ...helper.conditions],
+    terminal: {
+      ...helper.terminal,
+      location: caller.location,
+    },
+    isDefault: caller.isDefault && helper.isDefault,
+    ...(skipped.length === 0 ? {} : { skipped }),
+    ...(expectedInput === null ? {} : { expectedInput }),
+    ...(helper.raised === undefined ? {} : { raised: helper.raised }),
+    ...(helper.caughtBy === undefined ? {} : { caughtBy: helper.caughtBy }),
+    ...(helper.handedError === undefined
+      ? {}
+      : { handedError: helper.handedError }),
+    ...(helper.raisedAtCalls === undefined
+      ? {}
+      : { raisedAtCalls: helper.raisedAtCalls }),
+    ...(helper.endedBy === undefined ? {} : { endedBy: helper.endedBy }),
+    ...(helper.handedOn === undefined ? {} : { handedOn: helper.handedOn }),
+    ...(helper.mayReturnFailure === undefined
+      ? {}
+      : { mayReturnFailure: helper.mayReturnFailure }),
+    ...(helper.refusedInputs === undefined
+      ? {}
+      : { refusedInputs: helper.refusedInputs }),
+    ...(helper.statusCodeReading === undefined
+      ? {}
+      : { statusCodeReading: helper.statusCodeReading }),
+    ...(helper.bodyShapeReading === undefined
+      ? {}
+      : { bodyShapeReading: helper.bodyShapeReading }),
   };
 }

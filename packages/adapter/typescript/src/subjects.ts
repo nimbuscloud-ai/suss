@@ -252,7 +252,48 @@ function subjectAt(expr: Expression, place: Place): ValueRef {
     return resolved ?? { type: "unresolved", sourceText };
   }
 
-  return recasedText(expr, place) ?? { type: "unresolved", sourceText };
+  return (
+    recasedText(expr, place) ??
+    methodOnInput(expr, place) ?? { type: "unresolved", sourceText }
+  );
+}
+
+/**
+ * A method called on one of the unit's own inputs, such as
+ * `await request.json()` or `request.headers.get("x-key")`.
+ */
+function methodOnInput(expr: Expression, place: Place): ValueRef | null {
+  const inner = peelValue(expr);
+  if (!Node.isCallExpression(inner)) {
+    return null;
+  }
+  const callee = inner.getExpression();
+  if (!Node.isPropertyAccessExpression(callee)) {
+    return null;
+  }
+  const from = subjectAt(callee.getExpression(), deeper(place));
+  if (startOf(from).type !== "input") {
+    return null;
+  }
+  const args = inner.getArguments();
+  for (const arg of args) {
+    if (!Node.isExpression(arg)) {
+      return null;
+    }
+    const argRoot = startOf(subjectAt(arg, deeper(place)));
+    if (argRoot.type !== "literal" && argRoot.type !== "input") {
+      return null;
+    }
+  }
+  return {
+    type: "derived",
+    from,
+    derivation: {
+      type: "methodCall",
+      method: callee.getName(),
+      args: args.map((arg) => arg.getText()),
+    },
+  };
 }
 
 const CASE_METHODS: ReadonlySet<string> = new Set([
@@ -507,6 +548,7 @@ function resolveInitializer(
 function resolveValue(value: Expression, place: Place): ValueRef {
   return (
     recasedText(value, place) ??
+    methodOnInput(value, place) ??
     resolveCallInitializer(value) ??
     subjectAt(value, deeper(place))
   );

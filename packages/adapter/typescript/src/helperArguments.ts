@@ -13,6 +13,8 @@ export interface Substitutions {
   /** The function whose parameters the values were passed for. */
   readonly helper: TsNode;
   readonly byParameter: ReadonlyMap<string, Expression>;
+  /** The enclosing helper call's substitutions, when a helper calls another. */
+  readonly outer?: Substitutions;
 }
 
 /** What the caller passed for the parameter that a name, or a shorthand property, in the helper is bound to. */
@@ -20,16 +22,21 @@ export function passedFor(
   name: TsNode,
   substitutions: Substitutions | undefined,
 ): Expression | undefined {
-  if (
-    substitutions === undefined ||
-    parameterBinding(name)?.getParent() !== substitutions.helper
-  ) {
+  const owner = parameterBinding(name)?.getParent();
+  if (owner === undefined) {
     return undefined;
   }
-  const text = Node.isShorthandPropertyAssignment(name)
-    ? name.getName()
-    : name.getText();
-  return substitutions.byParameter.get(text);
+  let current = substitutions;
+  while (current !== undefined) {
+    if (owner === current.helper) {
+      const text = Node.isShorthandPropertyAssignment(name)
+        ? name.getName()
+        : name.getText();
+      return current.byParameter.get(text);
+    }
+    current = current.outer;
+  }
+  return undefined;
 }
 
 /** The helper's parameters that a function inside it declares again by the same name. A test read into a value can't say which of the two it tests. */
