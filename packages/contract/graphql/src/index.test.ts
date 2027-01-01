@@ -184,6 +184,31 @@ describe("graphqlSdlFileToSummaries", () => {
       fs.rmSync(tmp, { recursive: true });
     }
   });
+
+  it("records the package the document is in, unless the caller labels it", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "suss-graphql-"));
+    const file = path.join(tmp, "services", "a", "schema.graphql");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, "type Query { ping: String }");
+    const servicesOf = (source?: string) =>
+      graphqlSdlFileToSummaries(file, {
+        projectRoot: tmp,
+        ...(source === undefined ? {} : { source }),
+      }).map((summary) => readSourceDocumentMetadata(summary)?.service);
+    try {
+      expect(servicesOf()).toEqual([undefined, undefined]);
+
+      fs.writeFileSync(
+        path.join(tmp, "services", "a", "package.json"),
+        '{"name":"svc-a"}',
+      );
+      const service = { folder: "services/a", workspace: "svc-a" };
+      expect(servicesOf()).toEqual([service, service]);
+      expect(servicesOf("accounts")).toEqual([undefined, undefined]);
+    } finally {
+      fs.rmSync(tmp, { recursive: true });
+    }
+  });
 });
 
 describe("loadSdlFile", () => {

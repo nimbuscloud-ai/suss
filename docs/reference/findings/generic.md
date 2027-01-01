@@ -69,6 +69,13 @@ To see the finding, read the variable where the code uses it without a test, as 
 
 The server rejects the whole operation at validation, so every operation using that selection fails outright. A selection kept in a shared fragment breaks every operation that spreads it.
 
+When the schema without the field is a file in the client's own package, and the server is somewhere else, the finding gives that file's path. The file may be an old copy, and then the fix is to update it:
+
+```
+[ERROR] boundaryFieldUnknown
+  GraphQL operation "GetUser" selects "User.email" but apps/web/schema.graphql, the schema in the client's own package, doesn't declare that field on "User". Either that file is out of date, or the selection is left over from before a schema change.
+```
+
 A root field such as `Query.orders` is reported when suss read the service's resolvers and none of them implements it. The field goes under [`unchecked.graphqlFields`](/reference/cli/check#unchecked) instead when the schema declares it, or when suss couldn't read some of the resolvers and has no schema to look in.
 
 #### Message bus

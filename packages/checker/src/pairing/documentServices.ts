@@ -27,7 +27,7 @@ import {
 
 import { isContractDocument } from "../contract/declaredContract.js";
 import { handlersServing } from "../contract/operationMatch.js";
-import { joinedPath } from "./servingCode.js";
+import { isRoute, joinedPath } from "./servingCode.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
 
@@ -52,7 +52,7 @@ export class DocumentServices {
   constructor(summaries: readonly BehavioralSummary[]) {
     const documents: BehavioralSummary[] = [];
     for (const summary of summaries) {
-      const owner = isContractDocument(summary) ? ownerOf(summary) : null;
+      const owner = ownerOf(summary);
       if (owner !== null) {
         documents.push(summary);
         this.owners.set(summary, owner);
@@ -79,7 +79,8 @@ export class DocumentServices {
     const routes = summaries.filter(
       (summary) =>
         BOUNDARY_ROLE[summary.kind] === "provider" &&
-        !isContractDocument(summary),
+        !isContractDocument(summary) &&
+        !this.owners.has(summary),
     );
     for (const [document, serving] of handlersServing(documents, routes)) {
       if (serving.some((route) => this.isIn(route, document))) {
@@ -250,14 +251,18 @@ export class DocumentServices {
     if (
       BOUNDARY_ROLE[source.kind] !== "provider" ||
       isContractDocument(source) ||
+      this.nameOf(source) !== null ||
       parseDocumentLabel(source.location.file) !== null
     ) {
       return null;
     }
     const own = documents.find((document) => this.isIn(source, document));
-    return own === undefined
-      ? (source.location.workspace ?? "")
-      : this.nameOf(own);
+    if (own !== undefined) {
+      return this.nameOf(own);
+    }
+
+    // Without a workspace, a GraphQL resolver may come from a schema file.
+    return source.location.workspace ?? (isRoute(source) ? "" : null);
   }
 
   private isKnownToDescribeItsService(document: BehavioralSummary): boolean {
@@ -275,7 +280,10 @@ export class DocumentServices {
   }
 
   private addPlaceOf(summary: BehavioralSummary): void {
-    if (parseDocumentLabel(summary.location.file) !== null) {
+    if (
+      this.owners.has(summary) ||
+      parseDocumentLabel(summary.location.file) !== null
+    ) {
       return;
     }
     const { workspace } = summary.location;
@@ -316,7 +324,7 @@ function folderName(document: BehavioralSummary, folder: string): string {
  * repository in front, since two of them can have the same folders. Null
  * when the extract didn't run in a repository.
  */
-function placeInRepository(
+export function placeInRepository(
   { location: { repository } }: BehavioralSummary,
   file: string,
 ): string | null {
@@ -330,8 +338,11 @@ function fileOf({ location }: BehavioralSummary): string {
   return parseDocumentLabel(location.file)?.location ?? location.file;
 }
 
+/** One key for a whole document. Each field of a GraphQL schema has a file of its own, so the label says which document it is. */
 function documentKey(document: BehavioralSummary): string {
-  return placeInRepository(document, fileOf(document)) ?? fileOf(document);
+  const label =
+    readSourceDocumentMetadata(document)?.label ?? document.location.file;
+  return placeInRepository(document, label) ?? label;
 }
 
 /** Apart from a folder, which has its repository in front. */

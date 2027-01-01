@@ -310,6 +310,12 @@ A selection stops at a type the schema index doesn't contain.
 
 A typo'd `... on Doge` and a correct selection through a union come out the same way.
 
+### Federated subgraphs
+
+Every subgraph in a run belongs to one graph, and the run has all of them.
+
+suss reads the schemas of the subgraphs as one schema. When a subgraph is in another repository, a selection of a field only it declares is reported as unknown, at error severity, although the gateway serves it. A subgraph whose schema neither links the federation spec nor uses `@key` counts as a service outside the graph.
+
 ### Operations per document
 
 A document defines one operation.

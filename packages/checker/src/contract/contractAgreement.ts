@@ -68,7 +68,7 @@ export function checkContractAgreement(
 }
 
 /** Two sources no service owns are compared once beside each service, with the same result. */
-function withoutRepeats(findings: readonly Finding[]): Finding[] {
+export function withoutRepeats(findings: readonly Finding[]): Finding[] {
   const byClaim = new Map(
     findings.map((finding) => [
       JSON.stringify([finding.description, finding.sources]),

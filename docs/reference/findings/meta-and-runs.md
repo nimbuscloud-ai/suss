@@ -86,7 +86,9 @@ A call that picks its URL, `fetch(isInvite ? "/invites" : "/users")`, reaches ea
 
 #### GraphQL
 
-GraphQL pairing reports it when one root field is served by resolvers from two workspaces.
+GraphQL pairing reports it when two services have the root field, by a resolver or by a schema file in their folder, and the client's own package has neither. The operation still pairs with both. A field below the root field is reported as unknown only when neither schema declares it.
+
+The subgraphs of an Apollo Federation graph count as one service, because clients reach all of them through the gateway.
 
 It also reports it for a project that sets the Apollo pack's `unboundClients` to `pairWithAll`. There an operation whose client suss can't tie to one service pairs with every schema that has the field, and each schema file counts as a separate service.
 
