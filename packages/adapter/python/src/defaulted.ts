@@ -195,7 +195,7 @@ function isPresenceTest(node: PyNode, tested: Tested): boolean {
 
 /** Where a test's value ends up: the condition of a branch, a statement of its own, or a boolean kept for later. */
 function isTestedAt(
-  { parent, child, compared, negated, throughLogical }: AskedAt,
+  { parent, child, compared, negated, throughLogical, guardsAnd }: AskedAt,
   tested: Tested,
 ): boolean {
   if (child.type === "match_statement") {
@@ -207,7 +207,7 @@ function isTestedAt(
   if (throughLogical && parent.type === "expression_statement") {
     return !continuationRaises(parent);
   }
-  return compared || negated;
+  return compared || negated || guardsAnd;
 }
 
 /**

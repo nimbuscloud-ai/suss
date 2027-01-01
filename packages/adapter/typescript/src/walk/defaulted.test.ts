@@ -6,10 +6,10 @@ import { createTestProject } from "@suss/test-project";
 import { isDefaultedAt } from "./defaulted.js";
 
 /** Whether each read written as `env.X` or `env["X"]` in the fixture has a fallback, in source order. */
-function defaultedReads(source: string): boolean[] {
+function defaultedReads(source: string, fileName = "/probe.ts"): boolean[] {
   const file = createTestProject().createSourceFile(
-    "/probe.ts",
-    `declare const env: Record<string, string | undefined>;\ndeclare function other(): string;\ndeclare function use(value: unknown): void;\n${source}\n`,
+    fileName,
+    `declare const env: Record<string, string | undefined>;\ndeclare const ready: boolean;\ndeclare function other(): string;\ndeclare function use(value: unknown): void;\n${source}\n`,
   );
   const reads = file
     .getDescendants()
@@ -123,11 +123,31 @@ describe("isDefaultedAt with a presence test", () => {
     expect(defaultedReads(source)).toEqual([true, true]);
   });
 
-  it("says yes to a read the right side of an && guards", () => {
+  it("says yes to both sides of an && guard, and no to its right operand alone or a bare optional chain", () => {
     expect(defaultedReads("const a = env.X && use(env.X);")).toEqual([
-      false,
+      true,
       true,
     ]);
+    expect(defaultedReads("const a = env.X && env.X.trim();")).toEqual([
+      true,
+      true,
+    ]);
+    expect(defaultedReads("const a = ready && env.X && env.X.trim();")).toEqual(
+      [true, true],
+    );
+    expect(
+      defaultedReads(
+        "function View() { return <div>{env.X && <span>{env.X}</span>}</div>; }",
+        "/probe.tsx",
+      ),
+    ).toEqual([true, true]);
+    expect(defaultedReads("const a = ready && env.X;")).toEqual([false]);
+    expect(defaultedReads("const a = env.X?.trim();")).toEqual([false]);
+    expect(
+      defaultedReads(
+        'function f() { if (env.X && ready) { return; } throw new Error("missing"); }',
+      ),
+    ).toEqual([false]);
   });
 
   it("says yes to a read an in test guards", () => {

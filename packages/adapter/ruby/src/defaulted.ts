@@ -268,7 +268,7 @@ function isPresenceTest(node: RbNode, tested: Tested): boolean {
 
 /** Whether the test counts, given where its value ends up: the condition of a branch, a statement of its own, or a boolean kept for later. */
 function isTestedAt(
-  { parent, child, compared, negated, throughLogical }: AskedAt,
+  { parent, child, compared, negated, throughLogical, guardsAnd }: AskedAt,
   tested: Tested,
 ): boolean {
   if (CASE_TYPES.has(child.type)) {
@@ -280,7 +280,7 @@ function isTestedAt(
   if (throughLogical && STATEMENT_LIST_TYPES.has(parent.type)) {
     return !continuationRaises(child);
   }
-  return compared || negated;
+  return compared || negated || guardsAnd;
 }
 
 /**
