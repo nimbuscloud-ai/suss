@@ -22,6 +22,7 @@ All of them take summaries, their declared contracts (parsed from `metadata.http
 - `contractCompleteness.ts:checkContractCompleteness` reports declared operations no handler implements, grouping them by the document they came from (`location.file`).
 - `operationMatch.ts:handlersServing` decides which handlers serve each operation, for both of the checks above. An operation meets a route of the same shape whatever each side calls the parameter. Where the parameter names disagree and the code serves the document's other methods for that path only at a longer path below the route, the route describes a different resource and does not count: a document's `GET /relations/{id}` is not served by `GET /relations/:collection` when the code reads one relation at `/relations/:collection/:field`.
 - `contractAgreement.ts:checkContractAgreement` checks that the contracts from N sources agree on status sets and body shapes for the same boundary. Sources of two different services are not compared, and `pairing/documentServices.ts` says which service each is from.
+- `graphqlContractAgreement.ts:checkGraphqlContractAgreement` does the same for the declared types of a GraphQL root field. `pairing/graphqlServices.ts` groups the sources, and it puts the subgraphs of a federated graph in one group.
 
 ## Ranges and `default`
 

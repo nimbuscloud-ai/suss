@@ -164,6 +164,8 @@ npx @suss/cli check --dir auth/
 
 ## Two GraphQL services behind one frontend
 
+A GraphQL schema file belongs to the package it's in, the same as an OpenAPI document. When two services both have `Query.user`, a client inside one of them is compared with that service's schema. A client in a third package gets an `ambiguousProvider` warning, and an error only for a field that neither schema has.
+
 A frontend that sends some operations to one GraphQL service and some to another usually builds two Apollo clients and picks one per call. suss reads which client each call picks, through the project's own hook too.
 
 Tell it which service each client talks to, by the endpoint the client is built with, in the Apollo pack's options:
