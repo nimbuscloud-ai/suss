@@ -18,7 +18,9 @@ import {
   type Item,
   keepingMark,
   keepingSecrets,
+  markedMayStartQuery,
   mayBeReplaced,
+  mayStartQuery,
   type Piece,
   type Range,
   replaceable,
@@ -103,12 +105,31 @@ function itemAsking(item: Item, other: Item | undefined): Item {
   return value === force(item.value) ? item : { ...item, value };
 }
 
+function piecesMayStartQuery(pieces: readonly Piece[]): boolean {
+  const first = pieces[0];
+  if (first === undefined) {
+    return false;
+  }
+  return first.kind === "text"
+    ? first.options.some((option) => /^[?#]/.test(option))
+    : mayStartQuery(first);
+}
+
+function valueMayStartQuery(value: Value): boolean {
+  if (value.kind === "string") {
+    return piecesMayStartQuery(value.pieces);
+  }
+  return value.kind === "hole" && mayStartQuery(value);
+}
+
 function joinUnlike(a: Value, b: Value): Value {
   if (a.kind === "hole") {
-    return withoutQuestion(a);
+    const joined = withoutQuestion(a);
+    return valueMayStartQuery(b) ? markedMayStartQuery(joined) : joined;
   }
   if (b.kind === "hole") {
-    return withoutQuestion(b);
+    const joined = withoutQuestion(b);
+    return valueMayStartQuery(a) ? markedMayStartQuery(joined) : joined;
   }
   if (a.kind === "string" && b.kind === "string") {
     return joinStrings(a.pieces, b.pieces);
@@ -274,13 +295,25 @@ function joinMiddle(a: readonly Piece[], b: readonly Piece[]): Piece | null {
       return textPiece([...left.options, ...right.options]);
     }
     if (left.kind === "hole" && right.kind === "hole") {
-      const either = holePiece(left.name, joinRange(left.range, right.range));
-      return fromSamePlace(left, fromSamePlace(right, either));
+      const either = fromSamePlace(
+        left,
+        fromSamePlace(
+          right,
+          holePiece(left.name, joinRange(left.range, right.range)),
+        ),
+      );
+      return mayStartQuery(left) || mayStartQuery(right)
+        ? markedMayStartQuery(either)
+        : either;
     }
   }
-  return staysInOneSegment(a) && staysInOneSegment(b)
-    ? holePiece("value")
-    : null;
+  if (!staysInOneSegment(a) || !staysInOneSegment(b)) {
+    return null;
+  }
+  const piece = holePiece("value");
+  return piecesMayStartQuery(a) || piecesMayStartQuery(b)
+    ? markedMayStartQuery(piece)
+    : piece;
 }
 
 /** What a run of pieces is when one branch wrote it and the other did not. */
