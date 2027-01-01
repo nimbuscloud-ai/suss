@@ -317,23 +317,17 @@ function buildSummary(opts: {
   };
 }
 
-function readEnvVariables(raw: unknown): string[] {
-  if (raw === null || typeof raw !== "object") {
-    return [];
-  }
-  return Object.keys(raw as Record<string, unknown>).sort();
+function readEnvVariables(variables: Record<string, unknown>): string[] {
+  return Object.keys(variables).sort();
 }
 
 // The logical id behind each `!Ref X` or `!GetAtt X.Attr` value, so a
 // producer that reads a channel from a variable pairs with the resource.
 function readEnvVarTargets(
-  raw: unknown,
+  variables: Record<string, unknown>,
 ): Record<string, { kind: "ref"; logicalId: string }> {
   const out: Record<string, { kind: "ref"; logicalId: string }> = {};
-  if (raw === null || typeof raw !== "object") {
-    return out;
-  }
-  for (const [name, value] of Object.entries(raw as Record<string, unknown>)) {
+  for (const [name, value] of Object.entries(variables)) {
     const target = readRefTarget(value);
     if (target !== null) {
       out[name] = { kind: "ref", logicalId: target };
@@ -354,12 +348,11 @@ function readRefTarget(value: unknown): string | null {
 // A store or base URL the code reads from a variable is this string, so
 // the boundary can pair with whatever declares it. A `${Stage}` in it is
 // a hole, as in a table's name. readEnvVarTargets handles `!Ref`.
-function readEnvVarValues(raw: unknown): Record<string, string> {
+function readEnvVarValues(
+  variables: Record<string, unknown>,
+): Record<string, string> {
   const out: Record<string, string> = {};
-  if (raw === null || typeof raw !== "object") {
-    return out;
-  }
-  for (const [name, value] of Object.entries(raw as Record<string, unknown>)) {
+  for (const [name, value] of Object.entries(variables)) {
     if (typeof value === "string") {
       out[name] = namePatternFromSub(value) ?? value;
     }
