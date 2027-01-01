@@ -13,7 +13,9 @@ import { summaryRef } from "@suss/behavioral-ir";
 import { compareBodyShapes } from "../body/bodyMatch.js";
 import { differencesText } from "../body/shapeDifferences.js";
 import { makeSide } from "../coverage/responseMatch.js";
+import { GraphqlServices } from "../pairing/graphqlServices.js";
 import { boundaryKey } from "../pairing/pairing.js";
+import { withoutRepeats } from "./contractAgreement.js";
 import {
   type GraphqlDeclaredContract,
   readGraphqlDeclaredContract,
@@ -45,19 +47,29 @@ interface GraphqlBoundaryGroup {
  * Whether an argument is required is not compared. Adding a required
  * argument breaks a caller and not a resolver, and these contracts do
  * not record which side they describe.
+ *
+ * Sources of two services are not compared with each other. The
+ * subgraphs of a federated graph are, since a field two of them resolve
+ * has to have one type.
  */
 export function checkGraphqlContractAgreement(
   summaries: BehavioralSummary[],
 ): Finding[] {
-  const groups = groupGraphqlProvidersByBoundary(summaries);
-  const findings: Finding[] = [];
-  for (const { boundary, sources } of groups) {
-    if (sources.length < 2) {
-      continue;
-    }
-    findings.push(...compareGraphqlSources(boundary, sources));
+  const groups = groupGraphqlProvidersByBoundary(summaries).filter(
+    ({ sources }) => sources.length > 1,
+  );
+  if (groups.length === 0) {
+    return [];
   }
-  return findings;
+
+  const services = new GraphqlServices(summaries);
+  return groups.flatMap(({ boundary, sources }) =>
+    withoutRepeats(
+      services
+        .sourcesToCompare(sources)
+        .flatMap((one) => compareGraphqlSources(boundary, one)),
+    ),
+  );
 }
 
 function groupGraphqlProvidersByBoundary(

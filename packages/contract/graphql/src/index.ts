@@ -21,7 +21,11 @@ import {
   withGraphqlMetadata,
   withSourceDocumentMetadata,
 } from "@suss/behavioral-ir";
-import { defaultProjectRoot, pathInProject } from "@suss/behavioral-ir/files";
+import {
+  defaultProjectRoot,
+  packageAround,
+  pathInProject,
+} from "@suss/behavioral-ir/files";
 
 import { typeDefinitionsIn, typeNodeToShape } from "./typeShape.js";
 
@@ -129,13 +133,24 @@ export function graphqlSdlFileToSummaries(
 ): BehavioralSummary[] {
   const sdl = fs.readFileSync(filepath, "utf8");
   const { projectRoot, ...contractOptions } = options;
-  return graphqlSdlToSummaries(sdl, {
-    source: pathInProject(
-      filepath,
-      projectRoot ?? defaultProjectRoot(filepath),
-    ),
-    ...contractOptions,
-  });
+  const root = projectRoot ?? defaultProjectRoot(filepath);
+  const source = contractOptions.source ?? pathInProject(filepath, root);
+  const summaries = graphqlSdlToSummaries(sdl, { ...contractOptions, source });
+  // A caller that labels the document itself may have read it from a
+  // temporary copy, whose folder says nothing.
+  const service =
+    contractOptions.source === undefined ? packageAround(filepath, root) : null;
+  if (service === null) {
+    return summaries;
+  }
+
+  return summaries.map((summary) => ({
+    ...summary,
+    metadata: withSourceDocumentMetadata(summary.metadata, {
+      label: source,
+      service,
+    }),
+  }));
 }
 
 /**

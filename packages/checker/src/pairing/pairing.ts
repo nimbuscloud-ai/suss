@@ -295,9 +295,13 @@ interface RankedBucket extends Bucket {
   rank: readonly number[];
 }
 
+type RankedSummaries = Pick<RankedBucket, "summaries" | "rank">;
+
 /** The buckets that no other bucket in the list outranks. */
-function highestRanked(buckets: RankedBucket[]): RankedBucket[] {
-  let winners: RankedBucket[] = [];
+function highestRanked<Ranked extends RankedSummaries>(
+  buckets: Ranked[],
+): Ranked[] {
+  let winners: Ranked[] = [];
   for (const bucket of buckets) {
     const first = winners[0];
     const order =
@@ -433,7 +437,7 @@ interface DocumentsReached {
 function documentsReached(
   consumer: BehavioralSummary,
   chosen: readonly BehavioralSummary[] | null,
-  agreeing: readonly RankedBucket[],
+  agreeing: readonly RankedSummaries[],
   services: DocumentServices,
 ): DocumentsReached {
   const all = agreeing.flatMap((bucket) => bucket.summaries);
@@ -503,9 +507,47 @@ function documentsReached(
   };
 }
 
+/** What a call reaches. `services` is empty when that is settled, and has every candidate when it isn't. */
+export interface Reached {
+  providers: BehavioralSummary[];
+  services: string[];
+}
+
+/**
+ * What a call reaches out of providers that all fit it equally well, as
+ * the providers of a GraphQL root field do. `documents` are the ones a
+ * package contains.
+ */
+export function equallyGoodReached(
+  consumer: BehavioralSummary,
+  serving: BehavioralSummary[],
+  documents: BehavioralSummary[],
+  services: DocumentServices,
+): Reached {
+  const chosen = servedBy(consumer, serving);
+  const described = documentsReached(
+    consumer,
+    chosen,
+    [{ summaries: documents, rank: [] }],
+    services,
+  );
+  const unsettled =
+    described.rivals.length > 0 ||
+    (chosen === null && described.documents.length === 0);
+  return unsettled
+    ? {
+        providers: [...serving, ...documents],
+        services: servicesWithDocuments(serving, described.rivals, services),
+      }
+    : {
+        providers: [...(chosen ?? []), ...described.documents],
+        services: [],
+      };
+}
+
 /** The documents in the highest ranked buckets, counting only the ones to keep. */
 function mostSpecificOf(
-  buckets: readonly RankedBucket[],
+  buckets: readonly RankedSummaries[],
   keep: (document: BehavioralSummary) => boolean,
 ): BehavioralSummary[] {
   const kept = buckets

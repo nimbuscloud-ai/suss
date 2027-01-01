@@ -33,6 +33,7 @@ import {
 } from "@suss/behavioral-ir";
 import { bindingIs, boundaryKey, gqlIdentityKey } from "@suss/ir-core";
 
+import { GraphqlServices, readSchemaSdl } from "./graphqlServices.js";
 import { servicesOf } from "./pairing.js";
 
 import type {
@@ -103,7 +104,7 @@ export function pairGraphqlOperations(
   const hasServer = hasGraphqlService(provided);
   const services = servicesInRun(provided);
   const schemas: SchemaLookup = {
-    byDocument: schemasByDocument(summaries),
+    services: new GraphqlServices(summaries),
     parsed: new Map<string, SchemaIndex>(),
   };
   const result: GraphqlPairingResult = {
@@ -199,9 +200,11 @@ function servicesInRun(provided: Provided): Set<string> {
 
 /** The workspace of a resolver or a schema, and the schema file it was read from. */
 function serviceNamesOf(provider: BehavioralSummary): string[] {
+  const document = readSourceDocumentMetadata(provider);
   return [
     provider.location.workspace,
-    readSourceDocumentMetadata(provider)?.label,
+    document?.label,
+    document?.service?.workspace,
   ].filter((name): name is string => name !== undefined);
 }
 
@@ -244,41 +247,115 @@ function pairOneOperation(
 
     // Two GraphQL services in one repo can declare the same root field,
     // and the key has no endpoint identity to tell them apart (#224).
-    const workspaces = providerWorkspaces(operation, matchingResolvers);
-    if (workspaces.length > 1) {
+    const choseService = clientChoosesProviders(operation);
+    const { providers, services } = choseService
+      ? {
+          providers: matchingResolvers,
+          services: providerWorkspaces(operation, matchingResolvers),
+        }
+      : schemas.services.reached(operation, matchingResolvers);
+    if (services.length > 1) {
       findings.push(
         ambiguousProviderFinding(
           operation,
           doc,
           selection.name,
-          matchingResolvers,
-          workspaces,
+          providers,
+          services,
         ),
       );
     }
+    pairs.push(
+      ...providers.map((provider) => ({ provider, consumer: operation, key })),
+    );
 
-    for (const resolver of matchingResolvers) {
-      pairs.push({
-        provider: resolver,
-        consumer: operation,
-        key,
-      });
-      // Resolvers read from one schema document share one parsed schema.
-      if (selection.nested.length > 0) {
-        const schema = resolverSchema(resolver, schemas);
-        if (schema !== null) {
-          walkNestedSelections(
-            operation,
-            doc,
-            selection,
-            doc.rootTypeName,
-            schema,
-            findings,
-          );
-        }
+    const unknownIn = (some: readonly BehavioralSummary[]): Finding[] =>
+      unknownFields(operation, doc, selection, some, schemas);
+    findings.push(
+      ...(services.length > 1 && !choseService
+        ? inEveryService(services, providers, schemas, unknownIn)
+        : unknownIn(providers)),
+    );
+  }
+}
+
+/** Whether the project's pack options say which services the operation is compared with. */
+function clientChoosesProviders(operation: BehavioralSummary): boolean {
+  const meta = readGraphqlMetadata(operation);
+  return (
+    meta?.client?.workspace !== undefined ||
+    meta?.unresolvedClient?.pairWithAll === true
+  );
+}
+
+/**
+ * The findings that are right whichever service the operation reaches:
+ * the ones every schema gives. There are none when a candidate has no
+ * schema of its own and no other package has one that may describe it.
+ */
+function inEveryService(
+  candidates: readonly string[],
+  providers: readonly BehavioralSummary[],
+  schemas: SchemaLookup,
+  unknownIn: (providers: readonly BehavioralSummary[]) => Finding[],
+): Finding[] {
+  const described = providers.filter(
+    (provider) => resolverSchema(provider, schemas) !== null,
+  );
+  const names = new Set(
+    described.map((provider) => schemas.services.nameOf(provider)),
+  );
+  const shared = [...names].some(
+    (name) => name === null || !candidates.includes(name),
+  );
+  if (!shared && !candidates.every((name) => names.has(name))) {
+    return [];
+  }
+
+  const [first = [], ...others] = described.map((one) => unknownIn([one]));
+  return first.filter(({ description }) =>
+    others.every((found) =>
+      found.some((finding) => finding.description === description),
+    ),
+  );
+}
+
+/** A selected field that a schema doesn't declare on its type. */
+interface UnknownField {
+  typeName: string;
+  fieldName: string;
+}
+
+/**
+ * The fields selected below a root field that the providers' schemas
+ * don't declare, one finding each. A field that both the provider and the
+ * client's own copy lack is reported against the provider.
+ */
+function unknownFields(
+  operation: BehavioralSummary,
+  doc: OperationDoc,
+  selection: FieldSelection,
+  providers: readonly BehavioralSummary[],
+  schemas: SchemaLookup,
+): Finding[] {
+  const findings = new Map<string, Finding>();
+  for (const provider of providers) {
+    const schema = resolverSchema(provider, schemas);
+    if (schema === null) {
+      continue;
+    }
+
+    const unknown: UnknownField[] = [];
+    walkNestedSelections(selection, doc.rootTypeName, schema, unknown);
+    const copy = schemas.services.ownCopyOf(operation, provider);
+    for (const field of unknown) {
+      const key = `${field.typeName}.${field.fieldName}`;
+      if (copy === null || !findings.has(key)) {
+        findings.set(key, nestedFieldUnknownFinding(operation, field, copy));
       }
     }
   }
+  return [...findings.values()];
 }
 
 /**
@@ -334,12 +411,10 @@ function whyItMayExist(
  * object and interface types are indexed.
  */
 function walkNestedSelections(
-  operation: BehavioralSummary,
-  doc: OperationDoc,
   selection: FieldSelection,
   parentTypeName: string,
   schema: SchemaIndex,
-  findings: Finding[],
+  unknown: UnknownField[],
 ): void {
   const parentType = schema.objectTypes.get(parentTypeName);
   if (parentType === undefined) {
@@ -367,21 +442,12 @@ function walkNestedSelections(
     }
 
     if (!childParent.fields.has(child.name)) {
-      findings.push(
-        nestedFieldUnknownFinding(operation, doc, childParentName, child.name),
-      );
+      unknown.push({ typeName: childParentName, fieldName: child.name });
       continue;
     }
 
     if (child.nested.length > 0) {
-      walkNestedSelections(
-        operation,
-        doc,
-        child,
-        childParentName,
-        schema,
-        findings,
-      );
+      walkNestedSelections(child, childParentName, schema, unknown);
     }
   }
 }
@@ -574,51 +640,17 @@ interface SchemaIndex {
 }
 
 interface SchemaLookup {
-  /** Document label → the SDL that document declares. */
-  byDocument: Map<string, string>;
+  services: GraphqlServices;
   /** Parsed and indexed SDL, keyed by its text. */
   parsed: Map<string, SchemaIndex>;
 }
 
-/**
- * The SDL from every summary for a schema document. When two summaries
- * under one label have different SDL, keeping either would check the
- * other's fields against the wrong schema. The label is dropped, and
- * its resolvers go unchecked like a resolver with no schema.
- */
-function schemasByDocument(
-  summaries: BehavioralSummary[],
-): Map<string, string> {
-  const byLabel = new Map<string, string>();
-  const disputed = new Set<string>();
-  for (const summary of summaries) {
-    const label = readSourceDocumentMetadata(summary)?.label;
-    const sdl = readSchemaSdl(summary);
-    if (label === undefined || sdl === null) {
-      continue;
-    }
-    const seen = byLabel.get(label);
-    if (seen !== undefined && seen !== sdl) {
-      disputed.add(label);
-    }
-    byLabel.set(label, sdl);
-  }
-  for (const label of disputed) {
-    byLabel.delete(label);
-  }
-  return byLabel;
-}
-
-/**
- * The schema behind a resolver: the one its document declares, or one
- * written beside the resolver itself by a reader with no document
- * summary to put it on.
- */
+/** The parsed schema behind a resolver, or null when the run has none. */
 function resolverSchema(
   resolver: BehavioralSummary,
   schemas: SchemaLookup,
 ): SchemaIndex | null {
-  const sdl = documentSdl(resolver, schemas) ?? readSchemaSdl(resolver);
+  const sdl = schemas.services.schemaOf(resolver);
   if (sdl === null) {
     return null;
   }
@@ -631,21 +663,6 @@ function resolverSchema(
     schemas.parsed.set(sdl, index);
   }
   return index;
-}
-
-function documentSdl(
-  resolver: BehavioralSummary,
-  schemas: SchemaLookup,
-): string | null {
-  const label = readSourceDocumentMetadata(resolver)?.label;
-  if (label === undefined) {
-    return null;
-  }
-  return schemas.byDocument.get(label) ?? null;
-}
-
-function readSchemaSdl(summary: BehavioralSummary): string | null {
-  return readGraphqlMetadata(summary)?.schemaSdl ?? null;
 }
 
 function buildSchemaIndex(sdl: string): SchemaIndex | null {
@@ -918,30 +935,34 @@ function whyNoDefinition(fragmentNames: string[], ambiguous: string[]): string {
   return `${clash}, and suss didn't find a definition of ${rest}`;
 }
 
+/** `copy` is the schema file in the client's own package, when that is the schema without the field. */
 function nestedFieldUnknownFinding(
   operation: BehavioralSummary,
-  _doc: OperationDoc,
-  parentTypeName: string,
-  fieldName: string,
+  { typeName, fieldName }: UnknownField,
+  copy: string | null,
 ): Finding {
   const binding = operation.identity.boundaryBinding;
   if (binding === null) {
     throw new Error("expected graphql-operation boundary binding");
   }
   const sideSummary = summaryRef(operation);
+  const why =
+    copy === null
+      ? `the provider's schema doesn't declare that field on "${typeName}". The selection is probably left over from before a schema change.`
+      : `${copy}, the schema in the client's own package, doesn't declare that field on "${typeName}". Either that file is out of date, or the selection is left over from before a schema change.`;
   return {
     kind: "boundaryFieldUnknown",
     aspect: "read",
     boundary: binding,
     provider: {
-      summary: `${parentTypeName}.${fieldName} (undeclared)`,
+      summary: `${typeName}.${fieldName} (undeclared)`,
       location: operation.location,
     },
     consumer: {
       summary: sideSummary,
       location: operation.location,
     },
-    description: `GraphQL operation "${operation.identity.name}" selects "${parentTypeName}.${fieldName}" but the provider's schema doesn't declare that field on "${parentTypeName}". The selection is probably left over from before a schema change.`,
+    description: `GraphQL operation "${operation.identity.name}" selects "${typeName}.${fieldName}" but ${why}`,
     // The schema is in the run and does not declare the field, so the
     // server rejects every operation using this selection at validation.
     severity: "error",
