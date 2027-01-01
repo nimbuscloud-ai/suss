@@ -52,7 +52,6 @@ import {
   runDigest,
   runPackHook,
   runRootOf,
-  runtimeEnvReadMarkers,
   runUnreadOf,
   SkippedFiles,
   stampModuleImports,
@@ -161,10 +160,6 @@ import {
 } from "./reuse.js";
 import { stampRubyServedBeside } from "./servedBeside.js";
 import { stdlibReads } from "./stdlib/dispatch.js";
-import {
-  RUBY_ENV_RECOGNITION,
-  RUBY_RUNTIME_ENV_VARS,
-} from "./stdlib/environment.js";
 import { pooledStorage } from "./storage.js";
 import { startSubUnits, subUnitSummaries } from "./subUnits.js";
 import {
@@ -1492,23 +1487,6 @@ async function runRuby(
   );
   // Nothing after this reads one file's code, so no more files join these.
   summaries = skipped.leftFrom(summaries, displayPathOf);
-  summaries.push(
-    ...runtimeEnvReadMarkers(
-      [
-        {
-          recognition: RUBY_ENV_RECOGNITION,
-          names: RUBY_RUNTIME_ENV_VARS,
-        },
-        ...options.packs.flatMap((pack) =>
-          pack.runtimeEnvVars === undefined
-            ? []
-            : [{ recognition: pack.name, names: pack.runtimeEnvVars }],
-        ),
-      ],
-      [".rb"],
-      summaries,
-    ),
-  );
 
   // An under-question given up on its budget depends on how much the run
   // asked before it, which a replay changes, so such a run starts over.

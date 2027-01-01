@@ -99,8 +99,6 @@ export interface RubyPack {
   discovery: RubyDiscoveryPattern[];
   /** Patterns every adapter reads the same way, through the module ops over this adapter's facts. */
   declaredDiscovery?: DeclaredDiscoveryPattern[];
-  /** Environment variables the execution runtime itself reads on startup. */
-  runtimeEnvVars?: readonly string[];
   /** The requests the library sends, as a pack declared with `@suss/recognize` compiles them. */
   requestRecognizers?: readonly RequestRecognizer[];
   /** The classes the library's responses come in, by status, as Net::HTTP's `Net::HTTPNotFound`. */

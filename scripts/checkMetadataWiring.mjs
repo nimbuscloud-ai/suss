@@ -105,6 +105,10 @@ const EXEMPT = new Map([
     "Why an operation's document could not be assembled. unresolvedFragments has its unchecked-selection finding now; nothing reports the assembly failure itself yet. #464.",
   ],
   [
+    "libraryEnvReads.module",
+    "Which library a marker summary speaks for. The pairing matches on prefixes and names and never asks which library declared them, so a finding cannot say. #464.",
+  ],
+  [
     "storageContract.indexes",
     "The indexes a schema declares. Storage pairing compares fields and keys; an access that scans without an index is a finding nobody has written. #464.",
   ],

@@ -988,17 +988,19 @@ describe("checkRuntimeConfig", () => {
       expect(unused[0].description).toContain("POWERTOOLS_SERVICE_NAME");
     });
 
-    const NODE = { module: "node", names: ["NODE_OPTIONS"] };
-    const PYTHON = { module: "python-env", names: ["PYTHONUNBUFFERED"] };
-    const nodeMarker: BehavioralSummary = {
-      ...marker,
-      metadata: { libraryEnvReads: { ...NODE, extensions: [".ts", ".js"] } },
-    };
-    const pythonMarker: BehavioralSummary = {
-      ...marker,
-      metadata: { libraryEnvReads: { ...PYTHON, extensions: [".py"] } },
-    };
+    it("counts a library for a function that imports it through another folder", () => {
+      const libraryInShared: BehavioralSummary = {
+        ...marker,
+        location: { ...marker.location, file: "shared/logger.ts" },
+      };
+      const findings = checkRuntimeConfig([runtime, code, libraryInShared]);
+      expect(findings.filter((f) => f.kind === "boundaryFieldUnused")).toEqual(
+        [],
+      );
+    });
+  });
 
+  describe("variables the platform or a language reads itself", () => {
     const functionIn = (folder: string, envVars: string[]) =>
       makeRuntimeProvider({
         instanceName: folder,
@@ -1024,41 +1026,6 @@ describe("checkRuntimeConfig", () => {
         .filter((f) => f.kind === "boundaryFieldUnused")
         .map((f) => f.description);
 
-    it("counts a library's and a language's variables for every function that runs them", () => {
-      const envVars = ["TABLE_NAME", "NODE_OPTIONS", "POWERTOOLS_SERVICE_NAME"];
-      const libraryInA: BehavioralSummary = {
-        ...marker,
-        location: { ...marker.location, file: "functions/a/index.ts" },
-      };
-      expect(
-        unusedIn([
-          functionIn("a", envVars),
-          functionIn("b", envVars),
-          handlerIn("a"),
-          handlerIn("b"),
-          libraryInA,
-          nodeMarker,
-        ]),
-      ).toEqual([]);
-    });
-
-    it("counts a library that a file outside the function's folder imports", () => {
-      const libraryInShared: BehavioralSummary = {
-        ...marker,
-        location: { ...marker.location, file: "shared/logger.ts" },
-      };
-      expect(
-        unusedIn([
-          functionIn("a", ["TABLE_NAME", "POWERTOOLS_SERVICE_NAME"]),
-          {
-            ...handlerIn("a"),
-            metadata: { moduleImports: ["shared/logger.ts"] },
-          },
-          libraryInShared,
-        ]),
-      ).toEqual([]);
-    });
-
     it("reports another language's variable on a function that doesn't run it", () => {
       const envVars = ["TABLE_NAME", "NODE_OPTIONS", "PYTHONUNBUFFERED"];
       expect(
@@ -1067,8 +1034,6 @@ describe("checkRuntimeConfig", () => {
           functionIn("python", envVars),
           handlerIn("node"),
           handlerIn("python", "index.py"),
-          nodeMarker,
-          pythonMarker,
         ]),
       ).toEqual([
         expect.stringContaining(
@@ -1087,47 +1052,73 @@ describe("checkRuntimeConfig", () => {
           functionIn("quiet", ["NODE_OPTIONS"]),
           handlerIn("a"),
           handlerIn("quiet", "index.ts", []),
-          nodeMarker,
         ]),
       ).toEqual([]);
     });
 
-    it("says nothing about a language's variable when none of the function's code is in the run", () => {
-      const scopeWithoutCode = makeRuntimeProvider({
-        instanceName: "elsewhere",
-        envVars: ["NODE_OPTIONS"],
-        codeScope: { kind: "codeUri", path: "functions/elsewhere/" },
-      });
+    it.each([
+      { language: "Ruby", file: "index.rb", own: "RUBYOPT" },
+      { language: "Go", file: "main.go", own: "GOMEMLIMIT" },
+      { language: "Rust", file: "main.rs", own: "RUST_BACKTRACE" },
+    ])(
+      "counts $own for a $language function and not Node's variables",
+      ({ file, own }) => {
+        expect(
+          unusedIn([
+            makeRuntimeProvider({
+              instanceName: "fn",
+              envVars: ["TABLE_NAME", own, "NODE_OPTIONS"],
+              codeScope: { kind: "codeUri", path: "functions/fn/" },
+            }),
+            handlerIn("fn", file),
+          ]),
+        ).toEqual([expect.stringContaining("variable NODE_OPTIONS")]);
+      },
+    );
+
+    it("counts every language's variables when none of the function's code is in the run", () => {
       expect(
         unusedIn([
-          scopeWithoutCode,
+          makeRuntimeProvider({
+            instanceName: "elsewhere",
+            envVars: ["NODE_OPTIONS", "PYTHONUNBUFFERED", "LOG_LEVEL"],
+            codeScope: { kind: "codeUri", path: "functions/elsewhere/" },
+          }),
           functionIn("a", ["TABLE_NAME"]),
           handlerIn("a"),
-          nodeMarker,
         ]),
-      ).toEqual([]);
+      ).toEqual([expect.stringContaining("variable LOG_LEVEL")]);
     });
 
-    it("counts what a runtime's own declaration says its platform reads for that runtime alone", () => {
+    it("counts a variable that Lambda reads on a Lambda and not on a container", () => {
       const envVars = ["TABLE_NAME", "AWS_LAMBDA_EXEC_WRAPPER"];
       const lambda = functionIn("a", envVars);
+      const container: BehavioralSummary = {
+        ...functionIn("b", envVars),
+        identity: {
+          ...lambda.identity,
+          name: "b",
+          boundaryBinding: runtimeConfigBinding({
+            recognition: "cloudformation",
+            deploymentTarget: "ecs-task",
+            instanceName: "b",
+          }),
+        },
+      };
       expect(
-        unusedIn([
-          {
-            ...lambda,
-            metadata: {
-              ...lambda.metadata,
-              libraryEnvReads: {
-                module: "lambda",
-                names: ["AWS_LAMBDA_EXEC_WRAPPER"],
-              },
-            },
-          },
-          functionIn("b", envVars),
-          handlerIn("a"),
-          handlerIn("b"),
-        ]),
+        unusedIn([lambda, container, handlerIn("a"), handlerIn("b")]),
       ).toEqual([expect.stringContaining("b declares")]);
+    });
+
+    it("still requires a declaration when code reads a variable that Lambda or Node reads", () => {
+      const findings = checkRuntimeConfig([
+        functionIn("a", []),
+        handlerIn("a", "index.ts", ["AWS_LAMBDA_EXEC_WRAPPER", "NODE_OPTIONS"]),
+      ]);
+      expect(findings.map((f) => f.kind)).toEqual([
+        "boundaryFieldUnknown",
+        "boundaryFieldUnknown",
+      ]);
     });
 
     describe("declared in a template's Globals", () => {
@@ -1149,8 +1140,6 @@ describe("checkRuntimeConfig", () => {
             withGlobals("python", envVars),
             handlerIn("node"),
             handlerIn("python", "index.py"),
-            nodeMarker,
-            pythonMarker,
           ]),
         ).toEqual([]);
       });
@@ -1160,7 +1149,6 @@ describe("checkRuntimeConfig", () => {
           unusedIn([
             withGlobals("elsewhere", ["LOG_LEVEL", "NODE_OPTIONS"]),
             handlerIn("a"),
-            nodeMarker,
           ]),
         ).toEqual([]);
       });

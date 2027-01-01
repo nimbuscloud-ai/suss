@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { extractPythonProject, findPythonFiles } from "@suss/adapter-python";
 import { createTypeScriptAdapter } from "@suss/adapter-typescript";
+import { SOURCE_SUFFIXES } from "@suss/adapter-typescript/project-files";
 import { checkAll } from "@suss/checker";
 import { cloudFormationFileToSummaries } from "@suss/contract-cloudformation";
 import {
@@ -20,6 +21,7 @@ import {
   awsLambdaPython,
   clearTemplateCache,
 } from "@suss/framework-aws-lambda";
+import { LANGUAGE_READ_ENV_VARS } from "@suss/ir-core";
 import { nodeRuntimePack } from "@suss/runtime-node";
 
 import { relativizeSummaryPaths } from "./extract.js";
@@ -99,11 +101,18 @@ afterEach(() => {
   clearTemplateCache();
 });
 
-/** What the check says about variables nothing reads, in a project with these functions and files. */
-async function unusedVariables(
+interface Checked {
+  /** What the check says about variables nothing reads. */
+  unused: string[];
+  /** Which variables each marker summary says something outside the source reads. */
+  markers: unknown[];
+}
+
+/** Extract and check a project with these functions and files. */
+async function checkProject(
   functions: DeclaredFunction[],
   files: Record<string, string>,
-): Promise<string[]> {
+): Promise<Checked> {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "suss-runtime-vars-"));
   projects.push(root);
   const written = {
@@ -133,22 +142,32 @@ async function unusedVariables(
     cacheDir: null,
   });
 
-  return checkAll([
+  const summaries = [
     ...node,
     ...python.summaries,
     ...cloudFormationFileToSummaries(path.join(root, "template.yaml"), {
       projectRoot: root,
     }),
-  ])
-    .findings.filter((finding) => finding.kind === "boundaryFieldUnused")
-    .map((finding) => finding.description);
+  ];
+  return {
+    unused: checkAll(summaries)
+      .findings.filter((finding) => finding.kind === "boundaryFieldUnused")
+      .map((finding) => finding.description),
+    markers: summaries.flatMap(
+      (summary) => summary.metadata?.libraryEnvReads ?? [],
+    ),
+  };
 }
+
+const POWERTOOLS = expect.objectContaining({
+  module: "@aws-lambda-powertools/",
+});
 
 describe("variables a library or a language reads in a template's functions", () => {
   it("says nothing when two functions in their own folders use the same library", async () => {
     const variables = ["TABLE_NAME", "NODE_OPTIONS", "POWERTOOLS_SERVICE_NAME"];
     expect(
-      await unusedVariables(
+      await checkProject(
         [
           { folder: "a", runtime: "nodejs20.x", variables },
           { folder: "b", runtime: "nodejs20.x", variables },
@@ -158,26 +177,27 @@ describe("variables a library or a language reads in a template's functions", ()
           "functions/b/index.ts": USES_LOGGER,
         },
       ),
-    ).toEqual([]);
+    ).toEqual({ unused: [], markers: [POWERTOOLS] });
   });
 
   it("says nothing when a file outside the function's folder imports the library", async () => {
     const variables = ["TABLE_NAME", "NODE_OPTIONS", "POWERTOOLS_SERVICE_NAME"];
     expect(
-      await unusedVariables(
-        [{ folder: "a", runtime: "nodejs20.x", variables }],
-        {
-          "functions/a/index.ts": USES_SHARED_LOGGER,
-          "shared/logger.ts": SHARED_LOGGER,
-        },
-      ),
-    ).toEqual([]);
+      await checkProject([{ folder: "a", runtime: "nodejs20.x", variables }], {
+        "functions/a/index.ts": USES_SHARED_LOGGER,
+        "shared/logger.ts": SHARED_LOGGER,
+      }),
+    ).toEqual({ unused: [], markers: [POWERTOOLS] });
   });
 
-  it("reports Python's variable on a Node function that reads nothing, and not Node's own", async () => {
-    const variables = ["NODE_OPTIONS", "PYTHONUNBUFFERED"];
+  it("reports Python's variable on a Node function that reads nothing, and not Node's or Lambda's own", async () => {
+    const variables = [
+      "NODE_OPTIONS",
+      "AWS_LAMBDA_EXEC_WRAPPER",
+      "PYTHONUNBUFFERED",
+    ];
     expect(
-      await unusedVariables(
+      await checkProject(
         [
           { folder: "node", runtime: "nodejs20.x", variables },
           {
@@ -191,10 +211,20 @@ describe("variables a library or a language reads in a template's functions", ()
           "functions/python/index.py": PYTHON_HANDLER,
         },
       ),
-    ).toEqual([
-      expect.stringContaining(
-        "node declares environment variable PYTHONUNBUFFERED",
-      ),
-    ]);
+    ).toEqual({
+      unused: [
+        expect.stringContaining(
+          "node declares environment variable PYTHONUNBUFFERED",
+        ),
+      ],
+      markers: [],
+    });
+  });
+
+  it("has a list for every ending that the TypeScript adapter reads", () => {
+    const missing = SOURCE_SUFFIXES.filter(
+      (suffix) => !(suffix in LANGUAGE_READ_ENV_VARS),
+    );
+    expect(missing).toEqual([]);
   });
 });

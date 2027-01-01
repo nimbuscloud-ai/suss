@@ -89,7 +89,6 @@ import {
   runDigest,
   runPackHook,
   runRootOf,
-  runtimeEnvReadMarkers,
   runUnreadOf,
   type SettledModule,
   type SkippedFile,
@@ -4495,15 +4494,6 @@ function readWalkedFiles(reading: FileReading): FilesRead {
     enriched.push(
       ...libraryEnvReadMarkers(frameworks, (prefix) =>
         fileImporting(project, prefix),
-      ),
-      ...runtimeEnvReadMarkers(
-        frameworks.flatMap((pack) =>
-          pack.runtimeEnvVars === undefined
-            ? []
-            : [{ recognition: pack.name, names: pack.runtimeEnvVars }],
-        ),
-        SOURCE_SUFFIXES,
-        enriched,
       ),
     ),
   );

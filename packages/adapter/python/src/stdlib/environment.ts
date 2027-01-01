@@ -12,49 +12,6 @@ import type { EntryMeaning, GetterMeaning } from "@suss/recognize";
 
 export const PYTHON_ENV_RECOGNITION = "python-env";
 
-/**
- * Environment variables the CPython interpreter itself reads on startup, from
- * https://docs.python.org/3/using/cmdline.html#environment-variables.
- */
-export const PYTHON_RUNTIME_ENV_VARS: readonly string[] = [
-  "PYTHONASYNCIODEBUG",
-  "PYTHONBREAKPOINT",
-  "PYTHONCASEOK",
-  "PYTHONCOERCECLOCALE",
-  "PYTHONDEBUG",
-  "PYTHONDEVMODE",
-  "PYTHONDONTWRITEBYTECODE",
-  "PYTHONFAULTHANDLER",
-  "PYTHONHASHSEED",
-  "PYTHONHOME",
-  "PYTHONINSPECT",
-  "PYTHONINTMAXSTRDIGITS",
-  "PYTHONIOENCODING",
-  "PYTHONMALLOC",
-  "PYTHONMALLOCSTATS",
-  "PYTHONNODEBUGRANGES",
-  "PYTHONNOUSERSITE",
-  "PYTHONOPTIMIZE",
-  "PYTHONPATH",
-  "PYTHONPLATLIBDIR",
-  "PYTHONPROFILEIMPORTTIME",
-  "PYTHONPYCACHEPREFIX",
-  "PYTHONSAFEPATH",
-  "PYTHONSTARTUP",
-  "PYTHONTRACEMALLOC",
-  "PYTHONUNBUFFERED",
-  "PYTHONUTF8",
-  "PYTHONVERBOSE",
-  "PYTHONWARNDEFAULTENCODING",
-  "PYTHONWARNINGS",
-  "PYTHON_COLORS",
-  "PYTHON_CPU_COUNT",
-  "PYTHON_GIL",
-  "PYTHON_HISTORY",
-  "PYTHON_PERF_JIT_SUPPORT",
-  "TZ",
-];
-
 const CONFIG: EntryMeaning = { reads: "config", callee: "keyed" };
 const GET: GetterMeaning = {
   key: { at: 0 },

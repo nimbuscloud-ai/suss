@@ -679,10 +679,7 @@ describe("node runtime pack — env-var wiring", () => {
   });
 
   it("declares a version stamp so the merge invalidates warm caches", () => {
-    expect(nodeRuntimePack().version).toBe("0.14.0");
-    expect(nodeRuntimePack().runtimeEnvVars).toContain("NODE_OPTIONS");
-    expect(nodeRuntimePack().runtimeEnvVars).toContain("NODE_EXTRA_CA_CERTS");
-    expect(nodeRuntimePack().runtimeEnvVars).not.toContain("NODE_OPTION_TYPO");
+    expect(nodeRuntimePack().version).toBe("0.13.0");
   });
 
   it("reads the environment off a local that later writes replace, wherever the read is", () => {

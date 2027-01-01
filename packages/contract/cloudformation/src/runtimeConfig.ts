@@ -20,7 +20,6 @@ import {
   codeScopePath,
   ecsContainerInstanceName,
   PLATFORM_INJECTED_ENV_VARS,
-  PLATFORM_READ_ENV_VARS,
 } from "@suss/ir-core";
 import { parseHandler, readFunctionCode, refTarget } from "@suss/manifest-aws";
 
@@ -260,7 +259,6 @@ function buildSummary(opts: {
     instanceName: opts.logicalId,
   };
   const platformVars = PLATFORM_INJECTED_ENV_VARS[opts.deploymentTarget] ?? [];
-  const platformReads = PLATFORM_READ_ENV_VARS[opts.deploymentTarget] ?? [];
   const inherited = new Set(opts.inheritedVars ?? []);
   const merged = new Set<string>();
   const sources: Record<string, "template" | "globals" | "platform"> = {};
@@ -301,17 +299,7 @@ function buildSummary(opts: {
             reason: opts.lowConfidenceReason,
           },
     metadata: withRuntimeContractMetadata(
-      {
-        codeScope: opts.codeScope,
-        ...(platformReads.length > 0
-          ? {
-              libraryEnvReads: {
-                module: opts.deploymentTarget,
-                names: [...platformReads],
-              },
-            }
-          : {}),
-      },
+      { codeScope: opts.codeScope },
       {
         envVars: [...merged].sort(),
         envVarSources: sources,

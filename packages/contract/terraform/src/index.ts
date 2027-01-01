@@ -25,7 +25,6 @@ import {
   metricBinding,
   namePatternFromSub,
   PLATFORM_INJECTED_ENV_VARS,
-  PLATFORM_READ_ENV_VARS,
   parseHandler,
   runtimeConfigBinding,
   storageBinding,
@@ -1075,7 +1074,6 @@ function deployableSummary(
   const platform =
     boundary.platformEnvVars ??
     PLATFORM_INJECTED_ENV_VARS[boundary.deploymentTarget];
-  const platformReads = PLATFORM_READ_ENV_VARS[boundary.deploymentTarget];
   const runtime = attributePattern(
     process.body,
     boundary.runtimeAttribute,
@@ -1122,14 +1120,6 @@ function deployableSummary(
           opts.options.codeScopes?.[deployableUnit.instanceName],
           code,
         ),
-        ...(platformReads.length > 0
-          ? {
-              libraryEnvReads: {
-                module: boundary.deploymentTarget,
-                names: [...platformReads],
-              },
-            }
-          : {}),
       },
       {
         envVars: [...new Set([...declared.names, ...platform])].sort(),

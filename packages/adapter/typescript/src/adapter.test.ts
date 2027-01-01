@@ -1429,65 +1429,6 @@ describe("library env-read markers", () => {
       summaries.find((s) => s.metadata?.libraryEnvReads !== undefined),
     ).toBeUndefined();
   });
-
-  it("emits runtimeEnvVars markers when a summary in the run reads runtime config", async () => {
-    const project = createTestProject();
-    project.createSourceFile(
-      "/handler.ts",
-      "export function handler() { return process.env.TABLE_NAME; }",
-    );
-    const exportPack: PatternPack = {
-      name: "exports-test",
-      protocol: "in-process",
-      languages: ["typescript"],
-      discovery: [
-        {
-          kind: "handler",
-          match: { type: "namedExport", names: ["handler"] },
-        },
-      ],
-      terminals: [],
-      inputMapping: { type: "positionalParams", params: [] },
-    };
-    const runtimePack: PatternPack = {
-      ...zodOpenapiBase,
-      name: "node",
-      discovery: [],
-      accessRecognizers: [
-        (access) =>
-          (access as Node).getText() === "process.env.TABLE_NAME"
-            ? [
-                {
-                  type: "interaction",
-                  binding: {
-                    transport: "in-process",
-                    semantics: { name: "runtime-config" },
-                    recognition: "node",
-                  },
-                  interaction: {
-                    class: "config-read",
-                    name: "TABLE_NAME",
-                    defaulted: false,
-                  },
-                },
-              ]
-            : null,
-      ],
-      runtimeEnvVars: ["NODE_OPTIONS", "TZ"],
-    };
-    const adapter = createTypeScriptAdapter({
-      project,
-      frameworks: [exportPack, runtimePack],
-      cacheDir: null,
-    });
-    const summaries = await adapter.extractAll();
-    const marker = summaries.find((s) => s.identity.name === "node env reads");
-    expect(marker?.metadata?.libraryEnvReads).toEqual({
-      module: "node",
-      names: ["NODE_OPTIONS", "TZ"],
-      extensions: expect.arrayContaining([".ts", ".js"]),
-    });
-  });
 });
 
 describe("createTypeScriptAdapter: ts-rest fixtures", () => {

@@ -220,6 +220,7 @@ export {
 } from "./codeScope.js";
 export { type Deployment, NOTHING_DEPLOYED } from "./deployment.js";
 export { type DispatchTable, dispatchByType } from "./dispatch.js";
+export { LANGUAGE_READ_ENV_VARS } from "./languageEnvVars.js";
 export {
   PLATFORM_INJECTED_ENV_VARS,
   PLATFORM_READ_ENV_VARS,

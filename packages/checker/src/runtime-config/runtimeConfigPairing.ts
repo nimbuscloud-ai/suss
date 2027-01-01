@@ -31,6 +31,7 @@ import {
   summaryIdentifier,
   unitsByFile,
 } from "@suss/behavioral-ir";
+import { LANGUAGE_READ_ENV_VARS, PLATFORM_READ_ENV_VARS } from "@suss/ir-core";
 
 import { functionOf } from "../calls/callFacts.js";
 import { markedLow, sideReason } from "../confidence.js";
@@ -58,7 +59,6 @@ import type { ComparedPair } from "../pairing/comparedPair.js";
 interface ScopedRuntime {
   runtime: BehavioralSummary;
   binding: BoundaryBinding;
-  scope: UnitScope;
   provided: string[];
   sources: Record<string, EnvVarSource>;
   /**
@@ -68,10 +68,10 @@ interface ScopedRuntime {
    */
   readNames: Set<string>;
   /**
-   * Declared names a library, a language or the platform reads. They are
-   * never unused, and they don't show that any code here was read.
+   * Names the platform or a language reads itself. They are never
+   * unused, and they don't show that any code here was read.
    */
-  readOutsideTheSource: Set<string>;
+  readByPlatformOrLanguage: ReadonlySet<string>;
   /**
    * The entry file the runtime says it runs, when no file in the run
    * matches it. A build step usually writes it, and what it bundles from
@@ -272,14 +272,19 @@ export function checkRuntimeConfig(
       }
     }
 
+    const sources = readEnvVarSources(runtime);
     scoped.push({
       runtime,
       binding,
-      scope,
       provided,
-      sources: readEnvVarSources(runtime),
+      sources,
       readNames: new Set(inScope.map((r) => r.name)),
-      readOutsideTheSource: new Set(),
+      readByPlatformOrLanguage: readByPlatformOrLanguage(
+        one,
+        provided.filter((name) => sources[name] !== "platform"),
+        summaries,
+        byFile,
+      ),
       unreadEntry: unreadEntryOf(runtime, summaries),
     });
   }
@@ -293,7 +298,20 @@ export function checkRuntimeConfig(
     }
   }
 
-  countReadsOutsideTheSource(scoped, summaries, byFile);
+  // A pack-declared library reads its variables from inside
+  // node_modules, so a declared name a marker covers counts as read.
+  const markers = summaries
+    .map(readLibraryEnvReads)
+    .filter((m): m is LibraryEnvReads => m !== undefined);
+  if (markers.length > 0) {
+    for (const s of scoped) {
+      for (const name of s.provided) {
+        if (markers.some((m) => libraryReads(m, name))) {
+          s.readNames.add(name);
+        }
+      }
+    }
+  }
 
   findings.push(...unusedFindings(scoped, sawConfigReadEffect));
   findings.push(
@@ -345,73 +363,46 @@ function libraryReads(marker: LibraryEnvReads, name: string): boolean {
   return marker.prefixes?.some((prefix) => name.startsWith(prefix)) === true;
 }
 
+/** Every name that some language reads itself. */
+const READ_BY_SOME_LANGUAGE: ReadonlySet<string> = new Set(
+  Object.values(LANGUAGE_READ_ENV_VARS).flat(),
+);
+
 /**
- * Count the declared names that a library, a language or the platform
- * reads outside the project's source, so they are never reported as
- * unused. What a runtime's own declaration says its platform reads counts
- * for that runtime, and a language's variables for the runtimes that run
- * it. A library's variables count for every runtime, because a dynamic
- * import or a layer can load it where the module graph doesn't show it.
+ * The names that the runtime's platform reads itself, and the ones that
+ * the languages of the files it runs read. With none of its code in the
+ * run, it may run any language, so every language's names count.
  */
-function countReadsOutsideTheSource(
-  scoped: ScopedRuntime[],
+function readByPlatformOrLanguage(
+  { binding, scope }: PlacedRuntime,
+  declared: readonly string[],
   summaries: BehavioralSummary[],
   byFile: UnitsByFile,
-): void {
-  const markers = summaries.flatMap((summary) => {
-    const reads = readLibraryEnvReads(summary);
-    return reads === undefined ? [] : [{ summary, reads }];
-  });
-  if (markers.length === 0) {
-    return;
-  }
-
-  // A spec can be in a runtime's directory too, and no runtime runs it.
-  const code = summaries.filter((s) => s.confidence.source !== "declared");
-  for (const s of scoped) {
-    const unread = s.provided.filter((name) => !isReadOrInjected(s, name));
-    let suffixes: ReadonlySet<string> | undefined;
-    for (const { summary, reads } of markers) {
-      const names = unread.filter((name) => libraryReads(reads, name));
-      if (
-        names.length === 0 ||
-        (isRuntimeConfigProvider(summary) && summary !== s.runtime)
-      ) {
-        continue;
-      }
-
-      if (reads.extensions !== undefined) {
-        suffixes ??= suffixesRunBy(s.scope, code, byFile);
-        if (!mayRunLanguage(suffixes, reads.extensions)) {
-          continue;
-        }
-      }
-
-      for (const name of names) {
-        s.readOutsideTheSource.add(name);
-      }
-    }
-  }
-}
-
-function suffixesRunBy(
-  scope: UnitScope,
-  code: BehavioralSummary[],
-  byFile: UnitsByFile,
 ): ReadonlySet<string> {
-  return new Set(
-    code
-      .filter((summary) => runsIn(summary, scope, byFile))
-      .map((summary) => path.extname(summary.location.file)),
-  );
-}
+  const { deploymentTarget } = binding.semantics as RuntimeConfigSemantics;
+  const ofPlatform =
+    deploymentTarget === undefined
+      ? []
+      : PLATFORM_READ_ENV_VARS[deploymentTarget];
+  // Most runtimes declare no such name, and finding the files one runs
+  // goes over every summary.
+  if (!declared.some((name) => READ_BY_SOME_LANGUAGE.has(name))) {
+    return new Set(ofPlatform);
+  }
 
-/** Whether a runtime may run a language. With none of its code in the run, it may run any. */
-function mayRunLanguage(
-  suffixes: ReadonlySet<string>,
-  extensions: readonly string[],
-): boolean {
-  return suffixes.size === 0 || extensions.some((one) => suffixes.has(one));
+  const ofLanguagesRun = new Set(
+    summaries
+      .filter((summary) => runsIn(summary, scope, byFile))
+      .map((summary) => path.extname(summary.location.file))
+      .filter((ending) => ending in LANGUAGE_READ_ENV_VARS)
+      .map((ending) => LANGUAGE_READ_ENV_VARS[ending]),
+  );
+  return new Set([
+    ...ofPlatform,
+    ...(ofLanguagesRun.size === 0
+      ? READ_BY_SOME_LANGUAGE
+      : [...ofLanguagesRun].flat()),
+  ]);
 }
 
 /** The entry a runtime states when no file of its project that the run read matches it. */
@@ -533,12 +524,8 @@ function unusedFindings(
     return recognizerAbsentFindings(scoped);
   }
   const findings: Finding[] = [];
-  const readPerDocument = namesPerDocument(scoped, (s) => s.readNames);
-  const readOutsidePerDocument = namesPerDocument(
-    scoped,
-    (s) => s.readOutsideTheSource,
-  );
-  const reported = new Set<string>();
+  const readPerDocument = readNamesPerDocument(scoped);
+  const judged = new Set<string>();
 
   for (const entry of scoped) {
     if (entry.unreadEntry !== undefined) {
@@ -561,16 +548,16 @@ function unusedFindings(
       if (readHere.size === 0 || readHere.has(name)) {
         continue;
       }
-      if (
-        reported.has(key) ||
-        readOutsidePerDocument.get(document)?.has(name) === true
-      ) {
+      if (judged.has(key)) {
         continue;
       }
-      reported.add(key);
+      judged.add(key);
       const documentEntries = scoped.filter(
         (other) => other.runtime.location.file === document,
       );
+      if (documentEntries.some((e) => e.readByPlatformOrLanguage.has(name))) {
+        continue;
+      }
       findings.push(
         makeDocumentUnusedFinding(
           entry.runtime,
@@ -589,20 +576,19 @@ function unusedFindings(
 function isReadOrInjected(entry: ScopedRuntime, name: string): boolean {
   return (
     entry.readNames.has(name) ||
-    entry.readOutsideTheSource.has(name) ||
+    entry.readByPlatformOrLanguage.has(name) ||
     entry.sources[name] === "platform"
   );
 }
 
-function namesPerDocument(
+function readNamesPerDocument(
   scoped: ScopedRuntime[],
-  namesOf: (entry: ScopedRuntime) => ReadonlySet<string>,
 ): Map<string, Set<string>> {
   const perDocument = new Map<string, Set<string>>();
   for (const entry of scoped) {
     const document = entry.runtime.location.file;
     const names = perDocument.get(document) ?? new Set<string>();
-    for (const name of namesOf(entry)) {
+    for (const name of entry.readNames) {
       names.add(name);
     }
     perDocument.set(document, names);
