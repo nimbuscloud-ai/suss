@@ -477,7 +477,9 @@ return &order, nil
 { "handedOn": ["total"] }
 ```
 
-Whoever gets the order may read `total` or not, and the summary doesn't say. When no response of the operation has the field, the checker reports it at low confidence. When another response has it, the checker doesn't report it, because one struct often has the fields of both the result and the error. A field the same path also reads or tests isn't in the list. Only the Go adapter writes `handedOn` so far. A reader that skips it sees a field the client can do without.
+Whoever gets the order may read `total` or not, and the summary doesn't say. When no response of the operation has the field, the checker reports it at low confidence. When another response has it, the checker doesn't report it, because one struct often has the fields of both the result and the error.
+
+A field the same path also reads or tests isn't in the list. Only the Go adapter writes `handedOn` so far. A reader that skips it sees a field the client can do without.
 
 `readsWithDefault` lists the fields the client has a default for, one entry per default. `body.data?.items ?? body.items ?? []` gives this on the body's record:
 
