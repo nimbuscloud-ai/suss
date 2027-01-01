@@ -16,7 +16,13 @@
 import { z } from "zod";
 
 import { patternHole, referenceFromName } from "../boundaryName.js";
-import { hostCanBeOwn, pathAfterOrigin } from "../urlPath.js";
+import {
+  hostCanBeOwn,
+  isLoopbackHost,
+  isServiceName,
+  originHost,
+  pathAfterOrigin,
+} from "../urlPath.js";
 import { defineBoundarySemantics } from "./definition.js";
 import {
   isCatchAll,
@@ -346,6 +352,13 @@ function withoutHost(semantics: RestSemantics): RestSemantics {
   return rest;
 }
 
+const EMPTY_OWN_HOSTS: ReadonlySet<string> = new Set();
+
+function hasOwnHost(ownHosts: ReadonlySet<string>, host: string): boolean {
+  const lower = host.toLowerCase();
+  return ownHosts.has(lower) || ownHosts.has(lower.replace(/:\d+$/, ""));
+}
+
 /** The semantics with a base URL the deployment sets filled in, or null. */
 function groundedBaseUrl(
   semantics: RestSemantics,
@@ -536,13 +549,55 @@ export const restSemantics = defineBoundarySemantics({
      */
     /** A listed host matches with or without the port the call gives. */
     withoutOwnHost(semantics, ownHosts) {
-      const host = semantics.host?.toLowerCase();
-      if (host === undefined) {
-        return null;
-      }
-      return ownHosts.has(host) || ownHosts.has(host.replace(/:\d+$/, ""))
+      return semantics.host !== undefined &&
+        hasOwnHost(ownHosts, semantics.host)
         ? withoutHost(semantics)
         : null;
+    },
+    unsettledHostReason(
+      written,
+      grounded,
+      deployment,
+      { allowLocal = false, ownHosts = EMPTY_OWN_HOSTS } = {},
+    ) {
+      if (grounded.host !== undefined) {
+        return null;
+      }
+      if (written.host !== undefined) {
+        const isLocal =
+          isLoopbackHost(written.host) || isServiceName(written.host);
+        if (allowLocal && isLocal) {
+          return null;
+        }
+        return `the call names the host ${written.host}, which may be a service in this run, and it isn't known which one`;
+      }
+      if (!OPENING_HOLE.test(written.path ?? "")) {
+        return null;
+      }
+      const reference = baseUrlReference(written);
+      const base = reference === null ? null : deployment.setTo(reference);
+      const host = base === null ? undefined : originHost(base);
+      if (
+        host === undefined ||
+        hostCanBeOwn(host) ||
+        hasOwnHost(ownHosts, host)
+      ) {
+        return null;
+      }
+      return `the deployment sets the base URL to the public host ${host}, which may be another company's API, and there is no sign that a service in this run serves it`;
+    },
+    statedHost(semantics, deployment) {
+      const direct = readHost(semantics);
+      if (direct !== undefined) {
+        return direct.toLowerCase();
+      }
+      if (!OPENING_HOLE.test(semantics.path ?? "")) {
+        return null;
+      }
+      const reference = baseUrlReference(semantics);
+      const base = reference === null ? null : deployment.setTo(reference);
+      const host = base === null ? undefined : originHost(base);
+      return host === undefined || /[{(]/.test(host) ? null : host;
     },
     groundName(semantics, deployment) {
       const based = groundedBaseUrl(semantics, deployment);

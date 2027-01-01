@@ -1,10 +1,12 @@
 import {
   BOUNDARY_ROLE,
+  readHttpMetadata,
   readServedBesideMetadata,
   summaryIdentifier,
 } from "@suss/behavioral-ir";
 import {
   bucketsMeet,
+  isCatchAllBinding,
   operationKey,
   semanticsAgree,
   spansBuckets,
@@ -144,6 +146,111 @@ export function checkContractCompleteness(
     );
   }
   return findings;
+}
+
+/**
+ * The concrete `servers` hosts belonging to each provider summary: each
+ * contract document operation carries the hosts its document declares,
+ * and an extracted route carries the hosts of any contract document whose
+ * operations it serves.
+ */
+export function providerServedHosts(
+  summaries: readonly BehavioralSummary[],
+): ReadonlyMap<BehavioralSummary, ReadonlySet<string>> {
+  const stubsByDocument = new Map<string, BehavioralSummary[]>();
+  const implemented: BehavioralSummary[] = [];
+  const spanning: BehavioralSummary[] = [];
+  const hostsByProvider = new Map<BehavioralSummary, Set<string>>();
+
+  const addHosts = (
+    provider: BehavioralSummary,
+    hosts: readonly string[],
+  ): void => {
+    if (hosts.length === 0) {
+      return;
+    }
+    let set = hostsByProvider.get(provider);
+    if (set === undefined) {
+      set = new Set<string>();
+      hostsByProvider.set(provider, set);
+    }
+    for (const host of hosts) {
+      set.add(host.toLowerCase());
+    }
+  };
+
+  for (const summary of summaries) {
+    const binding = summary.identity.boundaryBinding;
+    if (binding === null || BOUNDARY_ROLE[summary.kind] !== "provider") {
+      continue;
+    }
+    if (operationKey(binding) === null) {
+      continue;
+    }
+    const contract = readDeclaredContract(summary);
+    if (contract?.provenance === "derived") {
+      addHosts(summary, contractServersOf(summary));
+      const document = summary.location.file;
+      const list = stubsByDocument.get(document);
+      if (list !== undefined) {
+        list.push(summary);
+      } else {
+        stubsByDocument.set(document, [summary]);
+      }
+      continue;
+    }
+    implemented.push(summary);
+    if (spansBuckets(binding) && !isCatchAllBinding(binding)) {
+      spanning.push(summary);
+    }
+  }
+
+  for (const stubs of stubsByDocument.values()) {
+    const served = handlersServing(stubs, implemented);
+    const isServed = (stub: BehavioralSummary): boolean =>
+      (served.get(stub) ?? []).length > 0;
+    if (!stubs.some(isServed)) {
+      continue;
+    }
+    const docHosts = [...new Set(stubs.flatMap(contractServersOf))];
+    if (docHosts.length === 0) {
+      continue;
+    }
+    for (const [stub, handlers] of served) {
+      const own = contractServersOf(stub);
+      const hosts = own.length > 0 ? own : docHosts;
+      for (const handler of handlers) {
+        addHosts(handler, hosts);
+      }
+    }
+    for (const stub of stubs) {
+      if (isServed(stub)) {
+        continue;
+      }
+      const stubBinding = stub.identity.boundaryBinding;
+      if (stubBinding === null) {
+        continue;
+      }
+      const own = contractServersOf(stub);
+      const hosts = own.length > 0 ? own : docHosts;
+      for (const handler of spanning) {
+        const route = handler.identity.boundaryBinding;
+        if (
+          route !== null &&
+          bucketsMeet(route, stubBinding) &&
+          semanticsAgree(route.semantics, stubBinding.semantics)
+        ) {
+          addHosts(handler, hosts);
+        }
+      }
+    }
+  }
+
+  return hostsByProvider;
+}
+
+function contractServersOf(summary: BehavioralSummary): readonly string[] {
+  return readHttpMetadata(summary)?.declaredContract?.servers ?? [];
 }
 
 /**

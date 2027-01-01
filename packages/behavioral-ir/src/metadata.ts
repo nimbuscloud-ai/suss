@@ -1000,6 +1000,8 @@ const HttpDeclaredContractSchema = z.object({
    * status is undeclared.
    */
   defaultResponse: z.object({ body: TypeShapeSchema.nullish() }).optional(),
+  /** Concrete hosts the contract document lists under `servers` or Swagger 2.0 `host`, lowercased. */
+  servers: z.array(z.string()).optional(),
   provenance: HttpContractProvenanceSchema.default("independent"),
 });
 

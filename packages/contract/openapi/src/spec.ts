@@ -22,6 +22,11 @@ export const HTTP_METHODS: readonly HttpMethod[] = [
   "trace",
 ];
 
+export interface OpenApiServer {
+  url?: string;
+  variables?: Record<string, { default?: string } | undefined>;
+}
+
 export interface OpenApiSpec {
   openapi?: string;
   swagger?: string;
@@ -29,10 +34,12 @@ export interface OpenApiSpec {
     title?: string;
     version?: string;
   };
+  /** Swagger 2.0 puts the host and optional port here. */
+  host?: string;
   /** Swagger 2.0 puts the prefix for every path here. */
   basePath?: string;
   /** OpenAPI 3 puts the prefix in the first server's URL instead. */
-  servers?: Array<{ url?: string }>;
+  servers?: OpenApiServer[];
   /**
    * OpenAPI allows a ref only on each path item, and some split documents
    * write the whole map as one ref to an index file, which is read too.
@@ -61,6 +68,7 @@ export interface Reference {
 }
 
 export type PathItem = {
+  servers?: OpenApiServer[];
   parameters?: Array<OpenApiParameter | Reference>;
 } & Partial<Record<HttpMethod, OpenApiOperation | Reference>>;
 
@@ -68,6 +76,7 @@ export interface OpenApiOperation {
   operationId?: string;
   summary?: string;
   description?: string;
+  servers?: OpenApiServer[];
   tags?: string[];
   parameters?: Array<OpenApiParameter | Reference>;
   requestBody?: OpenApiRequestBody | Reference;

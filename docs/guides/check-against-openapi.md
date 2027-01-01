@@ -70,7 +70,11 @@ paths:
                 properties:
                   error: { type: string }
                   retryAfter: { type: integer }
+servers:
+  - url: https://accounts.example.com
 ```
+
+With the host under `servers`, suss knows that a call to `accounts.example.com` goes to this service. Without it, the findings about such a call have low confidence.
 
 ## The consumer side
 

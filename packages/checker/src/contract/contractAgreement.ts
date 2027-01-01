@@ -10,13 +10,14 @@
  * body shapes at each status the sources share.
  */
 
-import { summaryRef } from "@suss/behavioral-ir";
+import { readHttpMetadata, summaryRef } from "@suss/behavioral-ir";
 import { operationKey } from "@suss/ir-core";
 
 import { compareBodyShapes } from "../body/bodyMatch.js";
 import { differencesText } from "../body/shapeDifferences.js";
 import { makeSide } from "../coverage/responseMatch.js";
 import { boundaryKey } from "../pairing/pairing.js";
+import { hasDeclaredHost } from "../unsettledHost.js";
 import {
   contractDeclaresStatus,
   readDeclaredContract,
@@ -87,10 +88,73 @@ function groupProvidersByBoundary(
     }
   }
 
-  return [...groups.values()].map(({ boundary, sources }) => ({
-    boundary,
-    sources: coalesceDocumentSources(sources),
-  }));
+  return [...groups.values()].flatMap(({ boundary, sources }) =>
+    splitByDeclaredServers(coalesceDocumentSources(sources)).map((group) => ({
+      boundary,
+      sources: group,
+    })),
+  );
+}
+
+/**
+ * Keep apart contract documents that declare disjoint `servers` hosts,
+ * such as two partner specs that happen to expose the same path on their
+ * own domains. A source that states no `servers` host still compares
+ * against each host-scoped source at its path.
+ */
+function splitByDeclaredServers(sources: ContractSource[]): ContractSource[][] {
+  const unhosted: ContractSource[] = [];
+  const hosted: Array<{ source: ContractSource; hosts: Set<string> }> = [];
+  for (const source of sources) {
+    const servers =
+      readHttpMetadata(source.summary)?.declaredContract?.servers ?? [];
+    if (servers.length === 0) {
+      unhosted.push(source);
+    } else {
+      hosted.push({
+        source,
+        hosts: new Set(servers.map((host) => host.toLowerCase())),
+      });
+    }
+  }
+  if (hosted.length <= 1) {
+    return [sources];
+  }
+  const components: Array<{
+    sources: ContractSource[];
+    hosts: Set<string>;
+  }> = [];
+  for (const entry of hosted) {
+    const matching = components.filter((component) =>
+      [...entry.hosts].some((host) => hasDeclaredHost(component.hosts, host)),
+    );
+    if (matching.length === 0) {
+      components.push({
+        sources: [entry.source],
+        hosts: new Set(entry.hosts),
+      });
+      continue;
+    }
+    const first = matching[0] as {
+      sources: ContractSource[];
+      hosts: Set<string>;
+    };
+    first.sources.push(entry.source);
+    for (const host of entry.hosts) {
+      first.hosts.add(host);
+    }
+    for (const extra of matching.slice(1)) {
+      first.sources.push(...extra.sources);
+      for (const host of extra.hosts) {
+        first.hosts.add(host);
+      }
+      components.splice(components.indexOf(extra), 1);
+    }
+  }
+  if (components.length === 1) {
+    return [sources];
+  }
+  return components.map((component) => [...component.sources, ...unhosted]);
 }
 
 type SourceSlot =

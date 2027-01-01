@@ -250,7 +250,9 @@ A client call to an absolute URL records the URL's host. A call to a host that c
 - a name without a dot, such as a container's service name,
 - a name under `.local`, `.internal`, `.test` or the example domains.
 
-A call to any other host goes to another company's API and doesn't pair with anything here.
+Findings about a private address, or about a name under one of those endings, have low confidence, because another service could be running there. `localhost` and a name without a dot keep the confidence they'd have without a host.
+
+When an OpenAPI document in the run lists a host under `servers`, a call to that host pairs with the document's operations and with the routes that serve them. A call to any other host goes to another company's API and doesn't pair with anything here.
 
 When a client calls the project by its public name, list that host in `suss.json`, and `extract` records the call without a host so it pairs the way a relative URL does:
 

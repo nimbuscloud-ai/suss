@@ -1464,11 +1464,65 @@ describe("the prefix a document states", () => {
   });
 
   it("takes the path out of an absolute server URL", () => {
-    expect(
-      restPathOf(
-        openApiToSummaries(withServer("https://api.example.com/v2"))[0],
-      ),
-    ).toBe("/v2/orders");
+    const [summary] = openApiToSummaries(
+      withServer("https://api.example.com/v2"),
+    );
+    expect(restPathOf(summary)).toBe("/v2/orders");
+    expect(readHttpMetadata(summary)?.declaredContract?.servers).toEqual([
+      "api.example.com",
+    ]);
+  });
+
+  it("expands server URL variables from their defaults and skips unresolved host templates", () => {
+    const spec: OpenApiSpec = {
+      openapi: "3.0.3",
+      servers: [
+        {
+          url: "https://{env}.MyShop.com:443/v1",
+          variables: { env: { default: "api" } },
+        },
+        {
+          url: "https://{tenant}.myshop.com/v1",
+          variables: { tenant: {} },
+        },
+        { url: "//cdn.myshop.com/v1" },
+        { url: "ws://stream.myshop.com/v1" },
+        {},
+      ],
+      paths: {
+        "/orders": {
+          get: {
+            operationId: "list",
+            responses: { "200": { description: "ok" } },
+          },
+        },
+      },
+    };
+    const [summary] = openApiToSummaries(spec);
+    expect(restPathOf(summary)).toBe("/v1/orders");
+    expect(readHttpMetadata(summary)?.declaredContract?.servers).toEqual([
+      "api.myshop.com",
+      "cdn.myshop.com",
+      "stream.myshop.com",
+    ]);
+
+    const swagger: OpenApiSpec = {
+      swagger: "2.0",
+      host: "API.SwaggerShop.com:8080",
+      basePath: "/v2",
+      paths: {
+        "/orders": {
+          get: {
+            operationId: "list",
+            responses: { "200": { description: "ok" } },
+          },
+        },
+      },
+    };
+    const [swaggerSummary] = openApiToSummaries(swagger);
+    expect(readHttpMetadata(swaggerSummary)?.declaredContract?.servers).toEqual(
+      ["api.swaggershop.com:8080"],
+    );
   });
 
   it("takes a relative server URL as the path it already is", () => {
