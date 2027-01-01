@@ -245,14 +245,14 @@ describe("env-var recognizer — happy path", () => {
     ]);
   });
 
-  it("does NOT mark defaulted under an operator that supplies nothing", () => {
+  it("marks a variable tested by && as defaulted, and not one added to a text", () => {
     const file = makeProject(`
       declare function warm(): void;
       const gated = process.env.FEATURE_ON && warm();
       const label = process.env.STAGE + "-suffix";
     `);
     const reads = configReadEffectsOf(recognizeAll(file));
-    expect(reads.map((r) => r.interaction.defaulted)).toEqual([false, false]);
+    expect(reads.map((r) => r.interaction.defaulted)).toEqual([true, false]);
   });
 
   it("looks a helper's callers up once and reuses the answer", () => {

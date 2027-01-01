@@ -116,22 +116,11 @@ suss extract --dir . -f fetch -o consumer/client.json
 suss check --dir consumer/ --all
 ```
 
-`--all` writes out every pair and every finding, instead of only counting the quiet ones. There's one pair here, the document against the client, and two things are wrong with it:
+`--all` writes out every pair and every finding, instead of only counting the quiet ones. There's one pair here, the document against the client, and one thing is wrong with it:
 
 <!-- suss:excerpt -->
 
 ```
-────────────────────────────────────────────────────────────
-[WARNING] unhandledProviderCase
-  Provider produces status 429 but no consumer branch handles it
-  provider: openapi:openapi.yaml::getUser (openapi:openapi.yaml:7)
-  consumer: src/loadUser.ts::loadUser (src/loadUser.ts:1)
-  boundary: openapi (http) GET /users/{id}
-  to silence this one, add to the rules in .sussignore.yml:
-    - kind: unhandledProviderCase
-      boundary: "GET /users/{id}"
-      provider: { transitionId: "getUser:response:429:stub" }
-      reason: TODO say why you accept this
 ────────────────────────────────────────────────────────────
 [WARNING] consumerContractViolation
   Contract declares response 429 but consumer does not handle it
@@ -139,7 +128,7 @@ suss check --dir consumer/ --all
   consumer: src/loadUser.ts::loadUser (src/loadUser.ts:1)
   boundary: openapi (http) GET /users/{id}
 ────────────────────────────────────────────────────────────
-2 findings: 0 error, 2 warning, 0 info
+1 finding: 0 error, 1 warning, 0 info
 ```
 
 The client falls through to `res.json()` on a 429 and reads `body.email` off a rate-limit payload that has no `email` in it.
@@ -274,17 +263,6 @@ Compared 1 boundary.
       provider: { transitionId: "get:response:410:3b915da" }
       reason: TODO say why you accept this
 ────────────────────────────────────────────────────────────
-[WARNING] unhandledProviderCase
-  Provider produces status 429 but no consumer branch handles it
-  provider: openapi:openapi.yaml::getUser (openapi:openapi.yaml:7)
-  consumer: src/loadUser.ts::loadUser (src/loadUser.ts:1)
-  boundary: openapi (http) GET /users/{id}
-  to silence this one, add to the rules in .sussignore.yml:
-    - kind: unhandledProviderCase
-      boundary: "GET /users/{id}"
-      provider: { transitionId: "getUser:response:429:stub" }
-      reason: TODO say why you accept this
-────────────────────────────────────────────────────────────
 [WARNING] consumerContractViolation
   Contract declares response 429 but consumer does not handle it
   provider: openapi:openapi.yaml::getUser (openapi:openapi.yaml:7)
@@ -297,14 +275,14 @@ Compared 1 boundary.
   consumer: openapi:openapi.yaml::getUser (openapi:openapi.yaml:7)
   boundary: express (http) GET /users/:id
 ────────────────────────────────────────────────────────────
-6 findings: 2 error, 4 warning, 0 info
+5 findings: 2 error, 3 warning, 0 info
 
 suss met a call it could not follow in one unit, of 3, so that one is described in part. `suss inspect` says which calls.
 
 If a finding here is wrong, report it. Nothing is posted until you submit the form: https://github.com/nimbuscloud-ai/suss/issues/new?template=wrong_finding.yml&title=Wrong+finding%3A+&version=0.41.0&node=22&os=macOS
 ```
 
-Three pairs produced six findings. Each of the two runs above found two, and the other two come from the pair neither of them had, the handler against the client:
+Three pairs produced five findings. The first run above found one of them and the second found two. The other two come from the pair neither of them had, the handler against the client:
 
 - suss now reports the 410 twice, once because the document doesn't declare it and once because the client has no branch for it.
 - The handler's 200 body leaves out the `email` the document promises, and the client reads `email` off it. `loadUser` returns undefined for every user it finds. Neither side read against the document alone shows that.

@@ -27,7 +27,10 @@ import {
 } from "@suss/behavioral-ir";
 import { describesOperations, describesTypes } from "@suss/contract-graphql";
 import { openApiDocumentTitle } from "@suss/contract-openapi";
-import { isConfigurationFile } from "@suss/contract-wrangler";
+import {
+  isConfigurationFile,
+  wranglerFileToSummaries,
+} from "@suss/contract-wrangler";
 import { commonDirectoryOf } from "@suss/extractor";
 
 import { sampleContract } from "./contract.js";
@@ -363,7 +366,8 @@ const BY_FILE: Array<{
     describe: (p) => `a Serverless Framework service at ${p}`,
   },
   {
-    matches: (f) => isConfigurationFile(f),
+    matches: (f, file) =>
+      isConfigurationFile(f) && declaresWranglerWorker(file),
     name: "wrangler",
     packageName: "@suss/contract-wrangler",
     describe: (p) => `a Cloudflare Worker at ${p}`,
@@ -448,6 +452,14 @@ function declaresOpenApiVersion(file: string): boolean {
 
 function declaresAppSync(file: string): boolean {
   return /AWS::AppSync::|AWS::Serverless::GraphQLApi/.test(textOf(file));
+}
+
+function declaresWranglerWorker(file: string): boolean {
+  try {
+    return wranglerFileToSummaries(file).length > 0;
+  } catch {
+    return true;
+  }
 }
 
 function textOf(file: string): string {

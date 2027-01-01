@@ -73,6 +73,8 @@ describe("graphqlDocumentsToSummaries", () => {
     expect(mutation.identity.boundaryBinding?.semantics).toMatchObject({
       operationType: "mutation",
     });
+    expect(query.location.range).toEqual({ start: 2, end: 2 });
+    expect(mutation.location.range).toEqual({ start: 3, end: 3 });
   });
 
   it("turns variable definitions into role-variable inputs with shapes", () => {

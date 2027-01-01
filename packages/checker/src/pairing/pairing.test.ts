@@ -441,8 +441,8 @@ describe("pairSummaries", () => {
 
     const result = pairSummaries([handler, declared, client]);
     expect(result.pairs.map((pair) => pair.provider)).toEqual([
-      declared,
       handler,
+      declared,
     ]);
     expect(result.ambiguous).toEqual([]);
   });
@@ -599,7 +599,89 @@ describe("pairSummaries", () => {
     const result = pairSummaries([declared, based, bff, client]);
 
     expect(result.pairs).toEqual([]);
+    expect(result.ambiguous[0]?.providers).toEqual([based, bff]);
     expect(result.ambiguous[0]?.services).toEqual(["", "bff"]);
+  });
+
+  it("leaves a spec out of ambiguous providers when two routes in one service tie", () => {
+    const declared = asSpec(providerWithPath("pingServer", "GET", "/ping"));
+    const first = inFile(
+      providerWithPath("pingA", "GET", "/ping"),
+      "src/server.controller.ts",
+    );
+    const second = inFile(
+      providerWithPath("pingB", "GET", "/ping"),
+      "src/maintenance.controller.ts",
+    );
+    const client = consumerWithPath("checkPing", "GET", "/ping");
+
+    const result = pairSummaries([declared, first, second, client]);
+
+    expect(result.pairs).toEqual([]);
+    expect(result.ambiguous).toEqual([
+      { consumer: client, providers: [first, second], services: [] },
+    ]);
+  });
+
+  it("keeps a spanning route beside a more specific spec operation", () => {
+    const route = providerWithPath("index", "GET", "/(|v1/|v2/)teams");
+    const declared = asSpec(
+      providerWithPath("listTeams", "GET", "/teams"),
+      "openapi:api.json",
+    );
+    const client = consumerWithPath("loadTeams", "GET", "/teams");
+
+    const result = pairSummaries([route, declared, client]);
+
+    expect(result.pairs.map((pair) => pair.provider)).toEqual([
+      route,
+      declared,
+    ]);
+  });
+
+  it("ignores a catch-all route when a contract document has the exact path", () => {
+    const startPage = providerWithPath("spaFallback", "GET", "/*");
+    const declared = asSpec(
+      providerWithPath("getItem", "GET", "/api/x"),
+      "openapi:api.json",
+    );
+    const client = consumerWithPath("loadItem", "GET", "/api/x");
+
+    const result = pairSummaries([startPage, declared, client]);
+
+    expect(result.pairs.map((pair) => pair.provider)).toEqual([declared]);
+  });
+
+  it("uses document methods when an unread-method call has only specs at its path", () => {
+    const getSpec = asSpec(providerWithPath("getOrder", "GET", "/orders"));
+    const postSpec = asSpec(providerWithPath("createOrder", "POST", "/orders"));
+    const baseCall = consumerWithPath("sendOrder", "GET", "/orders");
+    const unreadCall: BehavioralSummary = {
+      ...baseCall,
+      identity: {
+        ...baseCall.identity,
+        boundaryBinding: restBinding({
+          transport: "http",
+          method: null,
+          path: "/orders",
+          recognition: "fetch",
+        }),
+      },
+    };
+
+    const result = pairSummaries([getSpec, postSpec, unreadCall]);
+    expect(result.pairs).toEqual([]);
+    expect(result.severalMethods).toEqual([
+      { consumer: unreadCall, methods: ["GET", "POST"] },
+    ]);
+  });
+
+  it("pairs a call with a spec when no handler is in the run", () => {
+    const declared = asSpec(providerWithPath("getOrder", "GET", "/orders"));
+    const client = consumerWithPath("loadOrders", "GET", "/orders");
+
+    const result = pairSummaries([declared, client]);
+    expect(result.pairs.map((pair) => pair.provider)).toEqual([declared]);
   });
 
   it("refuses to choose between two routes with no workspace from two languages", () => {

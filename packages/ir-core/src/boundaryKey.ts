@@ -184,6 +184,11 @@ export function spansBuckets(binding: BoundaryBinding): boolean {
   );
 }
 
+/** Whether the binding is a catch-all pattern that accepts every path. */
+export function isCatchAllBinding(binding: BoundaryBinding): boolean {
+  return behaviorOf(binding.semantics).isCatchAll?.(binding.semantics) ?? false;
+}
+
 /** Whether two bindings' buckets describe a boundary in common. */
 export function bucketsMeet(a: BoundaryBinding, b: BoundaryBinding): boolean {
   if (a.semantics.name !== b.semantics.name) {

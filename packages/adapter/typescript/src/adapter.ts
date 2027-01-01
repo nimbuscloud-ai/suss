@@ -47,6 +47,7 @@ import {
   type CacheInput,
   type CacheLayer,
   type CacheListeners,
+  type ContentTypeWritePattern,
   claimBinding,
   commonDirectoryOf,
   composeUnits,
@@ -281,6 +282,7 @@ import { resolvePackageExportsForProject } from "./packageExports.js";
 import { enclosingParameterReads, parameterReads } from "./parameterReads.js";
 import {
   addressAtRoles,
+  contentTypeWritesAtRoles,
   earlierWritesAtRoles,
   responseTakenBy,
   rolePositionsOf,
@@ -333,7 +335,8 @@ import {
 import { addedDeclarationsIn, EVERY_FILE } from "./shapes/addedDeclarations.js";
 import { withDefinitions } from "./shapes/definitions.js";
 import {
-  collectClientFieldAccesses,
+  type ClientValueTests,
+  collectClientResponseReads,
   placeOfHelperCall,
 } from "./shapes/fieldAccesses.js";
 import { stableTypeText } from "./shapes/typeText.js";
@@ -343,6 +346,10 @@ import {
   workspaceNameFor,
   workspaceRootFor,
 } from "./summaryIdentity.js";
+import {
+  setsJsonContentTypeInBody,
+  withoutJsonTextBodies,
+} from "./terminals/jsonContentType.js";
 import { isOnParameter } from "./terminals/shared.js";
 import {
   createTimer,
@@ -1134,6 +1141,26 @@ function statusWritesFor(
   );
 }
 
+/** The pack's content-type writes as they read in this unit, shifted and placed as its status writes are. */
+function contentTypeWritesFor(
+  unit: DiscoveredUnit,
+  pack: PatternPack,
+  roles: RolePositions,
+): ContentTypeWritePattern[] {
+  const at = frameworkValueAt(unit);
+  if (followsAnotherConvention(unit)) {
+    return [];
+  }
+  const declared = [
+    ...(pack.contentTypeWrites ?? []),
+    ...(platformRead(pack)?.contentTypeWrites ?? []),
+  ];
+  return contentTypeWritesAtRoles(
+    declared.map((write) => addressPastFrameworkValue(write, at)),
+    roles,
+  );
+}
+
 function followsAnotherConvention(unit: DiscoveredUnit): boolean {
   return unit.terminals !== undefined && wrapsOf(unit) === undefined;
 }
@@ -1407,7 +1434,7 @@ function readCodeStructure(
     continuationsOf(unit, pack),
     unreadSendsFor(unit, pack, parameters.roles),
   );
-  let branches =
+  let branches = withoutJsonTextBodies(
     unit.requestPath === undefined || resolution === undefined
       ? extracted.branches
       : withRequestPathTests(extracted.branches, {
@@ -1416,7 +1443,14 @@ function readCodeStructure(
           requestPath: unit.requestPath,
           resolution,
           resolveCallee,
-        });
+        }),
+    unit.sendsJsonContentType === true ||
+      setsJsonContentTypeInBody(
+        func,
+        contentTypeWritesFor(unit, pack, parameters.roles),
+        { barriers, resolution },
+      ),
+  );
   const unmatchedReturns = extracted.unreadReturns;
   const depCalls = extractDependencyCalls(func, barriers);
   const parameterNames = params.map((one) => one.name);
@@ -1431,17 +1465,20 @@ function readCodeStructure(
     ),
   ];
 
+  let valueTests: ClientValueTests = [];
   if (unit.callSite !== undefined) {
     const calleeText = unit.callSite.callExpression.getExpression().getText();
     // Read first, while a branch and the guards on a read state one test
     // in the same words.
-    const fieldAccesses = collectClientFieldAccesses(
-      unit.callSite.callExpression,
+    const responseReads = collectClientResponseReads({
+      callExpr: unit.callSite.callExpression,
       func,
       branches,
-      responseMembersOf(pack, unit.callSite),
+      members: responseMembersOf(pack, unit.callSite),
       resolution,
-    );
+    });
+    const { fieldAccesses } = responseReads;
+    valueTests = responseReads.valueTests;
     if (pack.responseSemantics !== undefined) {
       branches = resolveResponseProperties(
         branches,
@@ -1492,6 +1529,7 @@ function readCodeStructure(
     dependencyCalls: depCalls,
     declaredContract: null,
     ...(paramReads.length > 0 ? { extraInputReads: paramReads } : {}),
+    ...(valueTests.length > 0 ? { valueTests } : {}),
     ...responseFields,
     ...platformUnsettledFor(unit, pack, parameters.roles),
   };

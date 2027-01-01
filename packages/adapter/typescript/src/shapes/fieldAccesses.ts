@@ -14,6 +14,7 @@ import {
   resolvedFieldWrites,
   withoutFieldsSetBefore,
 } from "@suss/extractor";
+import { literalOf, settledConstantOf } from "@suss/values";
 
 import { factKeyOf, literalIndexOf, nodeId } from "../facts/extract.js";
 import { declaringFunctionOf } from "../facts/localUses.js";
@@ -24,6 +25,7 @@ import {
 } from "../promiseThen.js";
 import { symbolBehind } from "../resolve/functionBehind.js";
 import { siteOf } from "../resolve/invocationEffects.js";
+import { evaluatedValue } from "../values/evaluator.js";
 import { propertyTakenBy } from "../walk/bindingPattern.js";
 import { isDescentStop, runsInline } from "../walk/descent.js";
 import { bodyRunBefore } from "../walk/loopBody.js";
@@ -32,7 +34,11 @@ import { propertyNameOf } from "../walk/propertyName.js";
 import { climbSyntax, peelValue } from "../walk/unwrap.js";
 import { PRESENCE, withoutValue } from "./missingFields.js";
 
-import type { StatusMembers, TypeShape } from "@suss/behavioral-ir";
+import type {
+  HttpMetadata,
+  StatusMembers,
+  TypeShape,
+} from "@suss/behavioral-ir";
 import type {
   BranchEnding,
   EffectSite,
@@ -852,6 +858,47 @@ export function collectValueReadShape(
   return readShapeOf(reads.map(({ read }) => read));
 }
 
+export type ClientValueTests = NonNullable<HttpMetadata["valueTests"]>;
+
+export interface ClientResponseReads {
+  fieldAccesses: (TypeShape | null)[];
+  valueTests: ClientValueTests;
+}
+
+export interface ClientResponseReadsOptions {
+  callExpr: CallExpression;
+  func: Node;
+  branches: readonly BranchEnding[];
+  members: ResponseMembers;
+  resolution?: ResolutionStore | undefined;
+}
+
+/**
+ * For a client function, the fields each branch reads off the response, and
+ * every comparison of a response body field with a fixed value, in a branch
+ * condition or anywhere else.
+ */
+export function collectClientResponseReads(
+  options: ClientResponseReadsOptions,
+): ClientResponseReads {
+  const { callExpr, func, branches, members, resolution } = options;
+  if (resolution === undefined) {
+    return { fieldAccesses: branches.map(() => null), valueTests: [] };
+  }
+  const bodyDepth = membersToBody(members);
+  const reads = storeReads(
+    func,
+    (node) => node === callExpr,
+    bodyMethodsOf(members.responseSemantics),
+    resolution,
+    bodyDepth,
+  );
+  return {
+    fieldAccesses: readsPerBranch(reads, [], branches, members),
+    valueTests: valueTestsInReads(reads, members, resolution),
+  };
+}
+
 /**
  * For a client function, the fields each branch reads off the response,
  * in the order the branches were given. A read goes on the branches
@@ -865,17 +912,121 @@ export function collectClientFieldAccesses(
   members: ResponseMembers,
   resolution?: ResolutionStore,
 ): (TypeShape | null)[] {
-  if (resolution === undefined) {
-    return branches.map(() => null);
-  }
-  const reads = storeReads(
+  return collectClientResponseReads({
+    callExpr,
     func,
-    (node) => node === callExpr,
-    bodyMethodsOf(members.responseSemantics),
+    branches,
+    members,
     resolution,
-    membersToBody(members),
-  );
-  return readsPerBranch(reads, [], branches, members);
+  }).fieldAccesses;
+}
+
+function comparedLiteralOf(
+  node: Node | undefined,
+  resolution: ResolutionStore,
+): string | number | boolean | null {
+  if (node === undefined) {
+    return null;
+  }
+  const evaluated = evaluatedValue(node, resolution);
+  const str = literalOf(evaluated);
+  if (str !== null) {
+    return str;
+  }
+  const constant = settledConstantOf(evaluated);
+  return typeof constant === "number" || typeof constant === "boolean"
+    ? constant
+    : null;
+}
+
+function equalityOpOf(kind: SyntaxKind): "eq" | "neq" | null {
+  if (
+    kind === SyntaxKind.EqualsEqualsEqualsToken ||
+    kind === SyntaxKind.EqualsEqualsToken
+  ) {
+    return "eq";
+  }
+  return kind === SyntaxKind.ExclamationEqualsEqualsToken ||
+    kind === SyntaxKind.ExclamationEqualsToken
+    ? "neq"
+    : null;
+}
+
+function valueTestsInReads(
+  reads: readonly FieldRead[],
+  members: ResponseMembers,
+  resolution: ResolutionStore,
+): ClientValueTests {
+  if (members.placeInBody === null) {
+    return [];
+  }
+  const bodyDepth = membersToBody(members);
+  const prefix = members.placeInBody ?? [];
+  const seen = new Set<string>();
+  const out: ClientValueTests = [];
+  const recordTest = (
+    path: string[],
+    op: "eq" | "neq",
+    value: string | number | boolean,
+  ): void => {
+    const key = JSON.stringify([path, op, value]);
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push({ path, op, value });
+    }
+  };
+
+  for (const { node, read } of reads) {
+    const inBody =
+      read.path.length > bodyDepth &&
+      (bodyDepth === 0 ||
+        (read.path[0] !== undefined && isBodyMember(read.path[0], members)));
+    if (!inBody) {
+      continue;
+    }
+    const bodyPath = [...prefix, ...read.path.slice(bodyDepth)];
+    const expr = climbSyntax(node);
+    const parent = expr.getParent();
+    if (parent !== undefined && Node.isBinaryExpression(parent)) {
+      const op = equalityOpOf(parent.getOperatorToken().getKind());
+      if (op !== null) {
+        const other =
+          climbSyntax(parent.getLeft()) === expr
+            ? parent.getRight()
+            : climbSyntax(parent.getRight()) === expr
+              ? parent.getLeft()
+              : undefined;
+        const value = comparedLiteralOf(other, resolution);
+        if (value !== null) {
+          recordTest(bodyPath, op, value);
+        }
+      }
+      continue;
+    }
+    if (
+      parent !== undefined &&
+      Node.isCallExpression(parent) &&
+      parent.getArguments().length === 1 &&
+      climbSyntax(parent.getArguments()[0] as Node) === expr
+    ) {
+      const callee = parent.getExpression();
+      if (
+        Node.isPropertyAccessExpression(callee) &&
+        callee.getName() === "includes"
+      ) {
+        const receiver = peelValue(callee.getExpression());
+        if (Node.isArrayLiteralExpression(receiver)) {
+          for (const element of receiver.getElements()) {
+            const value = comparedLiteralOf(element, resolution);
+            if (value !== null) {
+              recordTest(bodyPath, "eq", value);
+            }
+          }
+        }
+      }
+    }
+  }
+  return out;
 }
 
 /** How many members lead to the body: none when the call resolves to the body itself. */

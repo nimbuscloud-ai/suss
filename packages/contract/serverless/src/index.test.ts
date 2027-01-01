@@ -435,3 +435,88 @@ describe("an eventBridge event", () => {
     );
   });
 });
+
+describe("confidence when plugins are declared", () => {
+  it("lowers runtime-config confidence and names the plugin when an unknown plugin is listed", () => {
+    const fromArray = serverlessToSummaries(
+      {
+        plugins: ["serverless-plugin-typescript", "serverless-dotenv-plugin"],
+        functions: { fn: { handler: "src/fn.handler" } },
+      },
+      { onUnread: () => {} },
+    );
+    expect(named(fromArray, "fn").confidence).toEqual({
+      source: "declared",
+      level: "low",
+      reason:
+        "the service loads serverless-dotenv-plugin, which can supply environment variables not listed in this file",
+    });
+
+    const fromObj = serverlessToSummaries(
+      {
+        plugins: {
+          localPath: "./plugins",
+          modules: ["serverless-offline", "custom-env"],
+        },
+        functions: { fn: { handler: "src/fn.handler" } },
+      },
+      { onUnread: () => {} },
+    );
+    expect(named(fromObj, "fn").confidence).toEqual({
+      source: "declared",
+      level: "low",
+      reason:
+        "the service loads custom-env, which can supply environment variables not listed in this file",
+    });
+  });
+
+  it("keeps high confidence for known non-env plugins, useDotenv, ${env:...}, empty plugins, and routes", () => {
+    const knownPlugins = serverlessToSummaries(
+      {
+        useDotenv: true,
+        plugins: [
+          "serverless-offline",
+          "serverless-esbuild",
+          "serverless-webpack",
+          "serverless-bundle",
+          "serverless-plugin-typescript",
+          "serverless-python-requirements",
+          "serverless-domain-manager",
+          "serverless-prune-plugin",
+        ],
+        provider: {
+          environment: { FROM_DOTENV: "\${env:FROM_DOTENV}" },
+        },
+        functions: { fn: { handler: "src/fn.handler" } },
+      },
+      { onUnread: () => {} },
+    );
+    const fn = named(knownPlugins, "fn");
+    expect(fn.confidence.level).toBe("high");
+    expect(readRuntimeContractMetadata(fn)?.envVars).toContain("FROM_DOTENV");
+
+    const invalidPlugins = serverlessToSummaries(
+      {
+        plugins: "ignored",
+        functions: { fn: { handler: "src/fn.handler" } },
+      },
+      { onUnread: () => {} },
+    );
+    expect(named(invalidPlugins, "fn").confidence.level).toBe("high");
+
+    const withRoute = serverlessToSummaries(
+      {
+        plugins: ["serverless-dotenv-plugin"],
+        functions: {
+          fn: {
+            handler: "src/fn.handler",
+            events: [{ httpApi: { method: "GET", path: "/health" } }],
+          },
+        },
+      },
+      { onUnread: () => {} },
+    );
+    const route = withRoute.find((s) => restOf(s) !== null);
+    expect(route?.confidence.level).toBe("high");
+  });
+});

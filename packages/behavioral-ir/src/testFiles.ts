@@ -27,7 +27,6 @@ const TEST_FOLDERS_ANYWHERE = new Set([
   "__stories__",
   ".storybook",
   "testing",
-  "stories",
 ]);
 
 const TEST_FOLDERS_AT_TOP = new Set(["test", "tests", "spec", "e2e"]);

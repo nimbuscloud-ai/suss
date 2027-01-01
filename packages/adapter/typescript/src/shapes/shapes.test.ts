@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { createStrictTestProject, createTestProject } from "@suss/test-project";
 
-import { extractShape } from "./shapes.js";
+import { extractAwaitedShape, extractShape } from "./shapes.js";
 
 import type { TypeShape } from "@suss/behavioral-ir";
 import type { Expression } from "ts-morph";
@@ -1238,6 +1238,62 @@ describe("extractShape", () => {
         "createdAt",
       );
       expect(extractShape(expr)).toEqual({ type: "ref", name: "Date" });
+    });
+
+    it("extractAwaitedShape unwraps Promise<T>, PromiseLike<T>, nested promises, and union promises", () => {
+      const direct = parseExpressionWithPrelude(
+        "declare function load(): Promise<{ id: string; total: number }>;",
+        "load()",
+      );
+      expect(extractAwaitedShape(direct)).toEqual({
+        type: "record",
+        properties: {
+          id: { type: "text" },
+          total: { type: "number" },
+        },
+      });
+
+      const promiseLike = parseExpressionWithPrelude(
+        "declare function load(): PromiseLike<{ ok: boolean }>;",
+        "load()",
+      );
+      expect(extractAwaitedShape(promiseLike)).toEqual({
+        type: "record",
+        properties: { ok: { type: "boolean" } },
+      });
+
+      const nested = parseExpressionWithPrelude(
+        "declare const p: Promise<Promise<{ id: string }>>;",
+        "p",
+      );
+      expect(extractAwaitedShape(nested)).toEqual({
+        type: "record",
+        properties: { id: { type: "text" } },
+      });
+
+      const union = parseExpressionWithPrelude(
+        "declare const v: { id: string } | Promise<{ id: string; extra: number }>;",
+        "v",
+      );
+      expect(extractAwaitedShape(union)?.type).toBe("union");
+
+      const voidPromise = parseExpressionWithPrelude(
+        "declare function remove(): Promise<void>;",
+        "remove()",
+      );
+      expect(extractAwaitedShape(voidPromise)).toEqual({ type: "undefined" });
+
+      const anyUnion = parseExpressionWithPrelude(
+        "declare const v: Promise<any> | any;",
+        "v",
+      );
+      expect(extractAwaitedShape(anyUnion)).toBeNull();
+
+      const plain = parseExpressionWithPrelude("", '{ id: "1" }');
+      expect(extractAwaitedShape(plain)).toEqual({
+        type: "record",
+        properties: { id: { type: "literal", value: "1" } },
+      });
     });
 
     it("declared union type becomes a TypeShape union", () => {

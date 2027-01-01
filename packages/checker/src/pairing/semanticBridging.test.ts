@@ -784,4 +784,35 @@ describe("checkSemanticBridging, a sibling whose body was not read", () => {
       checkSemanticBridging(p, handlesOk).map((f) => f.provider.transitionId),
     ).toEqual(["t-200-blocked", "t-200-error"]);
   });
+
+  it("treats equality and inequality comparisons recorded in metadata.http.valueTests as testing the distinguishing literal", () => {
+    const p = provider("validateDomain", [
+      transition("t-avail", {
+        output: response(200, record({ status: literal("available") })),
+      }),
+      transition("t-taken", {
+        output: response(200, record({ status: literal("taken") })),
+        isDefault: true,
+      }),
+    ]);
+    const withEq: typeof handlesOk = {
+      ...handlesOk,
+      metadata: {
+        http: {
+          valueTests: [{ path: ["status"], op: "eq", value: "available" }],
+        },
+      },
+    };
+    const withNeq: typeof handlesOk = {
+      ...handlesOk,
+      metadata: {
+        http: {
+          valueTests: [{ path: ["status"], op: "neq", value: "available" }],
+        },
+      },
+    };
+
+    expect(checkSemanticBridging(p, withEq)).toEqual([]);
+    expect(checkSemanticBridging(p, withNeq)).toEqual([]);
+  });
 });

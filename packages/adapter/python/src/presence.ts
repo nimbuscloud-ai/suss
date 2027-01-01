@@ -473,6 +473,8 @@ export interface AskedAt {
   compared: boolean;
   negated: boolean;
   throughLogical: boolean;
+  /** Whether the read (or a question built from it) is the left operand of `and`, guarding the right side. */
+  guardsAnd: boolean;
 }
 
 /**
@@ -482,7 +484,12 @@ export interface AskedAt {
  * the name as well.
  */
 export function testAround(read: PyNode, namesCount = false): AskedAt | null {
-  const seen = { compared: false, negated: false, throughLogical: false };
+  const seen = {
+    compared: false,
+    negated: false,
+    throughLogical: false,
+    guardsAnd: false,
+  };
   let child = climbParens(read);
   let parent = child.parent;
   while (parent !== null) {
@@ -499,6 +506,14 @@ export function testAround(read: PyNode, namesCount = false): AskedAt | null {
     }
     if (step === "answer") {
       return { parent, child, ...seen };
+    }
+    if (
+      step === "throughLogical" &&
+      parent.type === "boolean_operator" &&
+      field(parent, "operator")?.text === "and" &&
+      field(parent, "left")?.id === child.id
+    ) {
+      seen.guardsAnd = true;
     }
     seen[step] = true;
     child = climbParens(

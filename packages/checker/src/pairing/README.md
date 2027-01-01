@@ -24,7 +24,7 @@ This directory has the base pairing code that every per-domain checker builds on
 
 - **Test code, stories and fixtures take no part in pairing.** A test that calls `fetch("https://test.local/")`, a server a test starts, or a Storybook decorator that mounts a router on `*` summarizes like production code, and pairing it compares a stand-in with the app. `testCode.ts:isTestCode` counts a summary of the `test` kind, a Storybook story, and any file that one of these names matches:
   - file names `*.test.*`, `*.spec.*`, `*.e2e.*`, `*.stories.*`, `*.story.*`, `*.fixture(s).*`, `*.mock.*`, `test_*.py`, `*_test.py`, `*_test.rb`, `*_test.go`, `*_spec.rb` and `conftest.py`;
-  - a folder anywhere named `__tests__`, `__mocks__`, `__fixtures__`, `__stories__`, `.storybook`, `testing` or `stories`. A plain `fixtures` folder is left alone, because projects keep sample apps there that should pair like any other code;
+  - a folder anywhere named `__tests__`, `__mocks__`, `__fixtures__`, `__stories__`, `.storybook` or `testing`. Plain `fixtures` and `stories` folders are left alone, because projects keep sample apps or routes for stories there;
   - a `test`, `tests`, `spec` or `e2e` folder at the top of the project. Deeper folders with those names are left alone, because an application can serve a route from `app/api/test/route.ts`.
 
   A summary's path starts at the directory the extract ran over, and every adapter reads the same rules from there. A package under that directory with its own package.json, pyproject.toml, setup.py, setup.cfg, Gemfile or gemspec is a project too, so the adapters also read `packages/api/test/app.js` as test code. The path alone does not show that, so the extract sets `location.inTests` on such a summary, and `isTestCode` reads it.

@@ -37,6 +37,7 @@ import type { PackDeclaration } from "@suss/ir-core";
 
 export {
   type NodeResponseOptions,
+  nodeContentTypeWrites,
   nodeResponseTerminals,
   nodeStatusWrites,
 } from "./nodeResponse.js";

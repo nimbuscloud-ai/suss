@@ -13,6 +13,7 @@
 
 import { absentPathRaises, continuationRaises } from "./absentPath.js";
 import {
+  children,
   enclosingDefinition,
   field,
   readAsType,
@@ -241,7 +242,11 @@ function orFallbackOf(node: RbNode): RbNode | null {
       parent = parent.parent;
       continue;
     }
-    if (parent.type !== "binary" || field(parent, "operator")?.text !== "||") {
+    const operator = field(parent, "operator")?.text;
+    const isFallback =
+      (parent.type === "binary" && operator === "||") ||
+      (parent.type === "operator_assignment" && operator === "||=");
+    if (!isFallback) {
       return null;
     }
     if (field(parent, "left")?.id === child.id) {
@@ -268,7 +273,7 @@ function isPresenceTest(node: RbNode, tested: Tested): boolean {
 
 /** Whether the test counts, given where its value ends up: the condition of a branch, a statement of its own, or a boolean kept for later. */
 function isTestedAt(
-  { parent, child, compared, negated, throughLogical }: AskedAt,
+  { parent, child, compared, negated, throughLogical, guardsAnd }: AskedAt,
   tested: Tested,
 ): boolean {
   if (CASE_TYPES.has(child.type)) {
@@ -280,8 +285,16 @@ function isTestedAt(
   if (throughLogical && STATEMENT_LIST_TYPES.has(parent.type)) {
     return !continuationRaises(child);
   }
-  return compared || negated;
+  return compared || negated || guardsAnd;
 }
+
+const RUBY_FUNCTION_TYPES = new Set([
+  "method",
+  "singleton_method",
+  "block",
+  "do_block",
+  "lambda",
+]);
 
 /**
  * Whether an enclosing test has already passed by the time `node` runs.
@@ -293,7 +306,11 @@ function isTestedAt(
 function isPresentAt(node: RbNode, tested: Tested): boolean {
   let child = node;
   let parent = node.parent;
+  let crossedFunction = false;
   while (parent !== null) {
+    if (RUBY_FUNCTION_TYPES.has(child.type)) {
+      crossedFunction = true;
+    }
     const inBranch = testsInto(parent, child).some((passed) =>
       isShownBy(passed.test, passed.outcome, tested),
     );
@@ -302,13 +319,62 @@ function isPresentAt(node: RbNode, tested: Tested): boolean {
       child,
       (exit) => exit === "leave",
     ).some((passed) => isShownBy(passed.test, passed.outcome, tested));
-    if ((inBranch && !absentPathRaises(parent, tested)) || pastExit) {
+    if (
+      (inBranch && !absentPathRaises(parent, tested)) ||
+      pastExit ||
+      (!crossedFunction && assignedBefore(parent, child, tested))
+    ) {
       return true;
     }
     child = parent;
     parent = parent.parent;
   }
   return false;
+}
+
+/**
+ * Whether an earlier statement in the same block or file populated this
+ * target via `ENV["X"] ||= ...` or `ENV["X"] = ...`.
+ */
+function assignedBefore(
+  parent: RbNode,
+  child: RbNode,
+  tested: Tested,
+): boolean {
+  if (!STATEMENT_LIST_TYPES.has(parent.type)) {
+    return false;
+  }
+  const statements = children(parent);
+  const at = statements.findIndex(({ id }) => id === child.id);
+  return statements.slice(0, Math.max(at, 0)).some((stmt) => {
+    const isOrAssign =
+      stmt.type === "operator_assignment" &&
+      field(stmt, "operator")?.text === "||=";
+    if (stmt.type !== "assignment" && !isOrAssign) {
+      return false;
+    }
+    const left = field(stmt, "left");
+    const right = field(stmt, "right");
+    if (left === null || right === null || peelParens(right).type === "nil") {
+      return false;
+    }
+    const target = peelParens(left);
+    return assignsKeyIn(target, tested) || (isOrAssign && tested.is(target));
+  });
+}
+
+/** Whether `target` is `container[key]` for the environment entry `tested` tracks. */
+function assignsKeyIn(target: RbNode, tested: Tested): boolean {
+  if (target.type !== "element_reference") {
+    return false;
+  }
+  const container = field(target, "object");
+  const key = target.namedChild(1);
+  return (
+    container !== null &&
+    key !== null &&
+    tested.isKeyOf(peelParens(key), peelParens(container))
+  );
 }
 
 /** A local the read initializes, the method or block it belongs to, and the key all its uses share. */

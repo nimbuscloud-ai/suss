@@ -567,6 +567,8 @@ export interface AskedAt {
   compared: boolean;
   negated: boolean;
   throughLogical: boolean;
+  /** Whether the read is on the left side of an `&&` / `and`, guarding its right side. */
+  guardsAnd: boolean;
 }
 
 /**
@@ -582,7 +584,12 @@ export function testAround(
     namesCount = false,
   }: { methods: PresenceMethods; namesCount?: boolean },
 ): AskedAt | null {
-  const seen = { compared: false, negated: false, throughLogical: false };
+  const seen = {
+    compared: false,
+    negated: false,
+    throughLogical: false,
+    guardsAnd: false,
+  };
   let child = climbParens(read);
   let parent = child.parent;
   while (parent !== null) {
@@ -597,6 +604,13 @@ export function testAround(
       return { parent, child, ...seen };
     }
     seen[step] = true;
+    if (
+      step === "throughLogical" &&
+      isAnd(parent) &&
+      field(parent, "left")?.id === child.id
+    ) {
+      seen.guardsAnd = true;
+    }
     child = climbParens(parent);
     parent = child.parent;
   }

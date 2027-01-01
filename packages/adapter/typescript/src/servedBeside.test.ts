@@ -909,3 +909,263 @@ describe("where an app the pack builds goes", () => {
     expect(routersIn(entries)).toEqual([]);
   });
 });
+
+describe("what a decorator-wired framework serves through imported modules", () => {
+  const modulePack: PatternPack = {
+    name: "module-pack",
+    languages: ["typescript"],
+    protocol: "http",
+    discovery: [
+      {
+        kind: "handler",
+        match: {
+          type: "decoratedRoute",
+          importModule: "@test/nest",
+          classDecorators: ["Controller"],
+          methodDecoratorRouteMap: { Get: "GET" },
+        },
+        requiresImport: ["@test/nest"],
+      },
+    ],
+    terminals: [
+      {
+        kind: "response",
+        match: { type: "returnStatement", excludeCallReturns: false },
+        extraction: { defaultStatusCode: 200 },
+        whenFrameworkResponds: true,
+      },
+    ],
+    inputMapping: { type: "positionalParams", params: [] },
+    servedBeside: {
+      modules: {
+        importModule: "@test/nest",
+        decorator: "Module",
+        keys: ["imports", "controllers"],
+        forwardWrappers: ["forwardRef"],
+      },
+      packages: {
+        "@test/nest": "nothing",
+        "@test/config": "nothing",
+        "@test/autoload": "routes",
+        "@test/gql": { under: "/graphql", option: "path" },
+        "@test/optional": { option: "exposeRoute" },
+        "@test/fixed": { under: "/metrics" },
+      },
+    },
+  };
+
+  const nestStub = `
+    export declare function Controller(prefix?: string): ClassDecorator;
+    export declare function Get(path?: string): MethodDecorator;
+    export declare function Module(meta?: unknown): ClassDecorator;
+    export declare function forwardRef(fn: () => unknown): unknown;
+  `;
+
+  it("records unknown, routes, and path-configured package modules while ignoring local modules, inert packages, and test files", async () => {
+    const entries = await statedFor(
+      {
+        "package.json": JSON.stringify({
+          name: "module-app",
+          dependencies: {
+            "@test/nest": "1.0.0",
+            "@test/config": "1.0.0",
+            "@test/autoload": "1.0.0",
+            "@test/gql": "1.0.0",
+            "@test/optional": "1.0.0",
+            "@test/fixed": "1.0.0",
+            "@ext/backups": "1.0.0",
+            "@ext/extra": "1.0.0",
+          },
+        }),
+        "node_modules/@test/nest/index.d.ts": nestStub,
+        "src/service.ts": `
+          export class HelperService {}
+        `,
+        "src/local.module.ts": `
+          import { Controller, Get, Module } from "@test/nest";
+          import { DynamicModule } from "@ext/extra";
+
+          @Controller("ping")
+          export class PingController {
+            @Get()
+            ping() { return { ok: true }; }
+          }
+
+          @Module()
+          export class BareModule {}
+
+          @Module({ controllers: [PingController] })
+          export class LocalModule {
+            helper() { return 1; }
+            static empty() { return; }
+            static register() {
+              const inner = () => ({ imports: [DynamicModule] });
+              void inner;
+              return { module: LocalModule, imports: [DynamicModule] };
+            }
+          }
+        `,
+        "src/app.module.ts": `
+          import { Module, forwardRef } from "@test/nest";
+          import { ConfigModule } from "@test/config";
+          import { AutoloadModule } from "@test/autoload";
+          import { GraphQLModule } from "@test/gql";
+          import { OptionalModule } from "@test/optional";
+          import { FixedModule } from "@test/fixed";
+          import { BackupsModule, externalControllers } from "@ext/backups";
+          import { LocalModule, PingController } from "./local.module";
+
+          const dynamicPath = globalThis.String("x");
+          const sharedImports = [ConfigModule.forRoot(), FixedModule];
+
+          export class PlainClass {}
+
+          @Module({
+            imports: [
+              ...sharedImports,
+              LocalModule.register(),
+              AutoloadModule,
+              GraphQLModule.forRoot(),
+              GraphQLModule.forRoot({ path: "/gql" }),
+              GraphQLModule.forRoot({ path: dynamicPath }),
+              OptionalModule,
+              OptionalModule.forRoot({}),
+              forwardRef(() => BackupsModule.forRootAsync({})),
+              forwardRef(() => { return ConfigModule; }),
+              forwardRef(),
+            ],
+            controllers: [PingController, ...externalControllers],
+          })
+          export class AppModule {}
+        `,
+        "src/app.spec.ts": `
+          import { Module } from "@test/nest";
+          import { BackupsModule } from "@ext/backups";
+
+          @Module({ imports: [BackupsModule] })
+          export class TestOnlyModule {}
+        `,
+      },
+      modulePack,
+      { experimentalDecorators: true },
+    );
+
+    expect(entries).toEqual([
+      {
+        by: "package",
+        file: "src/app.module.ts",
+        line: 12,
+        written: "FixedModule",
+        path: "/metrics/{path*}",
+      },
+      {
+        by: "package",
+        file: "src/app.module.ts",
+        line: 20,
+        written: "AutoloadModule",
+      },
+      {
+        by: "package",
+        file: "src/app.module.ts",
+        line: 21,
+        written: "GraphQLModule.forRoot()",
+        path: "/graphql/{path*}",
+      },
+      {
+        by: "package",
+        file: "src/app.module.ts",
+        line: 22,
+        written: 'GraphQLModule.forRoot({ path: "/gql" })',
+        path: "/gql/{path*}",
+      },
+      {
+        by: "package",
+        file: "src/app.module.ts",
+        line: 23,
+        written: "GraphQLModule.forRoot({ path: dynamicPath })",
+        mayNotServe:
+          "suss couldn't read the path that the package @test/gql serves",
+      },
+      {
+        by: "package",
+        file: "src/app.module.ts",
+        line: 26,
+        written: "BackupsModule.forRootAsync({})",
+        mayNotServe:
+          "suss doesn't know whether the package @ext/backups serves routes",
+      },
+      {
+        by: "package",
+        file: "src/app.module.ts",
+        line: 30,
+        written: "externalControllers",
+        mayNotServe:
+          "suss doesn't know whether the package @ext/backups serves routes",
+      },
+      {
+        by: "package",
+        file: "src/local.module.ts",
+        line: 21,
+        written: "DynamicModule",
+        mayNotServe:
+          "suss doesn't know whether the package @ext/extra serves routes",
+      },
+    ]);
+  });
+
+  it("handles cyclic spread arrays and modules without forwardWrappers", async () => {
+    const bareModulePack: PatternPack = {
+      ...modulePack,
+      servedBeside: {
+        modules: {
+          importModule: ["@test/nest"],
+          decorator: "Module",
+          keys: ["imports"],
+        },
+      },
+    };
+    const entries = await statedFor(
+      {
+        "package.json": JSON.stringify({
+          name: "cycle-app",
+          dependencies: { "@test/nest": "1.0.0", "@ext/backups": "1.0.0" },
+        }),
+        "node_modules/@test/nest/index.d.ts": nestStub,
+        "src/app.module.ts": `
+          import { Controller, Get, Module } from "@test/nest";
+          import { BackupsModule } from "@ext/backups";
+
+          @Controller("ping")
+          export class PingController {
+            @Get()
+            ping() { return { ok: true }; }
+          }
+
+          const loopA: unknown[] = [...loopB, BackupsModule];
+          const loopB: unknown[] = [...loopA];
+
+          @Module("not-an-object")
+          export class OddModule {}
+
+          @Module({ imports: loopA })
+          export class AppModule {
+            static broken() { return "not-an-object"; }
+          }
+        `,
+      },
+      bareModulePack,
+      { experimentalDecorators: true },
+    );
+
+    expect(entries).toEqual([
+      {
+        by: "package",
+        file: "src/app.module.ts",
+        line: 11,
+        written: "BackupsModule",
+        mayNotServe:
+          "suss doesn't know whether the package @ext/backups serves routes",
+      },
+    ]);
+  });
+});

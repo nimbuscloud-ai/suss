@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { functionCallBinding } from "@suss/behavioral-ir";
+import {
+  functionCallBinding,
+  restBinding,
+  storageBinding,
+} from "@suss/behavioral-ir";
 
 import { HIGH_CONFIDENCE } from "../confidence.js";
 import { lowForUnreadCode } from "./unreadCode.js";
@@ -162,5 +166,167 @@ describe("lowForUnreadCode", () => {
     };
 
     expect(levels(lowForUnreadCode([finding({})], [other]))).toEqual(["high"]);
+  });
+
+  it("lowers only findings that say something doesn't exist when a pack needs config", () => {
+    const unconfiguredEffects: UnreadPart = {
+      kind: "packNeedsConfig",
+      directory: ".",
+      sides: [{ semantics: "storage", role: "consumer" }],
+      pack: "activerecord",
+      option: "storageSystem",
+      example: '{"storageSystem":"postgresql"}',
+    };
+    const unconfiguredStorageProvider: UnreadPart = {
+      ...unconfiguredEffects,
+      sides: [{ semantics: "storage", role: "provider" }],
+    };
+    const unconfiguredUnknownSides: UnreadPart = {
+      ...unconfiguredEffects,
+      sides: [],
+    };
+    const rest = restBinding({
+      transport: "http",
+      method: "DELETE",
+      path: "/accounts/{id}",
+      recognition: "rails",
+    });
+    const storage = storageBinding({
+      storageSystem: "postgresql",
+      scope: "public",
+      container: "accounts",
+      recognition: "activerecord",
+    });
+
+    const missingHandlerStatus = finding({
+      kind: "providerContractViolation",
+      boundary: rest,
+      description: "rewritten missing-status text",
+    });
+    const undeclaredHandlerStatus = finding({
+      kind: "providerContractViolation",
+      boundary: rest,
+      description: "rewritten undeclared-status text",
+      missing: "nothing",
+    });
+    const mismatchedHandlerBody = finding({
+      kind: "providerContractViolation",
+      boundary: rest,
+      description: "rewritten body-mismatch text",
+      missing: "nothing",
+    });
+    const deadBranch = finding({
+      kind: "deadConsumerBranch",
+      boundary: rest,
+      description: "Consumer expects status 404 but provider never produces it",
+    });
+    const unhandledStatus = finding({
+      kind: "unhandledProviderCase",
+      boundary: rest,
+      description:
+        "Provider produces status 503 (5xx) but no consumer branch handles it",
+    });
+    const undeclaredConsumerStatus = finding({
+      kind: "consumerContractViolation",
+      boundary: rest,
+      description: "rewritten undeclared-consumer-status text",
+      missing: "nothing",
+    });
+    const unhandledContractStatus = finding({
+      kind: "consumerContractViolation",
+      boundary: rest,
+      description:
+        "Contract declares response 404 but consumer does not handle it",
+    });
+    const unusedColumn = finding({
+      kind: "boundaryFieldUnused",
+      boundary: storage,
+      description:
+        'accounts declares "legacy_token". The queries here don\'t read it, and there is no code that writes to it.',
+    });
+    const unknownColumn = finding({
+      kind: "boundaryFieldUnknown",
+      boundary: storage,
+      description: "rewritten unknown-column text",
+      missing: "nothing",
+    });
+    const unusedProp = finding({
+      kind: "boundaryFieldUnused",
+      description: 'Panel passes prop "extra" to Row, which never reads it.',
+    });
+    const unusedEnv = finding({
+      kind: "boundaryFieldUnused",
+      boundary: {
+        transport: "configuration",
+        recognition: "cloudformation",
+        semantics: {
+          name: "runtime-config",
+          deploymentTarget: "lambda",
+          instanceName: "Api",
+        },
+      },
+      description:
+        "Api declares environment variable DB_POOL but its codeScope has no code that reads process.env.DB_POOL.",
+    });
+    const storageSelector = finding({
+      kind: "boundarySelectorMismatch",
+      boundary: storage,
+    });
+    const restUnimplemented = finding({
+      kind: "contractOperationUnimplemented",
+      boundary: rest,
+    });
+    const inertKind = finding({
+      kind: "boundaryShapeMismatch",
+      boundary: storage,
+    });
+
+    const judged = lowForUnreadCode(
+      [
+        missingHandlerStatus,
+        undeclaredHandlerStatus,
+        mismatchedHandlerBody,
+        deadBranch,
+        unhandledStatus,
+        undeclaredConsumerStatus,
+        unhandledContractStatus,
+        unusedColumn,
+        unknownColumn,
+        unusedProp,
+        unusedEnv,
+        storageSelector,
+        restUnimplemented,
+        inertKind,
+      ],
+      [unconfiguredEffects],
+    );
+    expect(levels(judged)).toEqual([
+      "low",
+      "high",
+      "high",
+      "low",
+      "high",
+      "high",
+      "high",
+      "low",
+      "high",
+      "high",
+      "low",
+      "high",
+      "high",
+      "high",
+    ]);
+    expect(judged[0]?.confidence?.reasons).toEqual([
+      "suss didn't read what the activerecord pack would read in the project root, because its storageSystem option isn't set, and what this finding says is missing could be in it",
+    ]);
+
+    expect(
+      levels(
+        lowForUnreadCode([storageSelector], [unconfiguredStorageProvider]),
+      ),
+    ).toEqual(["low"]);
+    expect(
+      levels(lowForUnreadCode([restUnimplemented], [unconfiguredUnknownSides])),
+    ).toEqual(["low"]);
   });
 });

@@ -1452,6 +1452,97 @@ describe("a read the source spelled its own way", () => {
     );
     expect(unprovided?.description).not.toContain("process.env");
   });
+
+  it("spells unused variables from the template's declared runtime, defaulting to process.env", () => {
+    const cases: Array<{ runtimeName?: string; expected: string }> = [
+      { runtimeName: "python3.12", expected: 'os.environ["UNUSED_VAR"]' },
+      { runtimeName: "ruby3.3", expected: 'ENV["UNUSED_VAR"]' },
+      { runtimeName: "go1.x", expected: 'os.Getenv("UNUSED_VAR")' },
+      { runtimeName: "nodejs22.x", expected: "process.env.UNUSED_VAR" },
+      { runtimeName: "provided.al2023", expected: "process.env.UNUSED_VAR" },
+      { expected: "process.env.UNUSED_VAR" },
+    ];
+
+    for (const c of cases) {
+      const provider = makeRuntimeProvider({
+        instanceName: "ApiFunction",
+        envVars: ["USED_VAR", "UNUSED_VAR"],
+        codeScope: { kind: "codeUri", path: "src" },
+      });
+      const runtime =
+        c.runtimeName === undefined
+          ? provider
+          : withContract(provider, { runtime: c.runtimeName });
+      const findings = checkRuntimeConfig([
+        runtime,
+        makeCodeSummary({
+          name: "handler",
+          file: "src/app.py",
+          envReads: ["USED_VAR"],
+        }),
+      ]);
+      const unused = findings.find((f) => f.kind === "boundaryFieldUnused");
+      expect(unused?.description).toContain(`reads ${c.expected}.`);
+    }
+  });
+
+  it("spells document-level unused variables in the document's runtime language, or plainly when runtimes mix", () => {
+    const pyOnly = checkRuntimeConfig([
+      withContract(
+        makeRuntimeProvider({
+          instanceName: "PyFn",
+          envVars: ["USED_VAR", "GLOBAL_UNUSED"],
+          envVarSources: { USED_VAR: "template", GLOBAL_UNUSED: "globals" },
+          codeScope: { kind: "codeUri", path: "src" },
+        }),
+        { runtime: "python3.12" },
+      ),
+      makeCodeSummary({
+        name: "handler",
+        file: "src/app.py",
+        envReads: ["USED_VAR"],
+      }),
+    ]);
+    const pyUnused = pyOnly.find((f) => f.kind === "boundaryFieldUnused");
+    expect(pyUnused?.description).toContain(
+      'reads os.environ["GLOBAL_UNUSED"].',
+    );
+    expect(pyUnused?.description).not.toContain("process.env");
+
+    const mixed = checkRuntimeConfig([
+      withContract(
+        makeRuntimeProvider({
+          instanceName: "PyFn",
+          envVars: ["USED_PY", "GLOBAL_UNUSED"],
+          envVarSources: { USED_PY: "template", GLOBAL_UNUSED: "globals" },
+          codeScope: { kind: "codeUri", path: "py" },
+        }),
+        { runtime: "python3.12" },
+      ),
+      withContract(
+        makeRuntimeProvider({
+          instanceName: "NodeFn",
+          envVars: ["USED_NODE", "GLOBAL_UNUSED"],
+          envVarSources: { USED_NODE: "template", GLOBAL_UNUSED: "globals" },
+          codeScope: { kind: "codeUri", path: "node" },
+        }),
+        { runtime: "nodejs22.x" },
+      ),
+      makeCodeSummary({
+        name: "pyHandler",
+        file: "py/app.py",
+        envReads: ["USED_PY"],
+      }),
+      makeCodeSummary({
+        name: "nodeHandler",
+        file: "node/app.ts",
+        envReads: ["USED_NODE"],
+      }),
+    ]);
+    const mixedUnused = mixed.find((f) => f.kind === "boundaryFieldUnused");
+    expect(mixedUnused?.description).toContain("reads GLOBAL_UNUSED.");
+    expect(mixedUnused?.description).not.toContain("process.env");
+  });
 });
 
 describe("what runtime-config pairing takes for granted", () => {
@@ -1801,5 +1892,111 @@ describe("one finding per read", () => {
       },
     ]);
     expect(kept).toEqual([]);
+  });
+});
+
+describe("command-line arguments (process.argv)", () => {
+  function summaryWithConfigReads(
+    reads: Array<{ name: string; callee?: string }>,
+  ): BehavioralSummary {
+    return {
+      kind: "handler",
+      location: {
+        file: "src/cli.ts",
+        range: { start: 1, end: 10 },
+        exportName: "handler",
+      },
+      identity: {
+        name: "handler",
+        exportPath: null,
+        boundaryBinding: null,
+      },
+      inputs: [],
+      transitions: [
+        {
+          id: "t1",
+          conditions: [],
+          output: { type: "void" },
+          effects: reads.map(({ name, callee }) => ({
+            type: "interaction" as const,
+            binding: runtimeConfigBinding({
+              recognition: "@suss/runtime-node",
+            }),
+            ...(callee === undefined ? {} : { callee }),
+            interaction: {
+              class: "config-read" as const,
+              name,
+              defaulted: false,
+            },
+          })),
+          location: { start: 1, end: 10 },
+          isDefault: true,
+        },
+      ],
+      gaps: [],
+      confidence: { source: "inferred_static", level: "high" },
+    };
+  }
+
+  it("skips process.argv, aliased argv, and indexed argv[N] reads during env-var pairing", () => {
+    const provider = makeRuntimeProvider({
+      instanceName: "Fn",
+      envVars: [],
+      codeScope: { kind: "codeUri", path: "src", entry: "src/cli" },
+    });
+    const code = summaryWithConfigReads([
+      { name: "argv", callee: "process.argv" },
+      { name: "argv[2]", callee: "process.argv[2]" },
+      { name: "argv", callee: "argv" },
+      { name: "argv", callee: "proc.argv" },
+    ]);
+    const findings = checkRuntimeConfig([provider, code]);
+    expect(findings.filter((f) => f.kind === "boundaryFieldUnknown")).toEqual(
+      [],
+    );
+  });
+
+  it("still checks an actual environment variable named argv", () => {
+    const provider = makeRuntimeProvider({
+      instanceName: "Fn",
+      envVars: [],
+      codeScope: { kind: "codeUri", path: "src", entry: "src/cli" },
+    });
+    const code = summaryWithConfigReads([
+      { name: "argv", callee: "process.env.argv" },
+      { name: "argv", callee: "env.argv" },
+      { name: "argv" },
+    ]);
+    const findings = checkRuntimeConfig([provider, code]).filter(
+      (f) => f.kind === "boundaryFieldUnknown",
+    );
+    expect(findings).toHaveLength(3);
+  });
+
+  it("lowers boundaryFieldUnknown when the runtime provider has low confidence", () => {
+    const provider: BehavioralSummary = {
+      ...makeRuntimeProvider({
+        instanceName: "Fn",
+        envVars: [],
+        codeScope: { kind: "codeUri", path: "src", entry: "src/cli" },
+      }),
+      confidence: {
+        source: "declared",
+        level: "low",
+        reason: "the service loads plugins",
+      },
+    };
+    const code = summaryWithConfigReads([
+      { name: "SECRET", callee: "process.env.SECRET" },
+    ]);
+    const [finding] = checkRuntimeConfig([provider, code]).filter(
+      (f) => f.kind === "boundaryFieldUnknown",
+    );
+    expect(finding?.confidence).toEqual({
+      level: "low",
+      reasons: [
+        "suss read template.yaml::Fn with low confidence: the service loads plugins",
+      ],
+    });
   });
 });

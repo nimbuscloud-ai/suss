@@ -214,6 +214,8 @@ export interface DiscoveredUnit {
   redirectStatusKey?: string;
   /** Statuses the route's own decorators list as possible responses. */
   declaredStatuses?: number[];
+  /** True when route decorators declare a JSON `Content-Type` response header. */
+  sendsJsonContentType?: boolean;
   /**
    * Set by a declared pattern for a message-bus
    * consumer whose channel the code gives (a handler factory whose

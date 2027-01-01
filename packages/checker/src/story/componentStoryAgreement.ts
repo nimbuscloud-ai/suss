@@ -343,6 +343,7 @@ function makeUnknownArgFinding(
     },
     description: `Story "${meta.story ?? story.identity.name}" provides arg "${argName}" but component "${component.identity.name}" never reads it: ${takes}.`,
     severity: "warning",
+    missing: "nothing",
   };
 }
 

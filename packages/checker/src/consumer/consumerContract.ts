@@ -132,6 +132,7 @@ export function checkConsumerContract(
           consumer: makeSide(consumer, ct.id),
           description: `Consumer reads ${missingEverywhere.map((field) => `"${field}"`).join(", ")} on status ${label}, which the declared contract does not promise, so it relies on something the provider never agreed to keep`,
           severity: "warning",
+          missing: "nothing",
         });
       }
 
@@ -146,6 +147,7 @@ export function checkConsumerContract(
               consumer: makeSide(consumer, ct.id),
               description: `Consumer reads ${quoted} on status ${label}, which only some variants of the declared contract promise`,
               severity: "warning",
+              missing: "nothing",
             },
             `only some variants of the union have ${quoted}, and suss couldn't tell whether this branch narrows to them`,
           ),

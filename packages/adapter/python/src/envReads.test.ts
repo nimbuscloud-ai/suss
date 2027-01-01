@@ -569,6 +569,32 @@ describe("a read the program uses only behind a presence test", () => {
     ]);
   });
 
+  it("marks both sides of an `and` guard, while keeping a tail operand, raising read or raising branch undefaulted", async () => {
+    expect(
+      await handlerReads([
+        'trimmed = os.getenv("A") and os.getenv("A").strip()',
+        'chained = ready and os.getenv("B") and os.getenv("B").strip()',
+        'tail = ready and os.getenv("C")',
+        'raises = os.environ["D"] and os.environ["D"].strip()',
+      ]),
+    ).toEqual([
+      { name: "A", defaulted: true },
+      { name: "A", defaulted: true },
+      { name: "B", defaulted: true },
+      { name: "B", defaulted: true },
+      { name: "C", defaulted: false },
+      { name: "D", defaulted: false },
+      { name: "D", defaulted: true },
+    ]);
+    expect(
+      await handlerReads([
+        'if os.getenv("E") and ready:',
+        "    return None",
+        'raise RuntimeError("missing")',
+      ]),
+    ).toEqual([{ name: "E", defaulted: false }]);
+  });
+
   it("knows the value is there after a test of its type, a case, or an else that leaves", async () => {
     expect(
       await handlerReads([
@@ -1561,5 +1587,59 @@ describe("an output stream passed to a helper", () => {
     expect(db.facts("streamObject")).toHaveLength(2);
     expect(db.facts("environmentObject")).toEqual([]);
     expect(readsOf(stdlibReads(root, db))).toEqual([]);
+  });
+});
+
+describe("defaulting environment assignments", () => {
+  it("marks later reads in the same function defaulted after setdefault or assignment", async () => {
+    expect(
+      await handlerReads([
+        'os.environ.setdefault("A", "d")',
+        'x = os.environ["A"]',
+        'v = os.environ.setdefault("B", default="d")',
+        'y = os.getenv("B")',
+        'os.environ["C"] = "d"',
+        'z = os.environ["C"]',
+        "return (x, v, y, z)",
+      ]),
+    ).toEqual([
+      { name: "A", defaulted: true },
+      { name: "B", defaulted: true },
+      { name: "C", defaulted: true },
+    ]);
+  });
+
+  it("leaves reads undefaulted before setdefault, with None default, or across functions", async () => {
+    expect(
+      await handlerReads([
+        'early = os.environ["EARLY"]',
+        'os.environ.setdefault("EARLY", "d")',
+        'os.environ.setdefault("NONE_DEF", None)',
+        'none_read = os.environ["NONE_DEF"]',
+        'os.environ.setdefault("ONE_ARG")',
+        'one_arg = os.environ["ONE_ARG"]',
+        'other.setdefault("OTHER", "d")',
+        'other_read = os.environ["OTHER"]',
+        'other_call("X")',
+        'os.environ.get("OTHER_METH", "d")',
+        "return (early, none_read, one_arg, other_read)",
+      ]),
+    ).toEqual([
+      { name: "EARLY", defaulted: false },
+      { name: "NONE_DEF", defaulted: false },
+      { name: "ONE_ARG", defaulted: false },
+      { name: "OTHER", defaulted: false },
+      { name: "OTHER_METH", defaulted: true },
+    ]);
+    const crossFn = [
+      "import os",
+      'os.environ.setdefault("TOP", "d")',
+      "def handler():",
+      '    return os.environ["TOP"]',
+      "",
+    ].join("\n");
+    expect(await functionReads(crossFn, "handler")).toEqual([
+      { name: "TOP", defaulted: false },
+    ]);
   });
 });

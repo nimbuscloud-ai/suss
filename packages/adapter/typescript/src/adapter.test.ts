@@ -7777,3 +7777,119 @@ describe("a client that ends the process", () => {
     expect(callees).not.toContain("process.exit");
   });
 });
+
+describe("routes sending pre-serialized JSON text with a JSON Content-Type", () => {
+  it("clears text response body shapes when a route decorator or response call sets a JSON content type", async () => {
+    const decoratedJsonPack: PatternPack = {
+      name: "acme-rest",
+      protocol: "http",
+      languages: ["typescript"],
+      discovery: [
+        {
+          kind: "handler",
+          match: {
+            type: "decoratedRoute",
+            importModule: "@acme/rest",
+            classDecorators: ["Controller"],
+            methodDecoratorRouteMap: { Get: "GET" },
+            headerDecorator: "Header",
+          },
+        },
+      ],
+      terminals: [
+        {
+          kind: "response",
+          match: { type: "returnStatement" },
+          extraction: { defaultStatusCode: 200 },
+          whenFrameworkResponds: true,
+        },
+      ],
+      platforms: [
+        {
+          dependency: "@acme/platform",
+          terminals: [
+            {
+              kind: "response",
+              match: {
+                type: "parameterMethodCall",
+                parameterRole: "response",
+                methodChain: ["send"],
+                passThroughMethods: ["type"],
+              },
+              extraction: {
+                defaultStatusCode: 200,
+                body: { from: "argument", position: 0 },
+              },
+            },
+          ],
+          contentTypeWrites: [
+            {
+              type: "parameterMethodCall",
+              parameterRole: "response",
+              method: "type",
+              mimeArgument: 0,
+              shorthands: ["json"],
+            },
+          ],
+        },
+      ],
+      inputMapping: {
+        type: "decoratedParams",
+        decoratorRoleMap: { Res: "response" },
+        takesResponse: { roles: ["response"] },
+      },
+    };
+    const project = createTestProject();
+    project.createSourceFile(
+      "/package.json",
+      JSON.stringify({ dependencies: { "@acme/platform": "1.0.0" } }),
+    );
+    project.createSourceFile(
+      "/node_modules/@acme/rest/index.d.ts",
+      `export declare function Controller(prefix?: string): ClassDecorator;
+       export declare function Get(path?: string): MethodDecorator;
+       export declare function Header(name: string, value: string): MethodDecorator;
+       export declare function Res(): ParameterDecorator;`,
+    );
+    project.createSourceFile(
+      "/timeline.ts",
+      `import { Controller, Get, Header, Res } from "@acme/rest";
+       declare function serializeBucket(): Promise<string>;
+       @Controller("timeline")
+       export class TimelineController {
+         @Get("json-text")
+         @Header("Content-Type", "application/json")
+         getJsonText(): Promise<string> {
+           return serializeBucket();
+         }
+
+         @Get("plain-text")
+         getPlainText(): Promise<string> {
+           return serializeBucket();
+         }
+
+         @Get("res-type-json")
+         sendViaRes(@Res() res: { type(m: string): { send(b: string): void } }) {
+           res.type("json").send('{"id":"1"}');
+         }
+       }`,
+    );
+    const adapter = createTypeScriptAdapter({
+      project,
+      frameworks: [decoratedJsonPack],
+      includeReachable: false,
+    });
+    const summaries = await adapter.extractAll();
+    const bodyOf = (name: string) => {
+      const out = summaries.find((s) => s.identity.name === name)
+        ?.transitions[0]?.output;
+      return out?.type === "response" ? out.body : undefined;
+    };
+
+    expect(bodyOf("TimelineController.getJsonText")).toBeNull();
+    expect(bodyOf("TimelineController.getPlainText")).toEqual({
+      type: "text",
+    });
+    expect(bodyOf("TimelineController.sendViaRes")).toBeNull();
+  });
+});

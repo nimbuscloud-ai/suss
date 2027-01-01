@@ -26,6 +26,7 @@ import {
   type FindingCauseSchema,
   type FindingConfidenceSchema,
   FindingKindSchema,
+  type FindingMissingSchema,
   type FindingSchema,
   type FindingSeveritySchema,
   type FindingSideSchema,
@@ -550,6 +551,7 @@ export type BehavioralSummary = z.infer<typeof BehavioralSummarySchema>;
 export type SummaryDiff = z.infer<typeof SummaryDiffSchema>;
 
 export type FindingSide = z.infer<typeof FindingSideSchema>;
+export type FindingMissing = z.infer<typeof FindingMissingSchema>;
 export type Finding = z.infer<typeof FindingSchema>;
 export type FindingConfidence = z.infer<typeof FindingConfidenceSchema>;
 export type FindingCause = z.infer<typeof FindingCauseSchema>;

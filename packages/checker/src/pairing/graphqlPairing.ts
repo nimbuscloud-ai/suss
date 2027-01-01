@@ -100,6 +100,7 @@ export function pairGraphqlOperations(
     return { pairs: [], findings: [], unchecked: [], uncheckedFields: [] };
   }
   const provided = providedIn(summaries);
+  const hasServer = hasGraphqlService(provided);
   const services = servicesInRun(provided);
   const schemas: SchemaLookup = {
     byDocument: schemasByDocument(summaries),
@@ -129,6 +130,9 @@ export function pairGraphqlOperations(
         ),
       );
     }
+    if (!hasServer) {
+      continue;
+    }
     // Pairing with whichever schema shares the field names would check
     // the operation against a service it may never reach.
     const unknownService = unknownServiceReason(meta, services);
@@ -140,6 +144,14 @@ export function pairGraphqlOperations(
   }
 
   return result;
+}
+
+function hasGraphqlService(provided: Provided): boolean {
+  return (
+    provided.resolvers.size > 0 ||
+    provided.unread.length > 0 ||
+    provided.documents.length > 0
+  );
 }
 
 function providedIn(summaries: readonly BehavioralSummary[]): Provided {
@@ -933,5 +945,6 @@ function nestedFieldUnknownFinding(
     // The schema is in the run and does not declare the field, so the
     // server rejects every operation using this selection at validation.
     severity: "error",
+    missing: "nothing",
   };
 }

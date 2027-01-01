@@ -64,6 +64,20 @@ export function dynamicBlocks(
   return written;
 }
 
+/** Whether any `dynamic` block with this label has a `for_each` that could not be expanded. */
+export function hasUnexpandedDynamic(
+  body: Record<string, unknown>,
+  block: string,
+  scope: ReferenceScope,
+): boolean {
+  const labelled = arrayOf(body[DYNAMIC]).flatMap((entry) =>
+    recordsIn(asRecord(entry)?.[block]),
+  );
+  return labelled.some(
+    (declared) => statedMap(declared.for_each, scope) === null,
+  );
+}
+
 /**
  * An entry that leaves an iterator reference unfilled does not match
  * what the content expects, so its block is dropped instead of being

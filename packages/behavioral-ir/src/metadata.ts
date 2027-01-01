@@ -1157,6 +1157,19 @@ export const HttpMetadataSchema = z.object({
   requestMethodTests: z
     .array(z.object({ path: z.array(z.string()), method: z.string() }))
     .optional(),
+  /**
+   * Every comparison of a response body field with a fixed value, in a branch
+   * condition or outside one, as in `setAvailable(data.status === "available")`.
+   */
+  valueTests: z
+    .array(
+      z.object({
+        path: z.array(z.string()),
+        op: z.enum(["eq", "neq"]),
+        value: z.union([z.string(), z.number(), z.boolean()]),
+      }),
+    )
+    .optional(),
   /** Where a handler that several routes share reads which of them the request matched. */
   requestRoute: RequestRouteReadsSchema.optional(),
   /**

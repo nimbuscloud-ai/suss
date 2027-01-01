@@ -14,6 +14,7 @@
   "pipeline": "Node: stream function piping a source into a destination, such as a response",
   "pipe": "Node: Readable#pipe, piping a stream into a destination, such as a response",
   "end": "node:http: ServerResponse#end, sending the response with or without a body",
+  "setHeader": "node:http: ServerResponse#setHeader, setting a response header",
   "writeHead": "node:http: ServerResponse#writeHead, setting the status code and headers",
   "__dirname": "language: a variable every CommonJS module has, with the folder it's in",
   "__filename": "language: a variable every CommonJS module has, with its own path",

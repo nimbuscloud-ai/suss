@@ -6,10 +6,12 @@ import { z } from "zod";
 
 import {
   EXPRESS_MIDDLEWARE,
+  expressContentTypeWrites,
   expressResponseTerminals,
   expressStatusWrites,
 } from "@suss/framework-express";
 import {
+  fastifyContentTypeWrites,
   fastifyReplyTerminals,
   fastifyStatusWrites,
 } from "@suss/framework-fastify";
@@ -17,6 +19,7 @@ import {
 import { HTTP_STATUS_CONSTANTS, NEST_EXCEPTIONS } from "./httpStatus.js";
 import { NEST_GUARDS } from "./libraryGuards.js";
 import { NEST_PIPES } from "./libraryPipes.js";
+import { PACKAGES } from "./packages.js";
 import {
   NEST_APPLICATION,
   NEST_PARAMETER_ROLES,
@@ -111,6 +114,7 @@ export function nestjsRestFramework(
           // `@HttpCode(n)` sets the status for one handler.
           defaultStatusCodes: { Post: 201 },
           statusCodeDecorator: "HttpCode",
+          headerDecorator: "Header",
           statusCodeConstants: HTTP_STATUS_CONSTANTS,
           redirect: {
             decorator: "Redirect",
@@ -224,11 +228,13 @@ export function nestjsRestFramework(
         dependency: "@nestjs/platform-express",
         terminals: expressResponseTerminals(RES),
         statusWrites: expressStatusWrites(RES),
+        contentTypeWrites: expressContentTypeWrites(RES),
       },
       {
         dependency: "@nestjs/platform-fastify",
         terminals: fastifyReplyTerminals(RES),
         statusWrites: fastifyStatusWrites(RES),
+        contentTypeWrites: fastifyContentTypeWrites(RES),
       },
     ],
 
@@ -241,6 +247,16 @@ export function nestjsRestFramework(
       },
     },
     requestMethod: [["request", "method"]],
+
+    servedBeside: {
+      modules: {
+        importModule: "@nestjs/common",
+        decorator: "Module",
+        keys: ["imports", "controllers"],
+        forwardWrappers: ["forwardRef"],
+      },
+      packages: PACKAGES,
+    },
   };
 }
 

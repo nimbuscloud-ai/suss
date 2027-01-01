@@ -343,6 +343,11 @@ export type DiscoveryMatch =
       declaredStatuses?: DeclaredStatusDecorators;
       /** A decorator that makes a route redirect, NestJS's `@Redirect`. */
       redirect?: RouteRedirect;
+      /**
+       * A decorator, imported from `importModule`, whose first two arguments
+       * set a response header name and value, NestJS's `@Header(name, value)`.
+       */
+      headerDecorator?: string;
       /** What the framework runs around a route, NestJS's guards and the like. */
       wrappers?: RouteWrapperForms;
     }
@@ -1954,6 +1959,23 @@ export type StatusWritePattern =
     } & ParameterAddress);
 
 /**
+ * A call on the response parameter that sets its `Content-Type` header, so
+ * a handler sending pre-serialized JSON text (`string`) with a JSON content
+ * type is not read as sending a plain string body.
+ */
+export type ContentTypeWritePattern = {
+  /** `res.type("json")`, `res.set("Content-Type", ...)`, `res.set({ ... })`, or `res.writeHead(200, { ... })`. */
+  type: "parameterMethodCall";
+  method: string;
+  mimeArgument?: number;
+  shorthands?: string[];
+  nameArgument?: number;
+  valueArgument?: number;
+  headersArgument?: number;
+  passThroughMethods?: string[];
+} & ParameterAddress;
+
+/**
  * Where a terminal that writes no status of its own takes its status:
  * from a write earlier on its path, as net/http's `w.WriteHeader(201)`
  * before `w.Write(body)` and Koa's `ctx.status = 404` before
@@ -2052,6 +2074,7 @@ export interface PlatformPatterns {
   dependency: string;
   terminals: TerminalPattern[];
   statusWrites?: StatusWritePattern[];
+  contentTypeWrites?: ContentTypeWritePattern[];
   /**
    * Why the adapter reads this library without knowing that the project
    * runs on it: the manifest lists none of the pack's platforms, or more
@@ -2706,6 +2729,8 @@ export interface ServedBesideDeclaration {
   config?: ServedConfig;
   /** Files whose exported matcher picks the requests a function runs in front of every route for. */
   middleware?: ServedMiddleware;
+  /** Class decorators whose metadata lists modules or controllers imported from packages. */
+  modules?: ServedModules;
   /**
    * Library functions whose result serves requests when the pack's mount
    * method is handed it, such as a static file server or a proxy. A
@@ -2751,6 +2776,22 @@ export interface PackagePath {
   under?: string;
   /** The option of the plugin that sets the path. */
   option?: string;
+}
+
+/**
+ * Where a decorator-wired framework such as NestJS lists the modules and
+ * controllers an application brings in from packages, as in
+ * `@Module({ imports: [ExternalModule.forRoot()], controllers: [...] })`.
+ */
+export interface ServedModules {
+  /** The module that exports `decorator`, such as `"@nestjs/common"`. */
+  importModule: string | readonly string[];
+  /** The class decorator declaring a module, such as `"Module"`. */
+  decorator: string;
+  /** The keys of the module metadata object whose lists may bring in routes from a package. */
+  keys: readonly string[];
+  /** Wrappers from `importModule` whose arrow callback returns the referenced module, such as `"forwardRef"`. */
+  forwardWrappers?: readonly string[];
 }
 
 /**
@@ -2871,6 +2912,11 @@ export interface PatternPack {
    * this out.
    */
   statusWrites?: StatusWritePattern[];
+  /**
+   * Statements or chained calls on the response parameter that set its
+   * `Content-Type` header. Only the TypeScript adapter reads them.
+   */
+  contentTypeWrites?: ContentTypeWritePattern[];
   /**
    * The statements that say the response goes out somewhere this pack
    * doesn't describe, such as Fastify's `return reply`. Only the

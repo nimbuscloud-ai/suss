@@ -372,6 +372,7 @@ export type {
   ConfigWrapper,
   ConfigWrapperOption,
   ConfigWrapperPath,
+  ContentTypeWritePattern,
   ContractPattern,
   DeclaredBinding,
   DeclaredDiscoveryMatch,
@@ -451,6 +452,7 @@ export type {
   ServedBesideDeclaration,
   ServedConfig,
   ServedMiddleware,
+  ServedModules,
   ServedPages,
   ServingCall,
   SharedInclude,
@@ -963,6 +965,8 @@ export interface RawCodeStructure {
   requestMethod?: string[][];
   /** What a REST pack's handlers read to ask whether the request used one method, from the pack. */
   requestMethodTests?: { path: string[]; method: string }[];
+  /** Every comparison of a response body field with a fixed value, in a branch condition or outside one. */
+  valueTests?: NonNullable<HttpMetadata["valueTests"]>;
   /** Where a REST pack's handlers read which route the request matched, from the pack. */
   requestRoute?: RequestRouteReads;
   /** What a test pack found about a `test` unit: whether it is skipped, and what it replaces with a mock. */
@@ -1547,6 +1551,9 @@ function buildHttpMetadataValue(raw: RawCodeStructure): HttpMetadata | null {
   }
   if (raw.requestMethodTests !== undefined) {
     http.requestMethodTests = raw.requestMethodTests;
+  }
+  if (raw.valueTests !== undefined && raw.valueTests.length > 0) {
+    http.valueTests = raw.valueTests;
   }
   if (raw.requestRoute !== undefined) {
     http.requestRoute = raw.requestRoute;

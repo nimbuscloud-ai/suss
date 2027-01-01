@@ -614,6 +614,36 @@ describe("a read the program uses only behind a presence test", () => {
     ]);
   });
 
+  it("marks both sides of an && / `and` guard, while keeping a tail operand, raising read or raising branch undefaulted", async () => {
+    expect(
+      await handlerReads([
+        'trimmed = ENV["A"] && ENV["A"].strip',
+        'chained = ready && ENV["B"] && ENV["B"].strip',
+        'word = (ENV["C"] and ENV["C"].strip)',
+        'tail = ready && ENV["D"]',
+        'raises = ENV.fetch("E") && ENV.fetch("E").strip',
+      ]),
+    ).toEqual([
+      { name: "A", defaulted: true },
+      { name: "A", defaulted: true },
+      { name: "B", defaulted: true },
+      { name: "B", defaulted: true },
+      { name: "C", defaulted: true },
+      { name: "C", defaulted: true },
+      { name: "D", defaulted: false },
+      { name: "E", defaulted: false },
+      { name: "E", defaulted: true },
+    ]);
+    expect(
+      await handlerReads([
+        'if ENV["F"] && ready',
+        "  return",
+        "end",
+        'raise "missing"',
+      ]),
+    ).toEqual([{ name: "F", defaulted: false }]);
+  });
+
   it("knows the value is there after a test of its class, a case, or an else that leaves", async () => {
     expect(
       await handlerReads([
@@ -1780,5 +1810,56 @@ describe("a parameter default", () => {
         "audited",
       ),
     ).toEqual([{ name: "LEDGER_REGION", defaulted: true }]);
+  });
+});
+
+describe("defaulting environment assignments", () => {
+  it("marks ENV['X'] ||= ... and subsequent reads in the same method defaulted", async () => {
+    expect(
+      await handlerReads([
+        'ENV["A"] ||= "d"',
+        'x = ENV["A"]',
+        'ENV["B"] ||= "d"',
+        'y = ENV.fetch("B")',
+        'ENV["C"] = "d"',
+        'z = ENV["C"]',
+        'loc = ENV["LOC"]',
+        'loc ||= "d"',
+        "[x, y, z, loc]",
+      ]),
+    ).toEqual([
+      { name: "A", defaulted: true },
+      { name: "B", defaulted: true },
+      { name: "C", defaulted: true },
+      { name: "LOC", defaulted: true },
+    ]);
+  });
+
+  it("leaves reads undefaulted before ||=, on the right of ||=, after nil, or across methods", async () => {
+    expect(
+      await handlerReads([
+        'early = ENV["EARLY"]',
+        'ENV["EARLY"] ||= "d"',
+        'x ||= ENV["RHS"]',
+        'ENV["NIL_SET"] = nil',
+        'after_nil = ENV["NIL_SET"]',
+        'other = "v"',
+        "[early, x, after_nil, other]",
+      ]),
+    ).toEqual([
+      { name: "EARLY", defaulted: false },
+      { name: "RHS", defaulted: false },
+      { name: "NIL_SET", defaulted: false },
+    ]);
+    const crossMethod = [
+      'ENV["TOP"] ||= "d"',
+      "def handler",
+      '  ENV["TOP"]',
+      "end",
+      "",
+    ].join("\n");
+    expect(await methodReads(crossMethod, "handler")).toEqual([
+      { name: "TOP", defaulted: false },
+    ]);
   });
 });

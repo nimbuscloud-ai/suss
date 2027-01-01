@@ -141,4 +141,53 @@ describe("statuses a route's decorators declare", () => {
       },
     ]);
   });
+
+  it("marks routes whose class or method header decorator sets a JSON Content-Type", () => {
+    const project = createTestProject();
+    project.createSourceFile(
+      "/node_modules/@acme/web/index.d.ts",
+      `export const Controller: (...args: unknown[]) => ClassDecorator;
+       export const Get: (...args: unknown[]) => MethodDecorator;
+       export const SetHeader: (name: string, value: string) => MethodDecorator & ClassDecorator;`,
+    );
+    const file = project.createSourceFile(
+      "/buckets.ts",
+      `import { Controller, Get, SetHeader } from "@acme/web";
+       declare const dynamicMime: string;
+       @SetHeader("Content-Type", "application/json")
+       @Controller("buckets")
+       export class BucketsController {
+         @Get("inherited")
+         inherited() { return "{}"; }
+
+         @Get("overridden")
+         @SetHeader("X-Trace", "1")
+         @SetHeader("Content-Type", "text/plain")
+         overridden() { return "plain"; }
+
+         @Get("direct")
+         @SetHeader("Content-Type", "application/problem+json")
+         @SetHeader("Content-Type", "text/plain")
+         direct() { return "{}"; }
+
+         @Get("dynamic")
+         @SetHeader("Content-Type", dynamicMime)
+         dynamic() { return "{}"; }
+       }`,
+    );
+    const units = discoverDecoratedRoutes(
+      file,
+      { ...MATCH, headerDecorator: "SetHeader" },
+      "handler",
+      new ResolutionStore(),
+    );
+    expect(units.map((u) => [u.name, u.sendsJsonContentType ?? false])).toEqual(
+      [
+        ["BucketsController.inherited", true],
+        ["BucketsController.overridden", false],
+        ["BucketsController.direct", true],
+        ["BucketsController.dynamic", true],
+      ],
+    );
+  });
 });

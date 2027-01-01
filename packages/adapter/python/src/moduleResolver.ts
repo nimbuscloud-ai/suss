@@ -173,5 +173,38 @@ export function resolveModule(
   if (spec.relativeLevel > 0) {
     return resolveRelativeModule(importingFile, spec, options);
   }
-  return resolveAbsoluteModule(spec.module, options);
+  const absolute = resolveAbsoluteModule(spec.module, options);
+  if (absolute.status === "resolved" || absolute.reason !== "external") {
+    return absolute;
+  }
+  return resolveSiblingFallback(importingFile, spec.module, options);
+}
+
+const EXTERNAL: ModuleResolution = { status: "unresolved", reason: "external" };
+
+/**
+ * Last-resort lookup beside `importingFile` when no configured root has the
+ * module. Python puts a script's own folder on `sys.path` (for example a Lambda
+ * entry folder `src/app.py` importing `src/helpers.py`), whereas inside a
+ * package (`__init__.py` present) bare imports never resolve as siblings.
+ */
+function resolveSiblingFallback(
+  importingFile: string,
+  dotted: string,
+  options: ModuleResolverOptions,
+): ModuleResolution {
+  if (dotted === "") {
+    return EXTERNAL;
+  }
+  const dir = path.dirname(importingFile);
+  if (
+    !isInsideAnyRoot(dir, options.roots) ||
+    fs.existsSync(path.join(dir, "__init__.py"))
+  ) {
+    return EXTERNAL;
+  }
+  const candidates = candidatesUnderRoot(dir, dotted);
+  return candidates.length > 0
+    ? { status: "resolved", file: candidates[0] as string }
+    : EXTERNAL;
 }
