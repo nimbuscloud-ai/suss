@@ -129,17 +129,43 @@ describe("runtimeEnvReadMarkers", () => {
     confidence: { source: "inferred_static", level: "high" },
   });
 
-  it("emits nothing when no summary in the run reads runtime config", () => {
-    const empty: BehavioralSummary = {
-      ...readerSummary(),
-      transitions: [],
+  const silent: BehavioralSummary = { ...readerSummary(), transitions: [] };
+
+  it("emits nothing when no code in the run is deployed or reads runtime config", () => {
+    expect(
+      runtimeEnvReadMarkers(
+        [{ recognition: "node", names: ["NODE_OPTIONS"] }],
+        [".ts"],
+        [silent],
+      ),
+    ).toEqual([]);
+  });
+
+  it("emits a marker for a deployed function that reads nothing", () => {
+    const deployed: BehavioralSummary = {
+      ...silent,
+      identity: {
+        ...silent.identity,
+        deployableUnit: { deploymentTarget: "lambda", instanceName: "Fn" },
+      },
     };
     expect(
       runtimeEnvReadMarkers(
         [{ recognition: "node", names: ["NODE_OPTIONS"] }],
-        [empty],
+        [".ts"],
+        [deployed],
       ),
-    ).toEqual([]);
+    ).toHaveLength(1);
+  });
+
+  it("emits one marker however many files read a variable", () => {
+    expect(
+      runtimeEnvReadMarkers(
+        [{ recognition: "node", names: ["NODE_OPTIONS"] }],
+        [".ts"],
+        [readerSummary("services/a"), readerSummary("services/b")],
+      ),
+    ).toHaveLength(1);
   });
 
   it("emits one marker per non-empty runtime entry and preserves the reader's workspace", () => {
@@ -148,6 +174,7 @@ describe("runtimeEnvReadMarkers", () => {
         { recognition: "empty", names: [] },
         { recognition: "node", names: ["NODE_OPTIONS", "TZ"] },
       ],
+      [".ts", ".js"],
       [readerSummary()],
     );
     expect(plain).toHaveLength(1);
@@ -159,10 +186,12 @@ describe("runtimeEnvReadMarkers", () => {
     expect(plain[0]?.metadata?.libraryEnvReads).toEqual({
       module: "node",
       names: ["NODE_OPTIONS", "TZ"],
+      extensions: [".ts", ".js"],
     });
 
     const withWs = runtimeEnvReadMarkers(
       [{ recognition: "node", names: ["NODE_OPTIONS"] }],
+      [".ts"],
       [readerSummary("services/api")],
     );
     expect(withWs[0]?.location.workspace).toBe("services/api");

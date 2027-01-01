@@ -4464,6 +4464,7 @@ function readWalkedFiles(reading: FileReading): FilesRead {
             ? []
             : [{ recognition: pack.name, names: pack.runtimeEnvVars }],
         ),
+        SOURCE_SUFFIXES,
         enriched,
       ),
     ),

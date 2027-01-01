@@ -1224,6 +1224,7 @@ async function runPython(
             : [{ recognition: pack.name, names: pack.runtimeEnvVars }],
         ),
       ],
+      [".py"],
       summaries,
     ),
   );

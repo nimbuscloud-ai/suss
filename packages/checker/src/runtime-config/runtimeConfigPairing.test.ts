@@ -988,72 +988,182 @@ describe("checkRuntimeConfig", () => {
       expect(unused[0].description).toContain("POWERTOOLS_SERVICE_NAME");
     });
 
-    it("scopes a runtime marker to the runtime whose directory or summary owns it", () => {
-      const nodeRuntime = makeRuntimeProvider({
-        instanceName: "nodeFn",
-        envVars: ["NODE_OPTIONS", "PYTHONUNBUFFERED", "TABLE_NAME"],
-        codeScope: { kind: "codeUri", path: "services/node/" },
-      });
-      const pyMarker: BehavioralSummary = {
-        ...marker,
-        location: {
-          file: "services/python/app.py",
-          range: { start: 0, end: 0 },
-          exportName: null,
-        },
-        metadata: {
-          libraryEnvReads: {
-            module: "python-env",
-            names: ["PYTHONUNBUFFERED"],
-          },
-        },
-      };
-      const nodeMarker: BehavioralSummary = {
-        ...marker,
-        location: {
-          file: "services/node/index.ts",
-          range: { start: 0, end: 0 },
-          exportName: null,
-        },
-        metadata: {
-          libraryEnvReads: { module: "node", names: ["NODE_OPTIONS"] },
-        },
-      };
-      const nodeCode = makeCodeSummary({
-        name: "nodeHandler",
-        file: "services/node/index.ts",
-        envReads: ["TABLE_NAME"],
-      });
-      const findings = checkRuntimeConfig([
-        nodeRuntime,
-        nodeCode,
-        nodeMarker,
-        pyMarker,
-      ]);
-      const unused = findings.filter((f) => f.kind === "boundaryFieldUnused");
-      expect(unused).toHaveLength(1);
-      expect(unused[0]?.description).toContain("PYTHONUNBUFFERED");
+    const NODE = { module: "node", names: ["NODE_OPTIONS"] };
+    const PYTHON = { module: "python-env", names: ["PYTHONUNBUFFERED"] };
+    const nodeMarker: BehavioralSummary = {
+      ...marker,
+      metadata: { libraryEnvReads: { ...NODE, extensions: [".ts", ".js"] } },
+    };
+    const pythonMarker: BehavioralSummary = {
+      ...marker,
+      metadata: { libraryEnvReads: { ...PYTHON, extensions: [".py"] } },
+    };
 
-      const unplacedDirRuntime = makeRuntimeProvider({
-        instanceName: "tfFn",
-        envVars: ["AWS_LAMBDA_EXEC_WRAPPER", "NODE_OPTIONS", "TABLE_NAME"],
-        codeScope: { kind: "unknown", entry: "services/node/index" },
-      });
-      const withSelfReads: BehavioralSummary = {
-        ...unplacedDirRuntime,
-        metadata: {
-          ...unplacedDirRuntime.metadata,
-          libraryEnvReads: {
-            module: "lambda",
-            names: ["AWS_LAMBDA_EXEC_WRAPPER"],
-          },
+    const functionIn = (folder: string, envVars: string[]) =>
+      makeRuntimeProvider({
+        instanceName: folder,
+        envVars,
+        codeScope: {
+          kind: "codeUri",
+          path: `functions/${folder}/`,
+          entry: `functions/${folder}/index`,
         },
+      });
+    const handlerIn = (
+      folder: string,
+      file = "index.ts",
+      envReads = ["TABLE_NAME"],
+    ) =>
+      makeCodeSummary({
+        name: folder,
+        file: `functions/${folder}/${file}`,
+        envReads,
+      });
+    const unusedIn = (summaries: BehavioralSummary[]) =>
+      checkRuntimeConfig(summaries)
+        .filter((f) => f.kind === "boundaryFieldUnused")
+        .map((f) => f.description);
+
+    it("counts a library's and a language's variables for every function that runs them", () => {
+      const envVars = ["TABLE_NAME", "NODE_OPTIONS", "POWERTOOLS_SERVICE_NAME"];
+      const libraryInA: BehavioralSummary = {
+        ...marker,
+        location: { ...marker.location, file: "functions/a/index.ts" },
       };
       expect(
-        checkRuntimeConfig([withSelfReads, nodeCode, nodeMarker]).filter(
-          (f) => f.kind === "boundaryFieldUnused",
-        ),
+        unusedIn([
+          functionIn("a", envVars),
+          functionIn("b", envVars),
+          handlerIn("a"),
+          handlerIn("b"),
+          libraryInA,
+          nodeMarker,
+        ]),
       ).toEqual([]);
+    });
+
+    it("counts a library that a file outside the function's folder imports", () => {
+      const libraryInShared: BehavioralSummary = {
+        ...marker,
+        location: { ...marker.location, file: "shared/logger.ts" },
+      };
+      expect(
+        unusedIn([
+          functionIn("a", ["TABLE_NAME", "POWERTOOLS_SERVICE_NAME"]),
+          {
+            ...handlerIn("a"),
+            metadata: { moduleImports: ["shared/logger.ts"] },
+          },
+          libraryInShared,
+        ]),
+      ).toEqual([]);
+    });
+
+    it("reports another language's variable on a function that doesn't run it", () => {
+      const envVars = ["TABLE_NAME", "NODE_OPTIONS", "PYTHONUNBUFFERED"];
+      expect(
+        unusedIn([
+          functionIn("node", envVars),
+          functionIn("python", envVars),
+          handlerIn("node"),
+          handlerIn("python", "index.py"),
+          nodeMarker,
+          pythonMarker,
+        ]),
+      ).toEqual([
+        expect.stringContaining(
+          "node declares environment variable PYTHONUNBUFFERED",
+        ),
+        expect.stringContaining(
+          "python declares environment variable NODE_OPTIONS",
+        ),
+      ]);
+    });
+
+    it("counts a language's variables for a function whose code reads none", () => {
+      expect(
+        unusedIn([
+          functionIn("a", ["TABLE_NAME"]),
+          functionIn("quiet", ["NODE_OPTIONS"]),
+          handlerIn("a"),
+          handlerIn("quiet", "index.ts", []),
+          nodeMarker,
+        ]),
+      ).toEqual([]);
+    });
+
+    it("says nothing about a language's variable when none of the function's code is in the run", () => {
+      const scopeWithoutCode = makeRuntimeProvider({
+        instanceName: "elsewhere",
+        envVars: ["NODE_OPTIONS"],
+        codeScope: { kind: "codeUri", path: "functions/elsewhere/" },
+      });
+      expect(
+        unusedIn([
+          scopeWithoutCode,
+          functionIn("a", ["TABLE_NAME"]),
+          handlerIn("a"),
+          nodeMarker,
+        ]),
+      ).toEqual([]);
+    });
+
+    it("counts what a runtime's own declaration says its platform reads for that runtime alone", () => {
+      const envVars = ["TABLE_NAME", "AWS_LAMBDA_EXEC_WRAPPER"];
+      const lambda = functionIn("a", envVars);
+      expect(
+        unusedIn([
+          {
+            ...lambda,
+            metadata: {
+              ...lambda.metadata,
+              libraryEnvReads: {
+                module: "lambda",
+                names: ["AWS_LAMBDA_EXEC_WRAPPER"],
+              },
+            },
+          },
+          functionIn("b", envVars),
+          handlerIn("a"),
+          handlerIn("b"),
+        ]),
+      ).toEqual([expect.stringContaining("b declares")]);
+    });
+
+    describe("declared in a template's Globals", () => {
+      const withGlobals = (folder: string, envVars: string[]) =>
+        makeRuntimeProvider({
+          instanceName: folder,
+          envVars,
+          envVarSources: Object.fromEntries(
+            envVars.map((name) => [name, "globals" as const]),
+          ),
+          codeScope: { kind: "codeUri", path: `functions/${folder}/` },
+        });
+
+      it("counts a variable that one function's language reads for the whole template", () => {
+        const envVars = ["TABLE_NAME", "NODE_OPTIONS", "PYTHONUNBUFFERED"];
+        expect(
+          unusedIn([
+            withGlobals("node", envVars),
+            withGlobals("python", envVars),
+            handlerIn("node"),
+            handlerIn("python", "index.py"),
+            nodeMarker,
+            pythonMarker,
+          ]),
+        ).toEqual([]);
+      });
+
+      it("doesn't take a language's read as a sign that the template's code was read", () => {
+        expect(
+          unusedIn([
+            withGlobals("elsewhere", ["LOG_LEVEL", "NODE_OPTIONS"]),
+            handlerIn("a"),
+            nodeMarker,
+          ]),
+        ).toEqual([]);
+      });
     });
   });
 

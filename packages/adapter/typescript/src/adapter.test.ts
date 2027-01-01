@@ -1485,6 +1485,7 @@ describe("library env-read markers", () => {
     expect(marker?.metadata?.libraryEnvReads).toEqual({
       module: "node",
       names: ["NODE_OPTIONS", "TZ"],
+      extensions: expect.arrayContaining([".ts", ".js"]),
     });
   });
 });

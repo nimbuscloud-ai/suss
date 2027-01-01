@@ -155,6 +155,7 @@ describe("a method a deploy manifest points at", () => {
     ).toEqual({
       module: "entry-inline-test-pack",
       names: ["AWS_LAMBDA_EXEC_WRAPPER"],
+      extensions: [".rb"],
     });
   });
 });

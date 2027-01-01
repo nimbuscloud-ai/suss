@@ -357,6 +357,14 @@ describe("summaryCountsByPack", () => {
     };
     expect(summaryCountsByPack([unbound]).size).toBe(0);
   });
+
+  it("skips the marker of the variables a pack's library reads", () => {
+    const marker: BehavioralSummary = {
+      ...summaryFrom("node", { transitions: 0 }),
+      metadata: { libraryEnvReads: { module: "node", names: ["TZ"] } },
+    };
+    expect(summaryCountsByPack([marker]).size).toBe(0);
+  });
 });
 
 describe("buildUngatedExtractionReport", () => {

@@ -1434,16 +1434,22 @@ export const LibraryEnvReadsSchema = z.object({
   module: z.string(),
   prefixes: z.array(z.string()).optional(),
   names: z.array(z.string()).optional(),
+  /**
+   * The suffixes of the files a language runs, such as `.py`, when the
+   * language itself does the reading. The variables then count only for
+   * a runtime that runs such a file.
+   */
+  extensions: z.array(z.string()).optional(),
 });
 
 export type LibraryEnvReads = z.infer<typeof LibraryEnvReadsSchema>;
 
 /**
- * Env vars a library reads from inside node_modules, declared by the
- * pack that covers the library and stamped on a marker summary at
- * extract time. The runtime-config pairing consults these before
- * calling a declared variable unused, since the reading code is never
- * walked.
+ * Env vars a library reads from inside node_modules, or a language reads
+ * as it starts, declared by the pack that covers it and stamped on a
+ * marker summary at extract time. The runtime-config pairing consults
+ * these before calling a declared variable unused, since the reading
+ * code is never walked.
  */
 export function readLibraryEnvReads(
   summary: BehavioralSummary,

@@ -9,7 +9,7 @@
 
 import { functionCallBinding } from "@suss/behavioral-ir";
 
-import type { BehavioralSummary } from "@suss/behavioral-ir";
+import type { BehavioralSummary, LibraryEnvReads } from "@suss/behavioral-ir";
 
 export interface LibraryEnvVars {
   /** What the library's import starts with: `@aws-lambda-powertools/`, `aws_lambda_powertools`. */
@@ -48,65 +48,63 @@ export function libraryEnvReadMarkers(
 }
 
 /**
- * One marker per runtime whose environment variables the runtime itself
- * reads on startup, placed at the first summary in the run that records a
- * config read. With no config read in the run, runtime-config pairing
- * reports no unused variables, so no marker is written.
+ * One marker for each entry, with the variables a language or its runtime
+ * reads as it starts. `extensions` are the suffixes of the language's
+ * files, and the pairing counts the variables for every runtime that runs
+ * such a file, so one marker is enough however many functions there are.
+ *
+ * A run where no code is deployed as a unit or reads a variable gets no
+ * marker, since a template has nothing to pair with there. A deployed
+ * function that reads nothing still needs one: another language's run can
+ * contain the reads that make the pairing judge its variables.
  */
 export function runtimeEnvReadMarkers(
   entries: ReadonlyArray<RuntimeEnvVarsEntry>,
+  extensions: readonly string[],
   summaries: ReadonlyArray<BehavioralSummary>,
 ): BehavioralSummary[] {
-  const reader = firstConfigReader(summaries);
-  if (reader === undefined) {
+  const configured = summaries.find(
+    (summary) =>
+      summary.identity.deployableUnit !== undefined || readsConfig(summary),
+  );
+  if (configured === undefined) {
     return [];
   }
+  const { file, workspace } = configured.location;
   return entries.flatMap(({ recognition, names }) => {
     if (names.length === 0) {
       return [];
     }
     const marker = libraryEnvReadMarker(
       recognition,
-      { module: recognition, names: [...names] },
-      reader.file,
+      {
+        module: recognition,
+        names: [...names],
+        extensions: [...extensions],
+      },
+      file,
     );
     return [
-      reader.workspace === undefined
+      workspace === undefined
         ? marker
-        : {
-            ...marker,
-            location: { ...marker.location, workspace: reader.workspace },
-          },
+        : { ...marker, location: { ...marker.location, workspace } },
     ];
   });
 }
 
-function firstConfigReader(
-  summaries: ReadonlyArray<BehavioralSummary>,
-): { file: string; workspace?: string } | undefined {
-  for (const summary of summaries) {
-    const readsConfig = summary.transitions.some((transition) =>
-      transition.effects.some(
-        (effect) =>
-          effect.type === "interaction" &&
-          effect.interaction.class === "config-read",
-      ),
-    );
-    if (readsConfig) {
-      return {
-        file: summary.location.file,
-        ...(summary.location.workspace === undefined
-          ? {}
-          : { workspace: summary.location.workspace }),
-      };
-    }
-  }
-  return undefined;
+function readsConfig(summary: BehavioralSummary): boolean {
+  return summary.transitions.some((transition) =>
+    transition.effects.some(
+      (effect) =>
+        effect.type === "interaction" &&
+        effect.interaction.class === "config-read",
+    ),
+  );
 }
 
 function libraryEnvReadMarker(
   recognition: string,
-  declared: LibraryEnvVars,
+  declared: LibraryEnvReads,
   importer: string,
 ): BehavioralSummary {
   return {
@@ -131,6 +129,9 @@ function libraryEnvReadMarker(
           ? { prefixes: declared.prefixes }
           : {}),
         ...(declared.names !== undefined ? { names: declared.names } : {}),
+        ...(declared.extensions !== undefined
+          ? { extensions: declared.extensions }
+          : {}),
       },
     },
   };

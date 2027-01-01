@@ -167,6 +167,7 @@ describe("a function a deploy manifest points at", () => {
     expect(lambdaRuntime?.metadata?.libraryEnvReads).toEqual({
       module: "entry-inline-test-pack",
       names: ["AWS_LAMBDA_EXEC_WRAPPER"],
+      extensions: [".py"],
     });
   });
 });

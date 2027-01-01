@@ -13,7 +13,7 @@
  * concept reports it the way TypeScript reports an ungated pack.
  */
 
-import { BOUNDARY_ROLE } from "@suss/behavioral-ir";
+import { BOUNDARY_ROLE, readLibraryEnvReads } from "@suss/behavioral-ir";
 
 import type {
   BehavioralSummary,
@@ -390,7 +390,12 @@ export function summaryCountsByPack(
   const counts = new Map<string, SummaryCounts>();
   for (const summary of summaries) {
     const recognition = summary.identity.boundaryBinding?.recognition;
-    if (recognition === undefined || recognition === null) {
+    // A marker of the variables a library reads is no unit the pack found.
+    if (
+      recognition === undefined ||
+      recognition === null ||
+      readLibraryEnvReads(summary) !== undefined
+    ) {
       continue;
     }
 

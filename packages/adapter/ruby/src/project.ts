@@ -1505,6 +1505,7 @@ async function runRuby(
             : [{ recognition: pack.name, names: pack.runtimeEnvVars }],
         ),
       ],
+      [".rb"],
       summaries,
     ),
   );
