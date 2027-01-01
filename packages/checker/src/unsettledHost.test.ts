@@ -191,8 +191,10 @@ describe("unknown written-out host confidence (424)", () => {
       true,
     );
 
-    // 2. localhost and loopback
+    // 2. localhost, loopback and a container's service name
     for (const host of [
+      "orders",
+      "orders-api:8080",
       "localhost",
       "localhost:3000",
       "127.0.0.1:8000",

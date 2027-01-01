@@ -211,7 +211,7 @@ Yes, with the limits listed after these four cases.
 
 Two things stop a pair from forming:
 
-- A call to the other service by its public host name, such as `https://api.example.com/orders`, pairs only when `suss.json` lists that host under `hosts`. A call to `localhost`, a private address or a name without a dot, such as a container's service name, pairs without it. [Hosts the project serves](/reference/cli/extract#hosts-the-project-serves) has the format.
+- A call to the other service by its public host name, such as `https://api.example.com/orders`, pairs only when `suss.json` lists that host under `hosts`, or when an OpenAPI document in the run lists it under `servers`. A call to `localhost` or to a name without a dot, such as a container's service name, pairs without it. So does a call to a private address or to a host such as `orders.internal`, but its findings have low confidence, because suss can't tell which service runs there. [Hosts the project serves](/reference/cli/extract#hosts-the-project-serves) has the format.
 - When two services serve the same path, `check` doesn't compare a client outside both of them with either one, and reports an `ambiguousProvider` warning instead. Check that client against one service per run.
 
 ### Do we have to change our code?

@@ -80,7 +80,7 @@ export function unsettledHostReason(
   grounded: BoundaryBinding,
   deployment: Deployment,
   options?: {
-    readonly allowLoopback?: boolean;
+    readonly allowLocal?: boolean;
     readonly ownHosts?: ReadonlySet<string>;
   },
 ): string | null {

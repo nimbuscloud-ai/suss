@@ -19,6 +19,7 @@ import { patternHole, referenceFromName } from "../boundaryName.js";
 import {
   hostCanBeOwn,
   isLoopbackHost,
+  isServiceName,
   originHost,
   pathAfterOrigin,
 } from "../urlPath.js";
@@ -557,13 +558,15 @@ export const restSemantics = defineBoundarySemantics({
       written,
       grounded,
       deployment,
-      { allowLoopback = false, ownHosts = EMPTY_OWN_HOSTS } = {},
+      { allowLocal = false, ownHosts = EMPTY_OWN_HOSTS } = {},
     ) {
       if (grounded.host !== undefined) {
         return null;
       }
       if (written.host !== undefined) {
-        if (allowLoopback && isLoopbackHost(written.host)) {
+        const isLocal =
+          isLoopbackHost(written.host) || isServiceName(written.host);
+        if (allowLocal && isLocal) {
           return null;
         }
         return `the call names the host ${written.host}, which may be a service in this run, and it isn't known which one`;

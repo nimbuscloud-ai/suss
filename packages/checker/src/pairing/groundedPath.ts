@@ -77,7 +77,7 @@ export function groundedKeys(
       return null;
     }
     const unsettled = unsettledHostReason(binding, grounded, deployed, {
-      allowLoopback: true,
+      allowLocal: true,
     });
     const host =
       BOUNDARY_ROLE[summary.kind] === "consumer"

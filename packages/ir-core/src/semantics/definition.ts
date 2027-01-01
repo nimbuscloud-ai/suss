@@ -216,7 +216,8 @@ export interface BoundaryBehavior<S extends { name: string }> {
     grounded: S,
     deployment: Deployment,
     options?: {
-      readonly allowLoopback?: boolean;
+      /** Settles `localhost` and a container's service name. Pass it when a route here has the same path. */
+      readonly allowLocal?: boolean;
       readonly ownHosts?: ReadonlySet<string>;
     },
   ): string | null;

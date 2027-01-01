@@ -92,6 +92,11 @@ export function isLoopbackHost(host: string): boolean {
   );
 }
 
+/** Whether a host is a single word such as `orders:8080`, which is how containers call each other. */
+export function isServiceName(host: string): boolean {
+  return /^[\w-]+$/.test(hostnameOf(host));
+}
+
 /**
  * Whether a host a client wrote out can belong to the project itself: a
  * loopback or private address, a name with no dot such as a container's

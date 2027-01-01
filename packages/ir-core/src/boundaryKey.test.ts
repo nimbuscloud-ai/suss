@@ -338,9 +338,24 @@ describe("boundaryKey", () => {
     );
     expect(
       unsettledHostReason(loopback, groundedLoopback, NOTHING_DEPLOYED, {
-        allowLoopback: true,
+        allowLocal: true,
       }),
     ).toBeNull();
+
+    const container = getAt("/items/{id}", "orders:8080");
+    expect(
+      [{}, { allowLocal: true }].map((options) =>
+        unsettledHostReason(
+          container,
+          groundBinding(container, NOTHING_DEPLOYED),
+          NOTHING_DEPLOYED,
+          options,
+        ),
+      ),
+    ).toEqual([
+      "the call names the host orders:8080, which may be a service in this run, and it isn't known which one",
+      null,
+    ]);
 
     const foreign = getAt("/v1/charges", "api.stripe.com");
     expect(
