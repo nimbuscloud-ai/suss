@@ -122,6 +122,51 @@ export function namedPackageDirAbove(start: string): string | null {
   return null;
 }
 
+/** The files other than a named package.json that make a folder a package. */
+const OTHER_MANIFESTS = [
+  "pyproject.toml",
+  "setup.py",
+  "setup.cfg",
+  "requirements.txt",
+  "Gemfile",
+  "go.mod",
+  "Cargo.toml",
+];
+
+/** A package's folder as a path from the project root, and its package.json name when it has one. */
+export interface PackagePlace {
+  folder: string;
+  workspace?: string;
+}
+
+/**
+ * The nearest package a document is in, or null when that is the whole
+ * repository. A document at the top of a repository can describe any
+ * service below it, so it isn't in one. Outside a repository the top is
+ * `root`.
+ */
+export function packageAround(file: string, root: string): PackagePlace | null {
+  const document = path.resolve(file);
+  const top = repositoryRoot(document) ?? path.resolve(root);
+  let dir = path.dirname(document);
+  while (dir !== top && isSameOrUnder(dir, top)) {
+    const workspace = packageNameAt(dir);
+    if (workspace !== null) {
+      return { folder: pathInProject(dir, root), workspace };
+    }
+
+    if (hasOtherManifest(dir)) {
+      return { folder: pathInProject(dir, root) };
+    }
+    dir = path.dirname(dir);
+  }
+  return null;
+}
+
+function hasOtherManifest(dir: string): boolean {
+  return OTHER_MANIFESTS.some((name) => fs.existsSync(path.join(dir, name)));
+}
+
 export function packageNameAt(dir: string): string | null {
   try {
     const manifest = JSON.parse(

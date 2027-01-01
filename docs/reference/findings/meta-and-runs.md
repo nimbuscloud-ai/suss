@@ -80,6 +80,8 @@ REST pairing reports it when routes in two different functions match one call eq
 
 The framework picks one by the order the routes are declared. suss doesn't read that order. The call pairs with neither.
 
+It also reports it when two services have the path, by a route or by an OpenAPI document in their folder, and the caller's own service has neither. [Two services on one path](/guides/work-across-services#two-services-that-serve-the-same-path) shows what to do about it.
+
 A call that picks its URL, `fetch(isInvite ? "/invites" : "/users")`, reaches each route on different requests. It pairs with both, and suss doesn't report anything.
 
 #### GraphQL

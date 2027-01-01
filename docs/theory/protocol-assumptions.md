@@ -30,9 +30,27 @@ The checker treats a method and a normalized path as one endpoint within a servi
 - Otherwise, when one service serves the route, the caller pairs with it.
 - When more than one does, the caller doesn't pair, and the run reports `ambiguousProvider`.
 
-A route without a workspace belongs to the unnamed service. Python and Ruby don't give a route a workspace. A spec and a client-side route don't belong to any service, because a call never reaches either.
+A route without a workspace belongs to the unnamed service. Python and Ruby don't give a route a workspace. A client-side route doesn't belong to any service, because a call never reaches it.
 
-`checkContractAgreement` groups declared contracts on `METHOD /normalized/path`, whatever service they describe.
+#### Which service a document describes
+
+An OpenAPI document belongs to the package whose folder it's in. Code is in the same service when its workspace is that package's name, or when its file is in that folder:
+
+- Code is compared with its own service's document. A service without one is compared with each document that isn't known to describe another service.
+- A document is known to describe its own service when that service serves one of its operations.
+- A document at the top of the repository, or in a folder no package contains, counts for every service.
+- When a caller's service has neither a route nor a document for the path, and two services have one or the other, the run reports `ambiguousProvider`.
+
+A call's host decides before the package does:
+
+- When a document that has the path lists the host under `servers`, the call is compared with that document and the routes it describes, whichever package they're in.
+- A document that only lists other hosts is left out.
+- The package decides when the call has no host, when no document lists it, and when several do. `localhost` counts as no host.
+- A handler doesn't have a host, so only the package says which documents describe it.
+
+`checkContractAgreement` groups declared contracts on `METHOD /normalized/path`, and leaves out a comparison between two services.
+
+Folders are compared only inside a git repository. Outside one, suss can't tell which folder Python, Ruby, Go or Rust code is in.
 
 The claim stops holding when two Python or Ruby services serve one path. Both routes belong to the unnamed service. The run reports `ambiguousProvider` for them as it does for two routes in one app. Its description then says the framework picks one by the order the routes are declared. For two services that's wrong.
 

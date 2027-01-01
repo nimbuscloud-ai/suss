@@ -150,6 +150,10 @@ When two services both serve `GET /users`, suss sees one boundary. A client insi
   boundary: fetch (http) GET /users
 ```
 
+An OpenAPI document belongs to the package it's in, so `services/auth/openapi.yaml` is compared with the code of `auth` and not with `directory`. A service that only has a document for the path counts as serving it. A document at the top of the repository counts for every service.
+
+When the client writes out a host that one document lists under `servers`, such as `https://auth.example.com/users`, suss compares it with that document and the service it describes.
+
 To compare that client, check it against one service at a time:
 
 ```bash

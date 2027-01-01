@@ -16,6 +16,7 @@ import { operationKey } from "@suss/ir-core";
 import { compareBodyShapes } from "../body/bodyMatch.js";
 import { differencesText } from "../body/shapeDifferences.js";
 import { makeSide } from "../coverage/responseMatch.js";
+import { DocumentServices } from "../pairing/documentServices.js";
 import { boundaryKey } from "../pairing/pairing.js";
 import { hasDeclaredHost } from "../unsettledHost.js";
 import {
@@ -45,16 +46,36 @@ export function checkContractAgreement(
   summaries: BehavioralSummary[],
 ): Finding[] {
   const byBoundary = groupProvidersByBoundary(summaries);
+  const services = new DocumentServices(summaries);
   const findings: Finding[] = [];
 
   for (const { boundary, sources } of byBoundary) {
     if (sources.length < 2) {
       continue;
     }
-    findings.push(...compareSources(boundary, sources));
+    findings.push(
+      ...withoutRepeats(
+        services
+          .sourcesByService(sources)
+          .flatMap(splitByDeclaredServers)
+          .filter((one) => one.length > 1)
+          .flatMap((one) => compareSources(boundary, one)),
+      ),
+    );
   }
 
   return findings;
+}
+
+/** Two sources no service owns are compared once beside each service, with the same result. */
+function withoutRepeats(findings: readonly Finding[]): Finding[] {
+  const byClaim = new Map(
+    findings.map((finding) => [
+      JSON.stringify([finding.description, finding.sources]),
+      finding,
+    ]),
+  );
+  return [...byClaim.values()];
 }
 
 interface BoundaryGroup {
@@ -88,12 +109,10 @@ function groupProvidersByBoundary(
     }
   }
 
-  return [...groups.values()].flatMap(({ boundary, sources }) =>
-    splitByDeclaredServers(coalesceDocumentSources(sources)).map((group) => ({
-      boundary,
-      sources: group,
-    })),
-  );
+  return [...groups.values()].map(({ boundary, sources }) => ({
+    boundary,
+    sources: coalesceDocumentSources(sources),
+  }));
 }
 
 /**
@@ -101,6 +120,10 @@ function groupProvidersByBoundary(
  * such as two partner specs that happen to expose the same path on their
  * own domains. A source that states no `servers` host still compares
  * against each host-scoped source at its path.
+ *
+ * It takes the sources of one service. Splitting before that would leave
+ * a handler without its own document in some groups, and it would be
+ * compared with another service's there.
  */
 function splitByDeclaredServers(sources: ContractSource[]): ContractSource[][] {
   const unhosted: ContractSource[] = [];

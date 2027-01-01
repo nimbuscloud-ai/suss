@@ -4,7 +4,12 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { readHttpMetadata, safeParseSummaries } from "@suss/behavioral-ir";
+import {
+  readHttpMetadata,
+  readSourceDocumentMetadata,
+  safeParseSummaries,
+  summaryIdentifier,
+} from "@suss/behavioral-ir";
 
 import {
   openApiDocumentTitle,
@@ -1628,7 +1633,12 @@ describe("where an operation is declared", () => {
   });
 
   it("keeps a source the caller gives, as for a spec fetched from a URL", () => {
-    const [summary] = openApiFileToSummaries(written(spec, "openapi.yaml"), {
+    const file = written(spec, "openapi.yaml");
+    fs.writeFileSync(
+      path.join(path.dirname(file), "package.json"),
+      '{"name":"svc-a"}',
+    );
+    const [summary] = openApiFileToSummaries(file, {
       warnings: [],
       source: "openapi:https://example.com/openapi.yaml",
     });
@@ -1636,6 +1646,32 @@ describe("where an operation is declared", () => {
     expect(summary?.location.file).toBe(
       "openapi:https://example.com/openapi.yaml",
     );
+    expect(summary && readSourceDocumentMetadata(summary)).toBeUndefined();
+  });
+
+  it("records the package the document is in, and leaves the id as it was", () => {
+    const file = written(spec, "openapi.yaml");
+    const projectRoot = path.dirname(path.dirname(file));
+    const [before] = openApiFileToSummaries(file, {
+      warnings: [],
+      projectRoot,
+    });
+    fs.writeFileSync(
+      path.join(path.dirname(file), "package.json"),
+      '{"name":"svc-a"}',
+    );
+    const [after] = openApiFileToSummaries(file, { warnings: [], projectRoot });
+    if (before === undefined || after === undefined) {
+      throw new Error("the document has an operation");
+    }
+
+    expect(readSourceDocumentMetadata(before)).toBeUndefined();
+    expect(readSourceDocumentMetadata(after)?.service).toEqual({
+      folder: "api",
+      workspace: "svc-a",
+    });
+    expect(summaryIdentifier(after)).toBe(summaryIdentifier(before));
+    expect(after.location).toEqual(before.location);
   });
 });
 

@@ -16,6 +16,7 @@ import {
 import { providerServedHosts } from "../contract/contractCompleteness.js";
 import { isContractDocument } from "../contract/declaredContract.js";
 import { allDeclaredHosts, hasDeclaredHost } from "../unsettledHost.js";
+import { DocumentServices } from "./documentServices.js";
 import { type GroundedBucket, groundedKeys } from "./groundedPath.js";
 import { codeServing, isRoute } from "./servingCode.js";
 import { isTestCode } from "./testCode.js";
@@ -412,6 +413,138 @@ function agreeingBuckets(
   return agreeing;
 }
 
+interface DocumentsReached {
+  /** The documents to compare the call with. */
+  documents: BehavioralSummary[];
+  /** Documents of other services that say they serve the call too, when nothing shows which service it reaches. */
+  rivals: BehavioralSummary[];
+}
+
+/**
+ * The documents that describe what a call reaches, out of the ones that
+ * agree with it. `chosen` is what `servedBy` gave for the call's routes.
+ *
+ * A document in the caller's own service always counts, because it is
+ * that service's own or a copy of the API it calls. Beside a route, the
+ * others are the ones that may describe the code serving it. Without
+ * either, one service with a document for the path is the answer, and
+ * more than one is ambiguous, as it is for routes.
+ */
+function documentsReached(
+  consumer: BehavioralSummary,
+  chosen: readonly BehavioralSummary[] | null,
+  agreeing: readonly RankedBucket[],
+  services: DocumentServices,
+): DocumentsReached {
+  const all = agreeing.flatMap((bucket) => bucket.summaries);
+  const home = all.filter((document) => services.isIn(consumer, document));
+  const serving = (chosen ?? [])
+    .filter((provider) => serviceOf(provider, chosen ?? []) !== null)
+    .map((provider) => codeServing(provider, chosen ?? []));
+  const mostSpecific = mostSpecificOf(agreeing, () => true);
+  const described = mostSpecific.filter((document) =>
+    services.describesItsService(document),
+  );
+
+  if (serving.length > 0) {
+    // Two Python services are one unnamed service to `servedBy`, and the
+    // caller's own document says which of the two it is in.
+    const beside = serving.filter((code) =>
+      home.some((document) => services.isIn(code, document)),
+    );
+    const reached = new Set([
+      ...home,
+      ...(beside.length > 0 ? beside : serving).flatMap((code) =>
+        services.describing(code, all),
+      ),
+    ]);
+    const settled =
+      home.length > 0 ||
+      !isPlaced(consumer) ||
+      serving.some((code) => inOneService(consumer, code));
+    return {
+      documents: mostSpecificOf(agreeing, (document) => reached.has(document)),
+      rivals: settled
+        ? []
+        : described.filter((document) => !reached.has(document)),
+    };
+  }
+
+  if (home.length > 0) {
+    return {
+      documents: mostSpecificOf(
+        agreeing,
+        (document) =>
+          services.nameOf(document) === null || home.includes(document),
+      ),
+      rivals: [],
+    };
+  }
+
+  // Routes of several services already make the call ambiguous.
+  if (chosen === null) {
+    return { documents: [], rivals: [] };
+  }
+
+  const names = new Set(described.map((document) => services.nameOf(document)));
+  if (names.size > 1 && isPlaced(consumer)) {
+    return { documents: [], rivals: described };
+  }
+  return {
+    documents:
+      names.size === 1
+        ? mostSpecific.filter(
+            (document) =>
+              services.nameOf(document) === null ||
+              described.includes(document),
+          )
+        : mostSpecific,
+    rivals: [],
+  };
+}
+
+/** The documents in the highest ranked buckets, counting only the ones to keep. */
+function mostSpecificOf(
+  buckets: readonly RankedBucket[],
+  keep: (document: BehavioralSummary) => boolean,
+): BehavioralSummary[] {
+  const kept = buckets
+    .map((bucket) => ({ ...bucket, summaries: bucket.summaries.filter(keep) }))
+    .filter((bucket) => bucket.summaries.length > 0);
+  return highestRanked(kept).flatMap((bucket) => bucket.summaries);
+}
+
+/** Whether the run says where the code is, so that it can be told apart from another service's. */
+function isPlaced({ location }: BehavioralSummary): boolean {
+  return location.workspace !== undefined || location.repository !== undefined;
+}
+
+/** Whether two summaries are of one service: one workspace, or one folder read on its own for a language without workspaces. */
+function inOneService(
+  { location: one }: BehavioralSummary,
+  { location: other }: BehavioralSummary,
+): boolean {
+  return one.workspace === undefined && other.workspace === undefined
+    ? one.repository?.name === other.repository?.name &&
+        one.repository?.path === other.repository?.path
+    : one.workspace === other.workspace;
+}
+
+/** The services that serve a call by route, and the ones that do by document alone. */
+function servicesWithDocuments(
+  serving: readonly BehavioralSummary[],
+  documents: readonly BehavioralSummary[],
+  services: DocumentServices,
+): string[] {
+  const routes = serving.flatMap(
+    (provider) => serviceOf(provider, serving) ?? [],
+  );
+  const described = documents.flatMap(
+    (document) => services.nameOf(document) ?? [],
+  );
+  return [...new Set([...routes, ...described])].sort();
+}
+
 /**
  * Match providers to consumers across a flat list of summaries.
  *
@@ -434,7 +567,8 @@ export function pairSummaries(summaries: BehavioralSummary[]): PairingResult {
   // A consumer whose base URL the deployment fills in buckets on the
   // path it reaches, so it meets the provider that serves it. What the
   // summary records is untouched.
-  const servedHosts = providerServedHosts(summaries);
+  const documentServices = new DocumentServices(summaries);
+  const servedHosts = providerServedHosts(summaries, documentServices);
   const keyOf = groundedKeys(summaries, allDeclaredHosts(servedHosts));
   const groundedBinding = new Map<BehavioralSummary, BoundaryBinding>();
   const consumerInfo = new Map<BehavioralSummary, GroundedBucket>();
@@ -594,7 +728,7 @@ export function pairSummaries(summaries: BehavioralSummary[]): PairingResult {
       const winners = winningBuckets(agreeingRoutes, groundedBinding);
       const serving = winners.flatMap((bucket) => bucket.summaries);
       const chosen = servedBy(consumer, serving);
-      if (chosen === null || routesTie(chosen)) {
+      if (chosen !== null && routesTie(chosen)) {
         ambiguous.push({
           consumer,
           providers: serving,
@@ -604,10 +738,23 @@ export function pairSummaries(summaries: BehavioralSummary[]): PairingResult {
         continue;
       }
 
-      const documents = highestRanked(agreeingDocuments).flatMap(
-        (bucket) => bucket.summaries,
+      const { documents, rivals } = documentsReached(
+        consumer,
+        chosen,
+        agreeingDocuments,
+        documentServices,
       );
-      for (const provider of [...chosen, ...documents]) {
+      if (rivals.length > 0 || (chosen === null && documents.length === 0)) {
+        ambiguous.push({
+          consumer,
+          providers: [...serving, ...rivals],
+          services: servicesWithDocuments(serving, rivals, documentServices),
+          ...(hostReason === undefined ? {} : { unsettledHost: hostReason }),
+        });
+        continue;
+      }
+
+      for (const provider of [...(chosen ?? []), ...documents]) {
         pairs.push({
           provider,
           consumer,

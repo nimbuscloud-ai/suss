@@ -61,7 +61,7 @@ function deploys(pointer: HandlerPointer, code: BehavioralSummary): boolean {
 }
 
 /** Joins two forward-slash paths the way a template's `CodeUri` and handler path combine, dropping `.` and empty segments. */
-function joinedPath(base: string, rest: string): string {
+export function joinedPath(base: string, rest: string): string {
   const segments: string[] = [];
   for (const segment of `${base}/${rest}`.split("/")) {
     if (segment === "" || segment === ".") {

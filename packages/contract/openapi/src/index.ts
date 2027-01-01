@@ -4,7 +4,12 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { documentSourceLabel } from "@suss/behavioral-ir/files";
+import { withSourceDocumentMetadata } from "@suss/behavioral-ir";
+import {
+  defaultProjectRoot,
+  documentSourceLabel,
+  packageAround,
+} from "@suss/behavioral-ir/files";
 
 import { operationLines } from "./operationLines.js";
 import { parsedFile, readSpecFiles } from "./specFiles.js";
@@ -67,14 +72,32 @@ export function openApiFileToSummaries(
     throw new Error(`OpenAPI spec is not an object: ${resolved}`);
   }
   const unresolved = new Set<string>();
+  const source =
+    options.source ??
+    documentSourceLabel("openapi", resolved, options.projectRoot);
   const summaries = specToSummaries(files.root as OpenApiSpec, {
-    source:
-      options.source ??
-      documentSourceLabel("openapi", resolved, options.projectRoot),
+    source,
     documents: files.documents,
     unresolved,
     operationLines: operationLines(fs.readFileSync(resolved, "utf8")),
   });
+  // A caller that labels the document itself may have read it from a
+  // temporary copy, whose folder says nothing.
+  const service =
+    options.source === undefined
+      ? packageAround(
+          resolved,
+          options.projectRoot ?? defaultProjectRoot(resolved),
+        )
+      : null;
+  if (service !== null) {
+    for (const summary of summaries) {
+      summary.metadata = withSourceDocumentMetadata(summary.metadata, {
+        label: source,
+        service,
+      });
+    }
+  }
   const messages = unreadMessages(specPath, files, unresolved);
   if (options.warnings !== undefined) {
     options.warnings.push(...messages);

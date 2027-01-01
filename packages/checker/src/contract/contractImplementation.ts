@@ -13,6 +13,7 @@ import {
   makeSideOfEach,
   nothingWasRead,
 } from "../coverage/responseMatch.js";
+import { DocumentServices } from "../pairing/documentServices.js";
 import { boundaryKey, servingFunction } from "../pairing/pairing.js";
 import { summaryWithDefinitionsInlined } from "../spelledOut.js";
 import { checkBodiesAgainstDeclared } from "./contractConsistency.js";
@@ -21,7 +22,6 @@ import {
   type DeclaredContract,
   readDeclaredContract,
 } from "./declaredContract.js";
-import { handlersServing } from "./operationMatch.js";
 import {
   allMarkedLow,
   librariesMaySend,
@@ -77,8 +77,9 @@ export function checkContractImplementation(
   }
 
   const wrappers = wrapperIndex(summaries);
+  const services = new DocumentServices(summaries);
   const findings: Finding[] = [];
-  for (const [stub, sameRoute] of handlersServing(stubs, handlers)) {
+  for (const [stub, sameRoute] of services.handlersDescribed(stubs, handlers)) {
     const contract = readDeclaredContract(stub) as DeclaredContract;
     const serving = describedBy(stub, sameRoute);
     // Named types go back into the shapes first, the way `checkPair`
