@@ -17,6 +17,7 @@ import {
 
 import { markedLowForEach } from "../confidence.js";
 import { makeSide } from "../coverage/responseMatch.js";
+import { DocumentServices } from "../pairing/documentServices.js";
 import {
   coversCall,
   doubtsAboutOperation,
@@ -27,7 +28,6 @@ import {
   serversNotRead,
 } from "../unread/unreadServers.js";
 import { readDeclaredContract } from "./declaredContract.js";
-import { handlersServing } from "./operationMatch.js";
 
 import type {
   BehavioralSummary,
@@ -84,7 +84,7 @@ export function checkContractCompleteness(
 ): Finding[] {
   const stubsByDocument = new Map<string, BehavioralSummary[]>();
   const implemented: BehavioralSummary[] = [];
-  const spanning: BoundaryBinding[] = [];
+  const spanning: BehavioralSummary[] = [];
 
   for (const summary of summaries) {
     const binding = summary.identity.boundaryBinding;
@@ -112,14 +112,21 @@ export function checkContractCompleteness(
       spansBuckets(binding) &&
       readHttpMetadata(summary)?.unreadPath === undefined
     ) {
-      spanning.push(binding);
+      spanning.push(summary);
     }
   }
 
   const called = new Set(compared.map((pair) => pair.provider));
+  const services = new DocumentServices(summaries);
+  const described = services.handlersDescribed(
+    [...stubsByDocument.values()].flat(),
+    implemented,
+  );
   const findings: Finding[] = [];
   for (const [document, stubs] of stubsByDocument) {
-    const served = handlersServing(stubs, implemented);
+    const served = new Map(
+      stubs.map((stub) => [stub, described.get(stub) ?? []]),
+    );
     const isServed = (stub: BehavioralSummary): boolean =>
       (served.get(stub) ?? []).length > 0;
     if (!stubs.some(isServed)) {
@@ -140,7 +147,8 @@ export function checkContractCompleteness(
     const missing = stubs.filter(
       (stub) =>
         !isServed(stub) &&
-        !servedBySpanningRoute(stub, spanning, servingOwnShape),
+        spanningRoutesServing(stub, spanning, servingOwnShape, services)
+          .length === 0,
     );
     const { elsewhere, ...why } = servedElsewhere(missing, handlers, unread);
     if (elsewhere.size > 0) {
@@ -167,10 +175,13 @@ export function checkContractCompleteness(
  * The concrete `servers` hosts belonging to each provider summary: each
  * contract document operation carries the hosts its document declares,
  * and an extracted route carries the hosts of any contract document whose
- * operations it serves.
+ * operations it serves. A document that `services` says describes another
+ * service gives the route no host, or a call to that service's host would
+ * reach every service with the same path.
  */
 export function providerServedHosts(
   summaries: readonly BehavioralSummary[],
+  services: DocumentServices,
 ): ReadonlyMap<BehavioralSummary, ReadonlySet<string>> {
   const stubsByDocument = new Map<string, BehavioralSummary[]>();
   const implemented: BehavioralSummary[] = [];
@@ -224,8 +235,14 @@ export function providerServedHosts(
     }
   }
 
+  const described = services.handlersDescribed(
+    [...stubsByDocument.values()].flat(),
+    implemented,
+  );
   for (const stubs of stubsByDocument.values()) {
-    const served = handlersServing(stubs, implemented);
+    const served = new Map(
+      stubs.map((stub) => [stub, described.get(stub) ?? []]),
+    );
     const isServed = (stub: BehavioralSummary): boolean =>
       (served.get(stub) ?? []).length > 0;
     if (!stubs.some(isServed)) {
@@ -255,24 +272,15 @@ export function providerServedHosts(
       if (isServed(stub)) {
         continue;
       }
-      const stubBinding = stub.identity.boundaryBinding;
-      if (stubBinding === null) {
-        continue;
-      }
       const own = contractServersOf(stub);
       const hosts = own.length > 0 ? own : docHosts;
-      for (const handler of spanning) {
-        const route = handler.identity.boundaryBinding;
-        if (
-          route !== null &&
-          (!servingOwnShape.has(route) || variesInShape(route)) &&
-          pairingKey(route) !== pairingKey(stubBinding) &&
-          bucketsMeet(route, stubBinding) &&
-          pairRank(route, stubBinding) !== null &&
-          semanticsAgree(route.semantics, stubBinding.semantics)
-        ) {
-          addHosts(handler, hosts);
-        }
+      for (const handler of spanningRoutesServing(
+        stub,
+        spanning,
+        servingOwnShape,
+        services,
+      )) {
+        addHosts(handler, hosts);
       }
     }
   }
@@ -359,28 +367,34 @@ function comparedWithNothing(
 }
 
 /**
- * Whether a route with a hole covers the operation, the way pairing lets
- * it meet a client's call. A single-segment parameter route that already
+ * The routes with a hole that cover the operation, the way pairing lets
+ * them meet a client's call. A single-segment parameter route that already
  * implements an operation of its own shape does not also count as
- * implementing a distinct literal operation in the same document.
+ * implementing a distinct literal operation in the same document, and
+ * neither does a route of a service the document doesn't describe.
  */
-function servedBySpanningRoute(
+function spanningRoutesServing(
   stub: BehavioralSummary,
-  spanning: readonly BoundaryBinding[],
+  spanning: readonly BehavioralSummary[],
   servingOwnShape: ReadonlySet<BoundaryBinding>,
-): boolean {
+  services: DocumentServices,
+): BehavioralSummary[] {
   const binding = stub.identity.boundaryBinding;
-  return (
-    binding !== null &&
-    spanning.some(
-      (route) =>
-        (!servingOwnShape.has(route) || variesInShape(route)) &&
-        pairingKey(route) !== pairingKey(binding) &&
-        bucketsMeet(route, binding) &&
-        pairRank(route, binding) !== null &&
-        semanticsAgree(route.semantics, binding.semantics),
-    )
-  );
+  if (binding === null) {
+    return [];
+  }
+  return spanning.filter((handler) => {
+    const route = handler.identity.boundaryBinding;
+    return (
+      route !== null &&
+      (!servingOwnShape.has(route) || variesInShape(route)) &&
+      pairingKey(route) !== pairingKey(binding) &&
+      bucketsMeet(route, binding) &&
+      pairRank(route, binding) !== null &&
+      semanticsAgree(route.semantics, binding.semantics) &&
+      services.describing(handler, [stub]).length > 0
+    );
+  });
 }
 
 function variesInShape(route: BoundaryBinding): boolean {

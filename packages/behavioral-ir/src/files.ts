@@ -23,6 +23,8 @@ export {
   folderNameOf,
   isSameOrUnder,
   namedPackageDirAbove,
+  type PackagePlace,
+  packageAround,
   packageNameAt,
   pathInProject,
   projectNameOf,

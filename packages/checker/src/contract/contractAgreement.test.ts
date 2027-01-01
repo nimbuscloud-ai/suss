@@ -461,7 +461,7 @@ describe("checkContractAgreement", () => {
 });
 
 describe("what contract agreement takes for granted", () => {
-  it("groups sources by method and path alone, whichever service each came from", () => {
+  it("compares sources of one method and path, unless two services declare them", () => {
     const inWorkspace = (
       summary: BehavioralSummary,
       workspace: string,
@@ -470,21 +470,27 @@ describe("what contract agreement takes for granted", () => {
       location: { ...summary.location, workspace },
     });
     const billing = inWorkspace(
-      providerWithContract("billing", "billing/openapi.yaml", "openapi", {
+      providerWithContract("billing", "src/status.ts", "nestjs-rest", {
         provenance: "independent",
         responses: [{ statusCode: 200 }, { statusCode: 402 }],
       }),
       "billing",
     );
-    const identity = inWorkspace(
-      providerWithContract("identity", "identity/openapi.yaml", "openapi", {
-        provenance: "independent",
-        responses: [{ statusCode: 200 }],
-      }),
+    const other = providerWithContract(
       "identity",
+      "src/health.ts",
+      "nestjs-rest",
+      { provenance: "independent", responses: [{ statusCode: 200 }] },
     );
 
-    const findings = checkContractAgreement([billing, identity]);
+    expect(
+      checkContractAgreement([billing, inWorkspace(other, "identity")]),
+    ).toEqual([]);
+
+    const findings = checkContractAgreement([
+      billing,
+      inWorkspace(other, "billing"),
+    ]);
     expect(findings).toHaveLength(1);
     expect(findings[0]?.kind).toBe("contractDisagreement");
     expect(findings[0]?.description).toMatch(/status 402/);

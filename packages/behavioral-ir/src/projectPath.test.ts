@@ -11,6 +11,7 @@ import {
   defaultProjectRoot,
   documentSourceLabel,
   isSameOrUnder,
+  packageAround,
   pathInProject,
   projectNameOf,
 } from "./projectPath.js";
@@ -31,10 +32,14 @@ function repository(): string {
   return root;
 }
 
-function write(root: string, relative: string): string {
+function write(
+  root: string,
+  relative: string,
+  text = "Resources: {}\n",
+): string {
   const file = path.join(root, relative);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, "Resources: {}\n");
+  fs.writeFileSync(file, text);
   return file;
 }
 
@@ -164,6 +169,58 @@ describe("defaultProjectRoot", () => {
     const file = write(outside, "infra/template.yaml");
 
     expect(defaultProjectRoot(file)).toBe(process.cwd());
+  });
+});
+
+describe("packageAround", () => {
+  it("is the package a document is in, with the name its package.json gives", () => {
+    const root = repository();
+    write(root, "services/a/package.json", '{"name":"svc-a"}');
+    const file = write(root, "services/a/docs/openapi.yaml");
+
+    expect(packageAround(file, root)).toEqual({
+      folder: "services/a",
+      workspace: "svc-a",
+    });
+  });
+
+  it("has no name for a package of another language", () => {
+    const root = repository();
+    write(root, "services/b/requirements.txt");
+    const file = write(root, "services/b/openapi.yaml");
+
+    expect(packageAround(file, root)).toEqual({ folder: "services/b" });
+  });
+
+  it("is null at the top of the repository and in a folder without a package", () => {
+    const root = repository();
+    write(root, "package.json", '{"name":"shop"}');
+
+    expect(packageAround(write(root, "openapi.yaml"), root)).toBeNull();
+    expect(packageAround(write(root, "docs/openapi.yaml"), root)).toBeNull();
+  });
+
+  it("measures the top from the repository when the project root is a package", () => {
+    const root = repository();
+    const project = path.join(root, "services/a");
+    write(root, "services/a/package.json", '{"name":"svc-a"}');
+    const file = write(root, "services/a/openapi.yaml");
+
+    expect(packageAround(file, project)).toEqual({
+      folder: ".",
+      workspace: "svc-a",
+    });
+  });
+
+  it("takes the project root as the top outside a repository", () => {
+    const root = folder();
+    write(root, "package.json", '{"name":"shop"}');
+    write(root, "services/a/package.json", '{"name":"svc-a"}');
+
+    expect(packageAround(write(root, "openapi.yaml"), root)).toBeNull();
+    expect(packageAround(write(root, "services/a/openapi.yaml"), root)).toEqual(
+      { folder: "services/a", workspace: "svc-a" },
+    );
   });
 });
 

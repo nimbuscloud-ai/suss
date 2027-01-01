@@ -915,6 +915,19 @@ export function readGraphqlMetadata(
  */
 export const SourceDocumentMetadataSchema = z.object({
   label: z.string(),
+  /**
+   * The package below the top of the repository that the document is in.
+   * Absent at the top, in a folder no package contains, and for a
+   * document fetched from a URL.
+   */
+  service: z
+    .object({
+      /** The package's folder, measured from the folder the label is. */
+      folder: z.string(),
+      /** What the package's code summaries give as their workspace, when its language has one. */
+      workspace: z.string().optional(),
+    })
+    .optional(),
 });
 
 export type SourceDocumentMetadata = z.infer<
