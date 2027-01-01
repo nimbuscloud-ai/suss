@@ -874,9 +874,9 @@ export interface ClientResponseReadsOptions {
 }
 
 /**
- * For a client function, the fields each branch reads off the response and
- * any equality/membership comparisons on response body fields written outside
- * a branch condition.
+ * For a client function, the fields each branch reads off the response, and
+ * every comparison of a response body field with a fixed value, in a branch
+ * condition or anywhere else.
  */
 export function collectClientResponseReads(
   options: ClientResponseReadsOptions,

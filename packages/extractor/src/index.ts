@@ -961,7 +961,7 @@ export interface RawCodeStructure {
   requestMethod?: string[][];
   /** What a REST pack's handlers read to ask whether the request used one method, from the pack. */
   requestMethodTests?: { path: string[]; method: string }[];
-  /** Comparisons on response body fields written outside a branch condition. */
+  /** Every comparison of a response body field with a fixed value, in a branch condition or outside one. */
   valueTests?: NonNullable<HttpMetadata["valueTests"]>;
   /** Where a REST pack's handlers read which route the request matched, from the pack. */
   requestRoute?: RequestRouteReads;

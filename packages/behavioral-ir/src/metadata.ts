@@ -1158,8 +1158,8 @@ export const HttpMetadataSchema = z.object({
     .array(z.object({ path: z.array(z.string()), method: z.string() }))
     .optional(),
   /**
-   * Equality and inequality comparisons on response body fields written
-   * outside a branch condition, such as `setAvailable(data.status === "available")`.
+   * Every comparison of a response body field with a fixed value, in a branch
+   * condition or outside one, as in `setAvailable(data.status === "available")`.
    */
   valueTests: z
     .array(
