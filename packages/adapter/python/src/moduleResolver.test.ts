@@ -186,6 +186,107 @@ describe("resolveModule", () => {
     );
     expect(result.status).toBe("resolved");
   });
+
+  it("falls back to a sibling module beside the importing file in a non-package directory", () => {
+    write("src/app.py");
+    write("src/helpers.py");
+    write("src/sub/util.py");
+    expect(
+      resolveModule(
+        path.join(tmpDir, "src/app.py"),
+        { module: "helpers", relativeLevel: 0 },
+        { roots: [tmpDir] },
+      ),
+    ).toEqual({
+      status: "resolved",
+      file: path.join(tmpDir, "src/helpers.py"),
+    });
+    expect(
+      resolveModule(
+        path.join(tmpDir, "src/app.py"),
+        { module: "sub.util", relativeLevel: 0 },
+        { roots: [tmpDir] },
+      ),
+    ).toEqual({
+      status: "resolved",
+      file: path.join(tmpDir, "src/sub/util.py"),
+    });
+  });
+
+  it("prefers a configured root over a sibling file and preserves root ambiguity", () => {
+    write("helpers.py");
+    write("src/app.py");
+    write("src/helpers.py");
+    expect(
+      resolveModule(
+        path.join(tmpDir, "src/app.py"),
+        { module: "helpers", relativeLevel: 0 },
+        { roots: [tmpDir] },
+      ),
+    ).toEqual({
+      status: "resolved",
+      file: path.join(tmpDir, "helpers.py"),
+    });
+
+    write("a/dup.py");
+    write("b/dup.py");
+    write("a/sub/caller.py");
+    write("a/sub/dup.py");
+    expect(
+      resolveModule(
+        path.join(tmpDir, "a/sub/caller.py"),
+        { module: "dup", relativeLevel: 0 },
+        { roots: [path.join(tmpDir, "a"), path.join(tmpDir, "b")] },
+      ),
+    ).toEqual({ status: "unresolved", reason: "ambiguous" });
+  });
+
+  it("does not fall back to a sibling inside a package directory, outside roots, or for an empty/missing name", () => {
+    write("pkg/__init__.py");
+    write("pkg/app.py");
+    write("pkg/json.py");
+    write("pkg/helper.py");
+    expect(
+      resolveModule(
+        path.join(tmpDir, "pkg/app.py"),
+        { module: "json", relativeLevel: 0 },
+        { roots: [tmpDir] },
+      ),
+    ).toEqual({ status: "unresolved", reason: "external" });
+    expect(
+      resolveModule(
+        path.join(tmpDir, "pkg/app.py"),
+        { module: "helper", relativeLevel: 0 },
+        { roots: [tmpDir] },
+      ),
+    ).toEqual({ status: "unresolved", reason: "external" });
+
+    write("outside/app.py");
+    write("outside/helper.py");
+    expect(
+      resolveModule(
+        path.join(tmpDir, "outside/app.py"),
+        { module: "helper", relativeLevel: 0 },
+        { roots: [path.join(tmpDir, "proj")] },
+      ),
+    ).toEqual({ status: "unresolved", reason: "external" });
+
+    write("src/app.py");
+    expect(
+      resolveModule(
+        path.join(tmpDir, "src/app.py"),
+        { module: "", relativeLevel: 0 },
+        { roots: [tmpDir] },
+      ),
+    ).toEqual({ status: "unresolved", reason: "external" });
+    expect(
+      resolveModule(
+        path.join(tmpDir, "src/app.py"),
+        { module: "nonexistent", relativeLevel: 0 },
+        { roots: [tmpDir] },
+      ),
+    ).toEqual({ status: "unresolved", reason: "external" });
+  });
 });
 
 describe("dottedModuleOf", () => {

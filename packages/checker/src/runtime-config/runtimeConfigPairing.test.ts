@@ -1274,6 +1274,97 @@ describe("a read the source spelled its own way", () => {
     );
     expect(unprovided?.description).not.toContain("process.env");
   });
+
+  it("spells unused variables from the template's declared runtime, defaulting to process.env", () => {
+    const cases: Array<{ runtimeName?: string; expected: string }> = [
+      { runtimeName: "python3.12", expected: 'os.environ["UNUSED_VAR"]' },
+      { runtimeName: "ruby3.3", expected: 'ENV["UNUSED_VAR"]' },
+      { runtimeName: "go1.x", expected: 'os.Getenv("UNUSED_VAR")' },
+      { runtimeName: "nodejs22.x", expected: "process.env.UNUSED_VAR" },
+      { runtimeName: "provided.al2023", expected: "process.env.UNUSED_VAR" },
+      { expected: "process.env.UNUSED_VAR" },
+    ];
+
+    for (const c of cases) {
+      const provider = makeRuntimeProvider({
+        instanceName: "ApiFunction",
+        envVars: ["USED_VAR", "UNUSED_VAR"],
+        codeScope: { kind: "codeUri", path: "src" },
+      });
+      const runtime =
+        c.runtimeName === undefined
+          ? provider
+          : withContract(provider, { runtime: c.runtimeName });
+      const findings = checkRuntimeConfig([
+        runtime,
+        makeCodeSummary({
+          name: "handler",
+          file: "src/app.py",
+          envReads: ["USED_VAR"],
+        }),
+      ]);
+      const unused = findings.find((f) => f.kind === "boundaryFieldUnused");
+      expect(unused?.description).toContain(`reads ${c.expected}.`);
+    }
+  });
+
+  it("spells document-level unused variables in the document's runtime language, or plainly when runtimes mix", () => {
+    const pyOnly = checkRuntimeConfig([
+      withContract(
+        makeRuntimeProvider({
+          instanceName: "PyFn",
+          envVars: ["USED_VAR", "GLOBAL_UNUSED"],
+          envVarSources: { USED_VAR: "template", GLOBAL_UNUSED: "globals" },
+          codeScope: { kind: "codeUri", path: "src" },
+        }),
+        { runtime: "python3.12" },
+      ),
+      makeCodeSummary({
+        name: "handler",
+        file: "src/app.py",
+        envReads: ["USED_VAR"],
+      }),
+    ]);
+    const pyUnused = pyOnly.find((f) => f.kind === "boundaryFieldUnused");
+    expect(pyUnused?.description).toContain(
+      'reads os.environ["GLOBAL_UNUSED"].',
+    );
+    expect(pyUnused?.description).not.toContain("process.env");
+
+    const mixed = checkRuntimeConfig([
+      withContract(
+        makeRuntimeProvider({
+          instanceName: "PyFn",
+          envVars: ["USED_PY", "GLOBAL_UNUSED"],
+          envVarSources: { USED_PY: "template", GLOBAL_UNUSED: "globals" },
+          codeScope: { kind: "codeUri", path: "py" },
+        }),
+        { runtime: "python3.12" },
+      ),
+      withContract(
+        makeRuntimeProvider({
+          instanceName: "NodeFn",
+          envVars: ["USED_NODE", "GLOBAL_UNUSED"],
+          envVarSources: { USED_NODE: "template", GLOBAL_UNUSED: "globals" },
+          codeScope: { kind: "codeUri", path: "node" },
+        }),
+        { runtime: "nodejs22.x" },
+      ),
+      makeCodeSummary({
+        name: "pyHandler",
+        file: "py/app.py",
+        envReads: ["USED_PY"],
+      }),
+      makeCodeSummary({
+        name: "nodeHandler",
+        file: "node/app.ts",
+        envReads: ["USED_NODE"],
+      }),
+    ]);
+    const mixedUnused = mixed.find((f) => f.kind === "boundaryFieldUnused");
+    expect(mixedUnused?.description).toContain("reads GLOBAL_UNUSED.");
+    expect(mixedUnused?.description).not.toContain("process.env");
+  });
 });
 
 describe("what runtime-config pairing takes for granted", () => {

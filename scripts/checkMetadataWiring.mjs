@@ -89,10 +89,6 @@ const EXEMPT = new Map([
     "The physical QueueName, TopicName or BucketName a template sets, for grounding a name a runtime supplies against the resource that declares it. The storage grounding pass does this through env vars instead. #464.",
   ],
   [
-    "runtimeContract.runtime",
-    "The language runtime a manifest declares, verbatim. Nothing compares it against the code that ships into the unit. #464.",
-  ],
-  [
     "routing.unresolvedRouter",
     "Why a router reference did not resolve. The flow rules drop the edge and never report the reason. #464.",
   ],
