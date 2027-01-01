@@ -104,13 +104,51 @@ function atTop(enclosing: Node): ConvertContext {
  * location) into a `TypeShape`. Returns `null` when the type is too
  * uninformative to bother representing (e.g. `any`).
  */
-export function shapeFromNodeType(node: Node): TypeShape | null {
+export function shapeFromNodeType(
+  node: Node,
+  options?: { unwrapPromise?: boolean },
+): TypeShape | null {
   // The type of `basket.count` is a plain `number`, wherever it was declared.
   recordTypeOrigins(node);
   if (overloadIsAGuess(node)) {
     return { type: "unknown" };
   }
-  return typeToShape(node.getType(), atTop(node));
+  const type = node.getType();
+  const ctx = atTop(node);
+  if (options?.unwrapPromise === true) {
+    return type.isUnion()
+      ? unionAwaitedShape(type, ctx)
+      : typeToShape(unwrapPromiseType(type), ctx);
+  }
+  return typeToShape(type, ctx);
+}
+
+const PROMISE_NAMES = new Set(["Promise", "PromiseLike"]);
+
+function unwrapPromiseType(type: Type): Type {
+  let current = type;
+  let depth = 0;
+  while (depth < MAX_DEPTH) {
+    const symbolName = current.getSymbol()?.getName();
+    const [inner] =
+      symbolName !== undefined && PROMISE_NAMES.has(symbolName)
+        ? current.getTypeArguments()
+        : [];
+    if (inner === undefined) {
+      break;
+    }
+    current = inner;
+    depth += 1;
+  }
+  return current;
+}
+
+function unionAwaitedShape(type: Type, ctx: ConvertContext): TypeShape | null {
+  const variants = type
+    .getUnionTypes()
+    .map((member) => typeToShape(unwrapPromiseType(member), ctx))
+    .filter((shape): shape is TypeShape => shape !== null);
+  return variants.length === 0 ? null : collapseVariants(variants);
 }
 
 /**

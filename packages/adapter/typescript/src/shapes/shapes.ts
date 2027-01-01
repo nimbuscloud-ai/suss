@@ -67,6 +67,31 @@ export function extractShape(node: Node): TypeShape | null {
   return readFromTheTop(() => extractShapeWithin(node));
 }
 
+function hasPromiseRef(shape: TypeShape): boolean {
+  if (shape.type === "ref") {
+    return (
+      shape.name === "Promise" ||
+      shape.name.startsWith("Promise<") ||
+      shape.name === "PromiseLike" ||
+      shape.name.startsWith("PromiseLike<")
+    );
+  }
+  return shape.type === "union" && shape.variants.some(hasPromiseRef);
+}
+
+/**
+ * Like `extractShape`, but unwraps `Promise<T>` / `PromiseLike<T>` when the
+ * returned value is a promise (such as `return this.orders.create()` without
+ * `await` in a NestJS or Fastify route handler).
+ */
+export function extractAwaitedShape(node: Node): TypeShape | null {
+  const shape = extractShape(node);
+  if (shape !== null && !hasPromiseRef(shape)) {
+    return shape;
+  }
+  return shapeFromNodeType(node, { unwrapPromise: true });
+}
+
 function extractShapeWithin(node: Node): TypeShape | null {
   if (extractShapeDepth >= MAX_EXTRACT_DEPTH) {
     // Defer to the type checker, which has its own seen-set / depth guard.

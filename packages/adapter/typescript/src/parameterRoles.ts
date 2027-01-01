@@ -20,6 +20,7 @@ import { isOnParameter } from "./terminals/shared.js";
 import { earlierStatusWrite } from "./terminals/statusWrites.js";
 
 import type {
+  ContentTypeWritePattern,
   InputMappingPattern,
   ParameterAddress,
   RawParameter,
@@ -105,6 +106,17 @@ export function statusWritesAtRoles(
   writes: readonly StatusWritePattern[],
   roles: RolePositions,
 ): StatusWritePattern[] {
+  return writes.flatMap((write) => {
+    const moved = addressAtRoles(write, roles);
+    return moved === null ? [] : [moved];
+  });
+}
+
+/** The content-type writes with each parameter role replaced by its position in this unit. */
+export function contentTypeWritesAtRoles(
+  writes: readonly ContentTypeWritePattern[],
+  roles: RolePositions,
+): ContentTypeWritePattern[] {
   return writes.flatMap((write) => {
     const moved = addressAtRoles(write, roles);
     return moved === null ? [] : [moved];

@@ -370,6 +370,7 @@ export type {
   ConfigWrapper,
   ConfigWrapperOption,
   ConfigWrapperPath,
+  ContentTypeWritePattern,
   ContractPattern,
   DeclaredBinding,
   DeclaredDiscoveryMatch,

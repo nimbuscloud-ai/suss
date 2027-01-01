@@ -47,6 +47,7 @@ import {
   type CacheInput,
   type CacheLayer,
   type CacheListeners,
+  type ContentTypeWritePattern,
   claimBinding,
   commonDirectoryOf,
   composeUnits,
@@ -280,6 +281,7 @@ import { resolvePackageExportsForProject } from "./packageExports.js";
 import { enclosingParameterReads, parameterReads } from "./parameterReads.js";
 import {
   addressAtRoles,
+  contentTypeWritesAtRoles,
   earlierWritesAtRoles,
   responseTakenBy,
   rolePositionsOf,
@@ -342,6 +344,10 @@ import {
   workspaceNameFor,
   workspaceRootFor,
 } from "./summaryIdentity.js";
+import {
+  setsJsonContentTypeInBody,
+  withoutJsonTextBodies,
+} from "./terminals/jsonContentType.js";
 import { isOnParameter } from "./terminals/shared.js";
 import {
   createTimer,
@@ -1133,6 +1139,26 @@ function statusWritesFor(
   );
 }
 
+/** The pack's content-type writes as they read in this unit, shifted and placed as its status writes are. */
+function contentTypeWritesFor(
+  unit: DiscoveredUnit,
+  pack: PatternPack,
+  roles: RolePositions,
+): ContentTypeWritePattern[] {
+  const at = frameworkValueAt(unit);
+  if (followsAnotherConvention(unit)) {
+    return [];
+  }
+  const declared = [
+    ...(pack.contentTypeWrites ?? []),
+    ...(platformRead(pack)?.contentTypeWrites ?? []),
+  ];
+  return contentTypeWritesAtRoles(
+    declared.map((write) => addressPastFrameworkValue(write, at)),
+    roles,
+  );
+}
+
 function followsAnotherConvention(unit: DiscoveredUnit): boolean {
   return unit.terminals !== undefined && wrapsOf(unit) === undefined;
 }
@@ -1406,7 +1432,7 @@ function readCodeStructure(
     continuationsOf(unit, pack),
     unreadSendsFor(unit, pack, parameters.roles),
   );
-  let branches =
+  let branches = withoutJsonTextBodies(
     unit.requestPath === undefined || resolution === undefined
       ? extracted.branches
       : withRequestPathTests(extracted.branches, {
@@ -1415,7 +1441,14 @@ function readCodeStructure(
           requestPath: unit.requestPath,
           resolution,
           resolveCallee,
-        });
+        }),
+    unit.sendsJsonContentType === true ||
+      setsJsonContentTypeInBody(
+        func,
+        contentTypeWritesFor(unit, pack, parameters.roles),
+        { barriers, resolution },
+      ),
+  );
   const unmatchedReturns = extracted.unreadReturns;
   const depCalls = extractDependencyCalls(func, barriers);
   const parameterNames = params.map((one) => one.name);

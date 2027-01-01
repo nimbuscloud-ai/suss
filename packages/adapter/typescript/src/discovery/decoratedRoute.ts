@@ -7,6 +7,7 @@ import { type ClassDeclaration, Node, type SourceFile } from "ts-morph";
 
 import { constantOf, force, isUndefined, literalOf } from "@suss/values";
 
+import { isJsonMediaType } from "../terminals/jsonContentType.js";
 import { AppliedDecorators } from "./appliedDecorators.js";
 import { boundValue } from "./boundExpression.js";
 import { declaredChannelOf } from "./declaredChannel.js";
@@ -188,6 +189,43 @@ function lastStatus(
     : { defaultStatusCode: status };
 }
 
+function jsonHeaderDecoratedOn(options: {
+  cls: ClassDeclaration;
+  routeDecorator: Decorator;
+  headerDecorator: string | undefined;
+  appliedIn: (file: SourceFile) => AppliedDecorators;
+  resolution: ResolutionStore | undefined;
+}): Pick<DiscoveredUnit, "sendsJsonContentType"> {
+  const { cls, routeDecorator, headerDecorator, appliedIn, resolution } =
+    options;
+  if (headerDecorator === undefined) {
+    return {};
+  }
+  const member = routeDecorator.getParent();
+  const onClass = appliedIn(cls.getSourceFile()).on(cls);
+  const onMember = Node.isDecoratable(member)
+    ? appliedIn(member.getSourceFile()).on(member)
+    : [];
+  const headers = [...onClass, ...onMember].filter(
+    (one) => one.name === headerDecorator,
+  );
+  let json = false;
+  for (const dec of headers) {
+    const [nameArg, valueArg] = dec.args;
+    const name =
+      nameArg === undefined ? null : literalOf(boundValue(nameArg, resolution));
+    if (name !== null && name.trim().toLowerCase() !== "content-type") {
+      continue;
+    }
+    const value =
+      valueArg === undefined
+        ? null
+        : literalOf(boundValue(valueArg, resolution));
+    json = value === null || isJsonMediaType(value);
+  }
+  return json ? { sendsJsonContentType: true } : {};
+}
+
 /** What every route in one file needs to read the statuses its decorators declare. */
 interface DeclaredStatuses {
   declared: DeclaredStatusDecorators;
@@ -319,6 +357,7 @@ export function discoverDecoratedRoutes(
   const statusDecoratorNames = [
     match.statusCodeDecorator,
     match.redirect?.decorator,
+    match.headerDecorator,
   ].filter((name) => name !== undefined);
   const appliedByFile = new Map<SourceFile, AppliedDecorators>();
   const appliedIn = (file: SourceFile): AppliedDecorators => {
@@ -433,6 +472,13 @@ export function discoverDecoratedRoutes(
         name: `${className}.${handler.name}`,
         ...(verbStatus === undefined ? {} : { defaultStatusCode: verbStatus }),
         ...statusDecoratedOn(handler.decorator, statuses),
+        ...jsonHeaderDecoratedOn({
+          cls: cls as ClassDeclaration,
+          routeDecorator: handler.decorator,
+          headerDecorator: match.headerDecorator,
+          appliedIn,
+          resolution,
+        }),
         ...(declared.length === 0 ? {} : { declaredStatuses: declared }),
       };
       const wrappersAt = (path: ServedPath | null) =>
