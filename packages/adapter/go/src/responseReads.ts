@@ -27,6 +27,7 @@ import {
   decidesResponse,
   placesInResponse,
   readShapeOf,
+  readsAfterTests,
   readsOn,
   statementSites,
   withoutFieldsSetBefore,
@@ -35,24 +36,28 @@ import { askSources, resolutionProgram } from "@suss/resolution";
 
 import { decodedPlaces, isWithin, usesOfPlaces } from "./decodedUses.js";
 import { factSourceOf, goNodeAt } from "./factSource.js";
-import { FUNCTION_TYPES, nodeKey, valueKeyOf } from "./facts/names.js";
+import { nodeKey, valueKeyOf } from "./facts/names.js";
 import { goReadSites } from "./pack.js";
 import { lowerGoBody } from "./paths/lowering.js";
 import { predicateOf } from "./paths/predicates.js";
+import { presenceIn, testsInFrontOf } from "./presence.js";
 import { decodedTypeOf } from "./requestBodies.js";
 import { fieldReadAt, taggedPathsOf } from "./tags.js";
+import { peelParens } from "./values/nodes.js";
 
 import type { Predicate, StatusMembers } from "@suss/behavioral-ir";
 import type {
   EffectSite,
   FieldWrite,
-  PassedTest,
+  PresenceReading,
   RawBranch,
   ReadHop,
   ReadStop,
   ResponseRead,
   ResponseReading,
+  StatementSites,
   UnitSyntax,
+  WhenMissing,
 } from "@suss/extractor";
 import type { Place, PlacedUse } from "./decodedUses.js";
 import type { GoNode } from "./parser.js";
@@ -121,17 +126,19 @@ export function withResponseReads(
     db,
     decodes.map(({ place }) => place),
   );
-  const { resolveType } = factSourceOf(db);
-  const found = decodes.flatMap((decode) =>
-    readsAfter(decode, decodes, uses, fn, resolveType),
-  );
-  if (found.length === 0) {
+  if (uses.length === 0) {
     return [...branches];
   }
-  const siteOf = sitesOf(
+  const source = factSourceOf(db);
+  const { siteOf, pathsTo } = sitesOf(
     fn,
-    [...decodes.map(({ call }) => call), ...found.map(({ node }) => node)],
+    [...decodes.map(({ call }) => call), ...uses.map(({ node }) => node)],
     reads,
+  );
+  const presence = presenceIn({ names, source }, pathsTo);
+  const resolve = source.resolveType;
+  const found = decodes.flatMap((decode) =>
+    readsAfter(decode, { decodes, uses, fn, resolve, presence }),
   );
   const decides = decidesResponse(reads.statusMembers);
   return branches.map((branch) => {
@@ -146,6 +153,7 @@ export function withResponseReads(
             !replacedBy.some(({ call }) => runs(call)),
         )
         .map(({ read }) => read),
+      branch,
     );
     return expectedInput === null ? branch : { ...branch, expectedInput };
   });
@@ -156,7 +164,9 @@ function sitesOf(
   fn: GoNode,
   nodes: readonly GoNode[],
   { run, statusMembers }: ResponseReads,
-): (node: GoNode) => EffectSite {
+): Pick<StatementSites<GoNode, GoNode>, "pathsTo"> & {
+  siteOf(node: GoNode): EffectSite;
+} {
   const sites = statementSites(nodes, {
     body: fn.childForFieldName("body"),
     lower: (terminals) => lowerGoBody(fn, { terminals }),
@@ -168,16 +178,19 @@ function sitesOf(
     return testsStatus(predicate, statusMembers) ? predicate : null;
   };
   const known = new Map<number, EffectSite>();
-  return (node) => {
-    const site =
-      known.get(node.id) ??
-      behindTestsInExpression(sites.plainSiteOf(node, predicateAt), {
-        passed: testsInFrontOf(node),
-        statusTest,
-        readsPlace: null,
-      });
-    known.set(node.id, site);
-    return site;
+  return {
+    pathsTo: sites.pathsTo,
+    siteOf: (node) => {
+      const site =
+        known.get(node.id) ??
+        behindTestsInExpression(sites.plainSiteOf(node, predicateAt), {
+          passed: testsInFrontOf(node),
+          statusTest,
+          readsPlace: null,
+        });
+      known.set(node.id, site);
+      return site;
+    },
   };
 }
 
@@ -264,13 +277,19 @@ function decodesIn(fn: GoNode, reads: ResponseReads): Decode[] {
   }));
 }
 
+/** What is known of the function a decode is in. */
+interface DecodingFunction {
+  readonly fn: GoNode;
+  readonly decodes: readonly Decode[];
+  readonly uses: readonly PlacedUse[];
+  readonly resolve: ResolveType;
+  readonly presence: PresenceReading<GoNode>;
+}
+
 /** The body fields the function reads off what this decode filled, leaving out the ones it has set itself since. */
 function readsAfter(
   decode: Decode,
-  decodes: readonly Decode[],
-  uses: readonly PlacedUse[],
-  fn: GoNode,
-  resolve: ResolveType,
+  { fn, decodes, uses, resolve, presence }: DecodingFunction,
 ): FieldRead[] {
   const { call, body, place, type } = decode;
   if (body === null || type === null) {
@@ -292,25 +311,41 @@ function readsAfter(
         ? [{ node: use.node, paths: [[...body, ...keys]] }]
         : [];
     });
-  const reads = later.flatMap((use) =>
-    readsOf(use, fieldAt(use.place), resolve).map((read) => ({
+  const places = new Map<number, readonly string[]>();
+  const reads = later.flatMap((use) => {
+    const field = fieldAt(use.place);
+    if (field.type !== null && field.keys.length > 0) {
+      places.set(use.node.id, [...body, ...field.keys]);
+    }
+    return readsOf(use, field, resolve).map((read) => ({
       node: use.node,
       read: { ...read, path: [...body, ...read.path] },
-    })),
-  );
-  return withoutFieldsSetBefore(reads, writes, syntaxAfter(call), fn, 0).map(
-    ({ node, read }) => ({
-      node,
-      read,
-      decode,
-      replacedBy: decodes.filter(
-        (other) =>
-          other.call.startIndex >= call.endIndex &&
-          other.call.endIndex <= node.startIndex &&
-          overlap(other.place, place),
-      ),
-    }),
-  );
+    }));
+  });
+  const written = withoutFieldsSetBefore(
+    reads,
+    writes,
+    syntaxAfter(call),
+    fn,
+    0,
+  ).map(({ node, read }) => ({ node, of: node.id, atEach: [[read]] }));
+  return readsAfterTests(written, presence, {
+    placesOf: (expression) => {
+      const at = places.get(peelParens(expression).id);
+      return at === undefined ? [] : [at];
+    },
+    bodyDepth: body.length,
+  }).map(({ node, read }) => ({
+    node,
+    read,
+    decode,
+    replacedBy: decodes.filter(
+      (other) =>
+        other.call.startIndex >= call.endIndex &&
+        other.call.endIndex <= node.startIndex &&
+        overlap(other.place, place),
+    ),
+  }));
 }
 
 /** What one use reads off the body: the field it uses, and the fields inside it that go along to whoever gets it. */
@@ -330,8 +365,12 @@ function readsOf(
     ...(is === "captured" ? steps : []),
     ...inside.map((path) => [...keys, ...path]),
   ];
+  // The uses of a name say what happens without the value, and each is a read.
+  const whenMissing: WhenMissing | null = is === "named" ? { is } : null;
   return [
-    ...(is === "captured" || keys.length === 0 ? [] : [{ path: keys }]),
+    ...(is === "captured" || keys.length === 0
+      ? []
+      : [{ path: keys, whenMissing }]),
     ...handedOn.map(
       (path): ResponseRead => ({ path, whenMissing: { is: "handedOn" } }),
     ),
@@ -455,25 +494,3 @@ const HOPS: Record<string, Hop> = {
       : null;
   },
 };
-
-/** What an `&&` or an `||` has found on its left by the time it goes on to its right. */
-const GOES_ON_AFTER: Record<string, boolean> = { "&&": true, "||": false };
-
-/** The tests a read inside an expression runs after: the status in `res.StatusCode != 200 || reply.Title == ""`. */
-function testsInFrontOf(read: GoNode): PassedTest<GoNode>[] {
-  const { parent } = read;
-  if (parent === null || FUNCTION_TYPES.has(parent.type)) {
-    return [];
-  }
-  const test = parent.childForFieldName("left");
-  const outcome =
-    GOES_ON_AFTER[parent.childForFieldName("operator")?.text ?? ""];
-  const isAfter =
-    parent.type === "binary_expression" && read.fieldName === "right";
-  return [
-    ...testsInFrontOf(parent),
-    ...(isAfter && test !== null && outcome !== undefined
-      ? [{ test, outcome, inExpression: true as const }]
-      : []),
-  ];
-}

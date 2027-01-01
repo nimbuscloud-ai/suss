@@ -169,9 +169,9 @@ if (typeof body.error === "string") {
 }
 ```
 
-Any way to ask whether the field is there counts, such as `"error" in body`, or `if (!body.error) return` before the read. suss still checks `body.error.message` against the responses that do send an `error`.
+Any way to ask whether the field is there counts, such as `"error" in body`, or `if (!body.error) return` before the read. In Go that's a comparison with the field's zero value, such as `reply.Error != ""` or `reply.Extra == nil`. suss still checks `body.error.message` against the responses that do send an `error`.
 
-suss still reports a field the consumer throws without. With `if (!body.user) throw new Error("No user.")` before the read, every call fails after the provider renames `user`. When the consumer throws with the field as well, as in `throw new Error(body.error.message)` for a 400, it does without it.
+suss still reports a field the consumer throws without. With `if (!body.user) throw new Error("No user.")` before the read, every call fails after the provider renames `user`. When the consumer throws with the field as well, as in `throw new Error(body.error.message)` for a 400, it does without it. Returning an error in Go counts as throwing.
 
 A comparison with a value, such as `body.code === "LIMIT"`, doesn't ask whether the field is there. After a provider renames `code` it's false every time, and suss reports the read.
 

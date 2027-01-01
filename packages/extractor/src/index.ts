@@ -796,6 +796,8 @@ export interface RawBranch {
   endedBy?: RawEffect;
   /** On a throw, set when the `catch` that catches it passes it to a function the caller passed in, `next(err)`, and throws nothing. */
   handedOn?: true;
+  /** On a return, set when it tells the caller that the call failed, or may do so, as returning an error that isn't written as `nil` does in Go. */
+  mayReturnFailure?: true;
   /** In a function that runs in front of many routes, the test of the request's path this branch depends on, as written. */
   testsRequestPath?: string;
   /**

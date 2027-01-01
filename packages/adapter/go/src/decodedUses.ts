@@ -18,6 +18,7 @@ import { askSources, resolutionProgram } from "@suss/resolution";
 
 import { isNameRead, parameterNamesIn, valueKeyOf } from "./facts/names.js";
 import { ownNodesOfType } from "./paths/syntax.js";
+import { lastWrittenTo } from "./valuesBefore.js";
 
 import type { Database } from "@suss/datalog";
 import type { SourceLeaf } from "@suss/resolution";
@@ -81,16 +82,26 @@ export function usesOfPlaces(
   const uses = ownNodesOfType(fn, USED_TYPES).flatMap(
     (node) => USES[node.type]?.(node, names, fn) ?? [],
   );
+  // The walk takes a name for everything that is ever written to it, and
+  // the value it has at one use may be known.
+  const keysOf = ({ key, node }: Use): string[] => {
+    const last = lastWrittenTo(node);
+    return last === null ? [key] : [key, valueKeyOf(names, last)];
+  };
   const leaves = askSources(
     db,
-    [...new Set(uses.map(({ key }) => key))],
+    [...new Set(uses.flatMap(keysOf))],
     resolutionProgram(),
     QUESTION,
     (member) => ends.has(member),
   );
-  return uses.flatMap(({ key, node, is }) => {
-    const place = onlyPlace(leaves.get(key) ?? []);
-    return place === null || !ends.has(place.from) ? [] : [{ node, is, place }];
+  return uses.flatMap((use) => {
+    const place = keysOf(use)
+      .map((key) => onlyPlace(leaves.get(key) ?? []))
+      .find((one) => one !== null && ends.has(one.from));
+    return place === null || place === undefined
+      ? []
+      : [{ node: use.node, is: use.is, place }];
   });
 }
 

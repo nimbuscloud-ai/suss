@@ -352,14 +352,16 @@ export type WhenMissing =
  * together under `requiredAnyOf`, fields it has a default for under
  * `readsWithDefault`, and fields it does nothing with but hand on under
  * `handedOn`. A record is `nullSafe` when every read of a field off it is. A read through a name only counts for the steps after it.
- * What the program throws without is needed, unless `branch` throws too.
+ * What the program throws without is needed, unless `branch` throws or may
+ * return an error too.
  */
 export function readShapeOf(
   reads: readonly ResponseRead[],
-  branch?: Pick<RawBranch, "terminal">,
+  branch?: Pick<RawBranch, "terminal" | "mayReturnFailure">,
 ): TypeShape | null {
-  const onBranch =
-    branch?.terminal.kind === "throw" ? reads.map(throwingEitherWay) : reads;
+  const fails =
+    branch?.terminal.kind === "throw" || branch?.mayReturnFailure === true;
+  const onBranch = fails ? reads.map(throwingEitherWay) : reads;
   return shapeOf(onBranch, choicesWithDefault(onBranch));
 }
 

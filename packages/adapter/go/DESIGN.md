@@ -928,8 +928,35 @@ hands nothing on.
 
 An index into a map, as in `reply["title"]`, isn't listed. Code that
 decodes into a map usually tests each key with `v, ok := reply["title"]`,
-and suss doesn't read that test yet. A test against a zero value, such as
-`if reply.Message == ""`, doesn't make a field optional yet either.
+and suss doesn't read that test yet.
+
+Code asks whether the server sent a field by comparing it with its zero
+value:
+
+```go
+text := reply.Message
+if text == "" {
+	text = reply.Error
+}
+return errors.New(text)
+```
+
+This needs `error` and copes without `message`. `presence.ts` gives the
+shared rule in `@suss/extractor` the tests in front of a read, and
+`defaulted.ts` says which way each one comes out on an empty value. It's
+the same code that decides whether an environment read has a default. The
+zero values are `""`, `0`, `nil`, a false bool and an empty `len`. The
+test can be on the field or on a name it was assigned to, and
+`cmp.Or(reply.Message, "failed")` counts as well.
+
+A field that the code returns an error without is still needed, since
+every call fails once the server renames it. A branch that returns an
+error either way copes without it. The path reader settles only
+`errors.New`, `fmt.Errorf` and `nil`, so an error such as `ErrMissing` or
+`&APIError{}` counts as a failure for both of those rules, and so does
+the result of a call. That means suss misses a renamed `id` when a
+function returns an error without it and then ends in
+`return save(reply.ID)`, because `save` may return an error too.
 
 ### The pack runner
 

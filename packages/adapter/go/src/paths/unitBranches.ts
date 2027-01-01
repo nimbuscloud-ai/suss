@@ -94,6 +94,9 @@ export function functionBranches(
       const loopAround = placement?.loopAround;
       return each.map((path) => ({
         ...branchOf(terminal, path.unitConditions),
+        ...(path.outcome === "fails" || path.outcome === "unsettled"
+          ? { mayReturnFailure: true as const }
+          : {}),
         ...(loopAround === undefined ? {} : { loopAround }),
       }));
     },

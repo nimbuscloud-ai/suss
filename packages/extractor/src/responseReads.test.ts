@@ -541,8 +541,8 @@ describe("readShapeOf", () => {
         properties: { id: { type: "unknown" } },
         nullSafe: true,
       };
-      const shapeOn = (kind: RawTerminal["kind"]) =>
-        readShapeOf(reads, { terminal: { ...TERMINAL, kind } });
+      const shapeOn = (kind: RawTerminal["kind"], more = {}) =>
+        readShapeOf(reads, { terminal: { ...TERMINAL, kind }, ...more });
       expect(readShapeOf(reads)).toEqual({
         type: "record",
         properties: { a: id },
@@ -551,10 +551,13 @@ describe("readShapeOf", () => {
         type: "record",
         properties: { a: id },
       });
-      expect(shapeOn("throw")).toEqual({
+      const without = {
         type: "record",
         properties: { a: optionalShape(id) },
-      });
+      };
+      expect(shapeOn("throw")).toEqual(without);
+      // Go's `return nil, errors.New(..)`.
+      expect(shapeOn("return", { mayReturnFailure: true })).toEqual(without);
     });
 
     it("needs an object that a read goes through without a test, whatever that read has for its own field", () => {

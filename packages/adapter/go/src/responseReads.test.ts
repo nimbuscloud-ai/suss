@@ -65,13 +65,15 @@ async function callersOf(body: string): Promise<Map<string, Caller>> {
     "store/store.go": `package store
 
 import (
+	"cmp"
 	"encoding/json"
+	"errors"
 	"io"
 
 	"example.com/relayhttp"
 )
 
-var _, _ = json.Marshal, io.ReadAll
+var _, _, _, _ = json.Marshal, io.ReadAll, errors.New, cmp.Or[string]
 
 ${SHAPES}
 ${body}`,
@@ -160,10 +162,8 @@ function bodyFields(caller: Caller | undefined): string[] | null {
   return body === null ? null : Object.keys(body);
 }
 
-/** Each of the function's own branches, as its tests and the body fields read on it. */
-function readsPerBranch(
-  caller: Caller | undefined,
-): [string, string[] | null][] {
+/** Each of the function's own branches, with the body fields read on it. */
+function ownBranches(caller: Caller | undefined): RawBranch[] {
   const reading =
     caller === undefined
       ? null
@@ -176,7 +176,24 @@ function readsPerBranch(
     goBodyPaths(caller.fn, reading),
     caller.reads.run.db,
   );
-  return withResponseReads(branches, caller.fn, caller.reads).map((branch) => {
+  return withResponseReads(branches, caller.fn, caller.reads);
+}
+
+/** The body fields that some branch of the function can't do without. */
+function neededFields(caller: Caller | undefined): string[] {
+  const needed = ownBranches(caller).flatMap((branch) =>
+    Object.entries(bodyOn(branch) ?? {})
+      .filter(([, shape]) => shape.type !== "union")
+      .map(([field]) => field),
+  );
+  return [...new Set(needed)].sort();
+}
+
+/** Each of the function's own branches, as its tests and the body fields read on it. */
+function readsPerBranch(
+  caller: Caller | undefined,
+): [string, string[] | null][] {
+  return ownBranches(caller).map((branch) => {
     const body = bodyOn(branch);
     const tests = branch.conditions.map(
       ({ polarity, sourceText }) =>
@@ -495,7 +512,7 @@ func use(values ...any) {}
       handedOn({ customer: optionalShape(CUSTOMER_HANDED_ON) }),
     );
     expect(bodyRead(callers.get("HandsOnPart"))).toEqual({
-      shipping: NEEDED,
+      shipping: MAY_NEED,
       customer: CUSTOMER_HANDED_ON,
     });
     expect(bodyShape(callers.get("Compared"))).toBeNull();
@@ -581,6 +598,147 @@ func use(values ...any) {}
     expect(
       readsPerBranch(callers.get("EachPass")).map(([, fields]) => fields),
     ).toContainEqual(["id"]);
+  });
+
+  describe("a field the code compares with its zero value", () => {
+    /** The fields each function needs, where `rest` is what it does after the decode. */
+    async function neededAfter(
+      rest: string,
+      result = "string",
+    ): Promise<string[]> {
+      const callers = await callersOf(`type Reply struct {
+	Error   string    \`json:"error"\`
+	Message string    \`json:"message"\`
+	Code    int       \`json:"code"\`
+	Active  bool      \`json:"active"\`
+	Items   []string  \`json:"items"\`
+	Extra   *Customer \`json:"extra"\`
+}
+
+func Tested() ${result} {
+	resp, _ := relayhttp.Get("/orders")
+	var reply Reply
+	json.NewDecoder(resp.Body).Decode(&reply)
+	${rest}
+}
+
+func save(text string) (string, error) { return text, nil }
+
+func use(values ...any) {}
+`);
+      return neededFields(callers.get("Tested"));
+    }
+
+    it("does without a field it reads only once a test has found it", async () => {
+      const found = [
+        `if reply.Message == "" { return "none" }; return reply.Message`,
+        `if reply.Message != "" { return reply.Message }; return "none"`,
+        `if "" != reply.Message { return reply.Message }; return "none"`,
+        `if (reply.Message) != "" { return reply.Message }; return "none"`,
+        `if len(reply.Message) > 0 { return reply.Message }; return "none"`,
+        `if reply.Message != "" && len(reply.Message) < 80 { return reply.Message }; return "none"`,
+        `if reply.Message == "" || reply.Message == "x" { return "none" }; return reply.Message`,
+        `switch { case reply.Message != "": return reply.Message }; return "none"`,
+        `if reply.Code != 0 { use(reply.Code) }; return "none"`,
+        `if !reply.Active { return "none" }; return "active"`,
+        `if reply.Active { return "active" }; return "none"`,
+        `if len(reply.Items) == 0 { return "none" }; return reply.Items[0]`,
+        `if reply.Extra == nil { return "none" }; return reply.Extra.Name`,
+      ];
+      for (const rest of found) {
+        expect([rest, await neededAfter(rest)]).toEqual([rest, []]);
+      }
+    });
+
+    it("finds the test through a name, and a default written over the name or the field", async () => {
+      const found = [
+        `text := reply.Message; if text != "" { return text }; return "none"`,
+        `if text := reply.Message; text != "" { return text }; return "none"`,
+        `if reply.Message == "" { reply.Message = "none" }; return reply.Message`,
+      ];
+      for (const rest of found) {
+        expect([rest, await neededAfter(rest)]).toEqual([rest, []]);
+      }
+      expect(
+        await neededAfter(
+          `text := reply.Message; if text == "" { text = reply.Error }; return text`,
+        ),
+      ).toEqual(["error"]);
+    });
+
+    it("still needs a field that it reads without a test, or compares with another value", async () => {
+      const needs: [string, string[]][] = [
+        ["return reply.Message", ["message"]],
+        ["text := reply.Message; return text", ["message"]],
+        [
+          `if reply.Message != "" { use(reply.Message) }; return reply.Message`,
+          ["message"],
+        ],
+        [
+          `if reply.Error == "" { return "none" }; return reply.Message`,
+          ["message"],
+        ],
+        [
+          `if reply.Message == "ok" { return "fine" }; return "none"`,
+          ["message"],
+        ],
+        [`if reply.Code > 5 { return "many" }; return "few"`, ["code"]],
+      ];
+      for (const [rest, needed] of needs) {
+        expect([rest, await neededAfter(rest)]).toEqual([rest, needed]);
+      }
+    });
+
+    it("needs a field that it fails without, except on a branch that returns an error either way", async () => {
+      const errorResult = "(string, error)";
+      const needs: [string, string[]][] = [
+        [
+          `if reply.Message == "" { return "", io.EOF }; return reply.Message, nil`,
+          ["message"],
+        ],
+        [
+          `if reply.Message == "" { return "", io.EOF }; return "", errors.New(reply.Message)`,
+          [],
+        ],
+        [
+          `if reply.Message == "" { return "", nil }; return reply.Message, nil`,
+          [],
+        ],
+        // The last call may return an error as well, so suss can't tell.
+        [
+          `if reply.Message == "" { return "", errors.New("none") }; return save(reply.Message)`,
+          [],
+        ],
+        [
+          `if reply.Message == "" { return "", errors.New("none") }; return reply.Message, nil`,
+          ["message"],
+        ],
+        [
+          `text := reply.Message; if text == "" { return "", errors.New("none") }; return text, nil`,
+          ["message"],
+        ],
+        [
+          `if reply.Message == "" { panic("none") }; return reply.Message, nil`,
+          ["message"],
+        ],
+        [
+          `if reply.Message == "" { return "", errors.New("none") }; return "", errors.New(reply.Message)`,
+          [],
+        ],
+      ];
+      for (const [rest, needed] of needs) {
+        expect([rest, await neededAfter(rest, errorResult)]).toEqual([
+          rest,
+          needed,
+        ]);
+      }
+    });
+
+    it("takes the first value cmp.Or finds", async () => {
+      expect(await neededAfter(`return cmp.Or(reply.Message, "none")`)).toEqual(
+        [],
+      );
+    });
   });
 
   it("reads nothing off a map the body is decoded into", async () => {
