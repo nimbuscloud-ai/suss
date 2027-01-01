@@ -36,8 +36,8 @@ A route without a workspace belongs to the unnamed service. Python and Ruby don'
 
 An OpenAPI document belongs to the package whose folder it's in. Code is in the same service when its workspace is that package's name, or when its file is in that folder:
 
-- Code is compared with its own service's document. A service without one is compared with each document that isn't known to describe another service.
-- A document is known to describe its own service when that service serves one of its operations.
+- Code is compared with its own service's document. A service without one is compared with the operations of another document that the document's own service doesn't serve.
+- One service can be split over several packages, with the document in one of them and most of the routes in the others. All of those routes are compared with the document.
 - A document at the top of the repository, or in a folder no package contains, counts for every service.
 - When a caller's service has neither a route nor a document for the path, and two services have one or the other, the run reports `ambiguousProvider`.
 

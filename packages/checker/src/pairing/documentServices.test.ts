@@ -420,6 +420,24 @@ describe("a document that no service or one service owns", () => {
     expect(kindsIn([DOCUMENT_A, DOCUMENT_B])).toEqual([]);
   });
 
+  it("describes the routes another package of the same service serves", () => {
+    const main: Place = { folder: "crates/main" };
+    const registry: Place = { folder: "crates/registry" };
+    const file = "crates/main/openapi.json";
+    const run = [
+      route("version", "name", main, "/version"),
+      operation(file, "name", main, "/version"),
+      route("crate", "name", registry, "/crate"),
+      operation(file, "name", main, "/crate"),
+    ];
+
+    expect(comparedIn(run)).toEqual([
+      "crate <-> crates/main/openapi.json",
+      "version <-> crates/main/openapi.json",
+    ]);
+    expect(kindsIn(run)).toEqual([]);
+  });
+
   it("describes the code of another package when a package has only specs", () => {
     const specs = { workspace: "specs", folder: "services/specs" };
     const run = [

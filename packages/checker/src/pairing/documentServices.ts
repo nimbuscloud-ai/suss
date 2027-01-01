@@ -13,10 +13,10 @@
  * The folder can also be the wrong answer. A client keeps a copy of a
  * partner's document, and some repositories have a package with nothing
  * in it but the specs. So a service with a document of its own is
- * compared with that one, and a service without one is compared with
- * every document that isn't known to describe another service. A
- * document is known to describe the service it is in when that service
- * serves one of its operations.
+ * compared with that one alone. Code without one is compared with every
+ * operation of another document that the document's own service doesn't
+ * serve, because one service can be split over several packages, with the
+ * document in one of them and most of the routes in the others.
  */
 
 import {
@@ -44,8 +44,10 @@ export class DocumentServices {
   private readonly owners = new Map<BehavioralSummary, Owner>();
   /** The workspaces and the folders that code in the run is in. */
   private readonly places = new Set<string>();
-  /** The documents whose own service serves one of their operations. */
-  private readonly describingTheirOwn = new Set<string>();
+  /** The documents whose own service serves one of their operations, each with such an operation. */
+  private readonly describingTheirOwn = new Map<string, BehavioralSummary>();
+  /** The operations that code in the document's own service serves. */
+  private readonly servedByTheirOwn = new Set<BehavioralSummary>();
 
   constructor(summaries: readonly BehavioralSummary[]) {
     const documents: BehavioralSummary[] = [];
@@ -81,7 +83,8 @@ export class DocumentServices {
     );
     for (const [document, serving] of handlersServing(documents, routes)) {
       if (serving.some((route) => this.isIn(route, document))) {
-        this.describingTheirOwn.add(documentKey(document));
+        this.describingTheirOwn.set(documentKey(document), document);
+        this.servedByTheirOwn.add(document);
       }
     }
   }
@@ -137,11 +140,22 @@ export class DocumentServices {
     }
 
     // A deployment template can declare the routes of any service.
-    return parseDocumentLabel(code.location.file) !== null
-      ? [...documents]
-      : documents.filter(
-          (document) => !this.isKnownToDescribeItsService(document),
-        );
+    if (parseDocumentLabel(code.location.file) !== null) {
+      return [...documents];
+    }
+
+    return documents.filter((document) =>
+      this.hasItsOwnDocument(code)
+        ? !this.isKnownToDescribeItsService(document)
+        : !this.servedByTheirOwn.has(document),
+    );
+  }
+
+  /** Whether the code is in a service that a document of its own is known to describe. */
+  private hasItsOwnDocument(code: BehavioralSummary): boolean {
+    return [...this.describingTheirOwn.values()].some((document) =>
+      this.isIn(code, document),
+    );
   }
 
   /** The handlers that serve each operation, without those another document describes. */
