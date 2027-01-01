@@ -87,7 +87,93 @@ function groupProvidersByBoundary(
     }
   }
 
-  return [...groups.values()];
+  return [...groups.values()].map(({ boundary, sources }) => ({
+    boundary,
+    sources: coalesceDocumentSources(sources),
+  }));
+}
+
+type SourceSlot =
+  | { kind: "single"; source: ContractSource }
+  | { kind: "document"; entries: ContractSource[] };
+
+/**
+ * Operations from one contract document that normalize to the same key,
+ * such as `/reports/conversations` and `/reports/conversations/` in one
+ * OpenAPI file, are variants of one source rather than rivals.
+ */
+function coalesceDocumentSources(sources: ContractSource[]): ContractSource[] {
+  const byDocument = new Map<string, ContractSource[]>();
+  const slots: SourceSlot[] = [];
+  for (const source of sources) {
+    if (source.contract.provenance !== "derived") {
+      slots.push({ kind: "single", source });
+      continue;
+    }
+    const file = source.summary.location.file;
+    const existing = byDocument.get(file);
+    if (existing === undefined) {
+      const entries = [source];
+      byDocument.set(file, entries);
+      slots.push({ kind: "document", entries });
+    } else {
+      existing.push(source);
+    }
+  }
+  return slots.map((slot) =>
+    slot.kind === "single"
+      ? slot.source
+      : slot.entries.length === 1
+        ? (slot.entries[0] as ContractSource)
+        : combineDocumentOperations(slot.entries),
+  );
+}
+
+function combineBodies(
+  bodies: readonly (TypeShape | null)[],
+): TypeShape | null {
+  if (bodies.some((body) => body === null)) {
+    return null;
+  }
+  const present = bodies as TypeShape[];
+  return present.length === 1
+    ? (present[0] as TypeShape)
+    : { type: "union", variants: present };
+}
+
+function combineDocumentOperations(entries: ContractSource[]): ContractSource {
+  const first = entries[0] as ContractSource;
+  const byStatus = new Map<number, Array<TypeShape | null>>();
+  for (const { contract } of entries) {
+    for (const { statusCode, body } of contract.responses) {
+      const list = byStatus.get(statusCode) ?? [];
+      list.push(body);
+      byStatus.set(statusCode, list);
+    }
+  }
+  const responses = [...byStatus.entries()].map(([statusCode, bodies]) => ({
+    statusCode,
+    body: combineBodies(bodies),
+  }));
+  const responseRanges = entries.flatMap(
+    ({ contract }) => contract.responseRanges,
+  );
+  const defaults = entries
+    .map(({ contract }) => contract.defaultResponse)
+    .filter((d): d is { body: TypeShape | null } => d !== null);
+  const defaultResponse =
+    defaults.length === 0
+      ? null
+      : { body: combineBodies(defaults.map((d) => d.body)) };
+  return {
+    summary: first.summary,
+    contract: {
+      ...first.contract,
+      responses,
+      responseRanges,
+      defaultResponse,
+    },
+  };
 }
 
 function compareSources(

@@ -404,10 +404,15 @@ function checkSpelledOutPair(
   consumer: BehavioralSummary,
   wrappers: WrapperIndex | undefined,
 ): Finding[] {
+  const document = isContractDocument(provider);
   // A declared contract covers every method, and a status the handler
-  // sends for another method is still one it produces.
+  // sends for another method is still one it produces. A contract
+  // document declares statuses without producing responses, so the
+  // checks about what a handler's code sends stay off it.
   const forEveryMethod = [
-    ...checkConsumerSatisfaction(provider, consumer, wrappers),
+    ...(document
+      ? []
+      : checkConsumerSatisfaction(provider, consumer, wrappers)),
     ...checkContractConsistency(provider, consumer),
     ...checkConsumerContract(provider, consumer),
   ];
@@ -420,12 +425,12 @@ function checkSpelledOutPair(
   }
 
   return findingPerConsumerPath([
-    ...checkProviderCoverage(served, consumer),
+    ...(document ? [] : checkProviderCoverage(served, consumer)),
     ...checkResponseMisread(served, consumer, wrappers),
     ...checkNullableReads(served, consumer),
     ...forEveryMethod,
     ...checkBodyCompatibility(served, consumer),
-    ...checkSemanticBridging(served, consumer),
+    ...(document ? [] : checkSemanticBridging(served, consumer)),
   ]);
 }
 

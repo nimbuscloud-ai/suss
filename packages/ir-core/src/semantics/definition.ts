@@ -94,15 +94,11 @@ export interface BoundaryBehavior<S extends { name: string }> {
    */
   operationKey?(semantics: S): string | null;
 
-  /**
-   * Whether this boundary's bucket can meet buckets with other keys. A
-   * REST path with a hole that spans some number of segments has a key
-   * of its own and serves what several other keys serve, so the pairing
-   * pass compares it against every bucket on the other side with
-   * `bucketsMeet`. A variant that does not define it meets only its own
-   * key.
-   */
+  /** Whether this boundary's bucket can meet buckets with other keys. */
   spansBuckets?(semantics: S): boolean;
+
+  /** Whether this boundary is a catch-all pattern that accepts every path. */
+  isCatchAll?(semantics: S): boolean;
 
   /** Whether two buckets describe at least one boundary in common. */
   bucketsMeet?(a: S, b: S): boolean;

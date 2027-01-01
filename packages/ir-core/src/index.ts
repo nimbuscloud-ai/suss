@@ -157,6 +157,7 @@ export {
   findingsAreReadsByName,
   groundBinding,
   groundedPairingKey,
+  isCatchAllBinding,
   isUnsettledJob,
   labelWithDetail,
   leavesTheProcess,

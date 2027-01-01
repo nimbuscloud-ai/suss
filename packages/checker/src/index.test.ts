@@ -116,6 +116,45 @@ describe("checkPair", () => {
     expect(kindSummary.providerContractViolation).toBe(1);
     expect(kindSummary.consumerContractViolation).toBe(1);
   });
+
+  it("checks a contract document only as a contract, without handler execution findings", () => {
+    const spec: BehavioralSummary = {
+      ...provider("getStats", [
+        transition("getStats:response:200:stub", { output: response(200) }),
+        transition("getStats:response:404:stub", { output: response(404) }),
+      ]),
+      location: {
+        file: "openapi:openapi.yaml",
+        range: { start: 10, end: 10 },
+        exportName: null,
+      },
+      metadata: {
+        http: {
+          declaredContract: {
+            framework: "openapi",
+            provenance: "derived",
+            responses: [{ statusCode: 200 }, { statusCode: 404 }],
+          },
+        },
+      },
+    };
+    const c = consumer("pollStats", [
+      transition("ct-403", {
+        conditions: [statusEq(403)],
+        output: { type: "return", value: null },
+      }),
+      transition("ct-default", {
+        output: { type: "return", value: null },
+        isDefault: true,
+      }),
+    ]);
+
+    const findings = checkPair(spec, c);
+    expect(findings.map((f) => f.kind)).toEqual([
+      "consumerContractViolation",
+      "consumerContractViolation",
+    ]);
+  });
 });
 
 describe("checkAll, which pairs get the response-shaped checks", () => {
@@ -246,6 +285,159 @@ describe("checkAll, when routes in one service tie", () => {
         "src/ui/fetchStats.ts::fetchStats calls GET /admin/stats, and 2 handlers serve it at routes that match it equally well (GET /(|locale/{locale}/){username}/{view}, GET /(|locale/{locale}/){feed_type}/{timeframe}). The framework picks one by the order the routes are declared, which suss doesn't read. suss didn't check any pair.",
       ],
     ]);
+  });
+
+  it("does not count an OpenAPI contract document as a third handler when two routes tie", () => {
+    const route = (name: string, file: string): BehavioralSummary => ({
+      ...provider(name, [
+        transition("t-200", { output: response(200), isDefault: true }),
+      ]),
+      location: { file, range: { start: 1, end: 10 }, exportName: name },
+      identity: {
+        name,
+        exportPath: [name],
+        boundaryBinding: restBinding({
+          transport: "http",
+          method: "GET",
+          path: "/server/ping",
+          recognition: "nestjs",
+        }),
+      },
+    });
+    const spec: BehavioralSummary = {
+      ...route("pingServer", "openapi:api-specs.json"),
+      metadata: {
+        http: {
+          declaredContract: {
+            framework: "openapi",
+            provenance: "derived",
+            responses: [{ statusCode: 200 }],
+          },
+        },
+      },
+    };
+    const call: BehavioralSummary = {
+      ...consumer("checkPing", [
+        transition("ct-default", {
+          output: { type: "return", value: null },
+          isDefault: true,
+        }),
+      ]),
+      identity: {
+        name: "checkPing",
+        exportPath: ["checkPing"],
+        boundaryBinding: restBinding({
+          transport: "http",
+          method: "GET",
+          path: "/server/ping",
+          recognition: "fetch",
+        }),
+      },
+    };
+
+    const result = checkAll([
+      spec,
+      route("pingA", "src/server.controller.ts"),
+      route("pingB", "src/maintenance.controller.ts"),
+      call,
+    ]);
+
+    const ambiguous = result.findings.filter(
+      (f) => f.kind === "ambiguousProvider",
+    );
+    expect(ambiguous).toHaveLength(1);
+    expect(ambiguous[0]?.provider.location.file).toBe(
+      "src/server.controller.ts",
+    );
+    expect(ambiguous[0]?.description).toContain("2 handlers serve it");
+  });
+
+  it("does not report start-page catch-all handler findings when a contract document has the exact path", () => {
+    const startPage: BehavioralSummary = {
+      ...provider("spaFallback", [
+        transition("t-200", {
+          output: response(200, { type: "text" }),
+          isDefault: true,
+        }),
+      ]),
+      location: {
+        file: "src/spa.ts",
+        range: { start: 1, end: 5 },
+        exportName: "spaFallback",
+      },
+      identity: {
+        name: "spaFallback",
+        exportPath: ["spaFallback"],
+        boundaryBinding: restBinding({
+          transport: "http",
+          method: "GET",
+          path: "/*",
+          recognition: "express",
+        }),
+      },
+    };
+    const spec: BehavioralSummary = {
+      ...provider("getItem", [
+        transition("s-200", { output: response(200), isDefault: true }),
+        transition("s-404", { output: response(404), isDefault: false }),
+      ]),
+      location: {
+        file: "openapi:api.yaml",
+        range: { start: 1, end: 20 },
+        exportName: "getItem",
+      },
+      identity: {
+        name: "getItem",
+        exportPath: ["getItem"],
+        boundaryBinding: restBinding({
+          transport: "http",
+          method: "GET",
+          path: "/api/x",
+          recognition: "openapi",
+        }),
+      },
+      metadata: {
+        http: {
+          declaredContract: {
+            framework: "openapi",
+            provenance: "derived",
+            responses: [{ statusCode: 200 }, { statusCode: 404 }],
+          },
+        },
+      },
+    };
+    const call: BehavioralSummary = {
+      ...consumer("loadItem", [
+        transition("ct-404", {
+          conditions: [statusEq(404)],
+          output: { type: "return", value: null },
+          isDefault: false,
+        }),
+        transition("ct-default", {
+          output: { type: "return", value: null },
+          isDefault: true,
+        }),
+      ]),
+      identity: {
+        name: "loadItem",
+        exportPath: ["loadItem"],
+        boundaryBinding: restBinding({
+          transport: "http",
+          method: "GET",
+          path: "/api/x",
+          recognition: "fetch",
+        }),
+      },
+    };
+
+    const result = checkAll([startPage, spec, call]);
+    const onApiX = result.findings.filter(
+      (f) =>
+        f.boundary.semantics.name === "rest" &&
+        f.boundary.semantics.path === "/api/x" &&
+        f.kind !== "contractOperationUnimplemented",
+    );
+    expect(onApiX).toEqual([]);
   });
 
   it("pairs a call that picks one of two URLs with the route for each", () => {

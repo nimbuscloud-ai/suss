@@ -342,12 +342,9 @@ describe.each(PROGRAMS)("a handler that $language clients share", (program) => {
     const run = await extract(program, program.client);
     await addDocument(run);
 
-    expect(new Set(await statusFindings(run))).toEqual(
-      new Set([
-        `consumerContractViolation ${program.loadLines} 409`,
-        `deadConsumerBranch ${program.loadLines} 409`,
-      ]),
-    );
+    expect(await statusFindings(run)).toEqual([
+      `consumerContractViolation ${program.loadLines} 409`,
+    ]);
   });
 
   it("reads a summary without the field the way it always did", async () => {

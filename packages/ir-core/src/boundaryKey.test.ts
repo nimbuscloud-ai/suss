@@ -17,6 +17,7 @@ import {
   groundBinding,
   groundedPairingKey,
   hostCanBeOwn,
+  isCatchAllBinding,
   isUnsettledJob,
   labelWithDetail,
   leavesTheProcess,
@@ -213,6 +214,17 @@ describe("boundaryKey", () => {
       true,
     );
     expect(spansBuckets(route("/api/orders/*"))).toBe(true);
+    expect(isCatchAllBinding(route("/api/orders/*"))).toBe(false);
+    expect(isCatchAllBinding(route("/*"))).toBe(true);
+    expect(
+      isCatchAllBinding(
+        messageBusBinding({
+          recognition: "x",
+          messageBus: "aws_sqs",
+          channel: "orders",
+        }),
+      ),
+    ).toBe(false);
     expect(
       bucketsMeet(
         route("/api/{version}/{tenant?}/orders/{id}"),
