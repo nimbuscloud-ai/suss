@@ -55,7 +55,10 @@ import { buildAlbFlowSummaries } from "./albFlow.js";
 import { buildDnsFlowSummaries } from "./dnsFlow.js";
 import { buildDynamoTableSummaries } from "./dynamoTables.js";
 import { buildMessageBusSummaries } from "./messageBus.js";
-import { buildRuntimeConfigSummaries } from "./runtimeConfig.js";
+import {
+  buildRuntimeConfigSummaries,
+  unknownTransformReason,
+} from "./runtimeConfig.js";
 
 import type { BehavioralSummary, RoutingMetadata } from "@suss/behavioral-ir";
 import type { OpenApiSpec } from "@suss/contract-openapi";
@@ -173,6 +176,7 @@ export function cloudFormationToSummaries(
       inheritedEnvVars(template),
       recognition,
       options.resourceLines,
+      unknownTransformReason(template.Transform),
     ),
   );
 

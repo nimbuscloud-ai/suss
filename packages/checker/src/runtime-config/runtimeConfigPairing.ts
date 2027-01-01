@@ -31,6 +31,7 @@ import {
 } from "@suss/behavioral-ir";
 
 import { functionOf } from "../calls/callFacts.js";
+import { markedLow, sideReason } from "../confidence.js";
 import { makeSide } from "../coverage/responseMatch.js";
 import { chargeRuntimes, type RuntimeCharge } from "./chargedReads.js";
 
@@ -572,7 +573,8 @@ function namedRead(
   if (
     effect.type !== "interaction" ||
     effect.interaction.class !== "config-read" ||
-    effect.interaction.name === null
+    effect.interaction.name === null ||
+    isCommandLineArgRead(effect.interaction.name, effect.callee)
   ) {
     return null;
   }
@@ -584,6 +586,30 @@ function namedRead(
     binding: effect.binding,
     ...(effect.callee === undefined ? {} : { spelling: effect.callee }),
   };
+}
+
+/**
+ * Command-line arguments (`process.argv` and `process.argv[N]`) stay in
+ * the summary as config reads, but no deployment declares them in its
+ * environment variables. An environment variable literally named `argv`
+ * (`process.env.argv`, `env.argv`, `ENV["argv"]`) is still paired.
+ */
+function isCommandLineArgRead(
+  name: string,
+  callee: string | undefined,
+): boolean {
+  if (/^argv\[.*\]$/.test(name)) {
+    return true;
+  }
+  if (name !== "argv" || callee === undefined) {
+    return false;
+  }
+  return (
+    callee === "argv" ||
+    (callee.endsWith(".argv") &&
+      callee !== "env.argv" &&
+      !callee.endsWith(".env.argv"))
+  );
 }
 
 function collectEnvVarReads(
@@ -761,7 +787,8 @@ function makeUnprovidedFinding(
   read: EnvVarRead,
 ): Finding {
   const semantics = binding.semantics as RuntimeConfigSemantics;
-  return {
+  const runtimeRef = summaryIdentifier(runtime);
+  const finding: Finding = {
     kind: "boundaryFieldUnknown",
     aspect: "read",
     boundary: read.binding ?? readSideBinding(binding),
@@ -769,8 +796,11 @@ function makeUnprovidedFinding(
     consumer: makeSide(read.summary, undefined, read.name),
     description: `${read.spelling ?? readSpelling(runtime, semantics, read.name)} read by ${read.summary.identity.name} is not declared in the environment of a deployment that runs it. At runtime it resolves to undefined there, changing which execution paths the code takes.`,
     severity: "error",
-    sources: [summaryIdentifier(runtime)],
+    sources: [runtimeRef],
   };
+  return runtime.confidence.level === "low"
+    ? markedLow(finding, sideReason(runtimeRef, runtime.confidence.reason))
+    : finding;
 }
 
 /** The runtime's binding with its deployment left out, as a read records one. */

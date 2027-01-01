@@ -21,6 +21,8 @@ export interface CloudFormationResource {
 }
 
 export interface CloudFormationTemplate {
+  /** CloudFormation transforms (e.g. `AWS::Serverless-2016-10-31` or custom macros). */
+  Transform?: string | string[];
   /**
    * SAM `Globals` block. Section keys (`Function`, `Api`, `HttpApi`)
    * contain defaults that individual resources inherit unless they

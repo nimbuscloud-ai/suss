@@ -370,3 +370,109 @@ describe("buildRuntimeConfigSummaries — provenance precedence", () => {
     expect(meta.envVarSources?.AWS_REGION).toBe("template");
   });
 });
+
+describe("buildRuntimeConfigSummaries — unread env sources lower confidence", () => {
+  it("lowers confidence when the template declares an unknown Transform macro", () => {
+    const summaries = pickRuntimeConfig(
+      cloudFormationToSummaries({
+        Transform: ["AWS::Serverless-2016-10-31", "CustomEnvMacro"],
+        Resources: {
+          MyFn: {
+            Type: "AWS::Serverless::Function",
+            Properties: { Handler: "index.handler", Runtime: "nodejs22.x" },
+          },
+        },
+      }),
+    );
+    expect(summaries[0]?.confidence).toEqual({
+      source: "declared",
+      level: "low",
+      reason:
+        "template uses Transform CustomEnvMacro, which can supply environment variables suss did not read",
+    });
+  });
+
+  it("keeps high confidence for known transforms only", () => {
+    const summaries = pickRuntimeConfig(
+      cloudFormationToSummaries({
+        Transform: "AWS::Serverless-2016-10-31",
+        Resources: {
+          MyFn: {
+            Type: "AWS::Serverless::Function",
+            Properties: { Handler: "index.handler", Runtime: "nodejs22.x" },
+          },
+        },
+      }),
+    );
+    expect(summaries[0]?.confidence.level).toBe("high");
+  });
+
+  it("lowers confidence when Environment.Variables is not a static map or uses Fn::Transform", () => {
+    const nonMap = pickRuntimeConfig(
+      cloudFormationToSummaries({
+        Resources: {
+          MyFn: {
+            Type: "AWS::Lambda::Function",
+            Properties: {
+              Environment: { Variables: "not-a-map" },
+            },
+          },
+        },
+      }),
+    );
+    expect(nonMap[0]?.confidence.level).toBe("low");
+
+    const fnTransform = pickRuntimeConfig(
+      cloudFormationToSummaries({
+        Resources: {
+          MyFn: {
+            Type: "AWS::Lambda::Function",
+            Properties: {
+              Environment: {
+                "Fn::Transform": { Name: "AWS::Include", Parameters: {} },
+              },
+            },
+          },
+        },
+      }),
+    );
+    expect(fnTransform[0]?.confidence.level).toBe("low");
+  });
+
+  it("lowers confidence on an ECS container that loads EnvironmentFiles", () => {
+    const summaries = pickRuntimeConfig(
+      cloudFormationToSummaries({
+        Resources: {
+          MyTask: {
+            Type: "AWS::ECS::TaskDefinition",
+            Properties: {
+              ContainerDefinitions: [
+                {
+                  Name: "with-file",
+                  EnvironmentFiles: [
+                    { Value: "arn:aws:s3:::cfg/app.env", Type: "s3" },
+                  ],
+                },
+                {
+                  Name: "plain",
+                  Environment: [{ Name: "PORT", Value: "8080" }],
+                },
+              ],
+            },
+          },
+        },
+      }),
+    );
+    const withFile = summaries.find(
+      (s) => s.identity.name === "MyTask/with-file",
+    );
+    const plain = summaries.find((s) => s.identity.name === "MyTask/plain");
+    expect(withFile?.confidence).toEqual({
+      source: "declared",
+      level: "low",
+      reason:
+        "container loads EnvironmentFiles, whose environment variables are outside this template",
+    });
+    expect(plain?.confidence.level).toBe("high");
+  });
+});

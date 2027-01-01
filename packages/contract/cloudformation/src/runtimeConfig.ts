@@ -37,6 +37,31 @@ interface CloudFormationResource {
   Metadata?: Record<string, unknown>;
 }
 
+const KNOWN_TRANSFORMS = new Set([
+  "AWS::Serverless-2016-10-31",
+  "AWS::LanguageExtensions",
+]);
+
+/**
+ * Reason to lower runtime-config confidence when a template invokes a
+ * CloudFormation `Transform` macro suss does not expand.
+ */
+export function unknownTransformReason(
+  transform: string | string[] | undefined,
+): string | undefined {
+  if (transform === undefined) {
+    return undefined;
+  }
+  const names = Array.isArray(transform) ? transform : [transform];
+  const unknown = names.filter(
+    (name) => typeof name === "string" && !KNOWN_TRANSFORMS.has(name),
+  );
+  if (unknown.length === 0) {
+    return undefined;
+  }
+  return `template uses Transform ${unknown.join(", ")}, which can supply environment variables suss did not read`;
+}
+
 /**
  * One runtime-config provider summary per Lambda function or ECS
  * container. A function with no Environment block still gets one,
@@ -49,6 +74,7 @@ export function buildRuntimeConfigSummaries(
   inheritedEnvVars: Record<string, string[]> = {},
   recognition = "cloudformation",
   lines?: ReadonlyMap<string, number>,
+  templateLowConfidenceReason?: string,
 ): BehavioralSummary[] {
   const summaries: BehavioralSummary[] = [];
   const place = templatePlace(sourceFile, lines);
@@ -68,13 +94,20 @@ export function buildRuntimeConfigSummaries(
         place,
         inherited: inheritedEnvVars[logicalId] ?? [],
         recognition,
+        templateLowConfidenceReason,
       });
       if (summary !== null) {
         summaries.push(summary);
       }
     } else if (type === "AWS::ECS::TaskDefinition") {
       summaries.push(
-        ...buildEcsTaskSummaries(logicalId, resource, place, recognition),
+        ...buildEcsTaskSummaries(
+          logicalId,
+          resource,
+          place,
+          recognition,
+          templateLowConfidenceReason,
+        ),
       );
     }
   }
@@ -89,17 +122,30 @@ function buildLambdaSummary(opts: {
   /** Variables the SAM Globals section supplies to this function. */
   inherited: string[];
   recognition: string;
+  templateLowConfidenceReason: string | undefined;
 }): BehavioralSummary | null {
   const { logicalId, resource } = opts;
   const props = resource.Properties ?? {};
-  const envVariables =
-    (props.Environment as { Variables?: Record<string, unknown> } | undefined)
-      ?.Variables ?? {};
+  const envBlock = props.Environment as
+    | { Variables?: unknown; "Fn::Transform"?: unknown }
+    | undefined;
+  const rawVariables = envBlock?.Variables;
+  const isMap =
+    rawVariables !== null &&
+    typeof rawVariables === "object" &&
+    !Array.isArray(rawVariables);
+  const envVariables = isMap ? (rawVariables as Record<string, unknown>) : {};
   const templateVars = readEnvVariables(envVariables);
   const envVarTargets = readEnvVarTargets(envVariables);
   const envVarValues = readEnvVarValues(envVariables);
   const codeScope = readCodeScope(resource);
   const runtime = props.Runtime;
+  const lowConfidenceReason = lambdaLowConfidenceReason(
+    opts.templateLowConfidenceReason,
+    rawVariables,
+    isMap,
+    envBlock,
+  );
   return buildSummary({
     logicalId,
     declaredAt: logicalId,
@@ -111,8 +157,27 @@ function buildLambdaSummary(opts: {
     envVarValues,
     codeScope,
     recognition: opts.recognition,
+    ...(lowConfidenceReason !== undefined ? { lowConfidenceReason } : {}),
     ...(typeof runtime === "string" ? { runtime } : {}),
   });
+}
+
+function lambdaLowConfidenceReason(
+  templateReason: string | undefined,
+  rawVariables: unknown,
+  isMap: boolean,
+  envBlock: { "Fn::Transform"?: unknown } | undefined,
+): string | undefined {
+  if (templateReason !== undefined) {
+    return templateReason;
+  }
+  if (rawVariables !== undefined && !isMap) {
+    return "Environment.Variables is not a static map, so suss could not read its names";
+  }
+  if (envBlock?.["Fn::Transform"] !== undefined) {
+    return "Environment uses Fn::Transform, which can supply environment variables suss did not read";
+  }
+  return undefined;
 }
 
 function buildEcsTaskSummaries(
@@ -120,6 +185,7 @@ function buildEcsTaskSummaries(
   resource: CloudFormationResource,
   place: TemplatePlace,
   recognition: string,
+  templateLowConfidenceReason?: string,
 ): BehavioralSummary[] {
   const props = resource.Properties ?? {};
   const containers = props.ContainerDefinitions;
@@ -135,11 +201,20 @@ function buildEcsTaskSummaries(
     const container = containerRaw as {
       Name?: unknown;
       Environment?: unknown;
+      EnvironmentFiles?: unknown;
     };
     const containerName =
       typeof container.Name === "string" ? container.Name : "container";
     const envEntries = container.Environment;
     const templateVars = readEcsEnvironmentList(envEntries);
+    const hasEnvFiles =
+      Array.isArray(container.EnvironmentFiles) &&
+      container.EnvironmentFiles.length > 0;
+    const lowConfidenceReason =
+      templateLowConfidenceReason ??
+      (hasEnvFiles
+        ? "container loads EnvironmentFiles, whose environment variables are outside this template"
+        : undefined);
     const summary = buildSummary({
       // The ALB flow reader's `fronts` edges build the container's
       // instance name with the same helper, so the two match.
@@ -150,6 +225,7 @@ function buildEcsTaskSummaries(
       templateVars,
       codeScope,
       recognition,
+      ...(lowConfidenceReason !== undefined ? { lowConfidenceReason } : {}),
     });
     if (summary !== null) {
       summaries.push(summary);
@@ -176,6 +252,7 @@ function buildSummary(opts: {
   // The SAM `Runtime`, when set.
   runtime?: string;
   recognition: string;
+  lowConfidenceReason?: string;
 }): BehavioralSummary | null {
   const deployableUnit: DeployableUnit = {
     deploymentTarget: opts.deploymentTarget,
@@ -213,7 +290,14 @@ function buildSummary(opts: {
     inputs: [],
     transitions: [],
     gaps: [],
-    confidence: { source: "declared", level: "high" },
+    confidence:
+      opts.lowConfidenceReason === undefined
+        ? { source: "declared", level: "high" }
+        : {
+            source: "declared",
+            level: "low",
+            reason: opts.lowConfidenceReason,
+          },
     metadata: withRuntimeContractMetadata(
       { codeScope: opts.codeScope },
       {
@@ -233,23 +317,17 @@ function buildSummary(opts: {
   };
 }
 
-function readEnvVariables(raw: unknown): string[] {
-  if (raw === null || typeof raw !== "object") {
-    return [];
-  }
-  return Object.keys(raw as Record<string, unknown>).sort();
+function readEnvVariables(variables: Record<string, unknown>): string[] {
+  return Object.keys(variables).sort();
 }
 
 // The logical id behind each `!Ref X` or `!GetAtt X.Attr` value, so a
 // producer that reads a channel from a variable pairs with the resource.
 function readEnvVarTargets(
-  raw: unknown,
+  variables: Record<string, unknown>,
 ): Record<string, { kind: "ref"; logicalId: string }> {
   const out: Record<string, { kind: "ref"; logicalId: string }> = {};
-  if (raw === null || typeof raw !== "object") {
-    return out;
-  }
-  for (const [name, value] of Object.entries(raw as Record<string, unknown>)) {
+  for (const [name, value] of Object.entries(variables)) {
     const target = readRefTarget(value);
     if (target !== null) {
       out[name] = { kind: "ref", logicalId: target };
@@ -270,12 +348,11 @@ function readRefTarget(value: unknown): string | null {
 // A store or base URL the code reads from a variable is this string, so
 // the boundary can pair with whatever declares it. A `${Stage}` in it is
 // a hole, as in a table's name. readEnvVarTargets handles `!Ref`.
-function readEnvVarValues(raw: unknown): Record<string, string> {
+function readEnvVarValues(
+  variables: Record<string, unknown>,
+): Record<string, string> {
   const out: Record<string, string> = {};
-  if (raw === null || typeof raw !== "object") {
-    return out;
-  }
-  for (const [name, value] of Object.entries(raw as Record<string, unknown>)) {
+  for (const [name, value] of Object.entries(variables)) {
     if (typeof value === "string") {
       out[name] = namePatternFromSub(value) ?? value;
     }
