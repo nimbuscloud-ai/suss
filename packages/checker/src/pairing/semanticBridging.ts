@@ -13,6 +13,8 @@
  * branch.
  */
 
+import { readHttpMetadata } from "@suss/behavioral-ir";
+
 import { bodyPathOf } from "../body/bodyPath.js";
 import { allMarkedLow, lowWhereNeverSent } from "../contract/partlyRead.js";
 import {
@@ -90,7 +92,7 @@ interface ConsumerHandling {
  * `data.status === "deleted"` when `data` came from `res.json()`.
  */
 function collectConsumerFieldTests(
-  transitions: Transition[],
+  consumer: BehavioralSummary,
   accessors: ReadonlySet<string>,
 ): {
   tests: ConsumerFieldTest[];
@@ -99,11 +101,29 @@ function collectConsumerFieldTests(
 } {
   const tests: ConsumerFieldTest[] = [];
   let sawOpaqueCondition = false;
-  for (const ct of transitions) {
+  for (const ct of consumer.transitions) {
     for (const pred of ct.conditions) {
       collectFieldTestsFromPredicate(pred, ct.id, accessors, tests);
       sawOpaqueCondition ||= containsOpaquePredicate(pred);
     }
+  }
+  for (const test of readHttpMetadata(consumer)?.valueTests ?? []) {
+    // A boolean comparison expression evaluates to true on the matched value
+    // and false on every other value, just like the two arms of an `if`.
+    tests.push(
+      {
+        type: "equality",
+        bodyPath: test.path,
+        value: test.value,
+        transitionId: "",
+      },
+      {
+        type: "negatedEquality",
+        bodyPath: test.path,
+        value: test.value,
+        transitionId: "",
+      },
+    );
   }
   return { tests, sawOpaqueCondition };
 }
@@ -268,7 +288,7 @@ export function checkSemanticBridging(
   }
 
   const { tests: consumerFieldTests, sawOpaqueCondition } =
-    collectConsumerFieldTests(consumer.transitions, reading.bodyAccessors);
+    collectConsumerFieldTests(consumer, reading.bodyAccessors);
 
   for (const [status, providerTransitions] of providerByStatus) {
     if (providerTransitions.length <= 1) {

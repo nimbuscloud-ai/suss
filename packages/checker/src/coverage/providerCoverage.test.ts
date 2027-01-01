@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { refusedFor, withWrapperMetadata } from "@suss/behavioral-ir";
+import {
+  readHttpMetadata,
+  refusedFor,
+  withHttpMetadata,
+  withWrapperMetadata,
+} from "@suss/behavioral-ir";
 
 import {
   bodyFieldTruthy,
@@ -1057,6 +1062,31 @@ describe("checkProviderCoverage — sub-case analysis", () => {
           { type: "record", properties: {} },
         ).map((f) => [f.provider.transitionId, f.severity]),
       ).toEqual([["t-200-deleted", "info"]]);
+    });
+
+    it("stays quiet when the consumer compares a response field outside a branch condition", () => {
+      const testedConsumer: BehavioralSummary = {
+        ...oneBranch,
+        metadata: withHttpMetadata(oneBranch.metadata, {
+          ...readHttpMetadata(oneBranch),
+          valueTests: [{ path: ["status"], op: "eq", value: "deleted" }],
+        }),
+      };
+      expect(
+        checkProviderCoverage(
+          provider("getUser", [
+            transition("t-200-deleted", {
+              conditions: [userDeleted],
+              output: response(200, deletedBody),
+            }),
+            transition("t-200-default", {
+              output: response(200, activeBody),
+              isDefault: true,
+            }),
+          ]),
+          testedConsumer,
+        ),
+      ).toEqual([]);
     });
   });
 
