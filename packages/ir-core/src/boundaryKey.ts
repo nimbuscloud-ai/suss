@@ -111,6 +111,29 @@ export function statedHost(
   );
 }
 
+/**
+ * Whether a literal segment in a consumer's path may meet a parameter in
+ * a provider's route.
+ */
+export function hostAllowsLiteralToMeetParameter(
+  written: BoundaryBinding,
+  grounded: BoundaryBinding,
+  deployment: Deployment,
+  ownHosts?: ReadonlySet<string>,
+): boolean {
+  if (written.semantics.name !== grounded.semantics.name) {
+    return true;
+  }
+  return (
+    behaviorOf(written.semantics).hostAllowsLiteralToMeetParameter?.(
+      written.semantics,
+      grounded.semantics,
+      deployment,
+      ownHosts,
+    ) ?? true
+  );
+}
+
 /** The consumer binding `unreadAgreement` gives, or null when the protocol gives none. */
 export function unreadAgreementBinding(
   binding: BoundaryBinding,
@@ -230,12 +253,18 @@ export function isCatchAllBinding(binding: BoundaryBinding): boolean {
 }
 
 /** Whether two bindings' buckets describe a boundary in common. */
-export function bucketsMeet(a: BoundaryBinding, b: BoundaryBinding): boolean {
+export function bucketsMeet(
+  a: BoundaryBinding,
+  b: BoundaryBinding,
+  options?: { readonly literalMeetsParameter?: boolean },
+): boolean {
   if (a.semantics.name !== b.semantics.name) {
     return false;
   }
-  const meet = behaviorOf(a.semantics).bucketsMeet;
-  return meet !== undefined && meet(a.semantics, b.semantics);
+  return (
+    behaviorOf(a.semantics).bucketsMeet?.(a.semantics, b.semantics, options) ??
+    false
+  );
 }
 
 /**

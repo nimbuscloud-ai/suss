@@ -38,22 +38,29 @@ export function wrapperAnswerFor(
   unit: RegisteredUnit,
   index: WrapperIndex,
 ): WrapperAnswer | null {
-  const { registrationSubjectId: subject, registeredBy, onRouter } = unit;
+  const {
+    registrationSubjectId: subject,
+    registeredBy,
+    announcedAt,
+    onRouter,
+  } = unit;
   if (subject === undefined) {
     return null;
   }
 
+  const callNode = registeredBy?.call ?? announcedAt;
   const ownHooks = ownHooksOf(unit);
   const asked: RegisteredUnit = {
     registrationSubjectId: subject,
     ...(registeredBy === undefined ? {} : { registeredBy }),
+    ...(announcedAt === undefined ? {} : { announcedAt }),
     ...(onRouter === undefined ? {} : { onRouter }),
     ...ownHooks,
   };
   const said = saidAbout(asked, subject, index);
   return {
     subject,
-    ...(registeredBy === undefined ? {} : { call: nodeId(registeredBy.call) }),
+    ...(callNode === undefined ? {} : { call: nodeId(callNode) }),
     ...(onRouter === undefined ? {} : { onRouter }),
     ...(ownHooks === undefined ? {} : { ownHooks }),
     ...(said === undefined ? {} : { said }),
@@ -97,9 +104,14 @@ function saidAbout(
 ): string | undefined {
   const around = index.wrappersFor(unit);
   const unfollowed = index.unfollowedFor(subject);
-  return around.length + unfollowed.length === 0
+  const routeOrder = index.routeOrderFor?.(unit);
+  return around.length + unfollowed.length === 0 && routeOrder === undefined
     ? undefined
-    : JSON.stringify([around, unfollowed]);
+    : JSON.stringify(
+        routeOrder === undefined
+          ? [around, unfollowed]
+          : [around, unfollowed, routeOrder],
+      );
 }
 
 function callAt(id: string, project: Project) {

@@ -146,6 +146,8 @@ export interface RegisteredRoute {
 export interface PlacedRoute {
   readonly route: RegisteredRoute;
   readonly at: RegisteredRoute["own"];
+  /** The outermost router this route runs on when its registration order is preserved, or null when mounted through an HTTP handler step. */
+  readonly orderRouter: string | null;
   /** The middleware around it, from the outermost router in, its own registration's last. */
   readonly layers: readonly WrapperLayer[];
   readonly inTests: boolean;
@@ -602,6 +604,9 @@ function placesServed(
     shown: kept.map(({ place, at }) => ({
       route,
       at,
+      orderRouter: place.steps.every((step) => step.at === null)
+        ? route.router
+        : null,
       layers: [
         ...place.steps.map((step) => step.layer).reverse(),
         ownLayer(route, around),

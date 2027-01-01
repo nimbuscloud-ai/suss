@@ -120,9 +120,9 @@ describe("patternAdmits", () => {
 });
 
 describe("pathSpansShapes", () => {
-  it("is true for a range, a set, or a star at either end of a segment, and false otherwise", () => {
-    expect(pathSpansShapes("/orders/{id}")).toBe(false);
-    expect(pathSpansShapes("/files/{name}.json")).toBe(false);
+  it("is true for a hole, a set, or a star at either end of a segment, and false otherwise", () => {
+    expect(pathSpansShapes("/orders/{id}")).toBe(true);
+    expect(pathSpansShapes("/files/{name}.json")).toBe(true);
     expect(pathSpansShapes("/orders/{id?}")).toBe(true);
     expect(pathSpansShapes("/files/{rest+}")).toBe(true);
     expect(pathSpansShapes("/api/(v1|v2)/orders")).toBe(true);
@@ -131,6 +131,7 @@ describe("pathSpansShapes", () => {
     expect(pathSpansShapes("/files*")).toBe(true);
     expect(pathSpansShapes("/files/*.js")).toBe(true);
     expect(pathSpansShapes("/a*b/orders")).toBe(false);
+    expect(pathSpansShapes("/orders/recent")).toBe(false);
   });
 });
 

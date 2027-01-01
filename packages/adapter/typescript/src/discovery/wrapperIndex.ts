@@ -46,6 +46,7 @@ import {
   propertyValueOf,
   stringValueOf,
 } from "./resolveValue.js";
+import { buildRouteOrderLookup, type RouteOrder } from "./routeOrder.js";
 import { mayBeOneRouter, type RouterCalls, routerKey } from "./routerCalls.js";
 import { type CallsLeadingTo, orderOf, type StackPlace } from "./stackOrder.js";
 import { factoryNameOf } from "./wrapperFactory.js";
@@ -78,6 +79,7 @@ export type RegisteredUnit = Pick<
   DiscoveredUnit,
   | "registrationSubjectId"
   | "registeredBy"
+  | "announcedAt"
   | "onRouter"
   | "routeWrappers"
   | "routeWrapperStages"
@@ -99,12 +101,15 @@ export interface WrapperIndex {
    * beside whatever else the file declares.
    */
   unitsIn(file: string, pack: string): readonly DiscoveredUnit[];
+  /** Where the route sits in its router's registration order, when its pack matches routes in registration order. */
+  routeOrderFor?(unit: RegisteredUnit): RouteOrder | undefined;
 }
 
 const NO_WRAPPERS: WrapperIndex = {
   wrappersFor: (unit) => unit.routeWrappers ?? [],
   unfollowedFor: () => [],
   unitsIn: () => [],
+  routeOrderFor: () => undefined,
 };
 
 type RegistrationMatch = Extract<
@@ -273,8 +278,14 @@ export function buildWrapperIndex(
     }
   }
 
+  const routeOrderFor = buildRouteOrderLookup(
+    packsByFile,
+    resolution,
+    mountPrefixes,
+  );
+
   if (!found) {
-    return NO_WRAPPERS;
+    return { ...NO_WRAPPERS, routeOrderFor };
   }
 
   const stacks: RegisteredStacks = {
@@ -298,6 +309,7 @@ export function buildWrapperIndex(
       ...hooksAboveOnce(subjectId),
     ],
     unitsIn: (file, pack) => unitsByFile.get(unitKey(file, pack)) ?? [],
+    routeOrderFor,
   };
 }
 
@@ -326,7 +338,7 @@ const IN_A_HOOK: ReadonlySet<UnfollowedCall["reason"]> = new Set([
 ]);
 
 /** One routable a unit's request passes through, and the registration on it that leads there. */
-interface StackStep {
+export interface StackStep {
   subjectId: string;
   /** Which router it is, when one function makes several. */
   calls: RouterCalls | null;
@@ -339,7 +351,7 @@ interface StackStep {
 /** More ways down to a router than this are not followed. */
 const MAX_MOUNT_CHAINS = 32;
 
-type MountCallsByRouter = ReadonlyMap<string, readonly MountCall[]>;
+export type MountCallsByRouter = ReadonlyMap<string, readonly MountCall[]>;
 
 const NO_MOUNTS: MountCallsByRouter = new Map();
 
@@ -485,7 +497,7 @@ function routePlaceOf(unit: RegisteredUnit): StackPlace | undefined {
  * Every way up from a routable through the calls that mount it, each
  * written from the outermost routable down to the one it started from.
  */
-function mountChains(
+export function mountChains(
   start: StackStep,
   mountCalls: MountCallsByRouter,
 ): StackStep[][] {
@@ -520,7 +532,7 @@ function mountChains(
 }
 
 /** The prefix a chain of mounts puts in front of a route. One that doesn't read leaves out the ones above it too. */
-function prefixOf(chain: readonly StackStep[]): string {
+export function prefixOf(chain: readonly StackStep[]): string {
   return chain.reduce((prefix, { mount }) => {
     if (mount === undefined) {
       return prefix;

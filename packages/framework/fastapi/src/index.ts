@@ -37,7 +37,7 @@ import type { CallbackMethod } from "@suss/recognize";
  * What the extraction cache keys this pack's results on. Bump it on any
  * change to the units it finds or what it reads into them.
  */
-const VERSION = "13";
+const VERSION = "14";
 
 /**
  * The CLI checks a `-f fastapi=config.json` file against this schema. A
@@ -717,6 +717,7 @@ export function fastapiFramework(options: FastapiPackOptions = {}): PythonPack {
     name: "fastapi",
     version: VERSION,
     protocol: "http",
+    routesInOrder: true,
     requestSpelling: REQUEST_SPELLING,
     requestMethod: [["request", "method"]],
     servedBeside: fastapiServedBeside(modules),

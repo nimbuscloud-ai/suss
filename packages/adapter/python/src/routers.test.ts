@@ -2527,4 +2527,123 @@ describe("a construction this reading cannot identify", () => {
     );
     expect(units.find((u) => u.identity.name === "ping")).toBeUndefined();
   });
+
+  it("records routeOrder on packs with routesInOrder and splits cross-file registrations on the same router", async () => {
+    const orderedPack: PythonPack = { ...fastapiLike, routesInOrder: true };
+    const mainSource = [
+      "from fastapi import APIRouter, FastAPI",
+      "",
+      "app = FastAPI()",
+      "sub = APIRouter()",
+      "solo = FastAPI()",
+      "",
+      '@sub.get("/items/{item_id}")',
+      "def by_id():",
+      "    return {}",
+      "",
+      '@sub.get("/items/special")',
+      "def special():",
+      "    return {}",
+      "",
+      'app.include_router(sub, prefix="/v1")',
+      "",
+      '@app.get("/{rest:path}")',
+      "def fallback():",
+      "    return {}",
+      "",
+      '@solo.get("/only")',
+      "def only():",
+      "    return {}",
+      "",
+    ].join("\n");
+    const extraSource = [
+      "from main import app",
+      "",
+      '@app.get("/extra/one")',
+      "def extra_one():",
+      "    return {}",
+      "",
+      '@app.get("/extra/two")',
+      "def extra_two():",
+      "    return {}",
+      "",
+    ].join("\n");
+
+    const singleUnits = await unitsOf(mainSource, [orderedPack]);
+    const orderOf = (list: RawCodeStructure[], name: string) =>
+      list.find((u) => u.identity.name === name)?.routeOrder;
+
+    expect(orderOf(singleUnits, "by_id")?.at).toBe(0);
+    expect(orderOf(singleUnits, "special")?.at).toBe(1);
+    expect(orderOf(singleUnits, "fallback")?.at).toBe(2);
+    expect(orderOf(singleUnits, "by_id")?.router).toBe(
+      orderOf(singleUnits, "fallback")?.router,
+    );
+    expect(orderOf(singleUnits, "only")).toBeUndefined();
+
+    // Unordered packs leave routeOrder unset.
+    const unorderedUnits = await unitsOf(mainSource, [fastapiLike]);
+    expect(unorderedUnits.every((u) => u.routeOrder === undefined)).toBe(true);
+
+    // Multi-file direct registration on `app` splits `app` by file so cross-file order isn't guessed.
+    const mainTree = await parsePython(mainSource);
+    const extraTree = await parsePython(extraSource);
+    const mainModule = bindModule(mainTree.rootNode);
+    const extraModule = bindModule(extraTree.rootNode);
+    const facts = new Database();
+    emitModuleImportFacts(facts, "/proj/main.py", mainModule, {
+      roots: ["/proj"],
+    });
+    emitModuleImportFacts(facts, "/proj/extra.py", extraModule, {
+      roots: ["/proj"],
+    });
+    emitValueFacts(facts, "/proj/main.py", mainTree.rootNode);
+    emitValueFacts(facts, "/proj/extra.py", extraTree.rootNode);
+    bindEvaluator(facts, {
+      files: [
+        { file: "/proj/main.py", root: mainTree.rootNode, module: mainModule },
+        {
+          file: "/proj/extra.py",
+          root: extraTree.rootNode,
+          module: extraModule,
+        },
+      ],
+      definitions: new Map(),
+    });
+    const bound = [
+      {
+        file: "/proj/main.py",
+        displayPath: "main.py",
+        root: mainTree.rootNode,
+        module: mainModule,
+      },
+      {
+        file: "/proj/extra.py",
+        displayPath: "extra.py",
+        root: extraTree.rootNode,
+        module: extraModule,
+      },
+    ];
+    const routes = buildRouteTables(bound, [orderedPack], facts);
+    const mainMulti = discoverUnits(mainTree.rootNode, mainModule, {
+      packs: [orderedPack],
+      filePath: "main.py",
+      absoluteFile: "/proj/main.py",
+      facts,
+      routes,
+    });
+    const extraMulti = discoverUnits(extraTree.rootNode, extraModule, {
+      packs: [orderedPack],
+      filePath: "extra.py",
+      absoluteFile: "/proj/extra.py",
+      facts,
+      routes,
+    });
+    expect(orderOf(extraMulti, "extra_one")?.router).toBe(
+      orderOf(extraMulti, "extra_two")?.router,
+    );
+    expect(orderOf(extraMulti, "extra_one")?.router).not.toBe(
+      orderOf(mainMulti, "by_id")?.router,
+    );
+  });
 });

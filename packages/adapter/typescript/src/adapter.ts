@@ -2388,6 +2388,12 @@ function stampWrappers(
   if (answer !== null) {
     recordWrapperAnswer(answer);
   }
+  if (unit.routeInfo !== undefined) {
+    const order = wrappers?.routeOrderFor?.(unit);
+    if (order !== undefined) {
+      raw.routeOrder = order;
+    }
+  }
 
   // What the framework runs before it reaches the app comes first.
   const applied = [

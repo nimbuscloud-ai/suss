@@ -54,6 +54,8 @@ export interface PythonPack {
   discoveryInputs?: (files: readonly string[]) => string[];
   /** Wire protocol for the produced boundary bindings, e.g. "http". */
   protocol: string;
+  /** True when the framework matches routes in registration order rather than by path specificity. */
+  routesInOrder?: boolean;
   discovery: PythonDiscoveryPattern[];
   /** Patterns every adapter reads the same way, through the module ops over this adapter's facts. */
   declaredDiscovery?: DeclaredDiscoveryPattern[];

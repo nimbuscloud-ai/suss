@@ -91,6 +91,8 @@ export interface GoRouteDiscoveryPattern
 export interface GoRoutePack extends GoPack {
   readonly routes?: readonly GoRouteDiscoveryPattern[];
   readonly servedBeside?: GoServedBesideWords;
+  /** True when the framework matches routes in registration order rather than by path specificity. */
+  readonly routesInOrder?: boolean;
 }
 
 /** A unit discovery built: its structure so far, the function it reads, and whether it is test code. */
@@ -239,7 +241,9 @@ export function goRouteUnits(
   for (const mount of unreadMounts) {
     servesBeside(mount.route.context.pack.name, [unreadMountEntry(mount)]);
   }
-  const built = foldNarrowed(onceEach(placed.map(handlerUnits)));
+  const built = withRouteOrders(
+    foldNarrowed(onceEach(placed.map(handlerUnits))),
+  );
   const wrappers = new Map<string, GoWrapperUnit>();
   for (const unit of built.flatMap((one) => one.wrappers)) {
     const key = unitKey(unit);
@@ -353,6 +357,49 @@ function onceEach(built: readonly OutcomeUnits[]): OutcomeUnits[] {
  * same method and path into one summary whose `narrowedBy` lists what
  * narrows either of them.
  */
+function withRouteOrders(built: readonly OutcomeUnits[]): OutcomeUnits[] {
+  const byRouter = new Map<string, number[]>();
+  for (const [index, one] of built.entries()) {
+    const router = one.placed.orderRouter;
+    if (
+      one.route.pack.routesInOrder !== true ||
+      one.route.inTests ||
+      one.narrowedBy.length > 0 ||
+      router === null ||
+      !("path" in one.placed.at)
+    ) {
+      continue;
+    }
+    const indices = byRouter.get(router) ?? [];
+    indices.push(index);
+    byRouter.set(router, indices);
+  }
+  const orderByIndex = new Map<number, { router: string; at: number }>();
+  for (const [router, indices] of byRouter) {
+    if (indices.length < 2) {
+      continue;
+    }
+    for (const [at, index] of indices.entries()) {
+      orderByIndex.set(index, { router, at });
+    }
+  }
+  if (orderByIndex.size === 0) {
+    return [...built];
+  }
+  return built.map((one, index) => {
+    const routeOrder = orderByIndex.get(index);
+    return routeOrder === undefined
+      ? one
+      : {
+          ...one,
+          route: {
+            ...one.route,
+            structure: { ...one.route.structure, routeOrder },
+          },
+        };
+  });
+}
+
 function foldNarrowed(built: readonly OutcomeUnits[]): OutcomeUnits[] {
   const keyOf = ({ route, narrowedBy }: OutcomeUnits): string | null => {
     const { structure, fn, inTests } = route;

@@ -157,6 +157,7 @@ export {
   findingsAreReadsByName,
   groundBinding,
   groundedPairingKey,
+  hostAllowsLiteralToMeetParameter,
   isCatchAllBinding,
   isUnsettledJob,
   labelWithDetail,

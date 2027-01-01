@@ -238,7 +238,14 @@ function absorbsAnything(item: Item): boolean {
 }
 
 /** Whether the two items can match the same single segment. */
-function meetOnOneSegment(a: Item, b: Item): boolean {
+function meetOnOneSegment(
+  a: Item,
+  b: Item,
+  literalMeetsParameter = true,
+): boolean {
+  if (!literalMeetsParameter && b.kind === "text" && absorbsAnything(a)) {
+    return false;
+  }
   if (absorbsAnything(a) || absorbsAnything(b)) {
     return true;
   }
@@ -249,7 +256,7 @@ function meetOnOneSegment(a: Item, b: Item): boolean {
     return b.test.test(a.text);
   }
   if (a.kind === "shaped" && b.kind === "text") {
-    return a.test.test(b.text);
+    return literalMeetsParameter && a.test.test(b.text);
   }
   return a.kind === "shaped" && b.kind === "shaped" && a.shape === b.shape;
 }
@@ -259,7 +266,11 @@ function skippable(item: Item): boolean {
 }
 
 /** Whether some request lies in both segment lists. */
-function itemsMeet(a: readonly Item[], b: readonly Item[]): boolean {
+function itemsMeet(
+  a: readonly Item[],
+  b: readonly Item[],
+  literalMeetsParameter = true,
+): boolean {
   const width = b.length + 1;
   const seen = new Uint8Array((a.length + 1) * width);
   const queue: number[] = [0];
@@ -287,7 +298,7 @@ function itemsMeet(a: readonly Item[], b: readonly Item[]): boolean {
       visit(i, j + 1);
     }
     if (left !== undefined && right !== undefined) {
-      if (meetOnOneSegment(left, right)) {
+      if (meetOnOneSegment(left, right, literalMeetsParameter)) {
         visit(
           left.kind === "star" ? i : i + 1,
           right.kind === "star" ? j : j + 1,
@@ -299,10 +310,17 @@ function itemsMeet(a: readonly Item[], b: readonly Item[]): boolean {
 }
 
 /** Whether two normalized route paths describe at least one request in common. */
-export function pathsMeet(a: string, b: string): boolean {
+export function pathsMeet(
+  a: string,
+  b: string,
+  options?: { readonly literalMeetsParameter?: boolean },
+): boolean {
+  const allowLiteralParameter = options?.literalMeetsParameter ?? true;
   const left = patternOf(a);
   const right = patternOf(b);
-  return left.some((one) => right.some((other) => itemsMeet(one, other)));
+  return left.some((one) =>
+    right.some((other) => itemsMeet(one, other, allowLiteralParameter)),
+  );
 }
 
 /** Whether a declared route path admits a concrete request path, whose every segment is text. */
@@ -313,14 +331,11 @@ export function patternAdmits(declared: string, request: string): boolean {
 
 /**
  * Whether the path can meet paths other than the ones with its own
- * shape. A hole of one segment lines up with a segment on the other
- * side, so two such paths meet only when their shapes are equal, and
- * a bucket keyed on the shape finds them. A wider hole or a set does
- * not line up, so a path with one has to be compared against every
- * bucket.
+ * shape, such as a hole `{id}` meeting a literal segment, a wider hole,
+ * a set, or a star.
  */
 export function pathSpansShapes(path: string): boolean {
-  return /\{[^{}]*[?+*]\}|\(|(?:^|\/)\*|\*(?:\/|$)/.test(path);
+  return /\{[^{}]*\}|\(|(?:^|\/)\*|\*(?:\/|$)/.test(path);
 }
 
 function countOf(

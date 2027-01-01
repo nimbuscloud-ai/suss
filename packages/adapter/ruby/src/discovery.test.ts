@@ -1865,4 +1865,51 @@ describe("discoverUnits: controller actions", () => {
       "200 [!params[:a], !loop exited via throw: params[:items].each] creates: true",
     ]);
   });
+
+  it("stamps routeOrder from declaredRoutes when routesInOrder is true and skips narrowed routes", async () => {
+    const basePack = railsTestPack({
+      routesFor: (_controller, action) => {
+        if (action === "show") {
+          return [{ method: "GET", path: "/items/{id}" }];
+        }
+        if (action === "special") {
+          return [{ method: "GET", path: "/items/special" }];
+        }
+        if (action === "constrained") {
+          return [{ method: "GET", path: "/{sitemap}" }];
+        }
+        return [];
+      },
+      declaredRoutes: () => [
+        {
+          method: "GET",
+          path: "/{sitemap}",
+          to: "items#constrained",
+          narrowed: true,
+        },
+        { method: "GET", path: "/items/{id}", to: "items#show" },
+        { method: "GET", path: "/items/special", to: "items#special" },
+        { method: "GET", path: "/items/special", to: "items#special_dup" },
+      ],
+    });
+    const orderedPack = { ...basePack, routesInOrder: true };
+    const source = [
+      "class ItemsController < ApplicationController",
+      "  def constrained; end",
+      "  def show; end",
+      "  def special; end",
+      "  def unrouted; end",
+      "end",
+    ].join("\n");
+
+    const units = await discoverActions(source, orderedPack);
+    const byName = new Map(units.map((u) => [u.identity.name, u.routeOrder]));
+    expect(byName.get("constrained")).toBeUndefined();
+    expect(byName.get("show")).toEqual({ router: orderedPack.name, at: 1 });
+    expect(byName.get("special")).toEqual({ router: orderedPack.name, at: 2 });
+    expect(byName.get("unrouted")).toBeUndefined();
+
+    const unorderedUnits = await discoverActions(source, basePack);
+    expect(unorderedUnits.every((u) => u.routeOrder === undefined)).toBe(true);
+  });
 });

@@ -97,6 +97,7 @@ export function honoFramework(_options: HonoPackOptions = {}): PatternPack {
     name: "hono",
     protocol: "http",
     languages: ["typescript", "javascript"],
+    routesInOrder: true,
 
     // Both return their argument unchanged, so the call is the route object
     // or the middleware. The pack has to declare this because their bodies

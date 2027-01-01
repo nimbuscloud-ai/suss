@@ -1,4 +1,4 @@
-import { BOUNDARY_ROLE } from "@suss/behavioral-ir";
+import { BOUNDARY_ROLE, readHttpMetadata } from "@suss/behavioral-ir";
 import {
   agreementLabel,
   bindingIs,
@@ -310,6 +310,42 @@ function highestRanked(buckets: RankedBucket[]): RankedBucket[] {
   return winners;
 }
 
+/**
+ * The buckets that win for one consumer call. On a router whose framework
+ * matches routes in registration order, an earlier agreeing route in
+ * another bucket shadows a later one on the same router; specificity
+ * settles the rest.
+ */
+function winningBuckets(
+  agreeing: RankedBucket[],
+  groundedBinding: ReadonlyMap<BehavioralSummary, BoundaryBinding>,
+): RankedBucket[] {
+  const unshadowed = agreeing.flatMap((bucket) => {
+    const summaries = bucket.summaries.filter((summary) => {
+      const order = readHttpMetadata(summary)?.routeOrder;
+      if (order === undefined) {
+        return true;
+      }
+      const ownBinding = groundedBinding.get(summary) ?? bucket.binding;
+      return !agreeing.some(
+        (other) =>
+          other.key !== bucket.key &&
+          other.summaries.some((rival) => {
+            const rivalOrder = readHttpMetadata(rival)?.routeOrder;
+            const rivalBinding = groundedBinding.get(rival) ?? other.binding;
+            return (
+              rivalOrder?.router === order.router &&
+              rivalOrder.at < order.at &&
+              pairRank(rivalBinding, ownBinding) !== null
+            );
+          }),
+      );
+    });
+    return summaries.length === 0 ? [] : [{ ...bucket, summaries }];
+  });
+  return highestRanked(unshadowed);
+}
+
 function addToBuckets(
   buckets: Map<string, Bucket>,
   key: string,
@@ -341,13 +377,14 @@ function agreeingBuckets(
   byKey: ReadonlyMap<string, Bucket>,
   spanning: readonly Bucket[],
   groundedBinding: ReadonlyMap<BehavioralSummary, BoundaryBinding>,
+  literalMeetsParameter: boolean,
   acceptProvider?: (provider: BehavioralSummary) => boolean,
 ): RankedBucket[] {
   const exact = byKey.get(consumers.key);
   const meeting = (consumers.spans ? [...byKey.values()] : spanning).filter(
     (providers) =>
       providers.key !== consumers.key &&
-      bucketsMeet(providers.binding, consumers.binding),
+      bucketsMeet(providers.binding, called, { literalMeetsParameter }),
   );
   const candidates = [...(exact === undefined ? [] : [exact]), ...meeting];
   const agreeing: RankedBucket[] = [];
@@ -363,7 +400,9 @@ function agreeingBuckets(
       const binding = groundedBinding.get(provider) ?? providers.binding;
       return (
         bindingsPair(binding, called) &&
-        (providers === exact || bucketsMeet(binding, called))
+        (providers === exact ||
+          (readHttpMetadata(provider)?.unreadPath === undefined &&
+            bucketsMeet(binding, called, { literalMeetsParameter })))
       );
     });
     if (rank !== null && summaries.length > 0) {
@@ -465,6 +504,7 @@ export function pairSummaries(summaries: BehavioralSummary[]): PairingResult {
 
   const matchView = (
     view: ConsumerView,
+    literalMeetsParameter: boolean,
     acceptProvider?: (provider: BehavioralSummary) => boolean,
   ): {
     readonly agreeingRoutes: RankedBucket[];
@@ -476,6 +516,7 @@ export function pairSummaries(summaries: BehavioralSummary[]): PairingResult {
       providersByKey,
       spanningProviders,
       groundedBinding,
+      literalMeetsParameter,
       acceptProvider,
     );
     const agreeingDocuments = agreeingBuckets(
@@ -484,6 +525,7 @@ export function pairSummaries(summaries: BehavioralSummary[]): PairingResult {
       documentsByKey,
       spanningDocuments,
       groundedBinding,
+      literalMeetsParameter,
       acceptProvider,
     );
     const hasExactDocument = agreeingDocuments.some(
@@ -504,7 +546,7 @@ export function pairSummaries(summaries: BehavioralSummary[]): PairingResult {
       let hostReason = info?.unsettledHost;
       let matched =
         calledHost !== undefined && info?.forDeclaredHost !== undefined
-          ? matchView(info.forDeclaredHost, (provider) =>
+          ? matchView(info.forDeclaredHost, true, (provider) =>
               hasDeclaredHost(servedHosts.get(provider), calledHost),
             )
           : null;
@@ -518,6 +560,7 @@ export function pairSummaries(summaries: BehavioralSummary[]): PairingResult {
       } else {
         matched = matchView(
           { key: consumers.key, binding: called, spans: consumers.spans },
+          info?.literalMeetsParameter ?? true,
           calledHost === undefined
             ? undefined
             : (provider) => {
@@ -548,7 +591,7 @@ export function pairSummaries(summaries: BehavioralSummary[]): PairingResult {
         matchedConsumers.add(consumer);
         continue;
       }
-      const winners = highestRanked(agreeingRoutes);
+      const winners = winningBuckets(agreeingRoutes, groundedBinding);
       const serving = winners.flatMap((bucket) => bucket.summaries);
       const chosen = servedBy(consumer, serving);
       if (chosen === null || routesTie(chosen)) {

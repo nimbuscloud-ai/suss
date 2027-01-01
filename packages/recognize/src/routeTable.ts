@@ -450,6 +450,7 @@ interface Walk {
   /** Every keyword a role picks, and so every one a defaults entry can hand down. */
   readonly keywords: readonly string[];
   readonly routes: Map<string, Map<string, TableRoute[]>>;
+  readonly routed: Array<RouteSet["routed"][number]>;
   readonly gaps: RouteGap[];
   readonly outcomes: RouteOutcome[];
   readonly fragments: Map<string, Children>;
@@ -582,6 +583,7 @@ export function composeRoutes(
     sources,
     keywords: [...keywordsPicked(table.roles, new Set<string>())],
     routes: new Map(),
+    routed: [],
     gaps: [],
     outcomes: [],
     fragments: new Map(),
@@ -671,11 +673,7 @@ function routeSetOf(walk: Walk): RouteSet {
   return {
     routesFor: (controllerKey, action) =>
       walk.routes.get(controllerKey)?.get(action) ?? [],
-    routed: [...walk.routes].flatMap(([controllerKey, byAction]) =>
-      [...byAction].flatMap(([action, routes]) =>
-        routes.map((route) => ({ controllerKey, action, route })),
-      ),
-    ),
+    routed: walk.routed,
     gaps: walk.gaps,
     outcomes: readsChains(walk.table)
       ? withoutRepeats(walk.outcomes)
@@ -4270,7 +4268,18 @@ function addRoute(
     )
   ) {
     routes.push(route);
+    walk.routed.push({ controllerKey, action, route });
   }
+}
+
+function isNarrowed(
+  narrows: true | EntryPick | undefined,
+  args: EntryArgs,
+): boolean {
+  return (
+    narrows !== undefined &&
+    (narrows === true || picked(args, narrows) !== undefined)
+  );
 }
 
 function aliased(
@@ -5937,6 +5946,8 @@ function serveAt(
   walk: Walk,
   method: string,
 ): void {
+  const narrowed =
+    scope.narrowedBy.length > 0 || isNarrowed(role.narrows, args);
   const handler = handlerOf(handlerPicks, args, scope, walk);
   if ("fixed" in role.path) {
     if (handler !== null) {
@@ -5950,6 +5961,7 @@ function serveAt(
             scope,
             scope.pathPrefix === "" ? "/" : scope.pathPrefix,
           ),
+          ...(narrowed ? { narrowed: true } : {}),
         },
       );
     }
@@ -5974,6 +5986,7 @@ function serveAt(
     method,
     path: withScopeBase(scope, joinRoutePath(base, served.path)),
     ...(formatless ? { formatless: true } : {}),
+    ...(narrowed ? { narrowed: true } : {}),
   });
 }
 
@@ -6147,6 +6160,8 @@ function readExpands(
     singular: naming.singular(name),
   });
 
+  const narrowed =
+    scope.narrowedBy.length > 0 || isNarrowed(role.narrows, args);
   const only = namesOf(args, role.only, scope);
   const except = namesOf(args, role.except, scope);
   for (const [action, rows] of Object.entries(role.rows)) {
@@ -6167,6 +6182,7 @@ function readExpands(
       addRoute(walk, controllerKey, action, {
         ...route,
         path: withScopeBase(scope, route.path),
+        ...(narrowed ? { narrowed: true } : {}),
       });
     }
   }
@@ -6175,6 +6191,9 @@ function readExpands(
     ...scope,
     namespace,
     shallow,
+    ...(narrowed && scope.narrowedBy.length === 0
+      ? { narrowedBy: [entry.name] }
+      : {}),
     expansion: {
       controllerKey,
       collectionBase: base,
@@ -6245,10 +6264,13 @@ function readScopes(
           walk,
         )
       : scope;
-  const wrapped =
+  const withWrappers =
     role.wrappers === undefined
       ? within
       : withRegistered(within, entry, role.wrappers.from);
+  const wrapped = isNarrowed(role.narrows, entry.args)
+    ? { ...withWrappers, narrowedBy: [...withWrappers.narrowedBy, entry.name] }
+    : withWrappers;
   if (role.noValue !== undefined) {
     walkChildren(children, prefixedScope(role, entry, wrapped, walk), walk);
     return;

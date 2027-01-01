@@ -290,6 +290,7 @@ export function expressFramework(
     name: "express",
     protocol: "http",
     languages: ["typescript", "javascript"],
+    routesInOrder: true,
     servedBeside: SERVED_BESIDE,
 
     // Express 4 drops a promise a handler returns, so an async route's

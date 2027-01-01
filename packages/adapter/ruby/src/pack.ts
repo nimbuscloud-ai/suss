@@ -96,6 +96,8 @@ export interface RubyPack {
   bootTemplates?: () => string[];
   /** Wire protocol for the boundary bindings the pack produces, e.g. "http-graphql". */
   protocol: string;
+  /** True when the framework matches routes in registration order rather than by path specificity. */
+  routesInOrder?: boolean;
   discovery: RubyDiscoveryPattern[];
   /** Patterns every adapter reads the same way, through the module ops over this adapter's facts. */
   declaredDiscovery?: DeclaredDiscoveryPattern[];
@@ -598,6 +600,8 @@ export interface ControllerRoute {
 /** A route the routing declares, with the action it sends to as the routing writes it, such as `orders#show`. */
 export interface DeclaredRoute extends ControllerRoute {
   to: string;
+  /** True when a routing constraint narrows which requests match this route beyond method and path. */
+  narrowed?: true;
 }
 
 /**

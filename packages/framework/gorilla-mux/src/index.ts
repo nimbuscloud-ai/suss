@@ -32,7 +32,7 @@ import type { PackDeclaration } from "@suss/ir-core";
  * What the extraction cache keys this pack's results on. Bump it on any
  * change to the units it finds or what it reads into them.
  */
-const VERSION = "1";
+const VERSION = "2";
 
 const GORILLA_MUX = "github.com/gorilla/mux";
 const NET_HTTP = "net/http";
@@ -215,6 +215,7 @@ export function gorillaMuxFramework(): GoGorillaMuxPack {
     name: "gorilla-mux",
     version: VERSION,
     protocol: "http",
+    routesInOrder: true,
     routes: [
       {
         table: GORILLA_MUX_ROUTES,

@@ -2021,6 +2021,16 @@ describe("assessConfidence", () => {
         fits: ["/{path*}/orders/{X*}"],
       });
     });
+
+    it("copies routeOrder onto http metadata when set", () => {
+      const summary = at("/orders/:id", {
+        routeOrder: { router: "express:app:0", at: 1 },
+      });
+      expect(readHttpMetadata(summary)?.routeOrder).toEqual({
+        router: "express:app:0",
+        at: 1,
+      });
+    });
   });
 
   it("doesn't record an unread return twice when the path is in doubt too", () => {

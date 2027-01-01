@@ -103,6 +103,7 @@ import {
   retiredOptionsUsed,
   retiredOptionWarning,
 } from "./retiredOptions.js";
+import { labelRouters } from "./routerLabels.js";
 import {
   formatHandlersNotFound,
   formatManifestsUnread,
@@ -1951,6 +1952,7 @@ function finishSummaries(
   }
   dropIdleReceivers(summaries);
   stampRepository(summaries, repository);
+  labelRouters(summaries, repository?.path);
 }
 
 async function runExtract(

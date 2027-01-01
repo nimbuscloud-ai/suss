@@ -20,6 +20,7 @@ import {
 } from "@suss/behavioral-ir";
 import {
   groundBinding,
+  hostAllowsLiteralToMeetParameter,
   isLoopbackHost,
   pairingKey,
   spansBuckets,
@@ -48,6 +49,8 @@ export interface GroundedBucket {
   readonly binding: BoundaryBinding;
   /** Why the call's host leaves which service it reaches unsettled, when it does. */
   readonly unsettledHost?: string;
+  /** Whether a literal segment in this consumer's path may meet a parameter in a route. */
+  readonly literalMeetsParameter: boolean;
   /** The concrete non-loopback host the consumer states or deploys to, when it does. */
   readonly calledHost?: string;
   /** The grounded view with `calledHost` stripped, when at least one document in the run declares `calledHost`. */
@@ -79,6 +82,11 @@ export function groundedKeys(
     const unsettled = unsettledHostReason(binding, grounded, deployed, {
       allowLocal: true,
     });
+    const literalMeetsParameter = hostAllowsLiteralToMeetParameter(
+      binding,
+      grounded,
+      deployed,
+    );
     const host =
       BOUNDARY_ROLE[summary.kind] === "consumer"
         ? statedHost(binding, deployed)
@@ -104,6 +112,7 @@ export function groundedKeys(
     return {
       key,
       binding: grounded,
+      literalMeetsParameter,
       ...(unsettled === null ? {} : { unsettledHost: unsettled }),
       ...(calledHost === undefined ? {} : { calledHost }),
       ...(forDeclaredHost === undefined ? {} : { forDeclaredHost }),

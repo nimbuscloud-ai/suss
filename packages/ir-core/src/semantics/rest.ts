@@ -359,6 +359,42 @@ function hasOwnHost(ownHosts: ReadonlySet<string>, host: string): boolean {
   return ownHosts.has(lower) || ownHosts.has(lower.replace(/:\d+$/, ""));
 }
 
+const isLocalHost = (host: string): boolean =>
+  isLoopbackHost(host) || isServiceName(host);
+
+function restUnsettledHostReason(
+  written: RestSemantics,
+  grounded: RestSemantics,
+  deployment: Deployment,
+  {
+    allowLocal = false,
+    ownHosts = EMPTY_OWN_HOSTS,
+  }: {
+    readonly allowLocal?: boolean;
+    readonly ownHosts?: ReadonlySet<string>;
+  } = {},
+): string | null {
+  if (grounded.host !== undefined) {
+    return null;
+  }
+  if (written.host !== undefined) {
+    if (allowLocal && isLocalHost(written.host)) {
+      return null;
+    }
+    return `the call names the host ${written.host}, which may be a service in this run, and it isn't known which one`;
+  }
+  if (!OPENING_HOLE.test(written.path ?? "")) {
+    return null;
+  }
+  const reference = baseUrlReference(written);
+  const base = reference === null ? null : deployment.setTo(reference);
+  const host = base === null ? undefined : originHost(base);
+  if (host === undefined || hostCanBeOwn(host) || hasOwnHost(ownHosts, host)) {
+    return null;
+  }
+  return `the deployment sets the base URL to the public host ${host}, which may be another company's API, and there is no sign that a service in this run serves it`;
+}
+
 /** The semantics with a base URL the deployment sets filled in, or null. */
 function groundedBaseUrl(
   semantics: RestSemantics,
@@ -454,7 +490,7 @@ export const restSemantics = defineBoundarySemantics({
       return (
         semantics.path !== null &&
         (semantics.optionalFormat === true ||
-          pathSpansShapes(normalizePath(semantics.path)))
+          pathSpansShapes(pathAfterBase(semantics.path)))
       );
     },
     isCatchAll(semantics) {
@@ -463,24 +499,31 @@ export const restSemantics = defineBoundarySemantics({
         isCatchAll(normalizePath(pathAfterBase(semantics.path)))
       );
     },
-    bucketsMeet(a, b) {
-      return (
-        a.path !== null &&
-        b.path !== null &&
-        hostsAgree(a, b) &&
-        pathsMeet(servedPath(a, a.path), servedPath(b, b.path))
-      );
+    bucketsMeet(a, b, options) {
+      if (a.path === null || b.path === null || !hostsAgree(a, b)) {
+        return false;
+      }
+      if (
+        options?.literalMeetsParameter === false &&
+        isCatchAll(normalizePath(pathAfterBase(a.path)))
+      ) {
+        return false;
+      }
+      return pathsMeet(servedPath(a, a.path), servedPath(b, b.path), options);
     },
     /**
-     * A catch-all route never takes a call whose host suss could not
-     * read, since nothing else ties that call to this app.
+     * A catch-all or parameter-only route never takes a call whose host
+     * suss could not read, since nothing else ties that call to this app.
      */
     pairRank(provider, consumer) {
       if (provider.path === null || consumer.path === null) {
         return [];
       }
       const route = normalizePath(provider.path);
-      if (hostUnread(consumer) && isCatchAll(route)) {
+      if (
+        hostUnread(consumer) &&
+        (isCatchAll(route) || (route !== "/" && !hasFixedText(route)))
+      ) {
         return null;
       }
       return requestRank(
@@ -554,37 +597,22 @@ export const restSemantics = defineBoundarySemantics({
         ? withoutHost(semantics)
         : null;
     },
-    unsettledHostReason(
+    unsettledHostReason: restUnsettledHostReason,
+    hostAllowsLiteralToMeetParameter(
       written,
       grounded,
       deployment,
-      { allowLocal = false, ownHosts = EMPTY_OWN_HOSTS } = {},
+      ownHosts = EMPTY_OWN_HOSTS,
     ) {
-      if (grounded.host !== undefined) {
-        return null;
-      }
-      if (written.host !== undefined) {
-        const isLocal =
-          isLoopbackHost(written.host) || isServiceName(written.host);
-        if (allowLocal && isLocal) {
-          return null;
-        }
-        return `the call names the host ${written.host}, which may be a service in this run, and it isn't known which one`;
-      }
-      if (!OPENING_HOLE.test(written.path ?? "")) {
-        return null;
-      }
-      const reference = baseUrlReference(written);
-      const base = reference === null ? null : deployment.setTo(reference);
-      const host = base === null ? undefined : originHost(base);
       if (
-        host === undefined ||
-        hostCanBeOwn(host) ||
-        hasOwnHost(ownHosts, host)
+        restUnsettledHostReason(written, grounded, deployment, {
+          allowLocal: true,
+          ownHosts,
+        }) !== null
       ) {
-        return null;
+        return false;
       }
-      return `the deployment sets the base URL to the public host ${host}, which may be another company's API, and there is no sign that a service in this run serves it`;
+      return written.host === undefined || isLocalHost(written.host);
     },
     statedHost(semantics, deployment) {
       const direct = readHost(semantics);

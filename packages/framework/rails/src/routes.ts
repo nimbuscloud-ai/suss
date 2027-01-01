@@ -89,6 +89,7 @@ const VERB = (method: string): ServesRole => ({
     handlerInPath: { optionalSuffix: "(.:format)" },
   },
   formatless: { pick: { keyword: "format" }, when: false },
+  narrows: { keyword: "constraints" },
 });
 
 /** The routes `resources` gives each of Rails' seven actions; `update` is served under PATCH and PUT. */
@@ -130,6 +131,7 @@ const RESOURCE: Omit<
   concerns: { keyword: "concerns" },
   param: { keyword: "param" },
   shallow: { keyword: "shallow" },
+  narrows: { keyword: "constraints" },
   children: { in: "block" },
 };
 
@@ -194,10 +196,11 @@ export const RAILS_ROUTES: RouteTableDeclaration = {
       role: "scopes",
       path: [{ keyword: "path" }, { at: 0 }],
       namespace: [{ keyword: "module" }],
+      narrows: { keyword: "constraints" },
       children: { in: "block" },
     },
     // `constraints` narrows which requests match and leaves the path alone.
-    constraints: { role: "scopes", children: { in: "block" } },
+    constraints: { role: "scopes", narrows: true, children: { in: "block" } },
     with_options: { role: "defaults", children: { in: "block" } },
     member: { role: "base", which: "member", children: { in: "block" } },
     collection: {
@@ -471,6 +474,7 @@ export function readRoutes(input: RoutesInput): RouteTable {
       method: route.method,
       path: pathWithOptionalGroups(route.path),
       ...(route.formatless === true ? { formatless: true } : {}),
+      ...(route.narrowed === true ? { narrowed: true } : {}),
       to: `${controllerKey}#${action}`,
     })),
   };

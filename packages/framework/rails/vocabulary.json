@@ -59,6 +59,7 @@
   "controller": "Rails routing DSL: the keyword a verb or resource takes the controller it routes to under",
   "format": "language: Kernel#format in Ruby, which the Rails routing DSL spells as the keyword whose false turns off the .:format Rails adds to a route",
   "concerns": "suss: the app/*/concerns directory the railsUnderscore convention in @suss/adapter-ruby reads, which the Rails routing DSL spells as ActionDispatch::Routing::Mapper::Concerns#concerns and the keyword a resource takes concerns under",
+  "constraints": "Rails routing DSL: ActionDispatch::Routing::Mapper::Scoping#constraints, and the constraints: keyword narrowing which requests match",
   "via": "Rails routing DSL: the keyword match takes the HTTP methods it serves under",
   "at": "Rails routing DSL: the keyword mount takes the path an engine is served under",
   "Rails": "Rails: the library's own constant, which Rails::Engine is defined under",

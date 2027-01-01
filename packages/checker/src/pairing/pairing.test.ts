@@ -937,6 +937,108 @@ describe("pairSummaries", () => {
     ]);
   });
 
+  it("pairs a literal client path with a parameterized route, and prefers an exact route over a parameter over a catch-all", () => {
+    const catchAll = providerWithPath("spaFallback", "GET", "/{path*}");
+    const byToken = providerWithPath(
+      "pushByToken",
+      "*",
+      "/api/push/:pushToken",
+    );
+    const exactStatus = providerWithPath(
+      "pushStatus",
+      "GET",
+      "/api/push/status",
+    );
+    const callKey = consumerWithPath("sendPush", "GET", "/api/push/key");
+    const callStatus = consumerWithPath(
+      "readPushStatus",
+      "GET",
+      "/api/push/status",
+    );
+
+    const result = pairSummaries([
+      catchAll,
+      byToken,
+      exactStatus,
+      callKey,
+      callStatus,
+    ]);
+    expect(
+      result.pairs.map((pair) => [
+        pair.consumer.identity.name,
+        pair.provider.identity.name,
+      ]),
+    ).toEqual([
+      ["sendPush", "pushByToken"],
+      ["readPushStatus", "pushStatus"],
+    ]);
+    expect(result.ambiguous).toEqual([]);
+  });
+
+  it("honors routeOrder on the same router while letting specificity win across separate routers", () => {
+    const ordered = (
+      summary: BehavioralSummary,
+      router: string,
+      at: number,
+    ): BehavioralSummary => ({
+      ...summary,
+      metadata: withHttpMetadata(summary.metadata, {
+        routeOrder: { router, at },
+      }),
+    });
+
+    // On router "app", /:id is registered before /special, so /:id shadows /special.
+    const paramFirst = ordered(
+      providerWithPath("byId", "GET", "/items/:id"),
+      "app",
+      0,
+    );
+    const exactSecond = ordered(
+      providerWithPath("special", "GET", "/items/special"),
+      "app",
+      1,
+    );
+    const callSpecial = consumerWithPath(
+      "loadSpecial",
+      "GET",
+      "/items/special",
+    );
+
+    const shadowed = pairSummaries([paramFirst, exactSecond, callSpecial]);
+    expect(shadowed.pairs.map((p) => p.provider.identity.name)).toEqual([
+      "byId",
+    ]);
+
+    // Multi-app case: mainApp registers /api/push/:token before /*, while setupApp registers /*.
+    const mainPush = ordered(
+      providerWithPath("push", "*", "/api/push/:token"),
+      "mainApp",
+      0,
+    );
+    const mainCatchAll = ordered(
+      providerWithPath("mainIndex", "GET", "/{splat*}"),
+      "mainApp",
+      1,
+    );
+    const setupCatchAll = ordered(
+      providerWithPath("setupIndex", "GET", "/{splat*}"),
+      "setupApp",
+      0,
+    );
+    const callPush = consumerWithPath("ping", "GET", "/api/push/abc");
+
+    const multiApp = pairSummaries([
+      mainPush,
+      mainCatchAll,
+      setupCatchAll,
+      callPush,
+    ]);
+    expect(multiApp.pairs.map((p) => p.provider.identity.name)).toEqual([
+      "push",
+    ]);
+    expect(multiApp.ambiguous).toEqual([]);
+  });
+
   it("does not pair different methods", () => {
     const p = providerWithPath("createUser", "POST", "/users");
     const c = consumerWithPath("UserList", "GET", "/users");
@@ -1187,11 +1289,11 @@ describe("what REST pairing takes for granted", () => {
     expect(result.pairs).toHaveLength(1);
   });
 
-  it("reads the consumer's path as a route template, not as a URL it built", () => {
+  it("pairs a literal client URL with a parameterized route", () => {
     const p = providerWithPath("getUser", "GET", "/users/:id");
     const c = consumerWithPath("UserPage", "GET", "/users/123");
 
-    expect(pairSummaries([p, c]).pairs).toHaveLength(0);
+    expect(pairSummaries([p, c]).pairs).toHaveLength(1);
   });
 
   it("lets a wildcard route serve whichever method the caller sends", () => {
@@ -1319,6 +1421,68 @@ describe("pairSummaries across buckets", () => {
     expect(result.pairs).toEqual([]);
     expect(result.ambiguous).toEqual([]);
     expect(result.unmatched.consumers).toEqual([c]);
+  });
+
+  it("keeps a route with an unread value in its path from pairing across buckets or shadowing a literal route", () => {
+    const unreadDefault: BehavioralSummary = {
+      ...providerWithPath("defaultCollection", "GET", "/default/{key}"),
+      metadata: {
+        http: {
+          unreadPath: {
+            why: "suss couldn't read `key` in this route's path",
+            fits: ["/default/{key*}"],
+          },
+          routeOrder: { router: "fastapi:app", at: 0 },
+        },
+      },
+    };
+    const tickets: BehavioralSummary = {
+      ...providerWithPath("explicitTickets", "GET", "/default/tickets"),
+      metadata: {
+        http: {
+          routeOrder: { router: "fastapi:app", at: 1 },
+        },
+      },
+    };
+    const getOrders = consumerWithPath("getOrders", "GET", "/default/orders");
+    const getTickets = consumerWithPath(
+      "getTickets",
+      "GET",
+      "/default/tickets",
+    );
+    const getDynamic = consumerWithPath("getDynamic", "GET", "/default/{id}");
+
+    const result = pairSummaries([
+      unreadDefault,
+      tickets,
+      getOrders,
+      getTickets,
+      getDynamic,
+    ]);
+    expect(result.pairs.map((pair) => [pair.consumer, pair.provider])).toEqual([
+      [getTickets, tickets],
+      [getDynamic, unreadDefault],
+    ]);
+    expect(result.unmatched.consumers).toEqual([getOrders]);
+  });
+
+  it("does not let an earlier route on the same router shadow a disjoint sibling route when a consumer calls a set of paths", () => {
+    const upvote: BehavioralSummary = {
+      ...providerWithPath("upvote", "POST", "/comments/:id/upvote"),
+      metadata: { http: { routeOrder: { router: "rails", at: 0 } } },
+    };
+    const flag: BehavioralSummary = {
+      ...providerWithPath("flag", "POST", "/comments/:id/flag"),
+      metadata: { http: { routeOrder: { router: "rails", at: 1 } } },
+    };
+    const vote = consumerWithPath(
+      "voteComment",
+      "POST",
+      "/comments/{param}/(flag|upvote)",
+    );
+
+    const result = pairSummaries([upvote, flag, vote]);
+    expect(result.pairs.map((pair) => pair.provider)).toEqual([upvote, flag]);
   });
 });
 

@@ -133,6 +133,26 @@ describe("checkContractCompleteness", () => {
     ]);
   });
 
+  it("still flags a distinct literal operation when a parameterized route only implements its own shape", () => {
+    const findings = checkContractCompleteness([
+      stub("GET", "/users/{id}"),
+      stub("GET", "/users/export"),
+      implemented("GET", "/users/:id"),
+    ]);
+    expect(findings.map((finding) => finding.description)).toEqual([
+      "The openapi contract declares GET /users/export and there is no extracted provider that implements it.",
+    ]);
+  });
+
+  it("counts a parameterized route as implementing literal operations when the spec declares no parameterized sibling", () => {
+    const findings = checkContractCompleteness([
+      stub("POST", "/v1/provision"),
+      stub("POST", "/v1/revive"),
+      implemented("POST", "/v1/:action"),
+    ]);
+    expect(findings).toEqual([]);
+  });
+
   it("leaves an operation unserved by a route of its shape that keys the resource deeper", () => {
     // The code reads and changes a relation at /relations/:collection/:field,
     // and /relations/:collection lists a collection's relations.
@@ -507,5 +527,28 @@ describe("checkContractCompleteness", () => {
     );
     expect(findings).toEqual([]);
     expect(unchecked).toEqual([]);
+  });
+
+  it("does not count a route with an unread value in its path as implementing a distinct literal operation", () => {
+    const unreadRoute: BehavioralSummary = {
+      ...implemented("GET", "/default/{key}"),
+      metadata: {
+        http: {
+          unreadPath: {
+            why: "suss couldn't read `key` in this route's path",
+            fits: ["/default/{key*}"],
+          },
+        },
+      },
+    };
+    const findings = checkContractCompleteness([
+      stub("GET", "/health"),
+      stub("GET", "/default/orders"),
+      implemented("GET", "/health"),
+      unreadRoute,
+    ]);
+    expect(findings.map((one) => one.kind)).toEqual([
+      "contractOperationUnimplemented",
+    ]);
   });
 });

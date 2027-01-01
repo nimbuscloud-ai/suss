@@ -884,4 +884,42 @@ func main() {
       ],
     ]);
   });
+
+  it("stamps routeOrder on non-narrowed routes when routesInOrder is true", async () => {
+    const at = await packProject({
+      "main.go": `package main
+
+import (
+	"net/http"
+
+	"example.com/mux"
+)
+
+func first(w http.ResponseWriter, r *http.Request) {}
+func second(w http.ResponseWriter, r *http.Request) {}
+func filtered(w http.ResponseWriter, r *http.Request) {}
+func solo(w http.ResponseWriter, r *http.Request) {}
+
+func main() {
+	r := mux.NewRouter()
+	r.HandleFunc("/items/{id}", first).Methods("GET")
+	r.HandleFunc("/items/special", second).Methods("GET")
+	r.HandleFunc("/items/q", filtered).Methods("GET").Queries("q", "{q}")
+
+	other := mux.NewRouter()
+	other.HandleFunc("/only", solo).Methods("GET")
+}
+`,
+    });
+    const orderedPack: GoRoutePack = { ...BUILDER_PACK, routesInOrder: true };
+    const { routes } = goRouteUnits(at.files(), [orderedPack], at.db);
+    const byName = new Map(
+      routes.map((u) => [u.structure.identity.name, u.structure.routeOrder]),
+    );
+    expect(byName.get("first")?.at).toBe(0);
+    expect(byName.get("second")?.at).toBe(1);
+    expect(byName.get("first")?.router).toBe(byName.get("second")?.router);
+    expect(byName.get("filtered")).toBeUndefined();
+    expect(byName.get("solo")).toBeUndefined();
+  });
 });
