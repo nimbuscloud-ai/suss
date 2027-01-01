@@ -432,6 +432,49 @@ resource "aws_lambda_function" "dyn" {
     });
   });
 
+  it("lowers confidence when a module writes the environment block only if it has variables", () => {
+    const hcl = `
+variable "extra_env" {
+  type = map(string)
+}
+resource "aws_lambda_function" "dyn" {
+  function_name = "dyn"
+  handler       = "index.handler"
+  dynamic "environment" {
+    for_each = length(var.extra_env) > 0 ? [true] : []
+    content {
+      variables = var.extra_env
+    }
+  }
+}`;
+    const [unit] = deployables(terraformToSummaries(hcl, "main.tf", PACKS));
+    expect(unit?.confidence).toEqual({
+      source: "declared",
+      level: "low",
+      reason:
+        "environment variables come from an expression suss could not expand",
+    });
+  });
+
+  it("reads the variables of a dynamic environment block it can expand", () => {
+    const hcl = `
+resource "aws_lambda_function" "dyn" {
+  function_name = "dyn"
+  handler       = "index.handler"
+  dynamic "environment" {
+    for_each = { only = "once" }
+    content {
+      variables = { TABLE_NAME = "orders" }
+    }
+  }
+}`;
+    const [unit] = deployables(terraformToSummaries(hcl, "main.tf", PACKS));
+    expect(unit?.confidence.level).toBe("high");
+    expect(
+      readRuntimeContractMetadata(unit as BehavioralSummary)?.envVars,
+    ).toContain("TABLE_NAME");
+  });
+
   it("lowers confidence when a dynamic env block cannot be expanded", () => {
     const hcl = `
 variable "env_map" {

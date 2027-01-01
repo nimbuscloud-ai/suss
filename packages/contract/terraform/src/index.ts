@@ -1256,15 +1256,22 @@ type EnvReaders = {
 
 const ENV_READERS: EnvReaders = {
   map: (body, declaration, into, scope) => {
-    const raw = valueAt(body, declaration.attribute);
-    const stated = asRecord(raw);
-    if (raw !== undefined && stated === null) {
+    const blocks = declaration.attribute.split(".");
+    const attribute = blocks.pop() as string;
+    const written = blocksAt(body, blocks, scope)
+      .map((block) => block[attribute])
+      .filter((value) => value !== undefined);
+    if (
+      hasUnexpandedBlock(body, blocks, scope) ||
+      written.some((value) => asRecord(value) === null)
+    ) {
       into.unreadReason ??=
         "environment variables come from an expression suss could not expand";
-      return;
     }
-    for (const [name, value] of Object.entries(stated ?? {})) {
-      setVariable(into, name, stringOf(value), scope);
+    for (const variables of written) {
+      for (const [name, value] of Object.entries(asRecord(variables) ?? {})) {
+        setVariable(into, name, stringOf(value), scope);
+      }
     }
   },
   entries: (body, declaration, into, scope) => {
@@ -1303,6 +1310,19 @@ const ENV_READERS: EnvReaders = {
     }
   },
 };
+
+/** Whether a `dynamic` block anywhere along a chain of block names could not be expanded. */
+function hasUnexpandedBlock(
+  body: Record<string, unknown>,
+  blocks: string[],
+  scope: ReferenceScope,
+): boolean {
+  return blocks.some((block, depth) =>
+    blocksAt(body, blocks.slice(0, depth), scope).some((parent) =>
+      hasUnexpandedDynamic(parent, block, scope),
+    ),
+  );
+}
 
 function hasUnexpandedEntriesValue(
   value: unknown,
