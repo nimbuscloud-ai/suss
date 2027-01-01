@@ -45,16 +45,16 @@ function rawUnder(reply: ParameterAddress): ParameterAddress {
   return { ...reply, parameterProperty: "raw" };
 }
 
+// These methods return `reply`, so `reply.header(...).code(200).send(body)`
+// sends the same response as it would without the header call.
+const REPLY_HEADER_SETTERS = ["header", "type"];
+
 /**
  * What a handler sends through Fastify's reply, and through Node's own
  * response under it. Nest on Fastify hands a handler the same reply
  * through `@Res()`, so its pack reads these at the parameter with that
  * role.
  */
-// These methods return `reply`, so `reply.header(...).code(200).send(body)`
-// sends the same response as it would without the header call.
-const REPLY_HEADER_SETTERS = ["header", "type"];
-
 export function fastifyReplyTerminals(
   reply: ParameterAddress,
 ): TerminalPattern[] {
