@@ -407,6 +407,34 @@ describe("buildRuntimeConfigSummaries — unread env sources lower confidence", 
     expect(summaries[0]?.confidence.level).toBe("high");
   });
 
+  it("records that a function has layers, its own or from Globals", () => {
+    const layersOf = (own: unknown, globals?: unknown) => {
+      const [summary] = pickRuntimeConfig(
+        cloudFormationToSummaries({
+          ...(globals === undefined
+            ? {}
+            : { Globals: { Function: { Layers: globals } } }),
+          Resources: {
+            MyFn: {
+              Type: "AWS::Serverless::Function",
+              Properties: own === undefined ? {} : { Layers: own },
+            },
+          },
+        }),
+      );
+      return readRuntimeContractMetadata(summary as BehavioralSummary)
+        ?.hasLayers;
+    };
+
+    expect(layersOf([{ Ref: "Shared" }])).toBe(true);
+    expect(layersOf(undefined, ["arn:aws:lambda:x:1:layer:agent:1"])).toBe(
+      true,
+    );
+    expect(layersOf({ "Fn::If": ["Traced", ["a"], []] })).toBe(true);
+    expect(layersOf([])).toBeUndefined();
+    expect(layersOf(undefined)).toBeUndefined();
+  });
+
   it("lowers confidence when Environment.Variables is not a static map or uses Fn::Transform", () => {
     const nonMap = pickRuntimeConfig(
       cloudFormationToSummaries({

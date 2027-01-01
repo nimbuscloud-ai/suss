@@ -437,6 +437,26 @@ describe("an eventBridge event", () => {
 });
 
 describe("confidence when plugins are declared", () => {
+  it("records that a function has layers, its own or the provider's", () => {
+    const summaries = serverlessToSummaries(
+      {
+        provider: { layers: ["arn:aws:lambda:x:1:layer:agent:1"] },
+        functions: {
+          inherits: { handler: "src/a.handler" },
+          none: { handler: "src/b.handler", layers: [] },
+          own: { handler: "src/c.handler", layers: [{ Ref: "Shared" }] },
+        },
+      },
+      { onUnread: () => {} },
+    );
+    const hasLayers = (name: string) =>
+      readRuntimeContractMetadata(named(summaries, name))?.hasLayers;
+
+    expect(hasLayers("inherits")).toBe(true);
+    expect(hasLayers("none")).toBeUndefined();
+    expect(hasLayers("own")).toBe(true);
+  });
+
   it("lowers runtime-config confidence and names the plugin when an unknown plugin is listed", () => {
     const fromArray = serverlessToSummaries(
       {

@@ -27,6 +27,7 @@ export interface ServerlessFunctionDefinition {
   handler?: unknown;
   environment?: unknown;
   runtime?: unknown;
+  layers?: unknown;
   events?: unknown;
   name?: unknown;
 }

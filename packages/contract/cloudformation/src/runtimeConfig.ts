@@ -159,7 +159,15 @@ function buildLambdaSummary(opts: {
     recognition: opts.recognition,
     ...(lowConfidenceReason !== undefined ? { lowConfidenceReason } : {}),
     ...(typeof runtime === "string" ? { runtime } : {}),
+    hasLayers: statesLayers(props.Layers),
   });
+}
+
+/** An `Fn::If` or another intrinsic may add layers, so it counts as some. */
+function statesLayers(layers: unknown): boolean {
+  return Array.isArray(layers)
+    ? layers.length > 0
+    : layers !== undefined && layers !== null;
 }
 
 function lambdaLowConfidenceReason(
@@ -251,6 +259,7 @@ function buildSummary(opts: {
   codeScope: ReturnType<typeof readCodeScope>;
   // The SAM `Runtime`, when set.
   runtime?: string;
+  hasLayers?: boolean;
   recognition: string;
   lowConfidenceReason?: string;
 }): BehavioralSummary | null {
@@ -312,6 +321,7 @@ function buildSummary(opts: {
           ? { envVarValues: opts.envVarValues }
           : {}),
         ...(opts.runtime !== undefined ? { runtime: opts.runtime } : {}),
+        ...(opts.hasLayers === true ? { hasLayers: true } : {}),
       },
     ),
   };

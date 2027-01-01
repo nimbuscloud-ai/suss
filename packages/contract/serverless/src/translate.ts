@@ -127,6 +127,9 @@ export function translateService(
       Properties: {
         Handler: handler.value,
         ...(runtime !== null ? { Runtime: runtime } : {}),
+        // A function's own list replaces the provider's, and SAM would
+        // add the two together, so these don't go under Globals.
+        Layers: definition.layers ?? document.provider?.layers,
         ...(Object.keys(events).length > 0 ? { Events: events } : {}),
         Environment: {
           Variables: environmentVariables(definition.environment, resolver),

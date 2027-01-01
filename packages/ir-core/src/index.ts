@@ -227,6 +227,7 @@ export { LANGUAGE_READ_ENV_VARS } from "./languageEnvVars.js";
 export {
   PLATFORM_INJECTED_ENV_VARS,
   PLATFORM_READ_ENV_VARS,
+  WRAPPER_SCRIPT_ENV_VAR,
 } from "./platformEnvVars.js";
 export {
   type EffectRelation,

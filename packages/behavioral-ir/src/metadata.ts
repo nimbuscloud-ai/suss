@@ -526,6 +526,12 @@ export const RuntimeContractMetadataSchema = z.object({
    */
   runtime: z.string().optional(),
   /**
+   * The function has Lambda layers, whose code suss doesn't read. A
+   * layer can read any variable the function gets, so the pairing
+   * checker lowers the confidence of an unused one.
+   */
+  hasLayers: z.boolean().optional(),
+  /**
    * The function the platform calls, verbatim: a Lambda `handler`, a
    * Cloud Functions `entry_point`. `codeScope.entry` is the file this
    * resolves to. This field keeps what the configuration wrote, which is
