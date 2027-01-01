@@ -1310,6 +1310,7 @@ function makeFieldUnknownFinding(
     consumer: makeSide(access.summary, access.transitionId),
     description: `${access.summary.identity.name} ${verb} "${field}" on ${storageContainerLabel(semantics)} (${storageSystemLabel(semantics)}) but the contract has no ${field} field.`,
     severity: "error",
+    missing: "nothing",
   };
 }
 
@@ -1328,6 +1329,7 @@ function makeWholeItemFinding(
     consumer: makeSide(access.summary, access.transitionId),
     description: `${access.summary.identity.name} reads whole items through ${storageContainerLabel(semantics)} (${storageSystemLabel(semantics)}), which copies only the fields it declares. Anything else comes back absent, and the query doesn't fail.`,
     severity: "error",
+    missing: "nothing",
   };
 }
 

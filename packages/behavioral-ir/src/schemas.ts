@@ -1139,6 +1139,12 @@ export const FindingCauseSchema = z.object({
     .optional(),
 });
 
+export const FindingMissingSchema = z.enum([
+  "nothing",
+  "declaration",
+  "action",
+]);
+
 export const FindingSchema = z.object({
   kind: FindingKindSchema,
   boundary: BoundaryBindingSchema,
@@ -1146,6 +1152,8 @@ export const FindingSchema = z.object({
   consumer: FindingSideSchema,
   description: z.string(),
   severity: FindingSeveritySchema,
+  /** What the finding says is missing from the code, set by the pass that makes it and stripped when `checkAll` settles confidence. */
+  missing: FindingMissingSchema.optional(),
   /** Absent on a finding a pass made before `checkAll` settled it, which counts as high. */
   confidence: FindingConfidenceSchema.optional(),
   /** What explains the finding, when the run knows. A finding can have more than one cause. */
