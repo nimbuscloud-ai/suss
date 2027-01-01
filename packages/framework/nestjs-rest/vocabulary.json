@@ -169,5 +169,10 @@
   "host": "suss: input role",
   "file": "suss: input role",
   "files": "suss: input role",
-  "passthrough": "@nestjs/common: @Res() option that leaves sending the response to Nest"
+  "passthrough": "@nestjs/common: @Res() option that leaves sending the response to Nest",
+  "Module": "@nestjs/common: class decorator declaring a module",
+  "imports": "suss: resolution fact relation. @nestjs/common: ModuleMetadata key listing imported modules",
+  "controllers": "@nestjs/common: ModuleMetadata key listing a module's controllers",
+  "forwardRef": "@nestjs/common: function wrapping a lazy module or provider reference",
+  "serveRoot": "@nestjs/serve-static: ServeStaticModuleOptions key for the URL path static files are served under"
 }

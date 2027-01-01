@@ -450,6 +450,7 @@ export type {
   ServedBesideDeclaration,
   ServedConfig,
   ServedMiddleware,
+  ServedModules,
   ServedPages,
   ServingCall,
   SharedInclude,

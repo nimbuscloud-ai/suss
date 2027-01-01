@@ -3,7 +3,10 @@ import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { createTypeScriptAdapter } from "@suss/adapter-typescript";
-import { readHttpMetadata } from "@suss/behavioral-ir";
+import {
+  readHttpMetadata,
+  readServedBesideMetadata,
+} from "@suss/behavioral-ir";
 import { createDecoratorFixtureProject } from "@suss/test-project";
 
 import { nestjsRestFramework } from "./index.js";
@@ -717,4 +720,75 @@ describe("nestjsRestFramework: a handler that takes the response object", () => 
       summaryOf(unsettled, "ExportsController.returned").confidence.level,
     ).toBe("high");
   }, 60_000);
+
+  it("stamps servedBeside package doubts for unknown external @Module imports while ignoring @nestjs/config", async () => {
+    const fs = await import("node:fs");
+    const os = await import("node:os");
+    const tmp = fs.realpathSync(
+      fs.mkdtempSync(path.join(os.tmpdir(), "suss-nest-module-")),
+    );
+    try {
+      fs.mkdirSync(path.join(tmp, "src"), { recursive: true });
+      fs.writeFileSync(
+        path.join(tmp, "package.json"),
+        JSON.stringify({
+          name: "nest-mod-test",
+          dependencies: {
+            "@nestjs/common": "^11.0.0",
+            "@nestjs/config": "^4.0.0",
+            "@ext/backups": "^1.0.0",
+          },
+        }),
+      );
+      fs.writeFileSync(
+        path.join(tmp, "src/app.module.ts"),
+        `
+        import { Controller, Get, Module } from "@nestjs/common";
+        import { ConfigModule } from "@nestjs/config";
+        import { OrchestrationApiModule } from "@ext/backups";
+
+        @Controller("server")
+        export class ServerController {
+          @Get("ping")
+          ping() { return { res: "pong" }; }
+        }
+
+        @Module({
+          imports: [ConfigModule.forRoot(), OrchestrationApiModule.forRootAsync({})],
+          controllers: [ServerController],
+        })
+        export class AppModule {}
+        `,
+      );
+      const project = createDecoratorFixtureProject(tmp, "src/*.ts");
+      project.createSourceFile(
+        path.join(tmp, "node_modules/@nestjs/common/index.d.ts"),
+        `export const Controller: (...args: unknown[]) => ClassDecorator;
+         export const Get: (...args: unknown[]) => MethodDecorator;
+         export const Module: (...args: unknown[]) => ClassDecorator;`,
+      );
+      const adapter = createTypeScriptAdapter({
+        project,
+        frameworks: [nestjsRestFramework()],
+        projectRoot: tmp,
+      });
+      const extracted = await adapter.extractAll();
+      const ping = summaryOf(extracted, "ServerController.ping");
+      expect(readServedBesideMetadata(ping)).toEqual({
+        pack: "nestjs-rest",
+        entries: [
+          {
+            by: "package",
+            file: path.join(tmp, "src/app.module.ts"),
+            line: 13,
+            written: "OrchestrationApiModule.forRootAsync({})",
+            mayNotServe:
+              "suss doesn't know whether the package @ext/backups serves routes",
+          },
+        ],
+      });
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });

@@ -44,6 +44,7 @@ import { ResolutionStore } from "./facts/store.js";
 import { opsOverFacts } from "./resolve/opsOverFacts.js";
 import { runReadsOf } from "./runReads.js";
 import { configEntries } from "./servedConfig.js";
+import { moduleEntries } from "./servedModules.js";
 import {
   anyPathEntry,
   firstLine,
@@ -151,6 +152,7 @@ function stampFrom(
           )),
       ...mountEntries(run.mountIndex.servedBeside?.get(pack.name) ?? []),
       ...heldEntries(pack, declared, summaries, run),
+      ...moduleEntries(declared, run),
     ];
     stampServedBeside(summaries, pack.name, entries, declared.otherMethods);
   }

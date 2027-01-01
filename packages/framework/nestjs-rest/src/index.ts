@@ -19,6 +19,7 @@ import {
 import { HTTP_STATUS_CONSTANTS, NEST_EXCEPTIONS } from "./httpStatus.js";
 import { NEST_GUARDS } from "./libraryGuards.js";
 import { NEST_PIPES } from "./libraryPipes.js";
+import { PACKAGES } from "./packages.js";
 import {
   NEST_APPLICATION,
   NEST_PARAMETER_ROLES,
@@ -246,6 +247,16 @@ export function nestjsRestFramework(
       },
     },
     requestMethod: [["request", "method"]],
+
+    servedBeside: {
+      modules: {
+        importModule: "@nestjs/common",
+        decorator: "Module",
+        keys: ["imports", "controllers"],
+        forwardWrappers: ["forwardRef"],
+      },
+      packages: PACKAGES,
+    },
   };
 }
 
