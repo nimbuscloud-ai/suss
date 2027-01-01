@@ -101,3 +101,14 @@ export const PLATFORM_READ_ENV_VARS: Record<
   "k8s-deployment": [],
   worker: [],
 };
+
+/**
+ * The variable that makes a platform start the process through a script.
+ * The script can export more variables first, and the configuration
+ * doesn't list those.
+ */
+export const WRAPPER_SCRIPT_ENV_VAR: Partial<
+  Record<DeployableUnit["deploymentTarget"], string>
+> = {
+  lambda: "AWS_LAMBDA_EXEC_WRAPPER",
+};

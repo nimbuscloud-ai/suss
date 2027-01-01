@@ -1121,7 +1121,57 @@ describe("checkRuntimeConfig", () => {
       ]);
     });
 
+    it("gives an unused variable low confidence when a layer may read it", () => {
+      const layered = withContract(functionIn("a", ["TABLE_NAME", "DT_KEY"]), {
+        hasLayers: true,
+      });
+      const findings = checkRuntimeConfig([
+        layered,
+        handlerIn("a", "index.ts", ["TABLE_NAME", "NOT_SET"]),
+      ]);
+      const unused = findings.find((f) => f.kind === "boundaryFieldUnused");
+      const unknown = findings.find((f) => f.kind === "boundaryFieldUnknown");
+
+      expect(unused?.confidence).toEqual({
+        level: "low",
+        reasons: [
+          "a has Lambda layers, and suss doesn't read their code, which can read the variable",
+        ],
+      });
+      expect(unknown?.confidence).toBeUndefined();
+    });
+
+    it("gives an undeclared variable low confidence when a wrapper script may set it", () => {
+      const findings = checkRuntimeConfig([
+        functionIn("a", ["TABLE_NAME", "AWS_LAMBDA_EXEC_WRAPPER"]),
+        handlerIn("a", "index.ts", ["TABLE_NAME", "API_KEY"]),
+      ]);
+
+      expect(findings.map((f) => f.kind)).toEqual(["boundaryFieldUnknown"]);
+      expect(findings[0]?.confidence).toEqual({
+        level: "low",
+        reasons: [
+          "a starts through the script in AWS_LAMBDA_EXEC_WRAPPER, which suss doesn't read and which can set variables",
+        ],
+      });
+    });
+
     describe("declared in a template's Globals", () => {
+      it("gives a variable no function reads low confidence when one of them has layers", () => {
+        const layered = withContract(
+          withGlobals("b", ["TABLE_NAME", "DT_KEY"]),
+          { hasLayers: true },
+        );
+        const findings = checkRuntimeConfig([
+          withGlobals("a", ["TABLE_NAME", "DT_KEY"]),
+          layered,
+          handlerIn("a"),
+          handlerIn("b"),
+        ]);
+
+        expect(findings.map((f) => f.confidence?.level)).toEqual(["low"]);
+      });
+
       const withGlobals = (folder: string, envVars: string[]) =>
         makeRuntimeProvider({
           instanceName: folder,

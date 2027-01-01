@@ -23,6 +23,7 @@ const AWS: TerraformPack = {
         kind: "deployable",
         deploymentTarget: "lambda",
         runtimeAttribute: "runtime",
+        layersAttribute: "layers",
         env: [{ style: "map", attribute: "environment.variables" }],
         code: {
           handler: { attribute: "handler", spelling: "module.export" },
@@ -197,6 +198,29 @@ describe("a function a configuration deploys", () => {
 
   it("records the language runtime the configuration states", () => {
     expect(contract?.runtime).toBe("nodejs20.x");
+  });
+
+  it("records that the function has layers", () => {
+    const hasLayers = (layers: string) => {
+      const source = `
+resource "aws_lambda_function" "traced" {
+  handler = "src/traced.handler"
+  ${layers}
+}
+`;
+      const [traced] = deployables(
+        terraformToSummaries(source, "main.tf", PACKS),
+      );
+      return readRuntimeContractMetadata(traced as BehavioralSummary)
+        ?.hasLayers;
+    };
+
+    expect(hasLayers("layers = [aws_lambda_layer_version.agent.arn]")).toBe(
+      true,
+    );
+    expect(hasLayers("layers = var.layers")).toBe(true);
+    expect(hasLayers("layers = []")).toBeUndefined();
+    expect(hasLayers("")).toBeUndefined();
   });
 });
 

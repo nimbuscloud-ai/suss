@@ -225,6 +225,7 @@ export function awsTerraform(): TerraformPack {
           kind: "deployable",
           deploymentTarget: "lambda",
           runtimeAttribute: "runtime",
+          layersAttribute: "layers",
           env: [{ style: "map", attribute: "environment.variables" }],
           // Lambda writes the module and the exported name into one
           // string, split at the last dot.

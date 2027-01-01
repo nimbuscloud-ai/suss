@@ -1133,9 +1133,23 @@ function deployableSummary(
         ...(code.entryPoint !== null ? { entryPoint: code.entryPoint } : {}),
         ...(image !== null ? { image } : {}),
         ...(runtime !== null ? { runtime } : {}),
+        ...(statesLayers(process.body, boundary.layersAttribute)
+          ? { hasLayers: true }
+          : {}),
       },
     ),
   };
+}
+
+/** A reference to a list elsewhere counts, since it may have layers in it. */
+function statesLayers(
+  body: Record<string, unknown>,
+  attribute: string | undefined,
+): boolean {
+  return (
+    attribute !== undefined &&
+    arrayOf(valueAt(body, attribute)).some((layer) => layer !== null)
+  );
 }
 
 /**

@@ -60,6 +60,8 @@ The summary marks such a read `defaulted: true` on its `config-read` effect, and
 
 To see the finding, read the variable where the code uses it without a test, as `chargeCard` does above.
 
+A Lambda function that sets `AWS_LAMBDA_EXEC_WRAPPER` starts through a script, and that script can set more variables. suss doesn't read the script, so the finding gets low confidence there.
+
 #### GraphQL
 
 ```
@@ -118,6 +120,8 @@ The provider declares a field the consumers never reference. You can't name an i
 **Legitimate when:** the field is reserved for something that hasn't landed, or read by code outside the extracted scope. Suppress.
 
 **A bug when:** it's dead config from a removed feature, or a renamed field the contract still declares. Take it out of the contract, or restore the consumer.
+
+When a Lambda function has layers, an unused variable gets low confidence. suss doesn't read the code in a layer, and a monitoring layer, for example, reads variables of its own.
 
 #### The info form
 

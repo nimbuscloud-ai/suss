@@ -244,6 +244,8 @@ export interface DeployableResource {
   code?: DeployableCode;
   /** The attribute that contains the language runtime, copied as written. */
   runtimeAttribute?: string;
+  /** The attribute that lists shared code the platform loads beside the function's own. */
+  layersAttribute?: string;
   /**
    * Variables the platform sets regardless of the configuration. An
    * entry that leaves this out gets the list for its deployment target,

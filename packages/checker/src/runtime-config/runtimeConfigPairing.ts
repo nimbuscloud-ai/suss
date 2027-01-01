@@ -31,10 +31,14 @@ import {
   summaryIdentifier,
   unitsByFile,
 } from "@suss/behavioral-ir";
-import { LANGUAGE_READ_ENV_VARS, PLATFORM_READ_ENV_VARS } from "@suss/ir-core";
+import {
+  LANGUAGE_READ_ENV_VARS,
+  PLATFORM_READ_ENV_VARS,
+  WRAPPER_SCRIPT_ENV_VAR,
+} from "@suss/ir-core";
 
 import { functionOf } from "../calls/callFacts.js";
-import { markedLow, sideReason } from "../confidence.js";
+import { markedLowForEach, sideReason } from "../confidence.js";
 import { makeSide } from "../coverage/responseMatch.js";
 import { chargeRuntimes, type RuntimeCharge } from "./chargedReads.js";
 
@@ -867,9 +871,36 @@ function makeUnprovidedFinding(
     severity: "error",
     sources: [runtimeRef],
   };
-  return runtime.confidence.level === "low"
-    ? markedLow(finding, sideReason(runtimeRef, runtime.confidence.reason))
-    : finding;
+  return markedLowForEach(finding, [
+    runtime.confidence.level === "low"
+      ? sideReason(runtimeRef, runtime.confidence.reason)
+      : null,
+    wrapperReason(runtime, semantics),
+  ]);
+}
+
+/** Why a variable the template leaves out may be set after all, or null. */
+function wrapperReason(
+  runtime: BehavioralSummary,
+  { deploymentTarget, instanceName }: RuntimeConfigSemantics,
+): string | null {
+  const wrapper =
+    deploymentTarget === undefined
+      ? undefined
+      : WRAPPER_SCRIPT_ENV_VAR[deploymentTarget];
+  return wrapper !== undefined && readProvidedEnvVars(runtime).includes(wrapper)
+    ? `${instanceName} starts through the script in ${wrapper}, which suss doesn't read and which can set variables`
+    : null;
+}
+
+/** Why a variable that no code suss read uses may be read after all, or null. */
+function layersReason(runtimes: readonly BehavioralSummary[]): string | null {
+  const layered = runtimes.find(
+    (runtime) => readRuntimeContractMetadata(runtime)?.hasLayers === true,
+  );
+  return layered === undefined
+    ? null
+    : `${layered.identity.name} has Lambda layers, and suss doesn't read their code, which can read the variable`;
 }
 
 /** The runtime's binding with its deployment left out, as a read records one. */
@@ -911,7 +942,7 @@ function makeUnusedFinding(
   varName: string,
 ): Finding {
   const semantics = binding.semantics as RuntimeConfigSemantics;
-  return {
+  const finding: Finding = {
     kind: "boundaryFieldUnused",
     boundary: binding,
     provider: makeSide(runtime),
@@ -920,6 +951,7 @@ function makeUnusedFinding(
     description: `${semantics.instanceName} declares environment variable ${varName} but its codeScope has no code that reads ${readSpelling(runtime, semantics, varName)}.`,
     severity: "warning",
   };
+  return markedLowForEach(finding, [layersReason([runtime])]);
 }
 
 /**
@@ -970,7 +1002,7 @@ function makeDocumentUnusedFinding(
     ),
   );
   const readText = spellings.size === 1 ? [...spellings][0] : varName;
-  return {
+  const finding: Finding = {
     kind: "boundaryFieldUnused",
     boundary: binding,
     // The declaration belongs to the document rather than to any one
@@ -981,6 +1013,9 @@ function makeDocumentUnusedFinding(
     description: `${runtime.location.file} declares environment variable ${varName} for every runtime it holds, and their codeScopes have no code that reads ${readText}.`,
     severity: "warning",
   };
+  return markedLowForEach(finding, [
+    layersReason(documentEntries.map((entry) => entry.runtime)),
+  ]);
 }
 
 /**
