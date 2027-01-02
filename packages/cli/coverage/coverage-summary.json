@@ -1,26 +1,26 @@
 {
   "total": {
     "lines": {
-      "total": 11511,
-      "covered": 11056,
+      "total": 11529,
+      "covered": 11074,
       "skipped": 0,
-      "pct": 96.04
+      "pct": 96.05
     },
     "statements": {
-      "total": 11894,
-      "covered": 11428,
+      "total": 11912,
+      "covered": 11446,
       "skipped": 0,
       "pct": 96.08
     },
     "functions": {
-      "total": 3432,
-      "covered": 3321,
+      "total": 3436,
+      "covered": 3325,
       "skipped": 0,
       "pct": 96.76
     },
     "branches": {
-      "total": 8544,
-      "covered": 7516,
+      "total": 8565,
+      "covered": 7534,
       "skipped": 0,
       "pct": 87.96
     },
@@ -735,10 +735,10 @@
   },
   "src/extract.ts": {
     "lines": {
-      "total": 713,
-      "covered": 699,
+      "total": 715,
+      "covered": 701,
       "skipped": 0,
-      "pct": 98.03
+      "pct": 98.04
     },
     "functions": {
       "total": 208,
@@ -747,16 +747,16 @@
       "pct": 99.03
     },
     "statements": {
-      "total": 742,
-      "covered": 728,
+      "total": 744,
+      "covered": 730,
       "skipped": 0,
       "pct": 98.11
     },
     "branches": {
-      "total": 576,
-      "covered": 532,
+      "total": 580,
+      "covered": 536,
       "skipped": 0,
-      "pct": 92.36
+      "pct": 92.41
     }
   },
   "src/finishedFile.ts": {
@@ -943,28 +943,28 @@
   },
   "src/init.ts": {
     "lines": {
-      "total": 490,
-      "covered": 480,
+      "total": 493,
+      "covered": 483,
       "skipped": 0,
-      "pct": 97.95
+      "pct": 97.97
     },
     "functions": {
-      "total": 175,
-      "covered": 174,
+      "total": 176,
+      "covered": 175,
       "skipped": 0,
-      "pct": 99.42
+      "pct": 99.43
     },
     "statements": {
-      "total": 509,
-      "covered": 499,
+      "total": 512,
+      "covered": 502,
       "skipped": 0,
-      "pct": 98.03
+      "pct": 98.04
     },
     "branches": {
-      "total": 366,
-      "covered": 341,
+      "total": 368,
+      "covered": 343,
       "skipped": 0,
-      "pct": 93.16
+      "pct": 93.2
     }
   },
   "src/initInteractive.ts": {
@@ -2109,6 +2109,32 @@
       "covered": 8,
       "skipped": 0,
       "pct": 57.14
+    }
+  },
+  "src/routerLabels.ts": {
+    "lines": {
+      "total": 13,
+      "covered": 13,
+      "skipped": 0,
+      "pct": 100
+    },
+    "functions": {
+      "total": 3,
+      "covered": 3,
+      "skipped": 0,
+      "pct": 100
+    },
+    "statements": {
+      "total": 13,
+      "covered": 13,
+      "skipped": 0,
+      "pct": 100
+    },
+    "branches": {
+      "total": 15,
+      "covered": 12,
+      "skipped": 0,
+      "pct": 80
     }
   },
   "src/run.ts": {
