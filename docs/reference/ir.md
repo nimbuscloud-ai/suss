@@ -661,7 +661,7 @@ A transition lists only the effects that can run before its terminal. A write af
 
 A call written inside the loop the terminal is in stays, since an earlier pass may have run it, and so does a call in a `finally` or `ensure` around the terminal.
 
-`preconditions` on `invocation` and `interaction` are the ancestor conditions gating the effect within its transition. They are absent for a call that always fires.
+`preconditions` on `invocation` and `interaction` are the ancestor conditions gating the effect within its transition. They are absent for a call that always fires. On a read of an environment variable in Python, Ruby and Go they are every condition the read runs under, out to the function or the file, so some of them can also be among the transition's conditions.
 
 #### Coarse effects
 

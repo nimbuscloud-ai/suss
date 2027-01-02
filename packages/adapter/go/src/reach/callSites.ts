@@ -31,12 +31,18 @@ export interface SiteReading {
   readonly predicateOf: (expression: GoNode) => Predicate;
 }
 
+/** Where a node is, with the conditions around it read by `predicateOf`, or else by the run's own reader. */
+export type SiteAt = (
+  node: GoNode,
+  predicateOf?: (expression: GoNode) => Predicate,
+) => EffectSite;
+
 /** The site of each of these nodes, all written in `fn` or in a literal that is part of it. */
 export function callSitesIn(
   fn: GoNode,
   nodes: readonly GoNode[],
-  { names, predicateOf }: SiteReading,
-): (node: GoNode) => EffectSite {
+  { names, predicateOf: predicateOfRun }: SiteReading,
+): SiteAt {
   const byFunction = groupedByFunction(fn, nodes);
   const sites = new IdMap<GoNode, StatementSites<GoNode, GoNode>>();
   for (const [around, written] of byFunction) {
@@ -56,29 +62,31 @@ export function callSitesIn(
   }
 
   const deferred = deferredCallsOf(fn);
-  const siteIn = (around: GoNode, node: GoNode): EffectSite => {
-    const found = sites.get(around);
-    return found === undefined
-      ? { line: firstLineOf(node) }
-      : found.siteOf(
-          node,
-          sharedGatingConditions(found.pathsTo(node), null, predicateOf),
-        );
-  };
-  return (node) => {
+  return (node, predicateOf = predicateOfRun) => {
+    const siteIn = (level: Level): EffectSite => {
+      const found = sites.get(level.around);
+      return found === undefined
+        ? { line: firstLineOf(level.node) }
+        : found.siteOf(
+            level.node,
+            sharedGatingConditions(
+              found.pathsTo(level.node),
+              null,
+              predicateOf,
+            ),
+          );
+    };
     const [outermost, ...inner] = levelsBetween(fn, node);
     if (outermost === undefined) {
       return { line: firstLineOf(node) };
     }
-    const site = siteIn(outermost.around, outermost.node);
+    const site = siteIn(outermost);
     const order = deferredCallAt(node, deferred)?.order;
     return {
       ...site,
       preconditions: [
         ...(site.preconditions ?? []),
-        ...inner.flatMap(
-          (level) => siteIn(level.around, level.node).preconditions ?? [],
-        ),
+        ...inner.flatMap((level) => siteIn(level).preconditions ?? []),
       ],
       ...(order === undefined ? {} : { deferredOrder: order }),
     };

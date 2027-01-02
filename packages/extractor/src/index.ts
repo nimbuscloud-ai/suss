@@ -114,6 +114,12 @@ export {
 export { composeCalleeThrows } from "./composeCalleeThrows.js";
 export { composeUnits } from "./composeUnits.js";
 export { composeWrappers, sendsResponses } from "./composeWrappers.js";
+export {
+  conditionsPassed,
+  environmentEntry,
+  variablesWithin,
+  withPreconditions,
+} from "./conditionsAtRead.js";
 export { readFromConstant } from "./constantArgument.js";
 export {
   type AskedAt,

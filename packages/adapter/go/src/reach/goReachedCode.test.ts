@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 
 import {
+  formatConditions,
   linkCallsToSummaries,
   summaryIdentifier,
   unfollowedCallGap,
@@ -655,5 +656,60 @@ func connect() string { return os.Getenv("DATABASE_URL") }
         interaction: expect.objectContaining({ class: "config-read" }),
       }),
     ]);
+  });
+
+  it("writes the conditions that an environment read runs under", async () => {
+    const units = await reachedIn({
+      "main.go": `package main
+
+import "os"
+
+func main() { connect() }
+
+func connect() {
+	kind := os.Getenv("KIND")
+	if kind == "s3" {
+		use(os.Getenv("BUCKET"))
+	} else {
+		use(os.Getenv("FOLDER"))
+	}
+	if place, ok := os.LookupEnv("PLACE"); ok && place != "" && use(os.Getenv("REGION")) {
+		use(place)
+	}
+	switch os.Getenv("MODE") {
+	case "fast":
+		use(os.Getenv("CACHE"))
+	}
+	func() {
+		use(os.Getenv("INNER"))
+	}()
+}
+
+func use(value string) bool { return value != "" }
+`,
+    });
+    const conditions = Object.fromEntries(
+      unit(units, "connect")
+        .transitions.flatMap(({ effects }) => effects)
+        .flatMap((effect) =>
+          effect.type === "interaction" &&
+          effect.interaction.class === "config-read"
+            ? [
+                [
+                  effect.interaction.name ?? "",
+                  formatConditions(effect.preconditions ?? []),
+                ],
+              ]
+            : [],
+        ),
+    );
+    expect(conditions).toMatchObject({
+      KIND: "",
+      BUCKET: 'os.Getenv.KIND === "s3"',
+      FOLDER: '!(os.Getenv.KIND === "s3")',
+      CACHE: 'os.Getenv.MODE === "fast"',
+      REGION: 'os.LookupEnv.PLACE && os.LookupEnv.PLACE !== ""',
+      INNER: "",
+    });
   });
 });

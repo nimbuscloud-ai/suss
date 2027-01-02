@@ -14,6 +14,7 @@ import {
   numberRepeatedCallSites,
   SKIP_CHILDREN,
   walkDescendants,
+  withPreconditions,
 } from "@suss/extractor";
 import { factCallOps, factReadOps } from "@suss/recognize/ops";
 
@@ -32,6 +33,7 @@ import {
   resolutionKeyOf,
 } from "../values/evaluator.js";
 import { environmentReads } from "./environment.js";
+import { conditionsAt } from "./readConditions.js";
 import { KERNEL_WRITE_NAMES, streamWriteHooks } from "./streams.js";
 
 import type { Effect } from "@suss/behavioral-ir";
@@ -109,7 +111,10 @@ function readsAt(all: readonly Site[], db: Database): EffectAt[] {
       ...(isCall(node) ? defaultReadsAt(node, db) : []),
     ];
     return effects.map((effect) => ({
-      effect: { ...effect, location: rangeOf(node) },
+      effect: withPreconditions(
+        { ...effect, location: rangeOf(node) },
+        conditionsAt(node, factSourceOf(db)),
+      ),
       at: node,
     }));
   });

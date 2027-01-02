@@ -5,7 +5,12 @@
  */
 
 import { functionCallBinding } from "@suss/behavioral-ir";
-import { moduleInitStructure } from "@suss/extractor";
+import {
+  conditionsPassed,
+  moduleInitStructure,
+  rawConditionToPredicate,
+  withPreconditions,
+} from "@suss/extractor";
 
 import { factSourceOf, goNodeAt } from "../factSource.js";
 import { nodeKey } from "../facts/names.js";
@@ -18,14 +23,15 @@ import {
 } from "../paths/bodyPaths.js";
 import { firstLineOf, linesOf } from "../paths/syntax.js";
 import { functionBranches } from "../paths/unitBranches.js";
+import { testsInFrontOf } from "../presence.js";
+import { conditionOnVariables } from "../stdlib/readConditions.js";
 import { askAhead } from "./askAhead.js";
-import { callSitesIn } from "./callSites.js";
+import { callSitesIn, type SiteAt } from "./callSites.js";
 import { writtenCallAt } from "./writtenCall.js";
 
-import type { DeclaredAt, Predicate } from "@suss/behavioral-ir";
+import type { DeclaredAt, Effect, Predicate } from "@suss/behavioral-ir";
 import type {
   BodyPlaces,
-  EffectSite,
   PackTally,
   RawCodeStructure,
   ReachedCode,
@@ -177,7 +183,7 @@ class GoReachReader {
       recognized: recognized.map(
         ({ node, call, effect }): RecognizedEffect => ({
           call,
-          effect,
+          effect: this.withConditions(effect, node, { body, siteAt }),
           site: siteAt(node),
         }),
       ),
@@ -222,10 +228,30 @@ class GoReachReader {
     );
   }
 
-  private siteReader(
-    body: string,
-    nodes: readonly GoNode[],
-  ): (node: GoNode) => EffectSite {
+  /** A read of a variable with the conditions it runs under. Every other effect comes back as it is. */
+  private withConditions(
+    effect: Effect,
+    node: GoNode,
+    { body, siteAt }: { readonly body: string; readonly siteAt: SiteAt },
+  ): Effect {
+    if (
+      effect.type !== "interaction" ||
+      effect.interaction.class !== "config-read"
+    ) {
+      return effect;
+    }
+    const source = factSourceOf(this.run.db);
+    const predicateOf = (test: GoNode): Predicate =>
+      conditionOnVariables(test, pathOfKey(body), source);
+    return withPreconditions(effect, [
+      ...(siteAt(node, predicateOf).preconditions ?? []).map(
+        rawConditionToPredicate,
+      ),
+      ...conditionsPassed(testsInFrontOf(node), predicateOf),
+    ]);
+  }
+
+  private siteReader(body: string, nodes: readonly GoNode[]): SiteAt {
     const found = this.byPath.has(body) ? null : this.located(body);
     return found === null
       ? (node) => ({ line: firstLineOf(node) })
