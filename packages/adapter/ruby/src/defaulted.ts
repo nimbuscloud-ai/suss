@@ -218,9 +218,20 @@ function keepsNil(call: RbNode, blankToNil: ReadonlySet<string>): boolean {
   if (field(call, "operator")?.text === "&.") {
     return true;
   }
-  const method = field(call, "method")?.text;
-  return method !== undefined && blankToNil.has(method);
+  const method = methodOf(call);
+  // `nil.to_i` is 0, and `nonzero?` makes nil of it again.
+  if (TO_NUMBER.has(method)) {
+    return methodOf(call.parent) === "nonzero?";
+  }
+
+  const isOfNumber = TO_NUMBER.has(methodOf(field(call, "receiver")));
+  return blankToNil.has(method) || (isOfNumber && method === "nonzero?");
 }
+
+const TO_NUMBER = new Set(["to_i", "to_f"]);
+
+const methodOf = (call: RbNode | null): string =>
+  call === null ? "" : (field(call, "method")?.text ?? "");
 
 /**
  * The right side of the `||` this read falls back through, past the

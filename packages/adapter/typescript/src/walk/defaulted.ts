@@ -17,7 +17,9 @@ import { Node, SyntaxKind, ts } from "ts-morph";
 
 import { isSafeUse } from "@suss/extractor";
 
+import { symbolOf } from "../checkerMemo.js";
 import { findEnclosingFunction } from "../discovery/shared.js";
+import { NAN_WITHOUT_VALUE } from "../facts/languageWords.js";
 import { functionCalledAt, symbolBehind } from "../resolve/functionBehind.js";
 import { absentPathThrows, continuationThrows } from "./absentPath.js";
 import {
@@ -178,7 +180,7 @@ function mayThrow(read: Node, followed = 0): boolean {
 const USES: UseReading<Node, ReadValue> = {
   parentOf: (node) => node.getParent(),
   isFunction: Node.isFunctionLikeDeclaration,
-  fallbackOf: fallbackOperandOf,
+  fallbackOf: (use, tested) => fallbackOperandOf(use, tested.mayThrow),
   askedAround: (use, tested) =>
     testAround(use, tested.mayThrow ? {} : { compares: tested }),
   throwsAfter,
@@ -305,7 +307,7 @@ export function fallbackOf(read: Node): Node | null {
   if (Node.isBindingElement(read)) {
     return read.getInitializer() ?? null;
   }
-  return fallbackOperandOf(read);
+  return fallbackOperandOf(read, mayThrow(read));
 }
 
 const FALLBACK_OPERATORS = new Set(["??", "||", "??=", "||="]);
@@ -317,11 +319,23 @@ const VALUE_ASSIGN_OPERATORS = new Set(["=", "??=", "||="]);
  * fallback is the chain's tail. The climb stops when the read is the
  * final operand (`getDefault() ?? env.X`), where the read is itself the
  * fallback and its absence propagates.
+ *
+ * `Number(env.X) || 5` supplies one too, since `Number(undefined)` is
+ * NaN. `??` lets a NaN through, so the climb goes on past it. A read
+ * that may throw by itself never gets to the conversion.
  */
-function fallbackOperandOf(node: Node): Node | null {
+function fallbackOperandOf(node: Node, throwsFirst: boolean): Node | null {
   let child = pastOptionalChain(climbSyntax(node));
   let parent = child.getParent();
+  let isNaNWithout = false;
   while (parent !== undefined) {
+    if (!throwsFirst && makesNaNOf(parent, child)) {
+      isNaNWithout = true;
+      child = climbSyntax(parent);
+      parent = child.getParent();
+      continue;
+    }
+
     if (!Node.isBinaryExpression(parent)) {
       return null;
     }
@@ -331,13 +345,36 @@ function fallbackOperandOf(node: Node): Node | null {
     if (!FALLBACK_OPERATORS.has(operator)) {
       return null;
     }
-    if (parent.getLeft() === child) {
+    if (parent.getLeft() === child && !(isNaNWithout && operator === "??")) {
       return parent.getRight();
     }
     child = climbSyntax(parent);
     parent = child.getParent();
   }
   return null;
+}
+
+/** Whether `parent` converts `child` to a number, and a missing value to NaN. */
+function makesNaNOf(parent: Node, child: Node): boolean {
+  if (!Node.isCallExpression(parent)) {
+    return (
+      Node.isPrefixUnaryExpression(parent) &&
+      parent.getOperatorToken() === SyntaxKind.PlusToken
+    );
+  }
+
+  const callee = parent.getExpression();
+  const [value, base] = parent.getArguments();
+  return (
+    value === child &&
+    NAN_WITHOUT_VALUE.has(callee.getText()) &&
+    // From base 31 on, letters of "undefined" are digits.
+    (base === undefined || Number(base.getText()) <= 30) &&
+    // A project's own function of the name is declared or imported in its source.
+    (symbolOf(callee)?.getDeclarations() ?? []).every((one) =>
+      one.getSourceFile().isDeclarationFile(),
+    )
+  );
 }
 
 /**
