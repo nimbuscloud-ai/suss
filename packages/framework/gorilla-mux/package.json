@@ -1,6 +1,6 @@
 {
   "name": "@suss/framework-gorilla-mux",
-  "version": "0.43.3",
+  "version": "0.43.4",
   "type": "module",
   "description": "Pattern pack for extracting suss behavioral summaries from the routes a Go program registers on gorilla/mux.",
   "keywords": [
@@ -46,8 +46,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@suss/adapter-go": "0.43.3",
-    "@suss/extractor": "0.43.3"
+    "@suss/adapter-go": "0.43.4",
+    "@suss/extractor": "0.43.4"
   },
   "devDependencies": {
     "@suss/behavioral-ir": "*",
