@@ -245,6 +245,24 @@ describe("a read that is compared with a fixed value", () => {
     ).toBe("required");
   });
 
+  it("goes by the arm of a switch that uses it, since a missing value takes the default", async () => {
+    const mode = 'mode := os.Getenv("MODE")\nswitch mode {\n';
+    expect(
+      await coping(`${mode}case "a":\n\tserve("a")\ndefault:\n\tuse(mode)\n}`),
+    ).toBe("required");
+    expect(
+      await coping(`${mode}case "a":\n\tuse(mode)\ndefault:\n\tserve("b")\n}`),
+    ).toBe("defaulted");
+  });
+
+  it("is defaulted when the program only throws the value away after the test", async () => {
+    expect(
+      await coping(
+        'mode := os.Getenv("MODE")\nif mode == "a" {\n\tserve("a")\n}\n_ = mode',
+      ),
+    ).toBe("defaulted");
+  });
+
   it("is required when the program fails on the outcome it kept", async () => {
     const failing = [
       'mode := os.Getenv("MODE")\non := mode == "a"\nif !on {\n\tpanic("off")\n}',
