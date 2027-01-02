@@ -300,10 +300,90 @@ const ruby: Program = {
   },
 };
 
+const go: Program = {
+  files: (cases) => ({
+    "go.mod": "module example.com/flags\n\ngo 1.22\n",
+    "main.go": `package main
+
+import (
+	"fmt"
+	"net/http"
+	"os"
+	"strings"
+)
+
+${topsOf(cases)}
+
+${cases
+  .map(
+    ({ name, body }) =>
+      `func ${name}(w http.ResponseWriter, r *http.Request) {\n${body}\n}`,
+  )
+  .join("\n\n")}
+
+func main() {
+	_ = strings.ToLower("")
+${cases.map(({ name }) => `	http.HandleFunc("/${name}", ${name})`).join("\n")}
+	http.ListenAndServe(":8080", nil)
+}
+`,
+  }),
+  works: {
+    topGoesOn: {
+      top: 'var KEPT bool\n\nfunc init() {\n\tKEPT = os.Getenv("X") == "true"\n}',
+      body: 'if KEPT {\n\tfmt.Fprint(w, "on")\n}',
+    },
+    setFirst:
+      'if os.Getenv("X") == "" {\n\tos.Setenv("X", "true")\n}\nif os.Getenv("X") == "true" {\n\tpanic("no")\n}',
+    equal: 'fmt.Fprint(w, os.Getenv("X") == "true")',
+    differs: 'if os.Getenv("X") != "true" {\n\tfmt.Fprint(w, "off")\n}',
+    switched:
+      'switch os.Getenv("X") {\ncase "a":\n\tfmt.Fprint(w, 1)\ndefault:\n\tfmt.Fprint(w, 2)\n}',
+    lowered: 'fmt.Fprint(w, strings.ToLower(os.Getenv("X")) == "true")',
+    trimmed:
+      'if strings.TrimSpace(os.Getenv("X")) == "true" {\n\tfmt.Fprint(w, "on")\n}',
+    folded: 'fmt.Fprint(w, strings.EqualFold(os.Getenv("X"), "true"))',
+    named: 'mode := os.Getenv("X")\nif mode == "a" {\n\tfmt.Fprint(w, 1)\n}',
+    onlyAskedWhetherSet:
+      '_, found := os.LookupEnv("X")\nif found {\n\tfmt.Fprint(w, 1)\n}',
+    usedBehindAFlag:
+      'name := os.Getenv("X")\nisSet := false\nif name != "" {\n\tisSet = true\n}\nif isSet {\n\tfmt.Fprint(w, name)\n}',
+  },
+  needed: {
+    topPanics: {
+      top: 'var KEPT bool\n\nfunc init() {\n\tKEPT = os.Getenv("X") == "true"\n}',
+      body: 'if !KEPT {\n\tpanic("no")\n}',
+    },
+    topExits: {
+      top: 'var KEPT bool\n\nfunc init() {\n\tKEPT = os.Getenv("X") == "true"\n}',
+      body: "if !KEPT {\n\tos.Exit(1)\n}",
+    },
+    topPanicsInInit: {
+      top: 'var KEPT bool\n\nfunc init() {\n\tKEPT = os.Getenv("X") == "true"\n\tif !KEPT {\n\t\tpanic("no")\n\t}\n}',
+      body: "fmt.Fprint(w, 1)",
+    },
+    exits: 'if os.Getenv("X") != "prod" {\n\tos.Exit(1)\n}',
+    keptPanics:
+      'mode := os.Getenv("X")\non := mode == "a"\nif !on {\n\tpanic("no")\n}',
+    alsoUsed:
+      'mode := os.Getenv("X")\nif mode == "a" {\n\tfmt.Fprint(w, 1)\n}\nfmt.Fprint(w, mode)',
+    usedAfterASecondRead:
+      'if os.Getenv("X") == "a" {\n\tfmt.Fprint(w, 1)\n}\nfmt.Fprint(w, os.Getenv("X"))',
+    thrown: 'if os.Getenv("X") != "prod" {\n\tpanic("no")\n}',
+    lowered_panics:
+      'if strings.ToLower(os.Getenv("X")) != "prod" {\n\tpanic("no")\n}',
+    folded_panics:
+      'if !strings.EqualFold(os.Getenv("X"), "prod") {\n\tpanic("no")\n}',
+    switched_panics:
+      'switch os.Getenv("X") {\ncase "a":\n\tfmt.Fprint(w, 1)\ndefault:\n\tpanic("no")\n}',
+  },
+};
+
 const PROGRAMS: Partial<Record<Language, Program>> = {
   typescript,
   python,
   ruby,
+  go,
 };
 
 /** Each variable has the name of its case, and so does a name in `top`, so that one run covers all of them. */
