@@ -598,6 +598,84 @@ describe("the tools, on a project bigger than one answer", () => {
     expect(text).toContain("what `suss init` would pick");
     expect(text).toContain("ran: suss extract");
   }, 60_000);
+
+  it("answers a second question identically with parsed files dropped under 4 GB, including after an edit", async () => {
+    const root = makeTempDir("suss-tools-low-mem-");
+    manyRoutes(root, 2);
+
+    const low = new Project({ root, watch: false, memoryMb: 4096 });
+    const high = new Project({ root, watch: false, memoryMb: 4097 });
+    openProjects.push(low, high);
+    await Promise.all([low.start(), high.start()]);
+
+    expect(low.keptAdapters()).toBe(0);
+    expect(high.keptAdapters()).toBe(1);
+
+    const firstLow = await askTool(low, {
+      question: "what does src/app.ts provide",
+    });
+    const firstHigh = await askTool(high, {
+      question: "what does src/app.ts provide",
+    });
+    expect(firstLow.structuredContent).toEqual(firstHigh.structuredContent);
+
+    // Keep loaded summaries cached on the second question without re-reading summaryDir.
+    const read = vi.spyOn(fs, "readFileSync");
+    const secondLow = await askTool(low, {
+      question: "what can I project from GET /thing0",
+    });
+    const secondReads = read.mock.calls.filter(([file]) =>
+      String(file).startsWith(low.summaryDir),
+    );
+    read.mockRestore();
+    const secondHigh = await askTool(high, {
+      question: "what can I project from GET /thing0",
+    });
+    expect(secondReads).toHaveLength(0);
+    expect(secondLow.structuredContent).toEqual(secondHigh.structuredContent);
+    expect(await inspectTool(low)).toEqual(await inspectTool(high));
+    expect(await checkTool(low, {})).toEqual(await checkTool(high, {}));
+
+    // After a source edit and rebuild, adapters stay dropped under <= 4 GB and answers stay identical.
+    fs.writeFileSync(
+      path.join(root, "src/app.ts"),
+      [
+        'import express from "express";',
+        "const app = express();",
+        'app.get("/renamed", (req, res) => {',
+        "  res.status(201).json({ renamed: true });",
+        "});",
+      ].join("\n"),
+    );
+    await Promise.all([low.buildNow(), high.buildNow()]);
+    expect(low.keptAdapters()).toBe(0);
+    expect(high.keptAdapters()).toBe(1);
+
+    const afterEditFirstLow = await askTool(low, {
+      question: "what does src/app.ts provide",
+    });
+    const afterEditFirstHigh = await askTool(high, {
+      question: "what does src/app.ts provide",
+    });
+    expect(afterEditFirstLow.structuredContent).toEqual(
+      afterEditFirstHigh.structuredContent,
+    );
+
+    const afterEditSecondLow = await askTool(low, {
+      question: "what can I project from GET /renamed",
+    });
+    const afterEditSecondHigh = await askTool(high, {
+      question: "what can I project from GET /renamed",
+    });
+    expect(afterEditSecondLow.structuredContent).toEqual(
+      afterEditSecondHigh.structuredContent,
+    );
+    expect(
+      (afterEditSecondLow.structuredContent as { found: boolean }).found,
+    ).toBe(true);
+    expect(await inspectTool(low)).toEqual(await inspectTool(high));
+    expect(await checkTool(low, {})).toEqual(await checkTool(high, {}));
+  }, 60_000);
 });
 
 describe("suss_check with a base", () => {
