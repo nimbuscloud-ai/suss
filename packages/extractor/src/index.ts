@@ -103,10 +103,27 @@ export {
 } from "./caughtOnTheWay.js";
 export { claimBinding } from "./claimBinding.js";
 export { clientResponseOf } from "./clientResponse.js";
+export {
+  type ComparisonReading,
+  comparedWhenMissing,
+  eitherWayRound,
+  type FixedComparison,
+  type FixedValue,
+  isShownByFixed,
+} from "./comparedWhenMissing.js";
 export { composeCalleeThrows } from "./composeCalleeThrows.js";
 export { composeUnits } from "./composeUnits.js";
 export { composeWrappers, sendsResponses } from "./composeWrappers.js";
 export { readFromConstant } from "./constantArgument.js";
+export {
+  type AskedAt,
+  askedAround,
+  isPresentAt,
+  isSafeUse,
+  type KeptOutcome,
+  type TestStep,
+  type UseReading,
+} from "./copesWithMissing.js";
 export {
   type DeclaredModule,
   MODULE_SURFACE_RECOGNITION,

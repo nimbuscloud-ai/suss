@@ -1793,6 +1793,11 @@ export class ResolutionStore {
     );
   }
 
+  /** Whether the program still works when this read gives nothing. */
+  copesWithout(read: Node): boolean {
+    return copesWithMissing(read, this.table.exitCalls);
+  }
+
   /**
    * What the environment and the output streams reach in each file, as
    * text to compare with an earlier run's. Both are followed once for the
@@ -1824,7 +1829,7 @@ export class ResolutionStore {
         call,
         reads.map(({ site, entries, unread }) => {
           const read = this.table.byId.get(site);
-          const copes = read !== undefined && copesWithMissing(read);
+          const copes = read !== undefined && this.copesWithout(read);
           return `fills in ${entries?.join("|") ?? `? ${unread}`} ${read?.getText()}${copes ? "!" : ""}`;
         }),
       );

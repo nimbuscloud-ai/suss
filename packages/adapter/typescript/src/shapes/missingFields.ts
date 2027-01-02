@@ -87,7 +87,7 @@ export const PRESENCE: PresenceReading<Node> = {
       }),
     ),
   askedBy: (read) => {
-    const asked = testAround(read, true);
+    const asked = testAround(read, { followsNames: true });
     return asked !== null &&
       (asked.compared || conditionOf(asked.parent) === asked.child)
       ? asked.child

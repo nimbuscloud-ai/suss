@@ -3,13 +3,15 @@ import { describe, expect, it } from "vitest";
 
 import { createTestProject } from "@suss/test-project";
 
-import { isDefaultedAt } from "./defaulted.js";
+import { copesWithMissing } from "./defaulted.js";
+
+const EXIT_CALLS = ["process.exit"];
 
 /** Whether each read written as `env.X` or `env["X"]` in the fixture has a fallback, in source order. */
 function defaultedReads(source: string, fileName = "/probe.ts"): boolean[] {
   const file = createTestProject().createSourceFile(
     fileName,
-    `declare const env: Record<string, string | undefined>;\ndeclare const ready: boolean;\ndeclare function other(): string;\ndeclare function use(value: unknown): void;\n${source}\n`,
+    `declare const env: Record<string, string | undefined>;\ndeclare const ready: boolean;\ndeclare function other(): string;\ndeclare function use(value: unknown): void;\ndeclare const process: { exit(code?: number): never };\n${source}\n`,
   );
   const reads = file
     .getDescendants()
@@ -22,7 +24,7 @@ function defaultedReads(source: string, fileName = "/probe.ts"): boolean[] {
   if (reads.length === 0) {
     throw new Error("the fixture writes no `env.X` read");
   }
-  return reads.map(isDefaultedAt);
+  return reads.map((read) => copesWithMissing(read, EXIT_CALLS));
 }
 
 /** Whether the first read written as `env.X` in the fixture has a fallback. */
@@ -40,10 +42,10 @@ function destructuredDefaulted(source: string): boolean {
   if (element === undefined) {
     throw new Error("the fixture destructures nothing");
   }
-  return isDefaultedAt(element);
+  return copesWithMissing(element, EXIT_CALLS);
 }
 
-describe("isDefaultedAt", () => {
+describe("copesWithMissing", () => {
   it("says yes to `??` and `||`", () => {
     expect(defaulted('const a = env.X ?? "d";')).toBe(true);
     expect(defaulted("const a = env.X || other();")).toBe(true);
@@ -80,7 +82,7 @@ describe("isDefaultedAt", () => {
   });
 });
 
-describe("isDefaultedAt with a presence test", () => {
+describe("copesWithMissing with a presence test", () => {
   it("says yes to a local used only inside the branch its test passes", () => {
     const source = `
       let resolved: string | undefined;
@@ -181,6 +183,14 @@ describe("isDefaultedAt with a presence test", () => {
     expect(
       destructuredDefaulted("function f() { const { X } = env; use(X); }"),
     ).toBe(false);
+  });
+
+  it("says yes to a destructured local with its own default", () => {
+    expect(
+      destructuredDefaulted(
+        'function f() { const { X = "d" } = env; use(X); }',
+      ),
+    ).toBe(true);
   });
 
   it("says no to a local used both inside and outside the test", () => {
@@ -366,12 +376,12 @@ describe("isDefaultedAt with a presence test", () => {
     [
       "a comparison with a value",
       'if (env.X === "on") { use(env.X); }',
-      [false, true],
+      [true, true],
     ],
     [
       "a case of a switch",
       'switch (env.X) { case "on": use(env.X); break; default: other(); }',
-      [false, true],
+      [true, true],
     ],
     [
       "an else that leaves",
@@ -390,7 +400,29 @@ describe("isDefaultedAt with a presence test", () => {
   });
 });
 
-describe("isDefaultedAt with defaulting assignments", () => {
+describe("copesWithMissing with an exit", () => {
+  it("says no when a comparison sends a missing value to a failing exit", () => {
+    expect(
+      defaulted('function f() { if (env.X !== "on") { process.exit(1); } }'),
+    ).toBe(false);
+    expect(
+      defaulted(
+        'function f() { if (env.X === "on") { return; } process.exit(1); }',
+      ),
+    ).toBe(false);
+  });
+
+  it("says yes when the exit is a success, or only a present value reaches it", () => {
+    expect(
+      defaulted('function f() { if (env.X !== "on") { process.exit(0); } }'),
+    ).toBe(true);
+    expect(
+      defaulted('function f() { if (env.X === "old") { process.exit(1); } }'),
+    ).toBe(true);
+  });
+});
+
+describe("copesWithMissing with defaulting assignments", () => {
   it("says yes to ??= and ||= on the read itself", () => {
     expect(defaulted('env.X ??= "d";')).toBe(true);
     expect(defaulted('env.X ||= "d";')).toBe(true);

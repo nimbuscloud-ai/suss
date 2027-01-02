@@ -35,7 +35,7 @@ import { evaluatedValue, forksAt } from "../values/evaluator.js";
 import { readSitesOf } from "../values/readSites.js";
 import { typedAsExported, typedAsInheriting } from "../values/receiverType.js";
 import { propertyTakenBy } from "../walk/bindingPattern.js";
-import { copesWithMissing, fallbackOf } from "../walk/defaulted.js";
+import { fallbackOf } from "../walk/defaulted.js";
 import { writesUndefined } from "../walk/undefinedValue.js";
 import { climbSyntax, peelValue } from "../walk/unwrap.js";
 import {
@@ -357,7 +357,7 @@ export function factSourceFor(
           return nodeId(site);
         }),
       ),
-    defaultedAt: (key) => at(key, false, copesWithMissing),
+    defaultedAt: (key) => at(key, false, (node) => store.copesWithout(node)),
     fallbackOf: (key) =>
       at(key, null, (node) => {
         const fallback = fallbackOf(node);

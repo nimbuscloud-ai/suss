@@ -13,10 +13,12 @@
  * define the same rule for their own syntax.
  */
 
-import { Node, ts } from "ts-morph";
+import { Node, SyntaxKind, ts } from "ts-morph";
+
+import { isSafeUse } from "@suss/extractor";
 
 import { findEnclosingFunction } from "../discovery/shared.js";
-import { symbolBehind } from "../resolve/functionBehind.js";
+import { functionCalledAt, symbolBehind } from "../resolve/functionBehind.js";
 import { absentPathThrows, continuationThrows } from "./absentPath.js";
 import {
   conditionOf,
@@ -29,6 +31,7 @@ import {
 } from "./presence.js";
 import { climbSyntax, peelSyntax } from "./unwrap.js";
 
+import type { AskedAt, KeptOutcome, UseReading } from "@suss/extractor";
 import type {
   BinaryExpression,
   BindingElement,
@@ -36,12 +39,12 @@ import type {
   ElementAccessExpression,
   Identifier,
   PropertyAccessExpression,
+  SourceFile,
   Statement,
   Symbol as TsSymbol,
   VariableDeclaration,
 } from "ts-morph";
 import type { FunctionRoot } from "../conditions.js";
-import type { AskedAt } from "./presence.js";
 
 /**
  * Whether `test` comes out as `outcome` whenever the expression has a
@@ -106,30 +109,38 @@ function differsFromNull(
   );
 }
 
-/** A local the read initializes, and the function it is visible in. */
+/** A name that is given a value, and the function or the file it is visible in. */
 interface Local {
   name: Identifier;
   symbol: TsSymbol;
-  scope: FunctionRoot;
+  scope: FunctionRoot | SourceFile;
 }
 
-/** The same for any read. A binding's own default covers a missing value the way `??` does after a read. */
-export function copesWithMissing(site: Node): boolean {
-  if (Node.isBindingElement(site) && site.getInitializer() !== undefined) {
-    return true;
-  }
-  return isDefaultedAt(site);
+/** The value a read gives, and what would end the program without it. */
+interface ReadValue extends Tested {
+  readonly exitCalls: readonly string[];
+  /** Whether the read calls a function that may throw by itself for a missing value, before anything compares it. */
+  readonly mayThrow: boolean;
 }
 
 /**
  * Whether the program copes with this read coming back empty: something
  * falls back from it, or every use of its value runs only after a
- * presence test has passed.
+ * presence test has passed. A binding's own default covers a missing
+ * value the way `??` does after a read. `exitCalls` are the callees that
+ * a pack says end the process.
  */
-export function isDefaultedAt(node: Node): boolean {
+export function copesWithMissing(
+  node: Node,
+  exitCalls: readonly string[],
+): boolean {
+  if (Node.isBindingElement(node) && node.getInitializer() !== undefined) {
+    return true;
+  }
+  const ends = { exitCalls, mayThrow: mayThrow(node) };
   if (!Node.isBindingElement(node)) {
     const read = climbSyntax(node);
-    if (isSafeUse(read, sameRead(peelSyntax(read)))) {
+    if (isSafeUse(read, { ...sameRead(peelSyntax(read)), ...ends }, USES)) {
       return true;
     }
   }
@@ -137,9 +148,102 @@ export function isDefaultedAt(node: Node): boolean {
   if (local === null) {
     return false;
   }
-  const tested = sameLocal(local);
-  return usesOf(local).every((use) => isSafeUse(use, tested));
+  const tested = { ...sameLocal(local), ...ends };
+  return usesOf(local).every((use) => isSafeUse(use, tested, USES));
 }
+
+/** @deprecated Use `copesWithMissing`, which also knows the calls that end the process. */
+export const isDefaultedAt = (node: Node): boolean =>
+  copesWithMissing(node, []);
+
+/** How many calls of a helper are followed. */
+const MAX_HELPER_CALLS = 3;
+
+function mayThrow(read: Node, followed = 0): boolean {
+  const call = peelSyntax(read);
+  if (!Node.isCallExpression(call) || followed > MAX_HELPER_CALLS) {
+    return false;
+  }
+  const helper = functionCalledAt(call)?.func;
+  return (
+    helper !== undefined &&
+    (helper.getDescendantsOfKind(SyntaxKind.ThrowStatement).length > 0 ||
+      helper
+        .getDescendantsOfKind(SyntaxKind.CallExpression)
+        .some((inner) => mayThrow(inner, followed + 1)))
+  );
+}
+
+/** How TypeScript writes the uses of a value, for the rule every adapter shares. */
+const USES: UseReading<Node, ReadValue> = {
+  parentOf: (node) => node.getParent(),
+  isFunction: Node.isFunctionLikeDeclaration,
+  fallbackOf: fallbackOperandOf,
+  askedAround: (use, tested) =>
+    testAround(use, tested.mayThrow ? {} : { compares: tested }),
+  throwsAfter,
+  failingExits,
+  keptOutcome,
+  testsInto,
+  testsLeftBefore,
+  isShownBy,
+  missingThrowsAt: absentPathThrows,
+  assignedBefore,
+};
+
+/** Where a test's value ends up: the condition of a branch, a statement of its own, or a boolean kept for later. */
+function throwsAfter(
+  { parent, child, compared, throughLogical }: AskedAt<Node>,
+  tested: Tested,
+): boolean | null {
+  if (Node.isSwitchStatement(child)) {
+    return absentPathThrows(child, tested);
+  }
+  if (
+    conditionOf(parent) === child ||
+    (compared && Node.isSwitchStatement(parent))
+  ) {
+    return absentPathThrows(parent, tested);
+  }
+  return throughLogical && Node.isExpressionStatement(parent)
+    ? continuationThrows(parent)
+    : null;
+}
+
+/** An exit with no code, or with 0, isn't a failing one. */
+function failingExits(
+  { parent, child }: AskedAt<Node>,
+  { exitCalls }: ReadValue,
+): Node[] {
+  if (exitCalls.length === 0) {
+    return [];
+  }
+  const branch = Node.isSwitchStatement(child) ? child : parent;
+  const isExit = (call: CallExpression): boolean =>
+    exitCalls.includes(call.getExpression().getText());
+  const inside = branch
+    .getDescendantsOfKind(SyntaxKind.CallExpression)
+    .filter(isExit);
+  // When neither side leaves, the exits after the test end the program either way.
+  const leaves =
+    inside.length > 0 ||
+    LEAVING_KINDS.some((kind) => branch.getDescendantsOfKind(kind).length > 0);
+  const after = branch
+    .getNextSiblings()
+    .filter(Node.isExpressionStatement)
+    .map((statement) => statement.getExpression())
+    .filter(Node.isCallExpression)
+    .filter(isExit);
+  return [...inside, ...(leaves ? after : [])].filter(
+    (call) => (call.getArguments()[0]?.getText() ?? "0") !== "0",
+  );
+}
+
+const LEAVING_KINDS = [
+  SyntaxKind.ReturnStatement,
+  SyntaxKind.ContinueStatement,
+  SyntaxKind.BreakStatement,
+];
 
 /**
  * A test is about the read when it spells the same expression, so
@@ -191,26 +295,6 @@ function sameLocal(local: Local): Tested {
   };
 }
 
-/** Whether a missing value never reaches this use. */
-function isSafeUse(use: Node, tested: Tested): boolean {
-  return (
-    hasFallbackOperand(use) ||
-    isPresenceTest(use, tested) ||
-    isPresentAt(use, tested)
-  );
-}
-
-/**
- * `env.X ?? "default"` and `env.X || other` both supply a value, and so
- * does the middle of a chain: in `env.A || env.B || undefined`, B's
- * fallback is the chain's tail. The climb stops when the read is the
- * final operand (`getDefault() ?? env.X`), where the read is itself the
- * fallback and its absence propagates.
- */
-function hasFallbackOperand(node: Node): boolean {
-  return fallbackOperandOf(node) !== null;
-}
-
 /**
  * The expression that supplies a value when the read comes back empty:
  * the right side of the `??` or `||` the read falls back through, or a
@@ -227,6 +311,13 @@ export function fallbackOf(read: Node): Node | null {
 const FALLBACK_OPERATORS = new Set(["??", "||", "??=", "||="]);
 const VALUE_ASSIGN_OPERATORS = new Set(["=", "??=", "||="]);
 
+/**
+ * `env.X ?? "default"` and `env.X || other` both supply a value, and so
+ * does the middle of a chain: in `env.A || env.B || undefined`, B's
+ * fallback is the chain's tail. The climb stops when the read is the
+ * final operand (`getDefault() ?? env.X`), where the read is itself the
+ * fallback and its absence propagates.
+ */
 function fallbackOperandOf(node: Node): Node | null {
   let child = pastOptionalChain(climbSyntax(node));
   let parent = child.getParent();
@@ -285,71 +376,6 @@ function continuesChainOf(
       Node.isCallExpression(parent)) &&
     parent.getExpression() === child
   );
-}
-
-/**
- * Whether the value is only tested here and never passed on:
- * `if (env.X)`, `!env.X`, `env.X === undefined`, or a ternary's
- * condition. An `&&` or `||` operand counts when the whole expression
- * is tested the same way or its result is thrown away. A test that
- * branches counts only when the path a missing value takes does not
- * throw, so `if (!env.X) throw ...` leaves the read required.
- */
-function isPresenceTest(node: Node, tested: Tested): boolean {
-  const asked = testAround(node);
-  return asked !== null && isTestedAt(asked, tested);
-}
-
-/** Where a test's value ends up: the condition of a branch, a statement of its own, or a boolean kept for later. */
-function isTestedAt(
-  { parent, child, compared, negated, throughLogical, guardsAnd }: AskedAt,
-  tested: Tested,
-): boolean {
-  if (
-    conditionOf(parent) === child ||
-    (compared && Node.isSwitchStatement(parent))
-  ) {
-    return !absentPathThrows(parent, tested);
-  }
-  if (throughLogical && Node.isExpressionStatement(parent)) {
-    return !continuationThrows(parent);
-  }
-  return compared || negated || guardsAnd;
-}
-
-/**
- * Whether some enclosing test has already passed by the time `node`
- * runs: `node` is in the branch a present value takes, or it follows an
- * `if` that leaves on the absent branch. Throwing there does not count: a
- * program that throws has not coped with the missing value.
- */
-function isPresentAt(node: Node, tested: Tested): boolean {
-  let child = node;
-  let parent = child.getParent();
-  let crossedFunction = false;
-  while (parent !== undefined) {
-    if (Node.isFunctionLikeDeclaration(child)) {
-      crossedFunction = true;
-    }
-    const inBranch = testsInto(parent, child).some((passed) =>
-      isShownBy(passed.test, passed.outcome, tested),
-    );
-    const pastExit = testsLeftBefore(
-      parent,
-      child,
-      (exit) => exit === "leave",
-    ).some((passed) => isShownBy(passed.test, passed.outcome, tested));
-    if (
-      (inBranch && !absentPathThrows(parent, tested)) ||
-      pastExit ||
-      (!crossedFunction && assignedBefore(parent, child, tested))
-    ) {
-      return true;
-    }
-    child = parent;
-    parent = child.getParent();
-  }
-  return false;
 }
 
 /**
@@ -422,17 +448,61 @@ function refersTo(identifier: Identifier, local: Local): boolean {
  * can be imported elsewhere, where its uses are out of sight.
  */
 function localNamedBy(node: Node): Local | null {
-  const declaration = declarationInitializedBy(node);
-  if (declaration === null) {
-    return null;
-  }
-  const name = declaration.getNameNode();
-  const scope = findEnclosingFunction(declaration);
-  if (!Node.isIdentifier(name) || scope === null) {
-    return null;
-  }
+  const local = nameDeclaredWith(node);
+  return local === null || Node.isSourceFile(local.scope) ? null : local;
+}
+
+function nameDeclaredWith(node: Node): Local | null {
+  const name = declarationInitializedBy(node)?.getNameNode();
+  return Node.isIdentifier(name) ? visibleIn(name, name) : null;
+}
+
+function visibleIn(name: Identifier, declaredAt: Node): Local | null {
   const symbol = symbolBehind(name);
+  const scope = findEnclosingFunction(declaredAt) ?? name.getSourceFile();
   return symbol === undefined ? null : { name, symbol, scope };
+}
+
+/** The name a test's outcome is declared as or assigned to, at the top of the file too. */
+function keptOutcome(
+  outcome: Node,
+  tested: ReadValue,
+): KeptOutcome<Node, ReadValue> | null {
+  const kept = nameDeclaredWith(outcome) ?? nameAssigned(outcome);
+  if (kept === null) {
+    return null;
+  }
+  return {
+    uses: usesOf(kept),
+    tested: {
+      ...tested,
+      followsNames: true,
+      outcomeIn: (name) =>
+        Node.isIdentifier(name) && refersTo(name, kept)
+          ? outcome
+          : (tested.outcomeIn?.(name) ?? null),
+    },
+  };
+}
+
+/** The name in `isOn = process.env.X === "true"`. */
+function nameAssigned(value: Node): Local | null {
+  const written = climbSyntax(value);
+  const assignment = written.getParent();
+  if (
+    !Node.isBinaryExpression(assignment) ||
+    assignment.getOperatorToken().getText() !== "=" ||
+    assignment.getRight() !== written
+  ) {
+    return null;
+  }
+  const name = assignment.getLeft();
+  const declared = Node.isIdentifier(name)
+    ? symbolBehind(name)?.getValueDeclaration()
+    : undefined;
+  return Node.isIdentifier(name) && declared !== undefined
+    ? visibleIn(name, declared)
+    : null;
 }
 
 function declarationInitializedBy(

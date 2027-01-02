@@ -14,15 +14,18 @@
 
 import { Node, SyntaxKind } from "ts-morph";
 
+import { askedAround, isShownByFixed } from "@suss/extractor";
+
 import { isFunctionRoot } from "../discovery/shared.js";
 import { caseArmOf } from "../paths/caseArms.js";
-import { functionTargetOf, symbolBehind } from "../resolve/functionBehind.js";
+import { functionTargetOf } from "../resolve/functionBehind.js";
 import { runsInline } from "./descent.js";
+import { comparisonsOf, constantBehind } from "./fixedComparisons.js";
 import { returnedValues } from "./returnedValues.js";
 import { writesUndefined } from "./undefinedValue.js";
 import { climbSyntax, peelSyntax } from "./unwrap.js";
 
-import type { PassedTest, RuledOut } from "@suss/extractor";
+import type { AskedAt, PassedTest, RuledOut, TestStep } from "@suss/extractor";
 import type {
   BinaryExpression,
   CallExpression,
@@ -46,6 +49,8 @@ export interface Tested {
   readonly leavesOut?: "typeTests" | "valueTests";
   /** Whether to go on into a `const` the test reads and a function it calls. */
   readonly followsNames?: boolean;
+  /** The test whose outcome a name has, for a name the caller followed itself. */
+  outcomeIn?(name: Node): Node | null;
 }
 
 /** How many names and calls one test is followed through. */
@@ -59,6 +64,9 @@ export function isShownBy(
   followed = 0,
 ): boolean {
   const expression = peelSyntax(test);
+  if (isShownByFixed(expression, outcome, tested, comparisonsOf(tested.is))) {
+    return true;
+  }
   if (Node.isCaseClause(expression)) {
     return isShownByCase(expression, outcome, tested);
   }
@@ -78,7 +86,7 @@ export function isShownBy(
   }
   const written =
     tested.followsNames === true && followed < MAX_FOLLOWED
-      ? constantBehind(expression)
+      ? (tested.outcomeIn?.(expression) ?? constantBehind(expression))
       : null;
   return written !== null && isShownBy(written, outcome, tested, followed + 1);
 }
@@ -381,19 +389,6 @@ export function membersOff(expression: Node): { root: Node; read: string[] } {
   }
 }
 
-/** What a `const` was declared as, when the expression is its name. */
-function constantBehind(expression: Node): Expression | null {
-  if (!Node.isIdentifier(expression)) {
-    return null;
-  }
-  const declaration = symbolBehind(expression)?.getValueDeclaration();
-  return Node.isVariableDeclaration(declaration) &&
-    declaration.getVariableStatement()?.getDeclarationKind() === "const" &&
-    Node.isIdentifier(declaration.getNameNode())
-    ? (declaration.getInitializer() ?? null)
-    : null;
-}
-
 function isOperand(operand: Node, tested: Tested): boolean {
   return tested.is(peelSyntax(operand));
 }
@@ -595,65 +590,46 @@ export function firstExit(statements: readonly Node[]): Exit | null {
 // The test around a read
 // ---------------------------------------------------------------------------
 
-/** The question a read is part of, and where its answer goes. */
-export interface AskedAt {
-  /** What takes the answer. */
-  parent: Node;
-  /** The whole question, as `parent` has it. */
-  child: Node;
-  /** Whether it asks in so many words: a comparison with missing, or a test of the type. */
-  compared: boolean;
-  negated: boolean;
-  throughLogical: boolean;
-  /** Whether the read is on the left side of an `&&`, guarding its right side. */
-  guardsAnd: boolean;
+interface Asking {
+  /** Whether to go on into a `const` the test reads and a function it calls. */
+  readonly followsNames?: boolean;
+  /** The value, for a caller that counts a comparison with a fixed value as a test too. */
+  readonly compares?: Tested;
 }
 
 /**
  * Climbs from a read through everything that only asks whether its value
  * is there. Null when something on the way uses the value.
  */
-export function testAround(read: Node, followsNames = false): AskedAt | null {
-  const seen = {
-    compared: false,
-    negated: false,
-    throughLogical: false,
-    guardsAnd: false,
-  };
-  let child = climbSyntax(read);
-  let parent = child.getParent();
-  while (parent !== undefined) {
-    const isAnswer = seen.compared || seen.negated;
-    // `log(!x)` passes on the answer, and `Array.isArray(x)` asks.
-    const step =
-      isAnswer && Node.isCallExpression(parent)
-        ? "answer"
-        : stepOf(parent, child, followsNames);
-    if (step === "uses") {
-      return null;
-    }
-    if (step === "answer") {
-      return { parent, child, ...seen };
-    }
-    seen[step] = true;
-    if (
-      step === "throughLogical" &&
-      Node.isBinaryExpression(parent) &&
-      parent.getOperatorToken().getText() === "&&" &&
-      parent.getLeft() === child
-    ) {
-      seen.guardsAnd = true;
-    }
-    child = climbSyntax(parent);
-    parent = child.getParent();
-  }
-  return null;
+export function testAround(
+  read: Node,
+  { followsNames = false, compares }: Asking = {},
+): AskedAt<Node> | null {
+  return askedAround(
+    read,
+    {
+      parentOf: (node) => node.getParent(),
+      climbed: climbSyntax,
+      // `log(!x)` passes on the answer, and `Array.isArray(x)` asks.
+      stepOf: (parent, child, isAnswer) =>
+        isAnswer && Node.isCallExpression(parent)
+          ? "answer"
+          : stepOf(parent, child, followsNames),
+      isLeftOfAnd: (parent, child) =>
+        Node.isBinaryExpression(parent) &&
+        parent.getOperatorToken().getText() === "&&" &&
+        parent.getLeft() === child,
+      armsOf: (node) =>
+        Node.isSwitchStatement(node)
+          ? node.getClauses().filter(Node.isCaseClause)
+          : null,
+    },
+    compares && comparisonsOf(compares.is),
+  );
 }
 
-type Step = "compared" | "negated" | "throughLogical" | "uses" | "answer";
-
 /** What `parent` does with the value or the question in `child`. */
-function stepOf(parent: Node, child: Node, followsNames: boolean): Step {
+function stepOf(parent: Node, child: Node, followsNames: boolean): TestStep {
   if (negatedOperand(parent) !== null) {
     return "negated";
   }
@@ -669,7 +645,7 @@ function stepOf(parent: Node, child: Node, followsNames: boolean): Step {
   return "answer";
 }
 
-function operatorStep(parent: BinaryExpression, child: Node): Step {
+function operatorStep(parent: BinaryExpression, child: Node): TestStep {
   const operator = parent.getOperatorToken().getText();
   if (operator === "&&" || operator === "||") {
     return "throughLogical";
@@ -718,7 +694,7 @@ function argumentStep(
   call: CallExpression,
   argument: Node,
   followsNames: boolean,
-): Step {
+): TestStep {
   const written = call.getExpression().getText();
   if (written === "Boolean") {
     return "negated";
