@@ -378,6 +378,88 @@ func SetLater() {
   },
 };
 
+interface PaymentPrograms {
+  /** The program works without payments. */
+  readonly optional: string;
+  /** The program throws when the payments aren't the ones it knows. */
+  readonly required: string;
+}
+
+/** The first variable is only compared, and the second one is only read when that comparison is true. */
+const PAYMENTS: Record<Language, PaymentPrograms> = {
+  typescript: {
+    optional: `import { connect } from "node:net";
+export function pay() {
+  if (process.env.PAYMENTS === "stripe") {
+    connect(process.env.STRIPE_API_KEY!);
+  }
+}`,
+    required: `import { connect } from "node:net";
+export function pay() {
+  if (process.env.PAYMENTS !== "stripe") {
+    throw new Error("only stripe is supported");
+  }
+  connect(process.env.STRIPE_API_KEY!);
+}`,
+  },
+  python: {
+    optional: `import os
+
+def pay():
+    if os.environ.get("PAYMENTS") == "stripe":
+        open(os.environ["STRIPE_API_KEY"])
+`,
+    required: `import os
+
+def pay():
+    if os.environ.get("PAYMENTS") != "stripe":
+        raise ValueError("only stripe is supported")
+    open(os.environ["STRIPE_API_KEY"])
+`,
+  },
+  ruby: {
+    optional: `class App
+  def pay
+    if ENV["PAYMENTS"] == "stripe"
+      File.read(ENV["STRIPE_API_KEY"])
+    end
+  end
+end
+`,
+    required: `class App
+  def pay
+    raise "only stripe is supported" if ENV["PAYMENTS"] != "stripe"
+
+    File.read(ENV["STRIPE_API_KEY"])
+  end
+end
+`,
+  },
+  go: {
+    optional: `package main
+
+import "os"
+
+func main() {
+	if os.Getenv("PAYMENTS") == "stripe" {
+		os.ReadFile(os.Getenv("STRIPE_API_KEY"))
+	}
+}
+`,
+    required: `package main
+
+import "os"
+
+func main() {
+	if os.Getenv("PAYMENTS") != "stripe" {
+		panic("only stripe is supported")
+	}
+	os.ReadFile(os.Getenv("STRIPE_API_KEY"))
+}
+`,
+  },
+};
+
 const folders: string[] = [];
 
 afterAll(() => {
@@ -386,15 +468,21 @@ afterAll(() => {
   }
 });
 
-async function summariesOf(language: Language): Promise<BehavioralSummary[]> {
-  const { file, packs, around, ways } = PROGRAMS[language];
+/** One file with every way to write the test. */
+function everyWay(language: Language): string {
+  const { around, ways } = PROGRAMS[language];
+  const [start, end] = around;
+  return [start, ...Object.values(ways), end].join("\n");
+}
+
+async function summariesOf(
+  language: Language,
+  text: string,
+): Promise<BehavioralSummary[]> {
+  const { file, packs } = PROGRAMS[language];
   const dir = mkdtempSync(path.join(tmpdir(), "suss-needs-another-"));
   folders.push(dir);
-  const [start, end] = around;
-  writeFileSync(
-    path.join(dir, file),
-    [start, ...Object.values(ways), end].join("\n"),
-  );
+  writeFileSync(path.join(dir, file), text);
   if (language === "python" || language === "ruby") {
     // Nothing in the program calls its functions, so the project lists the file as public.
     writeFileSync(
@@ -454,7 +542,7 @@ function deployment(
 
 const DECLARED = { source: "declared", level: "high" } as const;
 
-/** The X variables that the check reports. Every function counts as one that the deployment starts. */
+/** The variables that the check reports, apart from TYPE. Every function counts as one that the deployment starts. */
 function reported(
   code: readonly BehavioralSummary[],
   runtime: BehavioralSummary,
@@ -464,7 +552,7 @@ function reported(
   return findings
     .filter(({ kind }) => kind === "boundaryFieldUnknown")
     .flatMap(({ consumer }) => consumer.field ?? [])
-    .filter((name) => name.startsWith("X_"))
+    .filter((name) => name !== "TYPE")
     .sort();
 }
 
@@ -472,7 +560,7 @@ describe.each(Object.keys(PROGRAMS) as Language[])(
   "a variable that's only read when another one is set, in %s",
   (language) => {
     it("is only reported where the program reads it without the other one", async () => {
-      const code = await summariesOf(language);
+      const code = await summariesOf(language, everyWay(language));
       expect(Object.keys(PROGRAMS[language].ways).sort()).toEqual(
         [...NEEDS_TYPE, ...STILL_READ].sort(),
       );
@@ -482,11 +570,27 @@ describe.each(Object.keys(PROGRAMS) as Language[])(
     });
 
     it("is reported when the deployment sets the other one, or may set it", async () => {
-      const code = await summariesOf(language);
+      const code = await summariesOf(language, everyWay(language));
       const all = [...NEEDS_TYPE, ...STILL_READ].sort();
       expect(reported(code, deployment(["TYPE"], DECLARED))).toEqual(all);
       const incomplete = { source: "declared", level: "low" } as const;
       expect(reported(code, deployment([], incomplete))).toEqual(all);
+    });
+
+    it("isn't needed, and neither is the one it depends on, when the program works without both", async () => {
+      const code = await summariesOf(language, PAYMENTS[language].optional);
+      expect(reported(code, deployment([], DECLARED))).toEqual([]);
+      expect(reported(code, deployment(["PAYMENTS"], DECLARED))).toEqual([
+        "STRIPE_API_KEY",
+      ]);
+    });
+
+    it("waits for the one it depends on, when the program throws without that", async () => {
+      const code = await summariesOf(language, PAYMENTS[language].required);
+      expect(reported(code, deployment([], DECLARED))).toEqual(["PAYMENTS"]);
+      expect(reported(code, deployment(["PAYMENTS"], DECLARED))).toEqual([
+        "STRIPE_API_KEY",
+      ]);
     });
   },
 );

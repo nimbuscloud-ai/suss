@@ -78,7 +78,7 @@ suss doesn't follow the result into an object's field, out of the function that 
 
 The summary marks each of these reads that isn't reported `defaulted: true` on its `config-read` effect, and the check leaves it out. The code already says what happens when the variable is missing.
 
-A read that only happens when another variable is set isn't reported for a deployment that leaves out both:
+A comparison can also decide whether the code gets to another read. A deployment of this code can leave out both variables:
 
 ```ts
 if (process.env.PAYMENTS === "stripe") {
@@ -86,7 +86,9 @@ if (process.env.PAYMENTS === "stripe") {
 }
 ```
 
-A deployment that sets `PAYMENTS` and leaves out `STRIPE_API_KEY` still gets the finding. So does a read in the `else` branch, or under `!process.env.PAYMENTS`, because that one does happen without `PAYMENTS`. When suss can't tell whether the condition is false, it reports the read.
+Once the deployment sets `PAYMENTS`, it needs `STRIPE_API_KEY` too, and a missing one is reported. If the code throws without `PAYMENTS`, only `PAYMENTS` is reported until the deployment sets it.
+
+A read in the `else` branch, or under `!process.env.PAYMENTS`, does happen without `PAYMENTS`, so it's reported. So is a read under a condition that suss can't decide.
 
 suss doesn't see that a program sets a variable itself, as in `process.env.PAYMENTS = "stripe"`, so a read that depends on such a variable is left out although it can happen.
 
