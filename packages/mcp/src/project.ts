@@ -29,6 +29,7 @@ import {
   readSummariesFromDir,
   unreadRecordIn,
 } from "@suss/cli";
+import { availableMemoryMb } from "@suss/cli/heap";
 
 import { ListedFiles } from "./listedFiles.js";
 import { SingleFiles } from "./singleFiles.js";
@@ -46,6 +47,9 @@ const DEFAULT_SETTLE_MS = 400;
  */
 const DEFAULT_IDLE_MS = 30 * 60 * 1000;
 
+/** Drop parsed adapters after each build when available memory is at or below 4 GB. */
+const LOW_MEMORY_MB = 4096;
+
 export interface ProjectOptions {
   /** The project root, which is where `suss.json` is looked for. */
   root: string;
@@ -61,6 +65,8 @@ export interface ProjectOptions {
   settleMs?: number;
   /** How long to keep the built programs with no build asked for. */
   idleMs?: number;
+  /** Available memory in megabytes, overriding the container or machine size. */
+  memoryMb?: number;
 }
 
 /** What a rebuild produced, so a caller can say why an answer is thin. */
@@ -103,6 +109,7 @@ export class Project {
   private watchWanted = true;
   private readonly settleMs: number;
   private readonly idleMs: number;
+  private readonly keepAdapters: boolean;
   private readonly ownsSummaryDir: boolean;
   /** The adapters each read of `suss.json` left, for the next read. */
   private readonly kept = new KeptAdapters();
@@ -147,6 +154,8 @@ export class Project {
     this.watchWanted = options.watch !== false;
     this.settleMs = options.settleMs ?? DEFAULT_SETTLE_MS;
     this.idleMs = options.idleMs ?? DEFAULT_IDLE_MS;
+    this.keepAdapters =
+      (options.memoryMb ?? availableMemoryMb()) > LOW_MEMORY_MB;
   }
 
   /**
@@ -445,6 +454,10 @@ export class Project {
    * build waits for that, and questions do not.
    */
   private afterBuild(): void {
+    if (!this.keepAdapters) {
+      this.kept.release();
+      return;
+    }
     this.preparing = this.kept.prepare().catch(() => undefined);
     if (this.idle !== null) {
       clearTimeout(this.idle);

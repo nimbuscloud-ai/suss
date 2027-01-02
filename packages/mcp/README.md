@@ -86,9 +86,9 @@ file then decides which summaries to rebuild. A Go or Rust build after
 an edit reads the whole project again. After a build served whole from the
 cache, the server loads the program anyway, so the first edit is fast.
 
-A large TypeScript program takes gigabytes: the server raises its own
-heap the way the CLI does, and lets the programs go after 30 minutes
-with no build. The next build costs what a CLI run with a warm cache costs.
+A large TypeScript program takes gigabytes. The server lets the programs
+go after 30 minutes with no build, or after every build with 4 GB or
+less. The next build then costs what a CLI run with a warm cache costs.
 
 ## The plugin's socket
 
