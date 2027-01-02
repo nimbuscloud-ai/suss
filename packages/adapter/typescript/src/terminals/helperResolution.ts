@@ -164,6 +164,23 @@ function guardsAbove(
         whenTrue: current.getThenStatement() === child,
       });
     }
+    if (Node.isCaseClause(current) && child !== current.getExpression()) {
+      guards.push({
+        condition: current,
+        whenTrue: true,
+      });
+    }
+    if (Node.isDefaultClause(current)) {
+      const clauses = current
+        .getParentIfKind(SyntaxKind.CaseBlock)
+        ?.getClauses()
+        .slice(0, current.getChildIndex())
+        .filter(Node.isCaseClause)
+        .filter((above) => above.getStatements().length > 0);
+      for (const above of clauses ?? []) {
+        guards.push({ condition: above, whenTrue: false });
+      }
+    }
     if (Node.isBlock(current)) {
       guards.push(...earlyReturnGuardsBefore(current, child));
     }
@@ -537,7 +554,11 @@ export function bindArguments(
       bound.set(param.getName(), supplied);
     }
   }
-  return { helper, byParameter: bound };
+  return {
+    helper,
+    byParameter: bound,
+    ...(outer === undefined ? {} : { outer }),
+  };
 }
 
 /** Whether the helper goes on to read what its caller wrote out, by which values its writes replace. */
@@ -631,5 +652,9 @@ function inCallerTerms(
   value: Expression,
   outer: Substitutions | undefined,
 ): Expression {
-  return passedFor(value, outer) ?? value;
+  const unwrapped = peelSyntax(value);
+  return (
+    (Node.isExpression(unwrapped) ? passedFor(unwrapped, outer) : undefined) ??
+    value
+  );
 }

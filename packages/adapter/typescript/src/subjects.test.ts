@@ -1609,3 +1609,70 @@ describe("resolveSubject: a name the unit captures", () => {
     ).toEqual([current(unresolved("ref"))]);
   });
 });
+
+describe("resolveSubject: method call on a unit input", () => {
+  it("keeps request-derived method calls anchored at the input parameter", () => {
+    const project = createTestProject();
+    const file = project.createSourceFile(
+      "/input-method.ts",
+      `
+        declare function save(v: unknown): void;
+        export async function GET(request: Request) {
+          const body = await request.json();
+          save(request.headers.get("x-key"));
+          return body;
+        }
+      `,
+    );
+    const fn = file.getFunctionOrThrow("GET");
+    const calls = fn.getDescendantsOfKind(SyntaxKind.CallExpression);
+    const headerCall = calls.find(
+      (c) => c.getText() === 'request.headers.get("x-key")',
+    );
+    const jsonAwait = fn
+      .getVariableDeclarationOrThrow("body")
+      .getInitializerOrThrow();
+    if (!headerCall || !Node.isExpression(jsonAwait)) {
+      throw new Error("missing call expressions");
+    }
+    expect(subjectIn(headerCall, fn)).toEqual({
+      type: "derived",
+      from: {
+        type: "derived",
+        from: { type: "input", inputRef: "request", path: [] },
+        derivation: { type: "propertyAccess", property: "headers" },
+      },
+      derivation: { type: "methodCall", method: "get", args: ['"x-key"'] },
+    });
+    expect(subjectIn(jsonAwait, fn)).toEqual({
+      type: "derived",
+      from: { type: "input", inputRef: "request", path: [] },
+      derivation: { type: "methodCall", method: "json", args: [] },
+    });
+  });
+
+  it("leaves method calls on input unresolved when arguments depend on external calls or spreads", () => {
+    const project = createTestProject();
+    const file = project.createSourceFile(
+      "/input-method-dynamic.ts",
+      `
+        declare function readName(): string;
+        declare const keys: [string];
+        export function GET(request: Request) {
+          const fromCall = request.headers.get(readName());
+          const fromSpread = request.headers.get(...keys);
+          return [fromCall, fromSpread];
+        }
+      `,
+    );
+    const fn = file.getFunctionOrThrow("GET");
+    const initA = fn
+      .getVariableDeclarationOrThrow("fromCall")
+      .getInitializerOrThrow();
+    const initB = fn
+      .getVariableDeclarationOrThrow("fromSpread")
+      .getInitializerOrThrow();
+    expect(subjectIn(initA, fn).type).toBe("unresolved");
+    expect(subjectIn(initB, fn).type).toBe("unresolved");
+  });
+});
