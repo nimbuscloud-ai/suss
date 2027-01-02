@@ -10,12 +10,17 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { planCopies, readPending } from "./copies.js";
 import { readApps } from "./expectations.js";
 import { LANGUAGE_NAMES, LANGUAGES, type LanguageRunner } from "./languages.js";
-import { extractCopy, removeRunDirectory, runDirectory } from "./suss.js";
+import {
+  extractCopyAsync,
+  mapWithConcurrency,
+  removeRunDirectory,
+  runDirectory,
+} from "./suss.js";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const BACKWARDS = pathToFileURL(
@@ -63,11 +68,14 @@ const writeWithCallbacks = {
   },
 };
 
-const outputs: string[] = [];
+const CASES = [...copies, madeInManyPlaces, writeWithCallbacks];
+const PAIR_CONCURRENCY = 2;
 
-afterAll(() => {
-  outputs.forEach(removeRunDirectory);
-});
+const outputs: string[] = [];
+const pairs = new Map<
+  string,
+  { backwards: string; forward: string } | { error: unknown }
+>();
 
 function outputDirectory(): string {
   const out = runDirectory(path.join(os.tmpdir(), "suss-row-order"), "copy");
@@ -78,18 +86,24 @@ function outputDirectory(): string {
 const writtenIn = (out: string): string =>
   fs.readFileSync(path.join(out, "summaries.json"), "utf8");
 
-function textOf(dir: string, runner: LanguageRunner): string {
+async function textOfAsync(
+  dir: string,
+  runner: LanguageRunner,
+): Promise<string> {
   const out = outputDirectory();
-  extractCopy(dir, runner, out);
+  await extractCopyAsync(dir, runner, out);
   return writtenIn(out);
 }
 
 /** Throws when the run turned no answer round, since comparing it would prove nothing. */
-function textBackwards(dir: string, runner: LanguageRunner): string {
+async function textBackwardsAsync(
+  dir: string,
+  runner: LanguageRunner,
+): Promise<string> {
   const out = outputDirectory();
   const TURNED_ROUND = path.join(out, "turned-round");
   const NODE_OPTIONS = `--import ${BACKWARDS}`;
-  extractCopy(dir, runner, out, { NODE_OPTIONS, TURNED_ROUND });
+  await extractCopyAsync(dir, runner, out, { NODE_OPTIONS, TURNED_ROUND });
   if (!fs.existsSync(TURNED_ROUND)) {
     throw new Error(
       `No answer in ${dir} was read backwards. Either rowsBackwards.mjs replaces methods the engine no longer calls, or the CLI loads another copy of @suss/datalog.`,
@@ -99,11 +113,40 @@ function textBackwards(dir: string, runner: LanguageRunner): string {
   return writtenIn(out);
 }
 
+beforeAll(async () => {
+  await mapWithConcurrency(
+    CASES,
+    PAIR_CONCURRENCY,
+    async ({ name, dir, runner }) => {
+      try {
+        const [backwards, forward] = await Promise.all([
+          textBackwardsAsync(dir, runner),
+          textOfAsync(dir, runner),
+        ]);
+        pairs.set(name, { backwards, forward });
+      } catch (error) {
+        pairs.set(name, { error });
+      }
+    },
+  );
+});
+
+afterAll(() => {
+  outputs.forEach(removeRunDirectory);
+});
+
 describe("what suss writes", () => {
-  it.each([...copies, madeInManyPlaces, writeWithCallbacks])(
+  it.each(CASES)(
     "doesn't depend on the order of an answer's rows: $name",
-    ({ dir, runner }) => {
-      expect(textBackwards(dir, runner)).toBe(textOf(dir, runner));
+    ({ name }) => {
+      const entry = pairs.get(name);
+      if (entry === undefined) {
+        throw new Error(`No row-order run recorded for ${name}.`);
+      }
+      if ("error" in entry) {
+        throw entry.error;
+      }
+      expect(entry.backwards).toBe(entry.forward);
     },
   );
 });

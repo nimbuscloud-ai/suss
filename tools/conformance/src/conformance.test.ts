@@ -10,9 +10,10 @@ import { readApps } from "./expectations.js";
 import { LANGUAGE_NAMES, LANGUAGES } from "./languages.js";
 import { askRow, bodyRows, findingRows, summaryRows } from "./project.js";
 import {
-  askQuestion,
-  checkSummaries,
-  extractCopy,
+  askQuestionAsync,
+  checkSummariesAsync,
+  extractCopyAsync,
+  mapWithConcurrency,
   removeRunDirectory,
   runDirectory,
 } from "./suss.js";
@@ -39,6 +40,13 @@ const KINDS: ReadonlyArray<ConformanceRow["kind"]> = [
   "ask",
 ];
 
+type ReadPlan = Extract<CopyPlan, { status: "read" }>;
+
+interface CopyOutcome {
+  rows: ConformanceRow[];
+  run: Array<{ kind: string; description?: string }>;
+}
+
 function appNamed(name: string): AppFiles {
   const app = APPS.find((one) => one.name === name);
   if (app === undefined) {
@@ -48,46 +56,81 @@ function appNamed(name: string): AppFiles {
   return app;
 }
 
-function readCopy(plan: Extract<CopyPlan, { status: "read" }>): void {
-  const app = appNamed(plan.app);
-  describe(`${plan.app} in ${plan.language}`, () => {
-    let out = "";
-    let rows: ConformanceRow[] = [];
-    let run: Array<{ kind: string; description?: string }> = [];
+const READ_PLANS = PLANS.filter(
+  (plan): plan is ReadPlan => plan.status === "read",
+);
+const COPY_CONCURRENCY = 3;
+const outcomes = new Map<string, CopyOutcome | { error: unknown }>();
+const outputs: string[] = [];
 
-    beforeAll(() => {
-      out = runDirectory(
-        path.join(os.tmpdir(), "suss-conformance"),
-        plan.language,
+const planKey = (plan: ReadPlan): string => `${plan.app}:${plan.language}`;
+
+beforeAll(async () => {
+  await mapWithConcurrency(READ_PLANS, COPY_CONCURRENCY, async (plan) => {
+    const app = appNamed(plan.app);
+    const out = runDirectory(
+      path.join(os.tmpdir(), "suss-conformance"),
+      plan.language,
+    );
+    outputs.push(out);
+    try {
+      const summaries = await extractCopyAsync(
+        plan.dir,
+        LANGUAGES[plan.language],
+        out,
       );
-      const summaries = extractCopy(plan.dir, LANGUAGES[plan.language], out);
-      const check = checkSummaries(out);
-      run = check.run;
       const questions = app.expect.flatMap((row) =>
         row.kind === "ask" ? [row.question] : [],
       );
-      const listsBodies = app.expect.some((row) => row.kind === "body");
-      rows = [
-        ...summaryRows(summaries),
-        ...(listsBodies ? bodyRows(summaries) : []),
-        ...findingRows(check.findings, summaries),
-        ...questions.map((question) =>
-          askRow(askQuestion(question, out), summaries),
+      const [check, answers] = await Promise.all([
+        checkSummariesAsync(out),
+        Promise.all(
+          questions.map((question) => askQuestionAsync(question, out)),
         ),
-      ];
-    });
+      ]);
+      const listsBodies = app.expect.some((row) => row.kind === "body");
+      outcomes.set(planKey(plan), {
+        run: check.run,
+        rows: [
+          ...summaryRows(summaries),
+          ...(listsBodies ? bodyRows(summaries) : []),
+          ...findingRows(check.findings, summaries),
+          ...answers.map((answer) => askRow(answer, summaries)),
+        ],
+      });
+    } catch (error) {
+      outcomes.set(planKey(plan), { error });
+    }
+  });
+});
 
-    afterAll(() => {
-      removeRunDirectory(out);
-    });
+afterAll(() => {
+  outputs.forEach(removeRunDirectory);
+});
 
+function outcomeFor(plan: ReadPlan): CopyOutcome {
+  const entry = outcomes.get(planKey(plan));
+  if (entry === undefined) {
+    throw new Error(`No outcome recorded for ${plan.app} in ${plan.language}.`);
+  }
+  if ("error" in entry) {
+    throw entry.error;
+  }
+  return entry;
+}
+
+function readCopy(plan: ReadPlan): void {
+  const app = appNamed(plan.app);
+  describe(`${plan.app} in ${plan.language}`, () => {
     it("pairs the clients with the server", () => {
+      const { run } = outcomeFor(plan);
       expect(run.map((one) => `${one.kind}: ${one.description ?? ""}`)).toEqual(
         [],
       );
     });
 
     it.each(KINDS)("gives the %s rows", (kind) => {
+      const { rows } = outcomeFor(plan);
       expect(
         copyProblems(app, plan.language, kind, rows),
         failureHeading(plan.app, plan.language, kind),

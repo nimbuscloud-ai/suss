@@ -45,18 +45,27 @@ import {
   withSent,
 } from "./storeApps.js";
 import {
-  checkSummaries,
-  checkWithContract,
-  extractCopy,
+  checkSummariesAsync,
+  checkWithContractAsync,
+  extractCopyAsync,
+  mapWithConcurrency,
   removeRunDirectory,
   runDirectory,
 } from "./suss.js";
 
-import type { BehavioralSummary } from "@suss/behavioral-ir";
+import type { BehavioralSummary, Finding } from "@suss/behavioral-ir";
 import type { FrameworkApp } from "./frameworkApps.js";
 import type { ConformanceRow } from "./rows.js";
 
 const TEST_FILE = /^frameworks\d+\.test\.ts$/;
+const APP_CONCURRENCY = 3;
+
+interface AppOutcome {
+  copy: string;
+  rows: ConformanceRow[];
+  run: Array<{ kind: string; description?: string }>;
+  contractFindings?: Finding[];
+}
 
 function protocolRows(
   app: FrameworkApp,
@@ -86,78 +95,7 @@ function storeAppRows(
   ];
 }
 
-function describeApp(app: FrameworkApp): void {
-  describe(`frameworks/${app.name} on version ${app.version}`, () => {
-    let out = "";
-    let copy = "";
-    let rows: ConformanceRow[] = [];
-    let run: Array<{ kind: string; description?: string }> = [];
-
-    beforeAll(() => {
-      const root = path.join(os.tmpdir(), "suss-conformance");
-      out = runDirectory(root, app.name);
-      copy = runDirectory(root, `${app.name}-app`);
-      // Read in place, an app would find the packages this repository
-      // installs for itself, in whatever version it has.
-      copySource(app, copy);
-      const summaries = extractCopy(copy, app.config, out);
-      const check = checkSummaries(out);
-      run = check.run;
-      rows = [
-        ...(app.config.protocol === "store"
-          ? storeAppRows(summaries)
-          : protocolRows(app, summaries)),
-        ...findingRowsByUnit(check.findings, summaries),
-      ];
-    });
-
-    afterAll(() => {
-      removeRunDirectory(out);
-      removeRunDirectory(copy);
-    });
-
-    it("has a response for every route it requests", () => {
-      expect(routesOutOfStep(app), outOfStepHeading(app)).toEqual([]);
-    });
-
-    it.each(app.config.packages)(
-      "has responses from the %s it asks for",
-      (name) => {
-        expect(app.responses.packages[name]).toBe(
-          INSTALLERS[app.config.install].pinned(copy, name),
-        );
-      },
-    );
-
-    // A store app has no second side, so there is nothing to pair.
-    it.skipIf(app.config.protocol === "store")(
-      "pairs the client with the routes suss reads",
-      () => {
-        expect(
-          run.map((one) => one.kind),
-          run.map((one) => one.description ?? "").join("\n"),
-        ).toEqual(expectedRun(app));
-      },
-    );
-
-    it.runIf(app.config.contract === true)(
-      "reports the operations of a contract that no route serves, and no others",
-      () => {
-        const { findings } = checkWithContract(out, contractOf(app));
-        expect(surelyUnimplemented(findings)).toEqual(
-          unimplementedOperations(app),
-        );
-      },
-    );
-
-    it.each(frameworkRowsFor(app))("gives the %s rows", (kind) => {
-      expect(
-        frameworkProblems(app, kind, rows),
-        frameworkHeading(app, kind),
-      ).toEqual([]);
-    });
-  });
-}
+const appKey = (app: FrameworkApp): string => `${app.name}@${app.version}`;
 
 /** The apps one test file reads. Its place among the test files decides which. */
 export function describeFrameworkApps(testFile: string): void {
@@ -172,7 +110,108 @@ export function describeFrameworkApps(testFile: string): void {
     );
   }
 
-  readFrameworkApps(FRAMEWORKS_DIR)
-    .filter((_, index) => index % files.length === place)
-    .forEach(describeApp);
+  const apps = readFrameworkApps(FRAMEWORKS_DIR).filter(
+    (_, index) => index % files.length === place,
+  );
+  const outcomes = new Map<string, AppOutcome | { error: unknown }>();
+  const dirsToRemove: string[] = [];
+
+  beforeAll(async () => {
+    const root = path.join(os.tmpdir(), "suss-conformance");
+    await mapWithConcurrency(apps, APP_CONCURRENCY, async (app) => {
+      const out = runDirectory(root, app.name);
+      const copy = runDirectory(root, `${app.name}-app`);
+      dirsToRemove.push(out, copy);
+      try {
+        // Read in place, an app would find the packages this repository
+        // installs for itself, in whatever version it has.
+        copySource(app, copy);
+        const summaries = await extractCopyAsync(copy, app.config, out);
+        const [check, contractCheck] = await Promise.all([
+          checkSummariesAsync(out),
+          app.config.contract === true
+            ? checkWithContractAsync(out, contractOf(app))
+            : Promise.resolve(undefined),
+        ]);
+        outcomes.set(appKey(app), {
+          copy,
+          run: check.run,
+          rows: [
+            ...(app.config.protocol === "store"
+              ? storeAppRows(summaries)
+              : protocolRows(app, summaries)),
+            ...findingRowsByUnit(check.findings, summaries),
+          ],
+          ...(contractCheck === undefined
+            ? {}
+            : { contractFindings: contractCheck.findings }),
+        });
+      } catch (error) {
+        outcomes.set(appKey(app), { error });
+      }
+    });
+  });
+
+  afterAll(() => {
+    dirsToRemove.forEach(removeRunDirectory);
+  });
+
+  function outcomeFor(app: FrameworkApp): AppOutcome {
+    const entry = outcomes.get(appKey(app));
+    if (entry === undefined) {
+      throw new Error(`No outcome recorded for frameworks/${appKey(app)}.`);
+    }
+    if ("error" in entry) {
+      throw entry.error;
+    }
+    return entry;
+  }
+
+  for (const app of apps) {
+    describe(`frameworks/${app.name} on version ${app.version}`, () => {
+      it("has a response for every route it requests", () => {
+        expect(routesOutOfStep(app), outOfStepHeading(app)).toEqual([]);
+      });
+
+      it.each(app.config.packages)(
+        "has responses from the %s it asks for",
+        (name) => {
+          const { copy } = outcomeFor(app);
+          expect(app.responses.packages[name]).toBe(
+            INSTALLERS[app.config.install].pinned(copy, name),
+          );
+        },
+      );
+
+      // A store app has no second side, so there is nothing to pair.
+      it.skipIf(app.config.protocol === "store")(
+        "pairs the client with the routes suss reads",
+        () => {
+          const { run } = outcomeFor(app);
+          expect(
+            run.map((one) => one.kind),
+            run.map((one) => one.description ?? "").join("\n"),
+          ).toEqual(expectedRun(app));
+        },
+      );
+
+      it.runIf(app.config.contract === true)(
+        "reports the operations of a contract that no route serves, and no others",
+        () => {
+          const { contractFindings } = outcomeFor(app);
+          expect(surelyUnimplemented(contractFindings ?? [])).toEqual(
+            unimplementedOperations(app),
+          );
+        },
+      );
+
+      it.each(frameworkRowsFor(app))("gives the %s rows", (kind) => {
+        const { rows } = outcomeFor(app);
+        expect(
+          frameworkProblems(app, kind, rows),
+          frameworkHeading(app, kind),
+        ).toEqual([]);
+      });
+    });
+  }
 }

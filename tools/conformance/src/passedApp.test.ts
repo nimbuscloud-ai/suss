@@ -17,7 +17,12 @@ import {
   readingsOf,
   readRecorded,
 } from "./passedApp.js";
-import { extractCopy, removeRunDirectory, runDirectory } from "./suss.js";
+import {
+  extractCopyAsync,
+  mapWithConcurrency,
+  removeRunDirectory,
+  runDirectory,
+} from "./suss.js";
 
 import type {
   LoadedWith,
@@ -143,66 +148,93 @@ const PROGRAMS: ReadonlyArray<[PassedAppFramework, LoadedWith?]> = [
   ["express", "import"],
 ];
 
-describe.each(
-  PROGRAMS.map(([framework, loadedWith]) => ({
-    framework,
-    loadedWith,
-    name: loadedWith === undefined ? framework : `${framework}-${loadedWith}`,
-  })),
-)("an app passed on, in $name", ({ framework, loadedWith, name }) => {
-  const forms = formsOf(framework);
-  const config = readConfig(framework);
-  const recorded = readRecorded()[framework];
-  const bugs = readBugs(framework, loadedWith);
-  let out = "";
-  let copy = "";
-  let readingOf: (form: string) => Reading;
+const PASSED_APPS = PROGRAMS.map(([framework, loadedWith]) => ({
+  framework,
+  loadedWith,
+  name: loadedWith === undefined ? framework : `${framework}-${loadedWith}`,
+}));
+const PASSED_CONCURRENCY = 3;
+const passedReadings = new Map<
+  string,
+  ((form: string) => Reading) | { error: unknown }
+>();
+const passedDirs: string[] = [];
 
-  beforeAll(() => {
-    const root = path.join(os.tmpdir(), "suss-conformance");
-    out = runDirectory(root, `passed-app-${name}`);
-    copy = runDirectory(root, `passed-app-${name}-forms`);
-    copyForms(framework, copy);
-    if (loadedWith === "import") {
-      for (const form of forms) {
-        writeWithImports(path.join(copy, form));
+beforeAll(async () => {
+  const root = path.join(os.tmpdir(), "suss-conformance");
+  await mapWithConcurrency(
+    PASSED_APPS,
+    PASSED_CONCURRENCY,
+    async ({ framework, loadedWith, name }) => {
+      const forms = formsOf(framework);
+      const config = readConfig(framework);
+      const out = runDirectory(root, `passed-app-${name}`);
+      const copy = runDirectory(root, `passed-app-${name}-forms`);
+      passedDirs.push(out, copy);
+      try {
+        copyForms(framework, copy);
+        if (loadedWith === "import") {
+          for (const form of forms) {
+            writeWithImports(path.join(copy, form));
+          }
+        }
+        passedReadings.set(
+          name,
+          readingsOf(await extractCopyAsync(copy, config, out)),
+        );
+      } catch (error) {
+        passedReadings.set(name, { error });
       }
-    }
-
-    readingOf = readingsOf(extractCopy(copy, config, out));
-  });
-
-  afterAll(() => {
-    removeRunDirectory(out);
-    removeRunDirectory(copy);
-  });
-
-  it("has recorded every form, on the version it asks for", () => {
-    expect(
-      Object.keys(recorded.sent).sort(),
-      "Run `npm run -w @suss/conformance passed-app:record`.",
-    ).toEqual(forms);
-    for (const name of config.packages) {
-      expect(recorded.packages[name]).toBe(
-        INSTALLERS[config.install].pinned(frameworkDir(framework), name),
-      );
-    }
-  });
-
-  it("lists each form once at most in bugs.json, and no other name", () => {
-    const listed = bugs.flatMap((bug) => bug.forms);
-    expect(listed.filter((form) => !forms.includes(form))).toEqual([]);
-    expect(listed).toEqual([...new Set(listed)]);
-  });
-
-  it.each(forms)("reads %s the way it runs, or as bugs.json says", (form) => {
-    expect(
-      gradeForm(
-        recorded.sent[form] ?? {},
-        readingOf(form),
-        config.mayBeUnread?.[form],
-      ),
-      `suss reads ${framework}/${form} in another way than recorded.json and bugs.json say. When it's right now, take the form out of bugs.json.`,
-    ).toEqual(knownGrade(bugs, form));
-  });
+    },
+  );
 });
+
+afterAll(() => {
+  passedDirs.forEach(removeRunDirectory);
+});
+
+describe.each(PASSED_APPS)(
+  "an app passed on, in $name",
+  ({ framework, loadedWith, name }) => {
+    const forms = formsOf(framework);
+    const config = readConfig(framework);
+    const recorded = readRecorded()[framework];
+    const bugs = readBugs(framework, loadedWith);
+
+    it("has recorded every form, on the version it asks for", () => {
+      expect(
+        Object.keys(recorded.sent).sort(),
+        "Run `npm run -w @suss/conformance passed-app:record`.",
+      ).toEqual(forms);
+      for (const pkg of config.packages) {
+        expect(recorded.packages[pkg]).toBe(
+          INSTALLERS[config.install].pinned(frameworkDir(framework), pkg),
+        );
+      }
+    });
+
+    it("lists each form once at most in bugs.json, and no other name", () => {
+      const listed = bugs.flatMap((bug) => bug.forms);
+      expect(listed.filter((form) => !forms.includes(form))).toEqual([]);
+      expect(listed).toEqual([...new Set(listed)]);
+    });
+
+    it.each(forms)("reads %s the way it runs, or as bugs.json says", (form) => {
+      const readingOf = passedReadings.get(name);
+      if (readingOf === undefined) {
+        throw new Error(`No passed-app run recorded for ${name}.`);
+      }
+      if (typeof readingOf !== "function") {
+        throw readingOf.error;
+      }
+      expect(
+        gradeForm(
+          recorded.sent[form] ?? {},
+          readingOf(form),
+          config.mayBeUnread?.[form],
+        ),
+        `suss reads ${framework}/${form} in another way than recorded.json and bugs.json say. When it's right now, take the form out of bugs.json.`,
+      ).toEqual(knownGrade(bugs, form));
+    });
+  },
+);

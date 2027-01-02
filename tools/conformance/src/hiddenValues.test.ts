@@ -5,7 +5,7 @@
  * what the MCP server answers.
  */
 
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -15,15 +15,20 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readSummaryFile, writeSummaryFile } from "@suss/behavioral-ir/files";
 import { extract as readProject } from "@suss/cli";
 
-import { removeRunDirectory, runDirectory } from "./suss.js";
+import {
+  mapWithConcurrency,
+  removeRunDirectory,
+  runDirectory,
+  runSussOutputAsync,
+} from "./suss.js";
 
 import type { BehavioralSummary, TypeShape } from "@suss/behavioral-ir";
 
 const PACKAGES_DIR = path.resolve(import.meta.dirname, "../../../packages");
-const SUSS_BIN = path.join(PACKAGES_DIR, "cli/dist/bin.js");
 const MCP_BIN = path.join(PACKAGES_DIR, "mcp/dist/bin.js");
 const FIXTURES_DIR = path.resolve(import.meta.dirname, "../hidden-values");
 const RUNS_DIR = path.join(os.tmpdir(), "suss-conformance");
+const QUERY_CONCURRENCY = 3;
 
 type MarkerLang = "typescript" | "python" | "ruby" | "go";
 
@@ -104,30 +109,18 @@ function knownBugs(program: string): Record<string, string[]> {
   );
 }
 
-/** Runs the built CLI and returns what it printed. 1 and 3 are answers of `check` and `ask`. */
-function suss(cwd: string, args: readonly string[], expected = [0]): string {
-  const result = spawnSync(process.execPath, [SUSS_BIN, ...args], {
-    cwd,
-    encoding: "utf8",
-    timeout: 120_000,
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  if (result.status === null || !expected.includes(result.status)) {
-    throw new Error(
-      `suss ${args.join(" ")} exited with ${result.status}:\n${result.stderr}${result.stdout}`,
-    );
-  }
-  return result.stdout + result.stderr;
-}
-
 /** Asks the built MCP server over its stdin and stdout, one tool call after the other. */
 async function askServer(
   project: string,
   calls: ReadonlyArray<{ name: string; arguments: Record<string, unknown> }>,
 ): Promise<string[]> {
-  const server = spawn(process.execPath, [MCP_BIN, project], {
-    stdio: ["pipe", "pipe", "ignore"],
-  });
+  const server = spawn(
+    process.execPath,
+    ["--max-old-space-size=4096", "--max-semi-space-size=64", MCP_BIN, project],
+    {
+      stdio: ["pipe", "pipe", "ignore"],
+    },
+  );
   const waiting = new Map<number, (answer: string) => void>();
   let partial = "";
   server.stdout.setEncoding("utf8").on("data", (chunk: string) => {
@@ -282,8 +275,8 @@ describe.each(["typescript", "python", "ruby", "go"] as const)(
       "-o",
       path.join(outDir, file),
     ];
-    const extract = (file: string, ...flags: string[]) => {
-      suss(workDir, extractArgs(file, ...flags));
+    const extractAsync = async (file: string, ...flags: string[]) => {
+      await runSussOutputAsync(workDir, extractArgs(file, ...flags));
       return read(file);
     };
     /** The summary of the code that serves a path. */
@@ -297,17 +290,17 @@ describe.each(["typescript", "python", "ruby", "go"] as const)(
       return summary;
     };
     /** The page about the program, which quotes the source its cards are about. */
-    const mapPage = () => {
+    const mapPageAsync = async () => {
       const page = path.join(outDir, "map.html");
-      suss(workDir, ["map", "-o", page]);
+      await runSussOutputAsync(workDir, ["map", "-o", page]);
       return fs.readFileSync(page, "utf8");
     };
 
-    beforeAll(() => {
+    beforeAll(async () => {
       workDir = runDirectory(RUNS_DIR, `hidden-values-${lang}`);
       outDir = runDirectory(RUNS_DIR, `hidden-values-${lang}-out`);
       fs.cpSync(path.join(FIXTURES_DIR, lang), workDir, { recursive: true });
-      extract("summaries.json");
+      await extractAsync("summaries.json");
     });
 
     afterAll(() => {
@@ -317,28 +310,52 @@ describe.each(["typescript", "python", "ruby", "go"] as const)(
 
     it("writes and prints <hidden> in place of every one of them", async () => {
       const file = path.join(outDir, "summaries.json");
+      const summariesText = read("summaries.json");
+      const cacheFiles = filesUnder(path.join(workDir, ".suss"));
+      const readOnlyQueries: Array<{
+        args: string[];
+        expected?: number[];
+      }> = [
+        { args: ["inspect", file] },
+        { args: ["check", "--dir", outDir, "--json"], expected: [0, 1, 3] },
+        { args: ["check", "--dir", outDir], expected: [0, 1, 3] },
+        ...questions.flatMap((question) => [
+          { args: ["ask", question, "--dir", outDir] },
+          { args: ["ask", question, "--dir", outDir, "--json"] },
+        ]),
+      ];
+
+      const [queryOutputs, [mapOutput, mcp]] = await Promise.all([
+        mapWithConcurrency(
+          readOnlyQueries,
+          QUERY_CONCURRENCY,
+          ({ args, expected }) => runSussOutputAsync(workDir, args, expected),
+        ),
+        (async () => {
+          const mapOutput = await mapPageAsync();
+          const mcp = await askServer(workDir, [
+            ...questions.map((question) => ({
+              name: "suss_ask",
+              arguments: { question },
+            })),
+            { name: "suss_check", arguments: {} },
+            { name: "suss_boundaries", arguments: {} },
+            { name: "suss_status", arguments: {} },
+          ]);
+          return [mapOutput, mcp] as const;
+        })(),
+      ]);
+
+      const [inspectOut = "", checkJsonOut = "", checkOut = "", ...askOutputs] =
+        queryOutputs;
       const surfaces = {
-        summaries: [read("summaries.json")],
-        cache: filesUnder(path.join(workDir, ".suss")),
-        inspect: [suss(workDir, ["inspect", file])],
-        check: [
-          suss(workDir, ["check", "--dir", outDir, "--json"], [0, 1, 3]),
-          suss(workDir, ["check", "--dir", outDir], [0, 1, 3]),
-        ],
-        ask: questions.flatMap((question) => [
-          suss(workDir, ["ask", question, "--dir", outDir]),
-          suss(workDir, ["ask", question, "--dir", outDir, "--json"]),
-        ]),
-        map: [mapPage()],
-        mcp: await askServer(workDir, [
-          ...questions.map((question) => ({
-            name: "suss_ask",
-            arguments: { question },
-          })),
-          { name: "suss_check", arguments: {} },
-          { name: "suss_boundaries", arguments: {} },
-          { name: "suss_status", arguments: {} },
-        ]),
+        summaries: [summariesText],
+        cache: cacheFiles,
+        inspect: [inspectOut],
+        check: [checkJsonOut, checkOut],
+        ask: askOutputs,
+        map: [mapOutput],
+        mcp,
       };
 
       for (const surface of quotedIn) {
@@ -346,29 +363,29 @@ describe.each(["typescript", "python", "ruby", "go"] as const)(
       }
       expect(markersIn(surfaces)).toEqual(knownBugs(lang));
       // The markers in the SQL statements only count when the pack read them as queries.
-      expect(read("summaries.json")).toMatch(/"container": ?"accounts"/);
-      expect(read("summaries.json")).toContain("/services/T0/B0/<hidden>");
+      expect(summariesText).toMatch(/"container": ?"accounts"/);
+      expect(summariesText).toContain("/services/T0/B0/<hidden>");
       // The TypeScript adapter doesn't write a value for an argument that's joined with a plus.
       const writesJoined = lang !== "typescript";
-      expect(read("summaries.json").includes('"v1:<hidden>"')).toBe(
-        writesJoined,
-      );
+      expect(summariesText.includes('"v1:<hidden>"')).toBe(writesJoined);
     });
 
     it("hides them in what a strict run prints and in what the library returns", async () => {
-      const printed = suss(
-        workDir,
-        extractArgs("strict.json", "--gaps", "strict", "--no-cache"),
-        [1],
-      );
-      const returned = await readProject({
-        dir: workDir,
-        lang,
-        frameworks: [...packs],
-        output: path.join(outDir, "returned.json"),
-        noCache: true,
-        quiet: true,
-      });
+      const [printed, returned] = await Promise.all([
+        runSussOutputAsync(
+          workDir,
+          extractArgs("strict.json", "--gaps", "strict", "--no-cache"),
+          [1],
+        ),
+        readProject({
+          dir: workDir,
+          lang,
+          frameworks: [...packs],
+          output: path.join(outDir, "returned.json"),
+          noCache: true,
+          quiet: true,
+        }),
+      ]);
       const surfaces = {
         printed: [printed],
         returned: [JSON.stringify(returned)],
@@ -378,7 +395,7 @@ describe.each(["typescript", "python", "ruby", "go"] as const)(
       expect(markersIn(surfaces)).toEqual({});
     });
 
-    it("hides them in the documents suss drafts and in what it prints about a change", () => {
+    it("hides them in the documents suss drafts and in what it prints about a change", async () => {
       const after = path.join(outDir, "summaries.json");
       const before = path.join(outDir, "without-secrets-route.json");
       const everything = readSummaryFile(after);
@@ -396,18 +413,24 @@ describe.each(["typescript", "python", "ruby", "go"] as const)(
       ];
 
       const drafts = path.join(outDir, "intent");
-      suss(workDir, ["infer", "intent", "--from", after, "-o", drafts]);
+      const commands: Array<{ args: string[]; expected?: number[] }> = [
+        { args: ["infer", "intent", "--from", after, "-o", drafts] },
+        { args: ["inspect", "--diff", before, after] },
+        { args: ["inspect", "--diff", before, after, "--json"] },
+        { args: intentCheck, expected: [1] },
+        { args: [...intentCheck, "--json"], expected: [1] },
+      ];
+      const [, diffText = "", diffJson = "", checkText = "", checkJson = ""] =
+        await mapWithConcurrency(
+          commands,
+          QUERY_CONCURRENCY,
+          ({ args, expected }) => runSussOutputAsync(workDir, args, expected),
+        );
 
       const surfaces = {
         inferIntent: filesUnder(drafts),
-        inspectDiff: [
-          suss(workDir, ["inspect", "--diff", before, after]),
-          suss(workDir, ["inspect", "--diff", before, after, "--json"]),
-        ],
-        intentCheck: [
-          suss(workDir, intentCheck, [1]),
-          suss(workDir, [...intentCheck, "--json"], [1]),
-        ],
+        inspectDiff: [diffText, diffJson],
+        intentCheck: [checkText, checkJson],
       };
       expect(surfaces.inferIntent.join("\n")).toContain("/secrets");
       expect(surfaces.inspectDiff.join("\n")).toContain("<hidden>");
@@ -415,7 +438,7 @@ describe.each(["typescript", "python", "ruby", "go"] as const)(
       expect(markersIn(surfaces)).toEqual({});
     });
 
-    it("hides them in what a branch introduced and in the files init writes", () => {
+    it("hides them in what a branch introduced and in the files init writes", async () => {
       const project = runDirectory(RUNS_DIR, `hidden-values-${lang}-branch`);
       try {
         fs.cpSync(path.join(FIXTURES_DIR, lang), project, { recursive: true });
@@ -430,11 +453,11 @@ describe.each(["typescript", "python", "ruby", "go"] as const)(
         fs.writeFileSync(path.join(project, edited), wholeFile);
 
         const base = ["check", "--base", "HEAD"];
-        const printed = [
-          suss(project, base, [0, 1, 3]),
-          suss(project, [...base, "--json"], [0, 1, 3]),
-        ];
-        const init = [suss(project, ["init", "--write"])];
+        const printed = await Promise.all([
+          runSussOutputAsync(project, base, [0, 1, 3]),
+          runSussOutputAsync(project, [...base, "--json"], [0, 1, 3]),
+        ]);
+        const init = [await runSussOutputAsync(project, ["init", "--write"])];
         const written = git(project, "ls-files", "--others", "-z")
           .split("\0")
           .filter((name) => name !== "");
@@ -448,18 +471,21 @@ describe.each(["typescript", "python", "ruby", "go"] as const)(
       }
     });
 
-    it("says the same on a run from the cache, and after an edit", () => {
+    it("says the same on a run from the cache, and after an edit", async () => {
       const first = read("summaries.json");
-      expect(extract("copied.json")).toBe(first);
+      expect(await extractAsync("copied.json")).toBe(first);
       expect(removeFinishedFiles(path.join(workDir, ".suss"))).toBeGreaterThan(
         0,
       );
-      expect(extract("cached.json")).toBe(first);
+      expect(await extractAsync("cached.json")).toBe(first);
 
       fs.appendFileSync(path.join(workDir, edited), comment);
-      const partial = extract("partial.json");
       const elsewhere = path.join(outDir, "another-cache");
-      expect(partial).toBe(extract("whole.json", "--cache-dir", elsewhere));
+      const [partial, whole] = await Promise.all([
+        extractAsync("partial.json"),
+        extractAsync("whole.json", "--cache-dir", elsewhere),
+      ]);
+      expect(partial).toBe(whole);
       expect(
         markersIn({ cache: filesUnder(path.join(workDir, ".suss")) }),
       ).toEqual({});
@@ -476,8 +502,8 @@ describe.each(["typescript", "python", "ruby", "go"] as const)(
       });
     });
 
-    it("gives both sides the same path when only one read a part of it as a token", () => {
-      const callers = suss(workDir, [
+    it("gives both sides the same path when only one read a part of it as a token", async () => {
+      const callers = await runSussOutputAsync(workDir, [
         "ask",
         "what calls POST /hooks/Readable-Path-Part-1",
         "--dir",
@@ -524,9 +550,11 @@ describe("what suss writes about the TypeScript program alone", () => {
 
   // A Python or a Ruby draft has the names of imports and classes and no arguments.
   it("hides them in the draft of a stub", async () => {
-    const printed = suss(workDir, ["infer", "stub", "@acme/ledger", "-o", "-"]);
-    const [answer = ""] = await askServer(workDir, [
-      { name: "suss_stub_draft", arguments: { package: "@acme/ledger" } },
+    const [printed, [answer = ""]] = await Promise.all([
+      runSussOutputAsync(workDir, ["infer", "stub", "@acme/ledger", "-o", "-"]),
+      askServer(workDir, [
+        { name: "suss_stub_draft", arguments: { package: "@acme/ledger" } },
+      ]),
     ]);
     for (const text of [printed, answer]) {
       expect(text).toContain("app");
@@ -535,9 +563,9 @@ describe("what suss writes about the TypeScript program alone", () => {
     expect(markersIn({ printed: [printed], mcp: [answer] })).toEqual({});
   });
 
-  it("runs a route with the token it asks for, and hides the token in what it says", () => {
+  it("runs a route with the token it asks for, and hides the token in what it says", async () => {
     const written = path.join(workDir, "corroborated.json");
-    const printed = suss(workDir, [
+    const printed = await runSussOutputAsync(workDir, [
       ...["corroborate", "--experimental", "--dir", workDir],
       ...["-f", "express", "-o", written],
     ]);
@@ -556,22 +584,24 @@ describe("what suss writes about the TypeScript program alone", () => {
   it("hides them in a report about suss and in the link to its form", async () => {
     const quoted = 'connect({ password: "EXAMPLE_MARKER_REPORT" })';
     const library = "postgres://app:EXAMPLE_MARKER_LIBRARY@db.example/app";
-    const printed = suss(workDir, [
-      ...["feedback", "support-request", "--json"],
-      ...["--library", library],
-    ]);
     const report = (facts: Record<string, unknown>) => ({
       name: "suss_feedback",
       arguments: facts,
     });
-    const mcp = await askServer(workDir, [
-      report({ kind: "crash", error: `It failed at ${quoted}` }),
-      report({
-        kind: "wrong-finding",
-        finding: { kind: "deadConsumerBranch", description: quoted },
-        what: `The code has ${quoted}`,
-      }),
-      report({ kind: "support-request", library, what: quoted }),
+    const [printed, mcp] = await Promise.all([
+      runSussOutputAsync(workDir, [
+        ...["feedback", "support-request", "--json"],
+        ...["--library", library],
+      ]),
+      askServer(workDir, [
+        report({ kind: "crash", error: `It failed at ${quoted}` }),
+        report({
+          kind: "wrong-finding",
+          finding: { kind: "deadConsumerBranch", description: quoted },
+          what: `The code has ${quoted}`,
+        }),
+        report({ kind: "support-request", library, what: quoted }),
+      ]),
     ]);
     for (const text of [printed, ...mcp]) {
       expect(text).toContain("<hidden>");
@@ -592,9 +622,9 @@ describe("a Rust client that signs its requests", () => {
     removeRunDirectory(workDir);
   });
 
-  it("has <hidden> in place of each token, also in the calls a condition quotes", () => {
+  it("has <hidden> in place of each token, also in the calls a condition quotes", async () => {
     const written = path.join(workDir, "summaries.json");
-    suss(workDir, [
+    await runSussOutputAsync(workDir, [
       ...["extract", "--dir", workDir, "--lang", "rust"],
       ...["-f", "reqwest", "-o", written],
     ]);
@@ -605,7 +635,7 @@ describe("a Rust client that signs its requests", () => {
     const surfaces = {
       summaries: [summaries],
       cache: filesUnder(path.join(workDir, ".suss")),
-      inspect: [suss(workDir, ["inspect", written])],
+      inspect: [await runSussOutputAsync(workDir, ["inspect", written])],
     };
     expect(surfaces.cache.join("\n")).toContain("<hidden>");
     expect(markersIn(surfaces)).toEqual({});
@@ -623,15 +653,22 @@ describe("contracts with passwords, tokens and keys in them", () => {
     removeRunDirectory(outDir);
   });
 
-  it.each([
+  it.concurrent.each([
     ["cloudformation", "template.yaml", "readable-tokens-v1"],
     ["openapi", "openapi.yaml", "readable-kind"],
-  ])("hides them in what %s declares", (source, file, readable) => {
+  ])("hides them in what %s declares", async (source, file, readable) => {
     const written = path.join(outDir, `${source}.json`);
     const spec = path.join(FIXTURES_DIR, "contracts", file);
-    suss(outDir, ["contract", "--from", source, spec, "-o", written]);
+    await runSussOutputAsync(outDir, [
+      "contract",
+      "--from",
+      source,
+      spec,
+      "-o",
+      written,
+    ]);
     const summaries = fs.readFileSync(written, "utf8");
-    const printed = suss(outDir, ["inspect", written]);
+    const printed = await runSussOutputAsync(outDir, ["inspect", written]);
 
     expect(summaries).toContain(readable);
     expect(markersIn({ summaries: [summaries], inspect: [printed] })).toEqual(
