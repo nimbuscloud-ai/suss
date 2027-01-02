@@ -23,7 +23,6 @@
       "a text the helper compares its argument with": "both callers' values"
     },
     "typescript, a status": {
-      "a text the helper compares its argument with": "both callers' values",
       "a field written after the object is made": "a value nobody uses",
       "a field that a subclass sets again": "a value nobody uses"
     },
@@ -45,9 +44,6 @@
       "a text the helper compares its argument with": "both callers' values"
     },
     "commonjs, an environment variable": {
-      "a text the helper compares its argument with": "both callers' values"
-    },
-    "commonjs, a status": {
       "a text the helper compares its argument with": "both callers' values"
     },
     "python, a URL": {
