@@ -88,6 +88,8 @@ if (process.env.PAYMENTS === "stripe") {
 
 A deployment that sets `PAYMENTS` and leaves out `STRIPE_API_KEY` still gets the finding. So does a read in the `else` branch, or under `!process.env.PAYMENTS`, because that one does happen without `PAYMENTS`. When suss can't tell whether the condition is false, it reports the read.
 
+suss doesn't see that a program sets a variable itself, as in `process.env.PAYMENTS = "stripe"`, so a read that depends on such a variable is left out although it can happen.
+
 To see the finding, read the variable where the code uses it without a test, as `chargeCard` does above.
 
 A Lambda function that sets `AWS_LAMBDA_EXEC_WRAPPER` starts through a script, and that script can set more variables. suss doesn't read the script, so the finding gets low confidence there.

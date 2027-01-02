@@ -44,6 +44,20 @@ Four things keep a read that would otherwise be left out:
 - The condition tests a variable that a framework's start command sets, such as `NODE_ENV`. `SET_BY_FRAMEWORKS` lists them.
 - No read in the same file says that the value in the condition is a variable. `options.DB_TYPE` is a field of some other object.
 
+One read is left out that shouldn't be. suss doesn't see that a program sets a variable itself, so it takes `IMPORT_MODE` for unset here:
+
+```ts
+// importCommand.ts
+process.env.IMPORT_MODE = "bulk";
+
+// connection.ts
+if (process.env.IMPORT_MODE) {
+  connect(process.env.BULK_HOST);
+}
+```
+
+The import command does read `BULK_HOST`, and a deployment that leaves it out gets no finding. To close this gap, each adapter would have to record the variables that the code writes, in every file it reads.
+
 ## One finding per read
 
 A `boundaryFieldUnknown` here is about the read, so the reading summary is on both sides, the consumer side gives the variable as `field`, and the boundary is the read's own binding, which says no deployment. Each runtime that runs the read without declaring the variable contributes the same finding, and `dedupeFindings` keeps one with every such runtime in `sources`. Adding a function that runs the read only adds to `sources`, so the finding keeps its identity and `check --base` reports nothing new. The rule that accepts one is `consumer: { summary, field }`.
