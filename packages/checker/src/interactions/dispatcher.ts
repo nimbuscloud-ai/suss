@@ -11,7 +11,12 @@
 
 import { bindingIs } from "@suss/ir-core";
 
-import type { BehavioralSummary, Effect, Semantics } from "@suss/behavioral-ir";
+import type {
+  BehavioralSummary,
+  Effect,
+  Semantics,
+  Transition,
+} from "@suss/behavioral-ir";
 
 type SemanticsName = Semantics["name"];
 
@@ -21,6 +26,7 @@ export interface InteractionRecord<TClass extends string> {
     interaction: { class: TClass };
   };
   summary: BehavioralSummary;
+  transition: Transition;
   transitionId: string;
 }
 
@@ -80,6 +86,7 @@ export function buildInteractionIndex(
             interaction: { class: string };
           },
           summary,
+          transition,
           transitionId: transition.id,
         };
         if (records === undefined) {
@@ -164,6 +171,7 @@ export function collectInteractions<TClass extends string>(
             interaction: { class: TClass };
           },
           summary,
+          transition,
           transitionId: transition.id,
         });
       }

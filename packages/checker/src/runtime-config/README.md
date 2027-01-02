@@ -10,6 +10,7 @@ This check pairs runtime-config providers (CloudFormation Lambda env blocks, ECS
 
 - `runtimeConfigPairing.ts:checkRuntimeConfig` is the main orchestrator.
 - `chargedReads.ts:chargeRuntimes` finds where each runtime starts and which functions those starts reach.
+- `unsetConditions.ts:readsThatCannotRun` decides which reads a runtime never gets to, because their conditions need a variable it doesn't set.
 - `runtimeConfigPairing.ts:collectEnvVarReads` pulls env-var names out of `config-read` effects. When there are none it falls back to matching the legacy pattern in invocation arguments.
 - `runtimeConfigPairing.ts:readProvidedEnvVars` parses the declared env-var list out of `metadata.runtimeContract.envVars`.
 - `runtimeConfigPairing.ts:readEnvVarSources` parses the per-variable source map (`platform` vs. `template` provenance).
@@ -25,6 +26,23 @@ A runtime is charged with a read only when a call from where it starts reaches t
 The import closure is right for module-init and wrong for a function. A client file that three hundred handlers import is loaded by all of them, and its `getFlag()` runs only in the handlers that call it. Charging by the closure reported that read against every one of them.
 
 The pass builds the call facts once and asks `reachedFromEach` once for every start, with `certainOnly`, so a call that takes its function out of a table charges nothing. A read in a file the runtime loads that no settled call reaches is not a finding and is not clear either. It goes on `unchecked.runtimeConfig` in the `checkAll` result, with `notReached` or, when only a call through a table reaches it, `possibleCall`. Only a read that would otherwise have been a finding is listed, since a declared or defaulted read is fine whether it runs or not. `check` prints one line per runtime that has any.
+
+## Reads that need another variable
+
+```ts
+if (process.env.DB_TYPE) {
+  connect(process.env.DB_HOST);
+}
+```
+
+A runtime that sets neither variable never reads `DB_HOST`, so that read isn't a finding for it. `unsetConditions.ts` takes the conditions of the read (those of its transition and the `preconditions` on the effect), puts the value an unset variable has in place of each variable the runtime doesn't set, and evaluates them. That value is `undefined` in TypeScript, `None` or `nil` in Python and Ruby, and `""` in Go. The read is left out only when the conditions come out false. An unknown part leaves the answer unknown, and then the read is reported as before.
+
+Four things keep a read that would otherwise be left out:
+
+- The runtime's list of variables may be incomplete, by the same test that lowers the confidence of the finding.
+- The condition tests the read's own variable. That test is how the program finds out that it's missing.
+- The condition tests a variable that a framework's start command sets, such as `NODE_ENV`. `SET_BY_FRAMEWORKS` lists them.
+- No read in the same file says that the value in the condition is a variable. `options.DB_TYPE` is a field of some other object.
 
 ## One finding per read
 

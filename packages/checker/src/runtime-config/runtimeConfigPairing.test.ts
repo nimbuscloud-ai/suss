@@ -1156,6 +1156,56 @@ describe("checkRuntimeConfig", () => {
       });
     });
 
+    it("leaves out a read that needs an unset variable, unless a wrapper script may set that", () => {
+      const load = handlerIn("a", "index.ts", ["TABLE_NAME", "API_KEY"]);
+      const [transition] = load.transitions;
+      const cached = handlerIn("a", "index.ts", ["CACHE"]).transitions[0];
+      const needsApiKey: BehavioralSummary = {
+        ...load,
+        transitions: [transition, cached].flatMap((one, i) =>
+          one === undefined
+            ? []
+            : [
+                {
+                  ...one,
+                  id: `t${i}`,
+                  conditions:
+                    one === cached
+                      ? [
+                          {
+                            type: "truthinessCheck" as const,
+                            subject: {
+                              type: "derived" as const,
+                              from: {
+                                type: "unresolved" as const,
+                                sourceText: "process.env",
+                              },
+                              derivation: {
+                                type: "propertyAccess" as const,
+                                property: "API_KEY",
+                              },
+                            },
+                            negated: false,
+                          },
+                        ]
+                      : [],
+                },
+              ],
+        ),
+      };
+      const reportedFor = (envVars: string[]) =>
+        checkRuntimeConfig([functionIn("a", envVars), needsApiKey])
+          .filter((f) => f.kind === "boundaryFieldUnknown")
+          .map((f) => f.consumer.field);
+
+      expect(reportedFor(["TABLE_NAME"])).toEqual(["API_KEY"]);
+      expect(reportedFor(["TABLE_NAME", "API_KEY"])).toEqual(["CACHE"]);
+      expect(reportedFor(["TABLE_NAME", "AWS_LAMBDA_EXEC_WRAPPER"])).toEqual([
+        "API_KEY",
+        "CACHE",
+      ]);
+    });
+
     describe("declared in a template's Globals", () => {
       it("gives a variable no function reads low confidence when one of them has layers", () => {
         const layered = withContract(

@@ -78,6 +78,16 @@ suss doesn't follow the result into an object's field, out of the function that 
 
 The summary marks each of these reads that isn't reported `defaulted: true` on its `config-read` effect, and the check leaves it out. The code already says what happens when the variable is missing.
 
+A read that only happens when another variable is set isn't reported for a deployment that leaves out both:
+
+```ts
+if (process.env.PAYMENTS === "stripe") {
+  connect(process.env.STRIPE_API_KEY);
+}
+```
+
+A deployment that sets `PAYMENTS` and leaves out `STRIPE_API_KEY` still gets the finding. So does a read in the `else` branch, or under `!process.env.PAYMENTS`, because that one does happen without `PAYMENTS`. When suss can't tell whether the condition is false, it reports the read.
+
 To see the finding, read the variable where the code uses it without a test, as `chargeCard` does above.
 
 A Lambda function that sets `AWS_LAMBDA_EXEC_WRAPPER` starts through a script, and that script can set more variables. suss doesn't read the script, so the finding gets low confidence there.
