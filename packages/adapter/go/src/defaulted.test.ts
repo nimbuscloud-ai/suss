@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strings"
 )
 
 var errUnset = errors.New("unset")
@@ -217,6 +218,41 @@ func flagged() error {
         'os.Getenv("QUEUE_URL")',
       ),
     ).toEqual({ coping: "required", fallback: null });
+  });
+});
+
+describe("a read that is compared with a fixed value", () => {
+  const coping = async (body: string) =>
+    (await copingOf(`func run() {\n${body}\n}`, 'os.Getenv("MODE")')).coping;
+
+  it("is defaulted when every use only compares it", async () => {
+    const compared = [
+      'mode := os.Getenv("MODE")\nif mode == "a" {\n\tserve("a")\n}',
+      'mode := os.Getenv("MODE")\non := mode == "a"\nif on {\n\tserve("a")\n}',
+      'on := strings.EqualFold(os.Getenv("MODE"), "true")\nfmt.Println(on)',
+      'on := strings.ToLower(os.Getenv("MODE")) == "true"\nfmt.Println(on)',
+    ];
+    expect(await Promise.all(compared.map(coping))).toEqual(
+      compared.map(() => "defaulted"),
+    );
+  });
+
+  it("is required when the program also uses it where it may be missing", async () => {
+    expect(
+      await coping(
+        'mode := os.Getenv("MODE")\nif mode == "a" {\n\tserve("a")\n}\nuse(mode)',
+      ),
+    ).toBe("required");
+  });
+
+  it("is required when the program fails on the outcome it kept", async () => {
+    const failing = [
+      'mode := os.Getenv("MODE")\non := mode == "a"\nif !on {\n\tpanic("off")\n}',
+      'on := os.Getenv("MODE") == "a"\nif !on {\n\tlog.Fatal("off")\n}',
+    ];
+    expect(await Promise.all(failing.map(coping))).toEqual(
+      failing.map(() => "required"),
+    );
   });
 });
 

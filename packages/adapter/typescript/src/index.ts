@@ -110,7 +110,11 @@ export {
   computeAdapterPacksDigest,
   computeContentHash,
 } from "./version.js";
-export { fallbackOf, isDefaultedAt } from "./walk/defaulted.js";
+export {
+  copesWithMissing,
+  fallbackOf,
+  isDefaultedAt,
+} from "./walk/defaulted.js";
 export {
   callsInUnitBody,
   type DescentBarriers,

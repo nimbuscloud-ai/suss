@@ -11,12 +11,15 @@
  * apply the same rule to their own syntax.
  */
 
+import { isPresentAt, isSafeUse } from "@suss/extractor";
+
 import { absentPathRaises, continuationRaises } from "./absentPath.js";
 import {
   children,
   enclosingDefinition,
   field,
   readAsType,
+  readCallArgs,
   stringLiteralValue,
 } from "./ast.js";
 import { ownerOfName } from "./facts/locals.js";
@@ -29,6 +32,7 @@ import {
   isLogical,
   isNegation,
   isShownBy,
+  LEAVING_TYPES,
   NO_PRESENCE_METHODS,
   type PresenceMethods,
   peelParens,
@@ -43,10 +47,10 @@ import {
   spellsEnvironment,
 } from "./stdlib/environmentRead.js";
 
+import type { AskedAt, KeptOutcome, UseReading } from "@suss/extractor";
 import type { SiteRead } from "@suss/recognize";
 import type { RubyFactSource } from "./factSource.js";
 import type { RbNode } from "./parser.js";
-import type { AskedAt } from "./presence.js";
 
 /**
  * An environment read as the environment chain reads it, and the facts
@@ -109,16 +113,13 @@ export function isDefaultedAt(
     variable === undefined
       ? sameText(read, methods)
       : sameVariable(variable, methods);
-  if (
-    hasFallbackOperand(pastNilPreservingCalls(read, blankToNil)) ||
-    isPresentAt(read, tested)
-  ) {
+  if (fallbackOperandOf(read, blankToNil) !== null) {
     return true;
   }
   if (variable?.site.raises === true) {
-    return false;
+    return isPresentAt(read, tested, USES);
   }
-  if (isPresenceTest(read, tested)) {
+  if (isSafeUse(read, tested, USES)) {
     return true;
   }
   const local = localNamedBy(read);
@@ -130,8 +131,25 @@ export function isDefaultedAt(
     isKeyOf: () => false,
     methods,
   };
-  return usesOf(local).every((use) => isSafeUse(use, throughLocal));
+  return usesOf(local).every((use) => isSafeUse(use, throughLocal, USES));
 }
+
+/** How Ruby writes the uses of a value, for the rule every adapter shares. */
+const USES: UseReading<RbNode, Tested> = {
+  parentOf: (node) => node.parent,
+  isFunction: ({ type }) => RUBY_FUNCTION_TYPES.has(type),
+  fallbackOf: orFallbackOf,
+  askedAround: (use, tested) =>
+    testAround(use, { methods: tested.methods, compares: tested }),
+  throwsAfter: raisesAfter,
+  failingExits,
+  keptOutcome,
+  testsInto,
+  testsLeftBefore,
+  isShownBy,
+  missingThrowsAt: absentPathRaises,
+  assignedBefore,
+};
 
 /** A test is about a read when it writes the same source text. */
 function sameText(read: RbNode, methods: PresenceMethods): Tested {
@@ -172,15 +190,6 @@ function isSameKey(one: SiteRead, other: SiteRead): boolean {
     : one.entry === other.entry;
 }
 
-/** Whether a missing value never reaches this use. */
-function isSafeUse(use: RbNode, tested: Tested): boolean {
-  return (
-    hasFallbackOperand(use) ||
-    isPresenceTest(use, tested) ||
-    isPresentAt(use, tested)
-  );
-}
-
 /**
  * The last of the calls on a read that give back nil whenever the read
  * is nil: `&.strip`, or a method a pack declares such as `.presence`. An
@@ -214,15 +223,6 @@ function keepsNil(call: RbNode, blankToNil: ReadonlySet<string>): boolean {
 }
 
 /**
- * Whether an `||` supplies a value when this read comes back nil. The
- * climb continues up a chain, so B in `A || B || "d"` counts. A read that
- * is the last operand is itself the fallback, so it does not count.
- */
-function hasFallbackOperand(node: RbNode): boolean {
-  return orFallbackOf(node) !== null;
-}
-
-/**
  * The right side of the `||` this read falls back through, past the
  * calls that keep a nil read nil, or null when nothing falls back.
  */
@@ -233,6 +233,11 @@ export function fallbackOperandOf(
   return orFallbackOf(pastNilPreservingCalls(read, blankToNil));
 }
 
+/**
+ * The value an `||` supplies when this read comes back nil. The climb
+ * continues up a chain, so B in `A || B || "d"` counts. A read that is
+ * the last operand is itself the fallback, so it does not count.
+ */
 function orFallbackOf(node: RbNode): RbNode | null {
   let child = node;
   let parent = node.parent;
@@ -258,34 +263,65 @@ function orFallbackOf(node: RbNode): RbNode | null {
   return null;
 }
 
-/**
- * Whether the value is only tested here and never passed on: `if x`,
- * `!x`, `x.nil?`, a pack's `x.present?`, `x == nil`, or a ternary's
- * condition. An `&&` or `||` operand counts when the whole expression is
- * tested the same way or its result is discarded. A test that branches
- * counts only when the path a missing value takes does not raise, so
- * `raise "..." unless x` leaves the read required.
- */
-function isPresenceTest(node: RbNode, tested: Tested): boolean {
-  const asked = testAround(node, { methods: tested.methods });
-  return asked !== null && isTestedAt(asked, tested);
-}
-
-/** Whether the test counts, given where its value ends up: the condition of a branch, a statement of its own, or a boolean kept for later. */
-function isTestedAt(
-  { parent, child, compared, negated, throughLogical, guardsAnd }: AskedAt,
+/** Where a test's value ends up: the condition of a branch, a statement of its own, or a boolean kept for later. */
+function raisesAfter(
+  { parent, child, throughLogical }: AskedAt<RbNode>,
   tested: Tested,
-): boolean {
+): boolean | null {
   if (CASE_TYPES.has(child.type)) {
-    return !absentPathRaises(child, tested);
+    return absentPathRaises(child, tested);
   }
   if (conditionOf(parent)?.id === child.id) {
-    return !absentPathRaises(parent, tested);
+    return absentPathRaises(parent, tested);
   }
-  if (throughLogical && STATEMENT_LIST_TYPES.has(parent.type)) {
-    return !continuationRaises(child);
-  }
-  return compared || negated || guardsAnd;
+  return throughLogical && STATEMENT_LIST_TYPES.has(parent.type)
+    ? continuationRaises(child)
+    : null;
+}
+
+/** The code each exit gives when it's called with none. */
+const EXIT_CODES: Readonly<Record<string, string>> = {
+  exit: "0",
+  "exit!": "1",
+  abort: "1",
+};
+
+/** The codes that say the program went well. */
+const WENT_WELL = new Set(["0", "true"]);
+
+/** `exit` and `abort` are names of their own when they're called with nothing. */
+const CALL_TYPES = ["call", "identifier"];
+
+function failingExits({ parent, child }: AskedAt<RbNode>): RbNode[] {
+  const branch =
+    CASE_TYPES.has(child.type) || STATEMENT_LIST_TYPES.has(parent.type)
+      ? child
+      : parent;
+  const after = children(branch.parent ?? branch).filter(
+    ({ type, startIndex }) =>
+      CALL_TYPES.includes(type) && startIndex >= branch.endIndex,
+  );
+  const inside = branch.descendantsOfType(CALL_TYPES).filter(isExit);
+  // When neither side leaves, the exits after the test end the program either way.
+  const leaves =
+    inside.length > 0 ||
+    branch.descendantsOfType([...LEAVING_TYPES]).length > 0;
+  return [...inside, ...(leaves ? after.filter(isExit) : [])].filter((exit) => {
+    const method = exitMethod(exit);
+    const [code] = readCallArgs(field(exit, "arguments")).positional;
+    return (
+      method === "abort" || !WENT_WELL.has(code?.text ?? EXIT_CODES[method])
+    );
+  });
+}
+
+const exitMethod = (call: RbNode): string =>
+  field(call, "method")?.text ?? call.text;
+
+function isExit(node: RbNode): boolean {
+  const receiver = field(node, "receiver")?.text ?? "Kernel";
+  const isCalled = node.type === "call" || node.parent?.type !== "call";
+  return isCalled && receiver === "Kernel" && exitMethod(node) in EXIT_CODES;
 }
 
 const RUBY_FUNCTION_TYPES = new Set([
@@ -295,42 +331,6 @@ const RUBY_FUNCTION_TYPES = new Set([
   "do_block",
   "lambda",
 ]);
-
-/**
- * Whether an enclosing test has already passed by the time `node` runs.
- * Either `node` is in the branch a present value takes, or it comes after
- * a statement that returns when the value is absent. Raising there does
- * not count, because a program that raises has not handled the missing
- * value.
- */
-function isPresentAt(node: RbNode, tested: Tested): boolean {
-  let child = node;
-  let parent = node.parent;
-  let crossedFunction = false;
-  while (parent !== null) {
-    if (RUBY_FUNCTION_TYPES.has(child.type)) {
-      crossedFunction = true;
-    }
-    const inBranch = testsInto(parent, child).some((passed) =>
-      isShownBy(passed.test, passed.outcome, tested),
-    );
-    const pastExit = testsLeftBefore(
-      parent,
-      child,
-      (exit) => exit === "leave",
-    ).some((passed) => isShownBy(passed.test, passed.outcome, tested));
-    if (
-      (inBranch && !absentPathRaises(parent, tested)) ||
-      pastExit ||
-      (!crossedFunction && assignedBefore(parent, child, tested))
-    ) {
-      return true;
-    }
-    child = parent;
-    parent = parent.parent;
-  }
-  return false;
-}
 
 /**
  * Whether an earlier statement in the same block or file populated this
@@ -405,6 +405,72 @@ function localNamedBy(read: RbNode): Local | null {
   }
   const owner = ownerOfName(name, name.text, enclosingDefinition(name));
   return owner === null ? null : { name, owner, key: bindingKeyOf(name) };
+}
+
+const KEPT_BY = new Set(["assignment", "operator_assignment"]);
+
+/** The name a test's outcome is assigned to: a local, a constant or `@on`, at the top of the file too. */
+function keptOutcome(
+  outcome: RbNode,
+  tested: Tested,
+): KeptOutcome<RbNode, Tested> | null {
+  const value = climbParens(outcome);
+  const { parent } = value;
+  const name =
+    parent !== null &&
+    KEPT_BY.has(parent.type) &&
+    field(parent, "right")?.id === value.id
+      ? field(parent, "left")
+      : null;
+  const isKept = name === null ? undefined : SAME_NAME[name.type]?.(name);
+  if (name === null || isKept === undefined) {
+    return null;
+  }
+  const scope =
+    name.type === "instance_variable" ? classAround(name) : name.tree.rootNode;
+  return {
+    uses: scope
+      .descendantsOfType([...USE_TYPES, name.type])
+      .filter(
+        (use): use is RbNode =>
+          use !== null && use.id !== name.id && isKept(use),
+      ),
+    tested: {
+      ...tested,
+      followsNames: true,
+      outcomeIn: (use) =>
+        isKept(use) ? outcome : (tested.outcomeIn?.(use) ?? null),
+    },
+  };
+}
+
+/** Whether another node is the same name, by the kind of name. */
+const SAME_NAME: Readonly<
+  Record<string, (name: RbNode) => (use: RbNode) => boolean>
+> = {
+  identifier: sameBinding,
+  constant: sameBinding,
+  instance_variable: (name) => (use) =>
+    use.type === name.type && use.text === name.text,
+};
+
+function sameBinding(name: RbNode): (use: RbNode) => boolean {
+  const key = bindingKeyOf(name);
+  const type = readAsType(name);
+  return (use) =>
+    readAsType(use) === type &&
+    use.text === name.text &&
+    bindingKeyOf(use) === key;
+}
+
+/** The class or module whose methods share an instance variable, or the file. */
+function classAround(node: RbNode): RbNode {
+  for (let at = node.parent; at !== null; at = at.parent) {
+    if (at.type === "class" || at.type === "module") {
+      return at;
+    }
+  }
+  return node.tree.rootNode;
 }
 
 /**

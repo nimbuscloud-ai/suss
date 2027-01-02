@@ -641,15 +641,18 @@ describe("node runtime pack — env-var wiring", () => {
     expect(reads[0]?.interaction.name).toBe("FOO");
   });
 
-  it("does not mark defaulted a read that is compared or is itself the fallback", () => {
+  it("marks defaulted a read that is only compared with a fixed value", () => {
     const file = makeProject(`
       const same = process.env.MODE === "production";
+    `);
+    expect(namedReadsIn(file)).toEqual([["MODE", true]]);
+  });
+
+  it("does not mark defaulted a read that is itself the fallback", () => {
+    const file = makeProject(`
       const fallback = readFile() ?? process.env.BACKUP_PATH;
     `);
-    expect(namedReadsIn(file)).toEqual([
-      ["MODE", false],
-      ["BACKUP_PATH", false],
-    ]);
+    expect(namedReadsIn(file)).toEqual([["BACKUP_PATH", false]]);
   });
 
   it("reads a dotted read off a parameter the environment is its default or a caller's argument for", () => {

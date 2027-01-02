@@ -31,7 +31,11 @@ export type PatternTest =
       readonly subject: PyNode;
       readonly pattern: PyNode;
     }
-  | { readonly kind: "isNone"; readonly subject: PyNode }
+  | {
+      readonly kind: "isNone";
+      readonly subject: PyNode;
+      readonly pattern: PyNode;
+    }
   | {
       readonly kind: "matches";
       readonly subject: string;
@@ -131,7 +135,7 @@ function singleTest(
 ): PatternTest {
   const wholly = inner.text === pattern.text;
   if (wholly && inner.type === "none") {
-    return { kind: "isNone", subject };
+    return { kind: "isNone", subject, pattern: inner };
   }
   if (
     wholly &&

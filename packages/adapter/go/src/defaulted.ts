@@ -13,11 +13,18 @@
  * is in. The stdlib README lists the tests it reads.
  */
 
+import {
+  askedAround,
+  comparedWhenMissing,
+  eitherWayRound,
+  isSafeUse,
+} from "@suss/extractor";
 import { scalarOf } from "@suss/values";
 
 import {
   enclosingFunction,
   enclosingScope,
+  FUNCTION_TYPES,
   localNameKey,
   nameKey,
   nodeKey,
@@ -33,7 +40,14 @@ import {
 import { evaluatedValue } from "./values/evaluator.js";
 
 import type { Database } from "@suss/datalog";
-import type { ConditionInfo } from "@suss/extractor";
+import type {
+  AskedAt,
+  ComparisonReading,
+  ConditionInfo,
+  FixedComparison,
+  PassedTest,
+  UseReading,
+} from "@suss/extractor";
 import type { SiteRead } from "@suss/recognize";
 import type { GoFactSource } from "./factSource.js";
 import type { GoFileNames } from "./facts/names.js";
@@ -77,6 +91,8 @@ interface Asking {
   readonly reading: CopingReading;
   /** What each condition already asked about came to, by node. */
   readonly asked: Map<number, Missing>;
+  /** The function whose paths have said what follows each test, with the closures in it. */
+  readonly settled?: GoNode | null;
 }
 
 const copings = new WeakMap<Database, Map<string, GoCoping>>();
@@ -119,13 +135,47 @@ function copingOf(read: GoNode, reading: CopingReading): GoCoping {
   };
   const fn = enclosingFunction(read);
   const overPaths = fn === null ? null : copingOverPaths(fn, asking);
-  if (overPaths !== null) {
-    return overPaths;
+  const settled = overPaths === null ? null : outermostFunction(read);
+  const tested = { ...asking, settled };
+  const uses = usesIn(fn, read, asking);
+  const unsafe = uses.filter((use) => !isSafeUse(use, tested, USES));
+  if (overPaths === null) {
+    const isOnlyTested = unsafe.length === 0 && uses.length > 0;
+    return {
+      coping: isOnlyTested ? "defaulted" : "unsettled",
+      fallback: null,
+    };
   }
-  return {
-    coping: isKeptTest(read, asking) ? "defaulted" : "unsettled",
-    fallback: null,
-  };
+  // A test of a field asks whether the code fails there, whatever uses it later.
+  const isUsed =
+    asking.subject.variable !== null &&
+    overPaths.coping === "defaulted" &&
+    unsafe.some((use) => reachedWithout(use, asking));
+  return isUsed ? { coping: "required", fallback: null } : overPaths;
+}
+
+/** Where the function uses what the read gave: the names it was assigned to, or the read itself. */
+function usesIn(fn: GoNode | null, read: GoNode, asking: Asking): GoNode[] {
+  const { values, flags } = asking.subject;
+  if (fn !== null && values.size > 0) {
+    return usesOfNames(fn, asking);
+  }
+  // `_, ok := os.LookupEnv("X")` only asks whether it is set.
+  return flags.size > 0 ? [] : [read];
+}
+
+/** Whether a missing value gets to this node for sure, past every test on the way. */
+function reachedWithout(node: GoNode, asking: Asking): boolean {
+  const { parent } = node;
+  if (parent === null || FUNCTION_TYPES.has(node.type)) {
+    return true;
+  }
+  const passed = [...testsInto(parent, node), ...testsLeftBefore(parent, node)];
+  return (
+    passed.every(
+      ({ test, outcome }) => missingGoes(test, asking) === outcome,
+    ) && reachedWithout(parent, asking)
+  );
 }
 
 /** `cmp.Or(os.Getenv("X"), "d")` gives back its first argument that is not empty. */
@@ -634,14 +684,25 @@ const MISSING_GOES: Record<string, (node: GoNode, asking: Asking) => Missing> =
       const operator = node.childForFieldName("operator")?.text ?? "";
       const joined = JOINS[operator];
       if (joined === undefined) {
-        return comparedWhenMissing(node, operator, asking);
+        return (
+          comparedWithFixed(node, asking) ??
+          orderedWhenMissing(node, operator, asking)
+        );
       }
       return joined(
         sideMissing(node, "left", asking),
         sideMissing(node, "right", asking),
       );
     },
-    expression_case: (node, asking) => caseWhenMissing(node, asking),
+    call_expression: (node, asking) => comparedWithFixed(node, asking),
+    identifier: (node, asking) => {
+      const kept = keptIn(node, asking);
+      return kept === null ? null : missingGoes(kept, asking);
+    },
+    expression_case: (node, asking) =>
+      tagOf(node) === null
+        ? caseWithNoTag(node, asking)
+        : comparedWithFixed(node, asking),
   };
 
 function missingGoes(node: GoNode, asking: Asking): Missing {
@@ -649,6 +710,83 @@ function missingGoes(node: GoNode, asking: Asking): Missing {
   return isFlag(node, asking) || isValue(node, asking)
     ? false
     : (MISSING_GOES[node.type]?.(node, asking) ?? null);
+}
+
+const WRITES: ReadonlySet<string> = new Set([
+  "short_var_declaration",
+  "var_spec",
+  "assignment_statement",
+]);
+
+/** The test whose outcome a name is given, `on := v == "a"`, when nothing else writes the name. */
+function keptIn(
+  name: GoNode,
+  { subject, reading: { names } }: Asking,
+): GoNode | null {
+  const key = valueKeyOf(names, name);
+  // Only a variable is read outside of the function that tests it.
+  const scope =
+    subject.variable === null ? outermostFunction(name) : scopeOf(name, names);
+  const writes = (scope?.descendantsOfType(WRITES) ?? [])
+    .map((owner) => ({ owner, keys: assignedKeysOf(owner, names) }))
+    .filter(({ keys }) => keys.includes(key));
+  const [only, ...more] = writes;
+  if (only === undefined || more.length > 0) {
+    return null;
+  }
+  const { owner, keys } = only;
+  const values = namedOf(
+    owner.childForFieldName("right") ?? owner.childForFieldName("value"),
+  );
+  const kept = values[keys.indexOf(key)];
+  return kept !== undefined &&
+    values.length === keys.length &&
+    KEPT_TESTS.has(peelParens(kept).type)
+    ? kept
+    : null;
+}
+
+const KEPT_TESTS: ReadonlySet<string> = new Set([
+  "binary_expression",
+  "unary_expression",
+  "call_expression",
+]);
+
+/** The function a node is in, outside of any literal: a closure sees the names of the functions around it. */
+function outermostFunction(node: GoNode): GoNode | null {
+  const fn = enclosingFunction(node);
+  const around = fn?.parent ? outermostFunction(fn.parent) : null;
+  return around ?? fn;
+}
+
+/** Where a name can be used: the whole file for one of the package, and else the function it is in. */
+function scopeOf(name: GoNode, names: GoFileNames): GoNode | null {
+  return readName(names, name).kind === "package"
+    ? name.tree.rootNode
+    : outermostFunction(name);
+}
+
+/** Every use of the name that a test's outcome is given to, or null when it isn't given to one. */
+function usesOfKept(
+  test: GoNode,
+  { reading: { names } }: Asking,
+): GoNode[] | null {
+  const list = test.parent;
+  const owner = list?.type === "expression_list" ? list.parent : null;
+  const at = namedOf(list).findIndex(({ id }) => id === test.id);
+  const key = owner === null ? null : assignedKeysOf(owner, names)[at];
+  const target = owner === null ? undefined : targetsOf(owner)[at];
+  if (owner === null || !key || target === undefined) {
+    return null;
+  }
+  const around = outermostFunction(test);
+  // Another function can run at any time, so the order says nothing there.
+  return (scopeOf(target, names)?.descendantsOfType(IDENTIFIERS) ?? []).filter(
+    (name) =>
+      valueKeyOf(names, name) === key &&
+      (name.startIndex >= owner.endIndex ||
+        outermostFunction(name)?.id !== around?.id),
+  );
 }
 
 function sideMissing(node: GoNode, side: string, asking: Asking): Missing {
@@ -674,61 +812,113 @@ const JOINS: Record<string, (left: Missing, right: Missing) => Missing> = {
 
 type Scalar = string | number | boolean;
 
-const COMPARE: Record<string, (left: Scalar, right: Scalar) => boolean> = {
-  "==": (left, right) => left === right,
-  "!=": (left, right) => left !== right,
+const EQUALITIES: Record<string, boolean> = { "==": true, "!=": false };
+
+const ORDERS: Record<string, (left: Scalar, right: Scalar) => boolean> = {
   "<": (left, right) => left < right,
   "<=": (left, right) => left <= right,
   ">": (left, right) => left > right,
   ">=": (left, right) => left >= right,
 };
 
-/**
- * A comparison of the read, its length or its flag with a value the
- * evaluator settles: `v == ""`, `len(v) > 0`, `v != "false"`.
- */
-function comparedWhenMissing(
+/** `v == ""`, `v != "false"`, `len(v) == 0`, `strings.EqualFold(v, "true")` and a case of `switch v`. */
+const comparisonsOf = (asking: Asking): ComparisonReading<GoNode> => ({
+  comparisonsAt: (test) => comparisonsAt(test, asking),
+  fixedValue: (value) => settledOf(value, asking) ?? undefined,
+  whenMissing: (side, other) => zeroOf(side, other, asking),
+});
+
+const comparedWithFixed = (node: GoNode, asking: Asking): Missing =>
+  comparedWhenMissing(node, comparisonsOf(asking));
+
+function comparisonsAt(
+  node: GoNode,
+  asking: Asking,
+): FixedComparison<GoNode>[] {
+  const left = node.childForFieldName("left");
+  const right = node.childForFieldName("right");
+  const whenEqual = EQUALITIES[node.childForFieldName("operator")?.text ?? ""];
+  if (left !== null && right !== null && whenEqual !== undefined) {
+    return eitherWayRound(left, right, whenEqual);
+  }
+  if (node.type === "expression_case") {
+    const value = tagOf(node);
+    const fixed = namedOf(node.childForFieldName("value"));
+    return value === null ? [] : [{ value, fixed, whenEqual: true }];
+  }
+  const [one, other] = namedOf(node.childForFieldName("arguments"));
+  return one !== undefined && other !== undefined && calls(node, FOLDED, asking)
+    ? eitherWayRound(one, other, true)
+    : [];
+}
+
+/** What `switch v` compares in each of its cases, or null in a switch with no tag. */
+function tagOf(clause: GoNode): GoNode | null {
+  return clause.parent?.childForFieldName("value") ?? null;
+}
+
+/** A length or a value compared by its order: `len(v) > 0`. */
+function orderedWhenMissing(
   node: GoNode,
   operator: string,
   asking: Asking,
 ): Missing {
-  const compare = COMPARE[operator];
+  const compare = ORDERS[operator];
   const left = node.childForFieldName("left");
   const right = node.childForFieldName("right");
   if (compare === undefined || left === null || right === null) {
     return null;
   }
-  const leftZero = zeroOf(left, right, asking);
-  if (leftZero !== null) {
-    const other = settledOf(right, asking);
-    return typeof other === typeof leftZero && other !== null
-      ? compare(leftZero, other)
-      : null;
-  }
-  const rightZero = zeroOf(right, left, asking);
-  if (rightZero === null) {
-    return null;
-  }
-  const other = settledOf(left, asking);
-  return typeof other === typeof rightZero && other !== null
-    ? compare(other, rightZero)
+  const settled = [settledOf(left, asking), settledOf(right, asking)] as const;
+  const empty = [
+    zeroOf(left, settled[1], asking),
+    zeroOf(right, settled[0], asking),
+  ] as const;
+  const one = empty[0] ?? settled[0];
+  const other = empty[1] ?? settled[1];
+  return (empty[0] ?? empty[1]) !== undefined &&
+    one !== null &&
+    other !== null &&
+    typeof one === typeof other
+    ? compare(one, other)
     : null;
 }
 
 /**
- * What a side of a test is when the read came back empty, or null for a
- * side that isn't the read. Go only compares values of one type, so the
- * other side says which zero value it is.
+ * What a side of a test is when the read came back empty, or undefined
+ * for a side that isn't the read. Go only compares values of one type,
+ * so the other side says which zero value it is.
  */
-function zeroOf(side: GoNode, other: GoNode, asking: Asking): Scalar | null {
+function zeroOf(
+  side: GoNode,
+  other: Scalar | null,
+  asking: Asking,
+): Scalar | undefined {
   if (isValue(side, asking)) {
-    return zeroLike(settledOf(other, asking));
+    return zeroLike(other);
   }
   if (isFlag(side, asking)) {
     return false;
   }
   const measured = lengthOf(peelParens(side), asking);
-  return measured !== null && isValue(measured, asking) ? 0 : null;
+  return measured !== null && isValue(measured, asking) ? 0 : undefined;
+}
+
+const FOLDED = ["strings.EqualFold"];
+
+/** Functions that give an empty string back for an empty one. */
+const KEEP_EMPTY = ["strings.ToLower", "strings.ToUpper", "strings.TrimSpace"];
+
+function calls(
+  call: GoNode,
+  functions: readonly string[],
+  { reading }: Asking,
+): boolean {
+  const key = nodeKey(reading.names.path, call);
+  return (
+    call.type === "call_expression" &&
+    functions.some((path) => reading.source.callsGlobal?.(key, path) === true)
+  );
 }
 
 /** The argument of the builtin `len(x)`, or null for anything else. */
@@ -760,29 +950,15 @@ function settledOf(node: GoNode, asking: Asking): Scalar | null {
     : scalarOf(evaluatedValue(node, asking.reading.source.db));
 }
 
-/**
- * A case of `switch v { case "": .. }` takes a missing value when one of
- * its values is empty. In a switch with no tag, each of a case's tests
- * is read on its own, and the case takes the value when one of them does.
- */
-function caseWhenMissing(clause: GoNode, asking: Asking): Missing {
-  const values = namedOf(clause.childForFieldName("value"));
-  const tag = clause.parent?.childForFieldName("value") ?? null;
-  const each = values.map((value) => {
-    if (tag === null) {
-      return missingGoes(value, asking);
-    }
-    return isValue(tag, asking) ? equalsEmpty(value, asking) : null;
-  });
+/** In a switch with no tag, a case takes a missing value when one of its tests does. */
+function caseWithNoTag(clause: GoNode, asking: Asking): Missing {
+  const each = namedOf(clause.childForFieldName("value")).map((value) =>
+    missingGoes(value, asking),
+  );
   if (each.includes(true)) {
     return true;
   }
   return each.length > 0 && each.every((one) => one === false) ? false : null;
-}
-
-function equalsEmpty(value: GoNode, asking: Asking): Missing {
-  const settled = settledOf(value, asking);
-  return settled === null ? null : settled === zeroLike(settled);
 }
 
 /** The read, a name it was assigned to, or another read of the same variable. */
@@ -797,6 +973,10 @@ function isValue(node: GoNode, asking: Asking): boolean {
       value.startIndex >= subject.from &&
       subject.values.has(valueKeyOf(reading.names, value))
     );
+  }
+  const [passed] = namedOf(value.childForFieldName("arguments"));
+  if (passed !== undefined && calls(value, KEEP_EMPTY, asking)) {
+    return isValue(passed, asking);
   }
   if (subject.variable === null || value.type !== "call_expression") {
     return false;
@@ -815,24 +995,150 @@ function isFlag(node: GoNode, asking: Asking): boolean {
   );
 }
 
-/**
- * Whether the read is compared where it is, and the comparison's value
- * is kept rather than branched on: `return os.Getenv("X") != ""`. The
- * program asks whether the variable is set, which copes with it unset.
- */
-function isKeptTest(read: GoNode, asking: Asking): boolean {
-  const comparison = climbParens(read).parent;
-  if (
-    comparison?.type !== "binary_expression" ||
-    missingGoes(comparison, asking) === null
-  ) {
+/** Every use of the names the read was assigned to, up to where the function writes them again. */
+function usesOfNames(fn: GoNode, asking: Asking): GoNode[] {
+  const { subject, reading } = asking;
+  const rewrittenAt = rewrittenAtOf(fn, asking);
+  return fn
+    .descendantsOfType(IDENTIFIERS)
+    .filter(
+      (name) =>
+        name.startIndex >= subject.from &&
+        name.startIndex < rewrittenAt &&
+        subject.values.has(valueKeyOf(reading.names, name)) &&
+        !isThrownAway(name),
+    );
+}
+
+const IDENTIFIERS: ReadonlySet<string> = new Set(["identifier"]);
+
+/** `_ = v` keeps the compiler quiet about a name that isn't used. */
+function isThrownAway(name: GoNode): boolean {
+  const statement = name.parent?.parent ?? null;
+  return (
+    statement?.type === "assignment_statement" &&
+    targetsOf(statement).every(({ text }) => text === BLANK)
+  );
+}
+
+/** How Go writes the uses of a value, for the rule every adapter shares. The paths have looked at what fails. */
+const USES: UseReading<GoNode, Asking> = {
+  parentOf: ({ parent }) => parent,
+  isFunction: ({ type }) => FUNCTION_TYPES.has(type),
+  fallbackOf: () => null,
+  askedAround: testAround,
+  throwsAfter: ({ child }, asking) =>
+    isBranchedOn(child) || child.type === SWITCH
+      ? mayFailAfter(child, asking)
+      : null,
+  failingExits: () => [],
+  keptOutcome: (test, asking) => {
+    const uses = usesOfKept(test, asking);
+    return uses === null ? null : { uses, tested: asking };
+  },
+  testsInto,
+  testsLeftBefore,
+  isShownBy: (test, outcome, asking) => missingGoes(test, asking) === !outcome,
+  missingThrowsAt: () => false,
+  assignedBefore: () => false,
+};
+
+const SWITCH = "expression_switch_statement";
+
+/** Whether a test may end in a failing exit, for one that the read's own paths haven't settled. */
+function mayFailAfter(test: GoNode, asking: Asking): boolean {
+  const around = outermostFunction(test);
+  const fn = enclosingFunction(test);
+  const { settled } = asking;
+  if (settled && around?.id === settled.id) {
     return false;
   }
-  let test = climbParens(comparison);
-  while (test.parent !== null && isJoinedTest(test.parent)) {
-    test = climbParens(test.parent);
+  return fn === null || copingOverPaths(fn, asking)?.coping !== "defaulted";
+}
+
+function testAround(use: GoNode, asking: Asking): AskedAt<GoNode> | null {
+  return askedAround(
+    use,
+    {
+      // An argument is a part of its call, and the list around it says nothing.
+      parentOf: ({ parent }) =>
+        parent?.type === "argument_list" ? parent.parent : parent,
+      climbed: climbParens,
+      stepOf: (parent, child, isAnswer) => {
+        if (isAnswer) {
+          return isJoinedTest(parent) ? "throughLogical" : "answer";
+        }
+        if (isBranchedOn(child)) {
+          return "answer";
+        }
+        return missingGoes(parent, asking) === null
+          ? "uses"
+          : "comparedWithFixed";
+      },
+      isLeftOfAnd: () => false,
+      armsOf: (node) =>
+        node.type === SWITCH
+          ? namedOf(node).filter(({ type }) => type === "expression_case")
+          : null,
+    },
+    comparisonsOf(asking),
+  );
+}
+
+/** The tests `parent` makes before it runs `child`, one of its own parts. */
+function testsInto(parent: GoNode, child: GoNode): PassedTest<GoNode>[] {
+  const condition = parent.childForFieldName("condition");
+  if (parent.type === "if_statement" && condition !== null) {
+    return ARMS.flatMap(([arm, outcome]) =>
+      parent.childForFieldName(arm)?.id === child.id
+        ? [{ test: condition, outcome }]
+        : [],
+    );
   }
-  return !isBranchedOn(test);
+  const [first] = namedOf(parent);
+  if (parent.type === "expression_case") {
+    return first?.id === child.id ? [] : [{ test: parent, outcome: true }];
+  }
+  if (parent.type === "default_case") {
+    return namedOf(parent.parent)
+      .filter(({ type }) => type === "expression_case")
+      .map((test) => ({ test, outcome: false }));
+  }
+  const operator = parent.childForFieldName("operator")?.text ?? "";
+  return operator in JOINS &&
+    first !== undefined &&
+    parent.childForFieldName("right")?.id === child.id
+    ? [{ test: first, outcome: operator === "&&" }]
+    : [];
+}
+
+const ARMS: readonly (readonly [string, boolean])[] = [
+  ["consequence", true],
+  ["alternative", false],
+];
+
+const LEAVING: ReadonlySet<string> = new Set([
+  "return_statement",
+  "continue_statement",
+  "break_statement",
+]);
+
+/** The test of each `if` before `child` whose arm leaves, since `child` runs when it came out the other way. */
+function testsLeftBefore(parent: GoNode, child: GoNode): PassedTest<GoNode>[] {
+  return namedOf(parent)
+    .filter(
+      (before) =>
+        before.type === "if_statement" && before.endIndex <= child.startIndex,
+    )
+    .flatMap((before) => {
+      const test = before.childForFieldName("condition");
+      const arm = before.childForFieldName("consequence");
+      return test !== null &&
+        arm !== null &&
+        statementsOf(arm).some(({ type }) => LEAVING.has(type))
+        ? [{ test, outcome: false }]
+        : [];
+    });
 }
 
 /** `!a`, `a && b` and `a || b` pass a test's outcome on to the test around them. */

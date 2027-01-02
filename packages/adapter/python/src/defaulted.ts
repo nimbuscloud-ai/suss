@@ -11,6 +11,8 @@
  * defaulted only by a test that runs before it.
  */
 
+import { isPresentAt, isSafeUse } from "@suss/extractor";
+
 import { absentPathRaises, continuationRaises } from "./absentPath.js";
 import {
   children,
@@ -23,6 +25,7 @@ import {
   climbParens,
   conditionOf,
   isShownBy,
+  LEAVING_TYPES,
   peelParens,
   type Tested,
   testAround,
@@ -34,10 +37,10 @@ import {
   spellsEnvironment,
 } from "./stdlib/environmentRead.js";
 
+import type { AskedAt, KeptOutcome, UseReading } from "@suss/extractor";
 import type { SiteRead } from "@suss/recognize";
 import type { PythonFactSource } from "./factSource.js";
 import type { PyNode } from "./parser.js";
-import type { AskedAt } from "./presence.js";
 
 /**
  * An environment read as the environment chain reads it, and the facts
@@ -88,13 +91,10 @@ export function decidesPresence(
 export function isDefaultedAt(read: PyNode, variable?: VariableRead): boolean {
   const tested =
     variable === undefined ? sameText(read) : sameVariable(variable);
-  if (hasFallbackOperand(read) || isPresentAt(read, tested)) {
-    return true;
-  }
   if (variable?.site.raises === true) {
-    return false;
+    return fallbackOperandOf(read) !== null || isPresentAt(read, tested, USES);
   }
-  if (isPresenceTest(read, tested)) {
+  if (isSafeUse(read, tested, USES)) {
     return true;
   }
   const local = localNamedBy(read);
@@ -105,8 +105,24 @@ export function isDefaultedAt(read: PyNode, variable?: VariableRead): boolean {
     is: (expression) => refersTo(expression, local),
     isKeyOf: () => false,
   };
-  return usesOf(local).every((use) => isSafeUse(use, throughLocal));
+  return usesOf(local).every((use) => isSafeUse(use, throughLocal, USES));
 }
+
+/** How Python writes the uses of a value, for the rule every adapter shares. */
+const USES: UseReading<PyNode, Tested> = {
+  parentOf: (node) => node.parent,
+  isFunction: ({ type }) => type === "function_definition" || type === "lambda",
+  fallbackOf: fallbackOperandOf,
+  askedAround: (use, tested) => testAround(use, { compares: tested }),
+  throwsAfter: raisesAfter,
+  failingExits,
+  keptOutcome,
+  testsInto,
+  testsLeftBefore,
+  isShownBy,
+  missingThrowsAt: absentPathRaises,
+  assignedBefore,
+};
 
 /** A test is about a read when it writes the same source text. */
 function sameText(read: PyNode): Tested {
@@ -142,25 +158,12 @@ function isSameKey(one: SiteRead, other: SiteRead): boolean {
     : one.entry === other.entry;
 }
 
-/** Whether a missing value never reaches this use. */
-function isSafeUse(use: PyNode, tested: Tested): boolean {
-  return (
-    hasFallbackOperand(use) ||
-    isPresenceTest(use, tested) ||
-    isPresentAt(use, tested)
-  );
-}
-
 /**
- * Whether an `or` supplies a value when this read comes back empty. The
- * climb continues through a chain, so B in `A or B or "d"` counts, and
- * stops where the read is the final operand and is itself the fallback.
+ * The right side of the `or` this read falls back through, or null when
+ * nothing falls back from it. The climb continues through a chain, so B
+ * in `A or B or "d"` counts, and stops where the read is the final
+ * operand and is itself the fallback.
  */
-function hasFallbackOperand(node: PyNode): boolean {
-  return fallbackOperandOf(node) !== null;
-}
-
-/** The right side of the `or` this read falls back through, or null when nothing falls back from it. */
 export function fallbackOperandOf(node: PyNode): PyNode | null {
   let child = node;
   let parent = node.parent;
@@ -185,69 +188,53 @@ export function fallbackOperandOf(node: PyNode): PyNode | null {
   return null;
 }
 
-/**
- * Whether the value is only tested here and never passed on: `if x:`,
- * `not x`, `x is None`, or a conditional expression's condition. An
- * `and` or `or` operand counts when the whole expression is tested the
- * same way or its result is thrown away. A test that branches counts
- * only when the path a missing value takes does not raise, so
- * `if not x: raise ...` leaves the read required.
- */
-function isPresenceTest(node: PyNode, tested: Tested): boolean {
-  const asked = testAround(node);
-  return asked !== null && isTestedAt(asked, tested);
-}
-
-/** Where a test's value ends up: the condition of a branch, a statement of its own, or a boolean kept for later. */
-function isTestedAt(
-  { parent, child, compared, negated, throughLogical, guardsAnd }: AskedAt,
+/** Where a test's value ends up: the condition of a branch, an `assert`, a statement of its own, or a boolean kept for later. */
+function raisesAfter(
+  { parent, child, comparedWithFixed, throughLogical }: AskedAt<PyNode>,
   tested: Tested,
-): boolean {
+): boolean | null {
   if (child.type === "match_statement") {
-    return !absentPathRaises(child, tested);
+    return absentPathRaises(child, tested);
   }
   if (conditionOf(parent)?.id === child.id) {
-    return !absentPathRaises(parent, tested);
+    return absentPathRaises(parent, tested);
   }
-  if (throughLogical && parent.type === "expression_statement") {
-    return !continuationRaises(parent);
+  if (comparedWithFixed && parent.type === "assert_statement") {
+    // An `assert` passes for sure when only a value that is there fails it.
+    return !isShownBy(child, false, tested);
   }
-  return compared || negated || guardsAnd;
+  return throughLogical && parent.type === "expression_statement"
+    ? continuationRaises(parent)
+    : null;
 }
 
-/**
- * Whether some enclosing test has already passed by the time `node`
- * runs: `node` is in the branch a present value takes, or it follows an
- * `if` that leaves on the absent branch. Raising there does not count: a
- * program that raises has not coped with the missing value.
- */
-function isPresentAt(node: PyNode, tested: Tested): boolean {
-  let child = node;
-  let parent = node.parent;
-  let crossedFunction = false;
-  while (parent !== null) {
-    if (child.type === "function_definition" || child.type === "lambda") {
-      crossedFunction = true;
-    }
-    const inBranch = testsInto(parent, child).some((passed) =>
-      isShownBy(passed.test, passed.outcome, tested),
-    );
-    const pastExit = testsLeftBefore(
-      parent,
-      child,
-      (exit) => exit === "leave",
-    ).some((passed) => isShownBy(passed.test, passed.outcome, tested));
-    if (
-      (inBranch && !absentPathRaises(parent, tested)) ||
-      pastExit ||
-      (!crossedFunction && assignedBefore(parent, child, tested))
-    ) {
-      return true;
-    }
-    child = parent;
-    parent = parent.parent;
-  }
-  return false;
+const EXIT_CALLS = new Set(["sys.exit", "exit", "quit", "os._exit"]);
+
+/** The codes that say the program went well. Python exits 0 for none, and 1 for a message. */
+const WENT_WELL = new Set(["0", "None"]);
+
+function failingExits({ parent, child }: AskedAt<PyNode>): PyNode[] {
+  const asking = child.type === "match_statement" ? child : parent;
+  const branch =
+    asking.type === "elif_clause" ? (asking.parent ?? asking) : asking;
+  const after = children(branch.parent).filter(
+    ({ type, startIndex }) =>
+      type === "expression_statement" && startIndex >= branch.endIndex,
+  );
+  const isExit = (call: PyNode): boolean =>
+    EXIT_CALLS.has(field(call, "function")?.text ?? "");
+  const inside = branch.descendantsOfType("call").filter(isExit);
+  // When neither side leaves, the exits after the test end the program either way.
+  const leaves =
+    inside.length > 0 ||
+    branch.descendantsOfType([...LEAVING_TYPES]).length > 0;
+  const later = after
+    .flatMap((statement) => statement.namedChild(0) ?? [])
+    .filter(isExit);
+  return [...inside, ...(leaves ? later : [])].filter((call) => {
+    const code = children(field(call, "arguments"))[0]?.text ?? "0";
+    return !WENT_WELL.has(code);
+  });
 }
 
 /**
@@ -328,7 +315,7 @@ function setsDefaultIn(call: PyNode, tested: Tested): boolean {
   );
 }
 
-/** A local the read initializes, the function it belongs to, and the key its uses share. */
+/** A name that is given a value, the function or the module it belongs to, and the key its uses share. */
 interface Local {
   name: PyNode;
   scope: PyNode;
@@ -341,7 +328,12 @@ interface Local {
  * where its uses are out of sight.
  */
 function localNamedBy(read: PyNode): Local | null {
-  const value = climbParens(read);
+  const local = nameGiven(read);
+  return local === null || functionBinding(local.name) === null ? null : local;
+}
+
+function nameGiven(given: PyNode): Local | null {
+  const value = climbParens(given);
   const assignment = value.parent;
   if (
     assignment === null ||
@@ -351,13 +343,34 @@ function localNamedBy(read: PyNode): Local | null {
     return null;
   }
   const name = field(assignment, "left");
-  const scope = enclosingFunction(assignment);
-  if (name === null || name.type !== "identifier" || scope === null) {
+  if (name === null || name.type !== "identifier") {
     return null;
   }
-  return functionBinding(name) === null
-    ? null
-    : { name, scope, key: bindingKeyOf(name) };
+  const scope =
+    functionBinding(name) === null
+      ? name.tree.rootNode
+      : enclosingFunction(assignment);
+  return scope === null ? null : { name, scope, key: bindingKeyOf(name) };
+}
+
+/** The name a test's outcome is assigned to, at the top of the module too. */
+function keptOutcome(
+  outcome: PyNode,
+  tested: Tested,
+): KeptOutcome<PyNode, Tested> | null {
+  const kept = nameGiven(outcome);
+  if (kept === null) {
+    return null;
+  }
+  return {
+    uses: usesOf(kept),
+    tested: {
+      ...tested,
+      followsNames: true,
+      outcomeIn: (name) =>
+        refersTo(name, kept) ? outcome : (tested.outcomeIn?.(name) ?? null),
+    },
+  };
 }
 
 /**
