@@ -25,6 +25,16 @@ const SUSS_BIN = path.resolve(
 
 const SUSS_TIMEOUT_MS = 120_000;
 
+/**
+ * Passing both heap flags on `node` skips `bin.js`'s `startWithEnoughHeap`
+ * re-exec, avoiding a second cold Node boot on every CLI invocation while
+ * keeping `--max-semi-space-size` small for concurrent fixture runs.
+ */
+const CONFORMANCE_NODE_FLAGS = [
+  "--max-old-space-size=4096",
+  "--max-semi-space-size=64",
+];
+
 interface Run {
   status: number | null;
   stdout: string;
@@ -36,13 +46,17 @@ function runSuss(
   cwd: string,
   env: NodeJS.ProcessEnv = {},
 ): Run {
-  const result = spawnSync(process.execPath, [SUSS_BIN, ...args], {
-    cwd,
-    env: { ...process.env, ...env },
-    encoding: "utf8",
-    timeout: SUSS_TIMEOUT_MS,
-    stdio: ["ignore", "pipe", "pipe"],
-  });
+  const result = spawnSync(
+    process.execPath,
+    [...CONFORMANCE_NODE_FLAGS, SUSS_BIN, ...args],
+    {
+      cwd,
+      env: { ...process.env, ...env },
+      encoding: "utf8",
+      timeout: SUSS_TIMEOUT_MS,
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
   return {
     status: result.status,
     stdout: result.stdout ?? "",
@@ -56,11 +70,15 @@ function runSussAsync(
   env: NodeJS.ProcessEnv = {},
 ): Promise<Run> {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [SUSS_BIN, ...args], {
-      cwd,
-      env: { ...process.env, ...env },
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    const child = spawn(
+      process.execPath,
+      [...CONFORMANCE_NODE_FLAGS, SUSS_BIN, ...args],
+      {
+        cwd,
+        env: { ...process.env, ...env },
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     let timedOut = false;
@@ -84,6 +102,42 @@ function runSussAsync(
       });
     });
   });
+}
+
+/** Runs `suss` asynchronously, checks exit status, and returns combined output. */
+export async function runSussOutputAsync(
+  cwd: string,
+  args: readonly string[],
+  expected: readonly number[] = [0],
+  env: NodeJS.ProcessEnv = {},
+): Promise<string> {
+  const run = await runSussAsync(args, cwd, env);
+  if (run.status === null || !expected.includes(run.status)) {
+    throw new Error(
+      `suss ${args.join(" ")} exited with ${run.status}:\n${run.stderr}${run.stdout}`,
+    );
+  }
+  return run.stdout + run.stderr;
+}
+
+/** Runs `fn` over `items` with at most `limit` in flight, preserving order. */
+export async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const workerCount = Math.min(Math.max(1, limit), items.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (next < items.length) {
+        const index = next++;
+        results[index] = await fn(items[index] as T, index);
+      }
+    }),
+  );
+  return results;
 }
 
 function failed(what: string, args: readonly string[], run: Run): Error {
@@ -157,18 +211,30 @@ export interface CheckJson {
 // there to cause. 3 is a run with nothing to pair, and `run` says so.
 const CHECK_WROTE_JSON = [0, 1, 3];
 
-/** `check --dir` over the summaries extract wrote. */
-export function checkSummaries(dir: string): CheckJson {
-  const args = ["check", "--dir", dir, "--json"];
-  const run = runSuss(args, dir);
+function parseCheck(dir: string, args: readonly string[], run: Run): CheckJson {
   if (run.status === null || !CHECK_WROTE_JSON.includes(run.status)) {
     throw failed(`checking ${dir}`, args, run);
   }
   return JSON.parse(run.stdout) as CheckJson;
 }
 
+/** `check --dir` over the summaries extract wrote. */
+export function checkSummaries(dir: string): CheckJson {
+  const args = ["check", "--dir", dir, "--json"];
+  return parseCheck(dir, args, runSuss(args, dir));
+}
+
+/** Asynchronous form of `checkSummaries` for concurrent test runs. */
+export async function checkSummariesAsync(dir: string): Promise<CheckJson> {
+  const args = ["check", "--dir", dir, "--json"];
+  return parseCheck(dir, args, await runSussAsync(args, dir));
+}
+
 /** `check` over the summaries extract wrote and an OpenAPI document, in a folder below `out`. */
-export function checkWithContract(out: string, document: unknown): CheckJson {
+export async function checkWithContractAsync(
+  out: string,
+  document: unknown,
+): Promise<CheckJson> {
   const dir = path.join(out, "contract");
   const source = path.join(out, "openapi.json");
   fs.mkdirSync(dir);
@@ -185,11 +251,11 @@ export function checkWithContract(out: string, document: unknown): CheckJson {
     "-o",
     path.join(dir, "openapi.json"),
   ];
-  const run = runSuss(args, out);
+  const run = await runSussAsync(args, out);
   if (run.status !== 0) {
     throw failed(`reading ${source}`, args, run);
   }
-  return checkSummaries(dir);
+  return checkSummariesAsync(dir);
 }
 
 export interface AskJson {

@@ -1098,15 +1098,24 @@ for (const kind of HELPER_KINDS) {
               out,
             );
             const extracted = extractHelperAccesses(kind, summaries);
-            const askResults = new Map<string, AskJson>();
-            for (const question of askQuestionsNeeded(
+            const questions = askQuestionsNeeded(
               kind,
               expected,
               extracted,
               language,
-            )) {
-              askResults.set(question, await askQuestionAsync(question, out));
-            }
+            );
+            const [askEntries, callerAnswer] = await Promise.all([
+              Promise.all(
+                questions.map(
+                  async (question) =>
+                    [question, await askQuestionAsync(question, out)] as const,
+                ),
+              ),
+              spec.otherCallers === true
+                ? askQuestionAsync(callerListQuestion(spec, language), out)
+                : Promise.resolve(undefined),
+            ]);
+            const askResults = new Map<string, AskJson>(askEntries);
 
             const graded = gradeHelperCase(
               kind,
@@ -1117,16 +1126,8 @@ for (const kind of HELPER_KINDS) {
               askResults,
             );
             const result =
-              spec.otherCallers === true
-                ? gradeCallerList(
-                    graded,
-                    spec,
-                    expected,
-                    await askQuestionAsync(
-                      callerListQuestion(spec, language),
-                      out,
-                    ),
-                  )
+              callerAnswer !== undefined
+                ? gradeCallerList(graded, spec, expected, callerAnswer)
                 : graded;
 
             if (known !== undefined) {
