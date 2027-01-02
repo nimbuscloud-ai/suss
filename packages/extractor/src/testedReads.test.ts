@@ -125,6 +125,14 @@ describe("readsAfterTests", () => {
     expect(knownAfter("truthy order.error")).toEqual(nothing);
   });
 
+  it("adds nothing to a read of the whole response, whatever was tested", () => {
+    const whole = { node: "json", of: "json", atEach: [[{ path: [] }]] };
+    const passed = [{ test: "truthy json.error", outcome: true }];
+    expect(readsAfterTests([whole], presenceOf(passed), places)).toEqual([
+      { node: "json", read: { path: [] } },
+    ]);
+  });
+
   it("says nothing about a field after a test of the body alone", () => {
     expect(knownAfter("truthy json").shownAt).toEqual(steps());
   });
