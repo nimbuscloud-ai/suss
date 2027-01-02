@@ -17,7 +17,7 @@ import { type ClassDeclaration, Node, type SourceFile } from "ts-morph";
 import { NAMESPACE_IMPORT_NAME } from "@suss/resolution";
 
 import { symbolOf } from "../checkerMemo.js";
-import { recordFileDependency } from "../depTracking.js";
+import { isTrackingReads, recordFileDependency } from "../depTracking.js";
 import { isModuleItself, loadsBehind } from "../facts/moduleLoads.js";
 import { nextAliasedSymbol } from "../moduleExports.js";
 import { thrownValueOf } from "./thrownValue.js";
@@ -202,6 +202,9 @@ const MAX_ALIAS_HOPS = 8;
  * file's summary is read again when one of them changes.
  */
 function noteFilesOnTheWay(written: Node): void {
+  if (!isTrackingReads()) {
+    return;
+  }
   let symbol = symbolOf(written);
   for (let hop = 0; hop < MAX_ALIAS_HOPS && symbol !== undefined; hop++) {
     for (const declaration of symbol.getDeclarations()) {

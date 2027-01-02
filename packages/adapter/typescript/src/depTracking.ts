@@ -65,6 +65,11 @@ export function createDependencySink(): DependencySink {
 
 let activeSink: DependencySink | null = null;
 
+/** Whether an extraction run is currently collecting cross-file read dependencies. */
+export function isTrackingReads(): boolean {
+  return activeSink !== null;
+}
+
 export function withDependencySink<T>(sink: DependencySink, fn: () => T): T {
   const previous = activeSink;
   activeSink = sink;

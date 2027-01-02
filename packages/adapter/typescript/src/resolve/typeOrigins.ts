@@ -15,7 +15,7 @@
 import { Node, SyntaxKind } from "ts-morph";
 
 import { symbolOf } from "../checkerMemo.js";
-import { recordReads } from "../depTracking.js";
+import { isTrackingReads, recordReads } from "../depTracking.js";
 import { isFunctionRoot } from "../discovery/shared.js";
 import { createProgramMemo } from "../programMemo.js";
 import { Reads } from "../reads.js";
@@ -76,12 +76,17 @@ import type { FunctionRoot } from "../conditions.js";
  */
 export function declarationsOf(name: Node): Node[] {
   const declarations = declarationsBehind(symbolOf(name));
-  recordFilesPassedOver(name, declarations);
+  if (isTrackingReads()) {
+    recordFilesPassedOver(name, declarations);
+  }
   return declarations;
 }
 
 /** Reports the files `declarationsOf` would, for a name that other code looks up by itself. */
 export function recordFilesThatCouldDeclare(name: Node): void {
+  if (!isTrackingReads()) {
+    return;
+  }
   recordFilesPassedOver(name, declarationsBehind(symbolOf(name)));
 }
 
@@ -98,6 +103,9 @@ function recordFilesPassedOver(name: Node, found: readonly Node[]): void {
 
 /** Reports the project files that decide the type of an expression or a declaration. */
 export function recordTypeOrigins(start: Node): void {
+  if (!isTrackingReads()) {
+    return;
+  }
   recordReads(readsBehind(start, "all"));
 }
 
@@ -106,7 +114,9 @@ export function recordTypeOrigins(start: Node): void {
  * to the cache.
  */
 export function typeOf(node: Node, wanted: Wanted): Type {
-  recordReads(readsBehind(node, wanted));
+  if (isTrackingReads()) {
+    recordReads(readsBehind(node, wanted));
+  }
   return node.getType();
 }
 

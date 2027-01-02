@@ -621,6 +621,7 @@ export function extractRawBranches(
         resolveCallee,
         within,
         skipReturnedNodes,
+        collectCallAccounting,
       ),
     ),
     invocations: extractInvocationEffects(func, barriers),
@@ -645,8 +646,11 @@ export function extractRawBranches(
   });
   // A helper read for one call depends on what that call passed, so its
   // walk isn't kept for the next reader of the same body.
+  // Call accounting runs once per root with no dependency sink or resolution
+  // store, so skipping walk memoization keeps activeSink null and avoids cloning
+  // every terminal and invocation effect.
   const walked =
-    within === undefined
+    within === undefined && !collectCallAccounting
       ? walkBodyOnce(
           func,
           {

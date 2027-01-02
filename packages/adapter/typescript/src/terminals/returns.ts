@@ -441,6 +441,7 @@ export function tryMatchReturnStatement(
   func: FunctionRoot,
   allPatterns: TerminalPattern[],
   resolution?: ResolutionStore,
+  skipTerminalShapes = false,
 ): FoundTerminal | null {
   const match = pattern.match.type === "returnStatement" ? pattern.match : null;
   if (Node.isReturnStatement(node)) {
@@ -474,7 +475,10 @@ export function tryMatchReturnStatement(
     // response-returning routes, `extractAwaitedShape` also unwraps a
     // returned `Promise<T>` because the framework awaits it before
     // sending the body.
-    const body = expr !== undefined ? returnedBodyOf(expr, pattern) : null;
+    const body =
+      !skipTerminalShapes && expr !== undefined
+        ? returnedBodyOf(expr, pattern)
+        : null;
     return buildReturnTerminal(
       node,
       pattern,
@@ -496,7 +500,9 @@ export function tryMatchReturnStatement(
       return null;
     }
     // `body` is an Expression node.
-    const terminalBody = returnedBodyOf(body, pattern);
+    const terminalBody = skipTerminalShapes
+      ? null
+      : returnedBodyOf(body, pattern);
     // On the arrow, as a return statement's terminal is on the statement,
     // so a call the arrow returns is still an effect of its own.
     const status = statusSentFor(body, pattern, resolution);

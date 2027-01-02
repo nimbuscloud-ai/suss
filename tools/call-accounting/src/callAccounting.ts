@@ -2,7 +2,7 @@
 // against the terminal shapes every function has, with no pack in front
 // of the source.
 
-import { SyntaxKind } from "ts-morph";
+import { type Node, Project, type SourceFile, SyntaxKind } from "ts-morph";
 
 import {
   extractRawBranches,
@@ -11,12 +11,12 @@ import {
   NO_BARRIERS,
   startsItsOwnScope,
 } from "@suss/adapter-typescript";
+import { testCompilerOptions } from "@suss/test-project";
 
 import type {
   CallAccountingOutcome,
   FunctionRoot,
 } from "@suss/adapter-typescript";
-import type { SourceFile } from "ts-morph";
 
 /** One call the walk visited, resolved to where a person would look. */
 export interface CallAccountingResult {
@@ -26,6 +26,51 @@ export interface CallAccountingResult {
   readonly outcome: CallAccountingOutcome;
 }
 
+type RootBucket = "function" | "method" | "arrow" | "expression";
+
+interface RootSpec {
+  readonly bucket: RootBucket;
+  readonly include: (node: Node, inScope: boolean) => boolean;
+}
+
+const UNIT_ROOT_SPECS: ReadonlyMap<SyntaxKind, RootSpec> = new Map([
+  [
+    SyntaxKind.FunctionDeclaration,
+    { bucket: "function", include: (node) => hasBody(node) },
+  ],
+  [
+    SyntaxKind.MethodDeclaration,
+    { bucket: "method", include: (node) => hasBody(node) },
+  ],
+  [
+    SyntaxKind.ArrowFunction,
+    { bucket: "arrow", include: (_node, inScope) => !inScope },
+  ],
+  [
+    SyntaxKind.FunctionExpression,
+    { bucket: "expression", include: (_node, inScope) => !inScope },
+  ],
+]);
+
+/**
+ * Shared `ts-morph` project configuration for call-accounting fixtures and
+ * package worker shards.
+ */
+export function createCallAccountingProject(paths: readonly string[]): Project {
+  const project = new Project({
+    skipAddingFilesFromTsConfig: true,
+    skipLoadingLibFiles: true,
+    compilerOptions: {
+      ...testCompilerOptions,
+      experimentalDecorators: true,
+      emitDecoratorMetadata: true,
+      types: [],
+    },
+  });
+  project.addSourceFilesAtPaths([...paths]);
+  return project;
+}
+
 /**
  * Every function-shaped root the invocation walk treats as its own
  * unit: a named function or method, and an arrow or function expression
@@ -33,17 +78,33 @@ export interface CallAccountingResult {
  * through its enclosing root, since that root's own descent reaches it.
  */
 function unitRootsIn(sourceFile: SourceFile): FunctionRoot[] {
-  const named = [
-    ...sourceFile.getDescendantsOfKind(SyntaxKind.FunctionDeclaration),
-    ...sourceFile.getDescendantsOfKind(SyntaxKind.MethodDeclaration),
-  ].filter((fn) => hasBody(fn));
+  const buckets: Record<RootBucket, FunctionRoot[]> = {
+    function: [],
+    method: [],
+    arrow: [],
+    expression: [],
+  };
 
-  const detached = [
-    ...sourceFile.getDescendantsOfKind(SyntaxKind.ArrowFunction),
-    ...sourceFile.getDescendantsOfKind(SyntaxKind.FunctionExpression),
-  ].filter((fn) => fn.getFirstAncestor(startsItsOwnScope) === undefined);
+  function visit(node: Node, inScope: boolean): void {
+    const spec = UNIT_ROOT_SPECS.get(node.getKind());
+    if (spec !== undefined) {
+      if (spec.include(node, inScope)) {
+        buckets[spec.bucket].push(node as FunctionRoot);
+      }
+      node.forEachChild((child) => visit(child, true));
+      return;
+    }
+    const childInScope = inScope || startsItsOwnScope(node);
+    node.forEachChild((child) => visit(child, childInScope));
+  }
 
-  return [...named, ...detached];
+  sourceFile.forEachChild((child) => visit(child, false));
+  return [
+    ...buckets.function,
+    ...buckets.method,
+    ...buckets.arrow,
+    ...buckets.expression,
+  ];
 }
 
 /** Every call the invocation walk visits across every unit root in `sourceFile`. */

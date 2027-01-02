@@ -147,6 +147,7 @@ export function findTerminals(
   resolveCallee?: ResolveCallee,
   within?: HelperCall,
   skipReturnedNodes?: ReadonlySet<Node>,
+  skipTerminalShapes = false,
 ): FoundTerminal[] {
   const results: FoundTerminal[] = [];
   const substitutions = within?.substitutions;
@@ -165,6 +166,8 @@ export function findTerminals(
       originatesFrom,
       resolveCallee,
       call,
+      undefined,
+      skipTerminalShapes,
     );
   const callsThrower = callsToThrowerIn(func.getSourceFile(), originatesFrom);
   const matchers: Matchers = {
@@ -199,7 +202,14 @@ export function findTerminals(
       return arms.length > 0
         ? arms
         : foundOrNone(
-            tryMatchReturnStatement(node, pattern, func, patterns, resolution),
+            tryMatchReturnStatement(
+              node,
+              pattern,
+              func,
+              patterns,
+              resolution,
+              skipTerminalShapes,
+            ),
           );
     },
     jsxReturn: (node, pattern) =>
@@ -342,6 +352,7 @@ export function findTerminals(
             func,
             patterns,
             resolution,
+            skipTerminalShapes,
           );
         } else if (pattern.match.type === "jsxReturn") {
           found = tryMatchJsxReturn(func, pattern, resolution);
