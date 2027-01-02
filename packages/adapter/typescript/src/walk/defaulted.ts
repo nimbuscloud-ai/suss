@@ -17,9 +17,10 @@ import { Node, SyntaxKind, ts } from "ts-morph";
 
 import { isSafeUse } from "@suss/extractor";
 
-import { symbolOf } from "../checkerMemo.js";
 import { findEnclosingFunction } from "../discovery/shared.js";
+import { boundInProgram } from "../facts/extract.js";
 import { NAN_WITHOUT_VALUE } from "../facts/languageWords.js";
+import { rootIdentifier } from "../resolve/callOps.js";
 import { functionCalledAt, symbolBehind } from "../resolve/functionBehind.js";
 import { absentPathThrows, continuationThrows } from "./absentPath.js";
 import {
@@ -365,15 +366,14 @@ function makesNaNOf(parent: Node, child: Node): boolean {
 
   const callee = parent.getExpression();
   const [value, base] = parent.getArguments();
+  const root = rootIdentifier(callee);
   return (
     value === child &&
     NAN_WITHOUT_VALUE.has(callee.getText()) &&
-    // From base 31 on, letters of "undefined" are digits.
-    (base === undefined || Number(base.getText()) <= 30) &&
-    // A project's own function of the name is declared or imported in its source.
-    (symbolOf(callee)?.getDeclarations() ?? []).every((one) =>
-      one.getSourceFile().isDeclarationFile(),
-    )
+    // From base 24 on, letters of "NaN" are digits, and later those of "undefined".
+    (base === undefined || Number(base.getText()) < 24) &&
+    root !== null &&
+    !boundInProgram(root)
   );
 }
 

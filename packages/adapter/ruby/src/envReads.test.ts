@@ -1823,6 +1823,12 @@ describe("a number made from a read", () => {
     ['ENV["X"].to_i.nonzero?', false],
     ['ENV["X"].nonzero? || 5', false],
     ['ENV["X"].to_i.abs || 5', false],
+    ['ENV["X"]&.to_i || 5', true],
+    ['ENV["X"]&.to_i&.nonzero? || 5', true],
+    // nil has no `nonzero?`, and its `to_i` takes no base.
+    ['ENV["X"]&.to_i.nonzero? || 5', false],
+    ['ENV["X"].to_i(16).nonzero? || 5', false],
+    ['ENV.fetch("X").to_i.nonzero? || 5', false],
     // `Integer(nil)` raises.
     ['Integer(ENV["X"]) || 5', false],
   ])("reads %s as defaulted: %s", async (source, defaulted) => {

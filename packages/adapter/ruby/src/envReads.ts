@@ -578,6 +578,6 @@ function fallbackKeyOf(
   if (site !== null && site.fallback !== null) {
     return valueKeyOf(site.fallback);
   }
-  const operand = fallbackOperandOf(node, blankToNil);
+  const operand = fallbackOperandOf(node, blankToNil, site?.raises === true);
   return operand === null ? null : resolutionKeyOf(operand);
 }

@@ -94,6 +94,9 @@ describe("copesWithMissing with a number made from the read", () => {
     "const a = parseInt(env.X?.trim()!, 10) || 5;",
     "const a = Number(env.Y || env.X) || 5;",
     "const a = (Number(env.X) ?? 5) || 6;",
+    "const a = Number(parseInt(env.X!, 10)) || 5;",
+    "const a = Number(env.X) || 0;",
+    'const a = Number(env.X) || "";',
     "function f() { const raw = env.X; return Number(raw) || 5; }",
   ])("says yes to %s, where `||` takes its right side for NaN", (source) => {
     expect(defaulted(source)).toBe(true);
@@ -109,6 +112,10 @@ describe("copesWithMissing with a number made from the read", () => {
     ],
     ["the base isn't known", "const a = parseInt(env.X!, other()) || 5;"],
     ["the read is the base", 'const a = parseInt("7", env.X) || 5;'],
+    [
+      "the base makes digits of the letters in NaN",
+      "const a = parseInt(Number(env.X) as any, 30) || 5;",
+    ],
     ["a minus is no conversion here", "const a = -env.X! || 5;"],
   ])("says no when %s", (_, source) => {
     expect(defaulted(source)).toBe(false);
@@ -123,6 +130,19 @@ describe("copesWithMissing with a number made from the read", () => {
     expect(
       defaulted(
         'import { parseInt } from "./own.js"; const a = parseInt(env.X) || 5;',
+      ),
+    ).toBe(false);
+  });
+
+  it("says no when the project's own `Number` has no type", () => {
+    expect(
+      defaulted(
+        "export {}; const Number: any = other(); const a = Number.parseInt(env.X) || 5;",
+      ),
+    ).toBe(false);
+    expect(
+      defaulted(
+        'import Number from "not-installed"; const a = Number.parseInt(env.X) || 5;',
       ),
     ).toBe(false);
   });

@@ -113,10 +113,11 @@ export function isDefaultedAt(
     variable === undefined
       ? sameText(read, methods)
       : sameVariable(variable, methods);
-  if (fallbackOperandOf(read, blankToNil) !== null) {
+  const raises = variable?.site.raises === true;
+  if (fallbackOperandOf(read, blankToNil, raises) !== null) {
     return true;
   }
-  if (variable?.site.raises === true) {
+  if (raises) {
     return isPresentAt(read, tested, USES);
   }
   if (isSafeUse(read, tested, USES)) {
@@ -199,6 +200,7 @@ function isSameKey(one: SiteRead, other: SiteRead): boolean {
 function pastNilPreservingCalls(
   read: RbNode,
   blankToNil: ReadonlySet<string>,
+  raises: boolean,
 ): RbNode {
   let child = read;
   let parent = read.parent;
@@ -206,7 +208,7 @@ function pastNilPreservingCalls(
     parent !== null &&
     parent.type === "call" &&
     field(parent, "receiver")?.id === child.id &&
-    keepsNil(parent, blankToNil)
+    (keepsNil(parent, blankToNil) || (!raises && isPartOfNonzero(parent)))
   ) {
     child = parent;
     parent = parent.parent;
@@ -218,14 +220,28 @@ function keepsNil(call: RbNode, blankToNil: ReadonlySet<string>): boolean {
   if (field(call, "operator")?.text === "&.") {
     return true;
   }
-  const method = methodOf(call);
-  // `nil.to_i` is 0, and `nonzero?` makes nil of it again.
-  if (TO_NUMBER.has(method)) {
-    return methodOf(call.parent) === "nonzero?";
-  }
+  return blankToNil.has(methodOf(call));
+}
 
-  const isOfNumber = TO_NUMBER.has(methodOf(field(call, "receiver")));
-  return blankToNil.has(method) || (isOfNumber && method === "nonzero?");
+/**
+ * Whether the call is part of `to_i.nonzero?`. `nil.to_i` is 0, and
+ * `nonzero?` makes nil of it again.
+ */
+function isPartOfNonzero(call: RbNode): boolean {
+  return (
+    (givesZeroForNil(call) && methodOf(call.parent) === "nonzero?") ||
+    (methodOf(call) === "nonzero?" && givesZeroForNil(field(call, "receiver")))
+  );
+}
+
+/** nil raises for `to_i(16)`, and `&.to_i` leaves it nil, which has no `nonzero?`. */
+function givesZeroForNil(call: RbNode | null): boolean {
+  return (
+    call !== null &&
+    TO_NUMBER.has(methodOf(call)) &&
+    field(call, "arguments") === null &&
+    field(call, "operator")?.text !== "&."
+  );
 }
 
 const TO_NUMBER = new Set(["to_i", "to_f"]);
@@ -235,13 +251,15 @@ const methodOf = (call: RbNode | null): string =>
 
 /**
  * The right side of the `||` this read falls back through, past the
- * calls that keep a nil read nil, or null when nothing falls back.
+ * calls that keep a nil read nil, or null when nothing falls back. A read
+ * that raises without its variable never gets to a conversion.
  */
 export function fallbackOperandOf(
   read: RbNode,
-  blankToNil: ReadonlySet<string> = new Set(),
+  blankToNil: ReadonlySet<string>,
+  raises: boolean,
 ): RbNode | null {
-  return orFallbackOf(pastNilPreservingCalls(read, blankToNil));
+  return orFallbackOf(pastNilPreservingCalls(read, blankToNil, raises));
 }
 
 /**
