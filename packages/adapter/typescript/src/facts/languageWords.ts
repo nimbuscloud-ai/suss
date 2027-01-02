@@ -84,6 +84,15 @@ export const NUMBER_GLOBALS: ReadonlySet<string> = new Set([
   "BigInt",
 ]);
 
+/** The ones that give NaN for a missing value. `BigInt` throws instead. */
+export const NAN_WITHOUT_VALUE: ReadonlySet<string> = new Set([
+  "Number",
+  "parseInt",
+  "parseFloat",
+  "Number.parseInt",
+  "Number.parseFloat",
+]);
+
 /** The globals that convert their first argument to another type. */
 export const CONVERTING_GLOBALS: ReadonlySet<string> = new Set([
   ...NUMBER_GLOBALS,

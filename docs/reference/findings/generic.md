@@ -51,7 +51,7 @@ A Lambda function that sets `AWS_LAMBDA_EXEC_WRAPPER` starts through a script, a
 
 #### Runtime config: variables a deployment can leave out
 
-A read the code already copes with isn't reported. That is a read with a fallback, as in `process.env.STRIPE_API_KEY ?? ""`, or one whose value is used only after a presence test, when the path a missing value takes returns instead of throwing:
+A read the code already copes with isn't reported. That is a read with a fallback, as in `process.env.STRIPE_API_KEY ?? ""` or `Number(process.env.PORT) || 5000`, or one whose value is used only after a presence test, when the path a missing value takes returns instead of throwing:
 
 ```ts
 const key = process.env.STRIPE_API_KEY;

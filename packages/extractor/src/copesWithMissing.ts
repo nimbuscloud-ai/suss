@@ -140,7 +140,7 @@ export interface UseReading<N, T> {
   parentOf(node: N): N | null | undefined;
   isFunction(node: N): boolean;
   /** The value the program takes when this use is missing, or null. */
-  fallbackOf(use: N): N | null;
+  fallbackOf(use: N, tested: T): N | null;
   askedAround(use: N, tested: T): AskedAt<N> | null;
   /** Whether a missing value ends in a throw after the test, or null when nothing branches on its outcome. */
   throwsAfter(asked: AskedAt<N>, tested: T): boolean | null;
@@ -168,7 +168,7 @@ export function isSafeUse<N, T>(
   reading: UseReading<N, T>,
 ): boolean {
   return (
-    reading.fallbackOf(use) !== null ||
+    reading.fallbackOf(use, tested) !== null ||
     isOnlyTested(use, tested, reading) ||
     isPresentAt(use, tested, reading)
   );

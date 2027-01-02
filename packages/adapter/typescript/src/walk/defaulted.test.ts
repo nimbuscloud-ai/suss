@@ -82,6 +82,84 @@ describe("copesWithMissing", () => {
   });
 });
 
+describe("copesWithMissing with a number made from the read", () => {
+  it.each([
+    "const a = Number(env.X) || 5;",
+    "const a = (Number(env.X as string)) || other();",
+    "const a = parseInt(env.X!, 10) || 5;",
+    "const a = parseInt(env.X!) || 5;",
+    "const a = parseFloat(env.X!) || 5;",
+    "const a = Number.parseInt(env.X!, 16) || 5;",
+    "const a = +env.X! || 5;",
+    "const a = parseInt(env.X?.trim()!, 10) || 5;",
+    "const a = Number(env.Y || env.X) || 5;",
+    "const a = (Number(env.X) ?? 5) || 6;",
+    "const a = Number(parseInt(env.X!, 10)) || 5;",
+    "const a = Number(env.X) || 0;",
+    'const a = Number(env.X) || "";',
+    "function f() { const raw = env.X; return Number(raw) || 5; }",
+  ])("says yes to %s, where `||` takes its right side for NaN", (source) => {
+    expect(defaulted(source)).toBe(true);
+  });
+
+  it.each([
+    ["`??` lets NaN through", "const a = Number(env.X) ?? 5;"],
+    ["nothing falls back", "const a = Number(env.X);"],
+    ["`BigInt` throws", "const a = BigInt(env.X!) || 5n;"],
+    [
+      "the base makes digits of letters",
+      "const a = parseInt(env.X!, 36) || 5;",
+    ],
+    ["the base isn't known", "const a = parseInt(env.X!, other()) || 5;"],
+    ["the read is the base", 'const a = parseInt("7", env.X) || 5;'],
+    [
+      "the base makes digits of the letters in NaN",
+      "const a = parseInt(Number(env.X) as any, 30) || 5;",
+    ],
+    ["a minus is no conversion here", "const a = -env.X! || 5;"],
+  ])("says no when %s", (_, source) => {
+    expect(defaulted(source)).toBe(false);
+  });
+
+  it("says no when the project has its own function of the name", () => {
+    expect(
+      defaulted(
+        "export {}; function Number(x?: string) { return x!.length; } const a = Number(env.X) || 5;",
+      ),
+    ).toBe(false);
+    expect(
+      defaulted(
+        'import { parseInt } from "./own.js"; const a = parseInt(env.X) || 5;',
+      ),
+    ).toBe(false);
+  });
+
+  it("says no when the project's own `Number` has no type", () => {
+    expect(
+      defaulted(
+        "export {}; const Number: any = other(); const a = Number.parseInt(env.X) || 5;",
+      ),
+    ).toBe(false);
+    expect(
+      defaulted(
+        'import Number from "not-installed"; const a = Number.parseInt(env.X) || 5;',
+      ),
+    ).toBe(false);
+  });
+
+  it("says no when the read throws before the conversion", () => {
+    const file = createTestProject().createSourceFile(
+      "/probe.ts",
+      `function needed(value?: string) { if (!value) { throw new Error("no"); } return value; }
+      const a = Number(needed(process.env.X)) || 5;`,
+    );
+    const read = file
+      .getDescendantsOfKind(SyntaxKind.CallExpression)
+      .find((call) => call.getExpression().getText() === "needed");
+    expect(read && copesWithMissing(read, EXIT_CALLS)).toBe(false);
+  });
+});
+
 describe("copesWithMissing with a presence test", () => {
   it("says yes to a local used only inside the branch its test passes", () => {
     const source = `
