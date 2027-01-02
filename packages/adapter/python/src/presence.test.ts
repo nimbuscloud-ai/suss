@@ -146,7 +146,7 @@ describe("testsBefore", () => {
 describe("testAround", () => {
   const askedIn = async (body: string, namesCount = false) => {
     const root = await rootOf(inFunction(body));
-    return testAround(lastWritten(root, 'd["a"]'), namesCount);
+    return testAround(lastWritten(root, 'd["a"]'), { namesCount });
   };
 
   it("climbs to what takes the answer of a test", async () => {

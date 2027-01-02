@@ -12,11 +12,32 @@
  * node runs, and `testAround` says whether a read is only asked about.
  */
 
-import { children, field, fields, isFunction } from "./ast.js";
-import { onlyValueSetTo } from "./facts/values.js";
-import { caseArmOf } from "./paths/caseArms.js";
+import { askedAround, eitherWayRound, isShownByFixed } from "@suss/extractor";
 
-import type { PassedTest, RuledOut } from "@suss/extractor";
+import {
+  children,
+  field,
+  fields,
+  isFunction,
+  numberLiteralValue,
+  stringLiteralValue,
+} from "./ast.js";
+import { onlyValueSetTo } from "./facts/values.js";
+import {
+  caseArmOf,
+  matchesAnything,
+  type PatternTest,
+} from "./paths/caseArms.js";
+
+import type {
+  AskedAt,
+  ComparisonReading,
+  FixedComparison,
+  FixedValue,
+  PassedTest,
+  RuledOut,
+  TestStep,
+} from "@suss/extractor";
 import type { PyNode } from "./parser.js";
 
 /** The value a test is asked about. */
@@ -34,6 +55,8 @@ export interface Tested {
   readonly leavesOut?: "typeTests" | "valueTests";
   /** Whether to go on into what a name in the test was set to. */
   readonly followsNames?: boolean;
+  /** The test whose outcome a name has, for a name the caller followed itself. */
+  outcomeIn?(name: PyNode): PyNode | null;
 }
 
 /** How many names one test is followed through. */
@@ -50,8 +73,73 @@ export function isShownBy(
   if (tested.is(expression)) {
     return outcome;
   }
+  if (isShownByFixed(expression, outcome, tested, comparisonsOf(tested))) {
+    return true;
+  }
   const shown = SHOWN_BY[expression.type];
   return shown?.({ expression, outcome, tested, followed }) ?? false;
+}
+
+/** How Python compares the value with fixed ones. */
+const comparisonsOf = (tested: Tested): ComparisonReading<PyNode> => ({
+  comparisonsAt,
+  fixedValue,
+  whenMissing: (node) => (tested.is(peelParens(node)) ? null : undefined),
+});
+
+const LIST_TYPES = new Set(["list", "tuple", "set"]);
+
+/** `x == "a"`, `x != "a"`, `x in ("a", "b")`, `x not in ["a"]` and a `case "a"`. */
+function comparisonsAt(node: PyNode): FixedComparison<PyNode>[] {
+  const arm = caseArmOf(node);
+  if (arm !== null) {
+    return arm.guard === null
+      ? [comparedByCase(arm.tests)].filter((one) => one !== null)
+      : [];
+  }
+  const parts =
+    node.type === "comparison_operator" ? comparisonParts(node) : null;
+  if (parts === null) {
+    return [];
+  }
+  const { left, operator, right } = parts;
+  if (LIST_TYPES.has(right.type) && operator.endsWith("in")) {
+    const whenEqual = operator === "in";
+    return [{ value: left, fixed: children(right), whenEqual }];
+  }
+  const whenEqual = EQUAL_OPERATORS[operator];
+  return whenEqual === undefined ? [] : eitherWayRound(left, right, whenEqual);
+}
+
+/** Null for a case with a pattern that isn't a value, such as a class. */
+function comparedByCase(
+  tests: readonly PatternTest[],
+): FixedComparison<PyNode> | null {
+  const values = tests.filter((test) => test.kind !== "matches");
+  const [first] = values;
+  return first === undefined || values.length < tests.length
+    ? null
+    : {
+        value: first.subject,
+        fixed: values.map(({ pattern }) => pattern),
+        whenEqual: true,
+      };
+}
+
+const KEYWORD_VALUES: Readonly<Record<string, FixedValue>> = {
+  none: null,
+  true: true,
+  false: false,
+};
+
+function fixedValue(node: PyNode): FixedValue | undefined {
+  const written = peelParens(node);
+  if (written.type === "integer" || written.type === "float") {
+    return numberLiteralValue(written) ?? undefined;
+  }
+  return written.type in KEYWORD_VALUES
+    ? KEYWORD_VALUES[written.type]
+    : (stringLiteralValue(written) ?? undefined);
 }
 
 /** Whether a test asks nothing except whether the value is there: every operand of an `and` or an `or` has to. */
@@ -101,7 +189,7 @@ const SHOWN_BY: Readonly<Record<string, (asked: Asked) => boolean>> = {
   identifier: ({ expression, outcome, tested, followed }) => {
     const value =
       tested.followsNames === true && followed < MAX_FOLLOWED
-        ? onlyValueSetTo(expression)
+        ? (tested.outcomeIn?.(expression) ?? onlyValueSetTo(expression))
         : null;
     return value !== null && isShownBy(value, outcome, tested, followed + 1);
   },
@@ -435,7 +523,7 @@ function testsPast(
     : past;
 }
 
-const LEAVING_TYPES = new Set([
+export const LEAVING_TYPES = new Set([
   "return_statement",
   "continue_statement",
   "break_statement",
@@ -463,91 +551,74 @@ export function firstExit(statements: readonly PyNode[]): Exit | null {
   return null;
 }
 
-/** The question a read is part of, and where its answer goes. */
-export interface AskedAt {
-  /** What takes the answer. */
-  parent: PyNode;
-  /** The whole question, as `parent` has it. */
-  child: PyNode;
-  /** Whether it asks in so many words: a comparison with `None`, or a test of the type. */
-  compared: boolean;
-  negated: boolean;
-  throughLogical: boolean;
-  /** Whether the read (or a question built from it) is the left operand of `and`, guarding the right side. */
-  guardsAnd: boolean;
+interface Asking {
+  /** Goes on through `if (x := value)`, for a caller that reads each use of the name as well. */
+  readonly namesCount?: boolean;
+  /** The value, for a caller that counts a comparison with a fixed value as a test too. */
+  readonly compares?: Tested;
 }
 
 /**
  * Climbs from a read through everything that only asks whether its value
- * is there. Null when something on the way uses the value. `namesCount`
- * goes on through `if (x := value)`, for a caller that reads each use of
- * the name as well.
+ * is there. Null when something on the way uses the value.
  */
-export function testAround(read: PyNode, namesCount = false): AskedAt | null {
-  const seen = {
-    compared: false,
-    negated: false,
-    throughLogical: false,
-    guardsAnd: false,
-  };
-  let child = climbParens(read);
-  let parent = child.parent;
-  while (parent !== null) {
-    const isAnswer = seen.compared || seen.negated;
-    // `log(x is None)` passes on the answer, and `isinstance(x, str)` asks.
-    const passesOn =
-      (isAnswer && parent.type === "argument_list") ||
-      (!namesCount && parent.type === "named_expression");
-    const step = passesOn
-      ? "answer"
-      : (STEPS[parent.type]?.(parent, child) ?? "answer");
-    if (step === "uses") {
-      return null;
-    }
-    if (step === "answer") {
-      return { parent, child, ...seen };
-    }
-    if (
-      step === "throughLogical" &&
-      parent.type === "boolean_operator" &&
-      field(parent, "operator")?.text === "and" &&
-      field(parent, "left")?.id === child.id
-    ) {
-      seen.guardsAnd = true;
-    }
-    seen[step] = true;
-    child = climbParens(
-      parent.type === "argument_list" ? (parent.parent ?? parent) : parent,
-    );
-    parent = child.parent;
-  }
-  return null;
+export function testAround(
+  read: PyNode,
+  { namesCount = false, compares }: Asking = {},
+): AskedAt<PyNode> | null {
+  return askedAround(
+    read,
+    {
+      parentOf: (node) => node.parent,
+      climbed: (node) =>
+        climbParens(
+          node.type === "argument_list" ? (node.parent ?? node) : node,
+        ),
+      // `log(x is None)` passes on the answer, and `isinstance(x, str)` asks.
+      stepOf: (parent, child, isAnswer) =>
+        (isAnswer && parent.type === "argument_list") ||
+        (!namesCount && parent.type === "named_expression")
+          ? "answer"
+          : (STEPS[parent.type]?.(parent, child) ?? "answer"),
+      isLeftOfAnd: (parent, child) =>
+        parent.type === "boolean_operator" &&
+        field(parent, "operator")?.text === "and" &&
+        field(parent, "left")?.id === child.id,
+      armsOf: (node) =>
+        node.type === "match_statement"
+          ? children(field(node, "body")).filter((clause) => {
+              const arm = caseArmOf(clause);
+              return arm !== null && !matchesAnything(arm);
+            })
+          : null,
+    },
+    compares && comparisonsOf(compares),
+  );
 }
 
-type Step = "compared" | "negated" | "throughLogical" | "uses" | "answer";
-
 /** What `parent` does with the value or the question in `child`. Anything not here takes it as it is. */
-const STEPS: Readonly<Record<string, (parent: PyNode, child: PyNode) => Step>> =
-  {
-    not_operator: () => "negated",
-    boolean_operator: () => "throughLogical",
-    // The value goes on to whatever the walrus is written in.
-    named_expression: () => "throughLogical",
-    comparison_operator: (parent, child) =>
-      comparedWithNone(parent)?.tested.id === peelParens(child).id
-        ? "compared"
-        : "uses",
-    argument_list: (parent, child) => {
-      const callee = field(parent.parent ?? parent, "function")?.text;
-      if (callee === "bool") {
-        return "negated";
-      }
-      return callee === "isinstance" && children(parent)[0]?.id === child.id
-        ? "compared"
-        : "uses";
-    },
-    match_statement: (parent) => (asksForType(parent) ? "compared" : "uses"),
-  };
+const STEPS: Readonly<
+  Record<string, (parent: PyNode, child: PyNode) => TestStep>
+> = {
+  not_operator: () => "negated",
+  boolean_operator: () => "throughLogical",
+  // The value goes on to whatever the walrus is written in.
+  named_expression: () => "throughLogical",
+  comparison_operator: (parent, child) =>
+    comparedWithNone(parent)?.tested.id === peelParens(child).id
+      ? "compared"
+      : "uses",
+  argument_list: (parent, child) => {
+    const callee = field(parent.parent ?? parent, "function")?.text;
+    if (callee === "bool") {
+      return "negated";
+    }
+    return callee === "isinstance" && children(parent)[0]?.id === child.id
+      ? "compared"
+      : "uses";
+  },
+  match_statement: (parent) => (asksForType(parent) ? "compared" : "uses"),
+};
 
 /** Whether a `match` tells its subject apart by type or `None`, and never by a value it writes out. */
 function asksForType(match: PyNode): boolean {

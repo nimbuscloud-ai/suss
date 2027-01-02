@@ -44,6 +44,12 @@ interface Program {
 const topsOf = (cases: readonly Written[]): string =>
   cases.map(({ top }) => top).join("\n");
 
+const indented = (body: string): string =>
+  body
+    .split("\n")
+    .map((line) => `    ${line}`)
+    .join("\n");
+
 const typescript: Program = {
   files: (cases) => ({
     "src/app.ts": `${topsOf(cases)}
@@ -141,8 +147,88 @@ ${cases
   },
 };
 
+const python: Program = {
+  files: (cases) => ({
+    "app.py": [
+      "import os\nimport sys",
+      "from fastapi import FastAPI",
+      "app = FastAPI()",
+      topsOf(cases),
+      ...cases.map(
+        ({ name, body }) =>
+          `@app.get("/${name}")\ndef ${name}():\n${indented(body)}`,
+      ),
+    ].join("\n\n"),
+  }),
+  works: {
+    top_goes_on: {
+      top: 'KEPT = os.environ.get("X") == "true"',
+      body: "return 1 if KEPT else 2",
+    },
+    top_only_wrong_value_raises: {
+      top: 'KEPT = os.environ.get("X") == "old"\nif KEPT:\n    raise ValueError("no longer there")',
+      body: "return 1",
+    },
+    equal: 'return os.environ.get("X") == "true"',
+    differs: 'if os.getenv("X") != "true":\n    print("off")',
+    listed: 'return os.environ.get("X") in ("a", "b")',
+    not_listed: 'if os.environ.get("X") not in ["a", "b"]:\n    print("off")',
+    switched:
+      'match os.environ.get("X"):\n    case "a":\n        return 1\n    case _:\n        return 2',
+    named: 'mode = os.environ.get("X")\nreturn 1 if mode == "a" else 2',
+    only_wrong_value_raises:
+      'if os.environ.get("X") == "old":\n    raise ValueError("no longer there")\nreturn 1',
+    only_wrong_value_exits:
+      'if os.environ.get("X") == "old":\n    sys.exit(1)\nreturn 1',
+    ends_without_error:
+      'if os.environ.get("X") != "true":\n    sys.exit(0)\nprint("on")',
+    exits_either_way:
+      'if os.environ.get("X") == "true":\n    print("on")\nsys.exit(1)',
+    set_first:
+      'os.environ.setdefault("X", "true")\nif os.environ.get("X") == "true":\n    raise ValueError("no")\nreturn 1',
+    exits_over_something_else:
+      'if os.environ.get("X") != "true":\n    if os.path.exists("lock"):\n        sys.exit(1)\nreturn 1',
+  },
+  needed: {
+    top_raises: {
+      top: 'KEPT = os.environ.get("X") == "true"\nif not KEPT:\n    raise ValueError("no")',
+      body: "return 1",
+    },
+    top_exits: {
+      top: 'KEPT = os.environ.get("X") == "true"\nif not KEPT:\n    sys.exit(1)',
+      body: "return 1",
+    },
+    top_raises_in_function: {
+      top: 'KEPT = os.environ.get("X") == "true"',
+      body: 'if not KEPT:\n    raise ValueError("no")\nreturn 1',
+    },
+    kept_twice_raises: {
+      top: 'KEPT = os.environ.get("X") == "true"\nKEPT_off = not KEPT',
+      body: 'if KEPT_off:\n    raise ValueError("no")\nreturn 1',
+    },
+    kept_exits:
+      'fine = os.environ.get("X") == "a"\nif not fine:\n    sys.exit(1)',
+    exits: 'if os.environ.get("X") != "prod":\n    sys.exit("no")',
+    exits_after: 'if os.environ.get("X") == "a":\n    return 1\nsys.exit(1)',
+    thrown: 'if os.environ.get("X") != "prod":\n    raise ValueError("no")',
+    asserted: 'assert os.environ.get("X") == "prod"',
+    raises: 'return os.environ["X"] == "true"',
+    lowered_first: 'return os.environ.get("X").lower() == "true"',
+    switched_raises:
+      'match os.environ.get("X"):\n    case "a":\n        return 1\n    case _:\n        raise ValueError("no")',
+    listed_raises:
+      'if os.environ.get("X") not in ("a", "b"):\n    raise ValueError("no")',
+    kept_raises:
+      'fine = os.environ.get("X") == "a"\nif not fine:\n    raise ValueError("no")',
+    in_text: 'return os.environ.get("X") in "abc"',
+    also_used:
+      'if os.environ.get("X") == "a":\n    return ""\nreturn os.environ.get("X").strip()',
+  },
+};
+
 const PROGRAMS: Partial<Record<Language, Program>> = {
   typescript,
+  python,
 };
 
 /** Each variable has the name of its case, and so does a name in `top`, so that one run covers all of them. */

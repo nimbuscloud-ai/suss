@@ -210,7 +210,7 @@ function operandsOf(
 
 /** The test a read is only made for: in a branch, in an `assert`, or in a comparison with `None`. */
 function askedBy(read: PyNode): PyNode | null {
-  const asked = testAround(read, true);
+  const asked = testAround(read, { namesCount: true });
   return asked !== null &&
     (asked.compared ||
       asked.parent.type === "assert_statement" ||

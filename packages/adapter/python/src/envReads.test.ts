@@ -1590,6 +1590,80 @@ describe("an output stream passed to a helper", () => {
   });
 });
 
+describe("a read that is only compared with a fixed value", () => {
+  const handlerDefaults = async (...body: string[]): Promise<boolean[]> => {
+    const lines = ["import os, sys", "def handler():"];
+    const source = [...lines, ...body.map((line) => `    ${line}`), ""];
+    const reads = await functionReads(source.join("\n"), "handler");
+    return reads.map(({ defaulted }) => defaulted);
+  };
+
+  it.each([
+    ["a test that goes on", ['return os.environ.get("X") == "a"']],
+    ["a number", ['return os.environ.get("X", None) == 1']],
+    ["a list", ['if os.environ.get("X") in ("a", "b"):', "    run()"]],
+    [
+      "a match whose last arm goes on",
+      ['match os.environ.get("X"):', '    case "a":', "        run()"],
+    ],
+    [
+      "an exit that reports success",
+      ['if os.environ.get("X") != "a":', "    sys.exit(0)", "run()"],
+    ],
+    [
+      "a failure that only a value that is there gets to",
+      ['if os.environ.get("X") == "old":', "    sys.exit(1)", "run()"],
+    ],
+    ["an outcome in a field", ['self.on = os.environ.get("X") == "a"']],
+    [
+      "a name that is only tested",
+      ['on = os.environ.get("X") == "a"', "if on:", "    run()"],
+    ],
+  ])("is defaulted for %s", async (_, body) => {
+    expect(await handlerDefaults(...body)).toEqual([true]);
+  });
+
+  it.each([
+    ["raises", ['if os.environ.get("X") != "a":', "    raise ValueError()"]],
+    ["asserts", ['assert os.environ.get("X") == "a"']],
+    ["exits with an error", ['if os.environ.get("X") != "a":', "    exit(1)"]],
+    [
+      "exits after the test",
+      ['if os.environ.get("X") == "a":', "    return 1", 'sys.exit("no")'],
+    ],
+    [
+      "raises in the last arm of a match",
+      [
+        'match os.environ.get("X"):',
+        '    case "a":',
+        "        run()",
+        "    case _:",
+        "        raise ValueError()",
+      ],
+    ],
+    [
+      "raises over a name with the outcome",
+      ['on = os.environ.get("X") == "a"', "if not on:", "    raise KeyError()"],
+    ],
+  ])("isn't defaulted when a missing value %s", async (_, body) => {
+    expect(await handlerDefaults(...body)).toEqual([false]);
+  });
+
+  it("follows a name at the top of the module into its functions", async () => {
+    const raisesLater = [
+      "import os",
+      'ON = os.environ.get("X") == "a"',
+      "def handler():",
+      "    if not ON:",
+      "        raise ValueError()",
+      "",
+    ].join("\n");
+    expect(await moduleReads(raisesLater)).toEqual([
+      { name: "X", defaulted: false },
+    ]);
+  });
+});
+
 describe("defaulting environment assignments", () => {
   it("marks later reads in the same function defaulted after setdefault or assignment", async () => {
     expect(
