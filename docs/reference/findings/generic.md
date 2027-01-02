@@ -47,6 +47,10 @@ A deployment runs a read when a call from its handler reaches the function that 
 
 A read in a file that a deployment loads but never calls into is listed under `unchecked.runtimeConfig` instead.
 
+A Lambda function that sets `AWS_LAMBDA_EXEC_WRAPPER` starts through a script, and that script can set more variables. suss doesn't read the script, so the finding gets low confidence there.
+
+#### Runtime config: variables a deployment can leave out
+
 A read the code already copes with isn't reported. That is a read with a fallback, as in `process.env.STRIPE_API_KEY ?? ""`, or one whose value is used only after a presence test, when the path a missing value takes returns instead of throwing:
 
 ```ts
@@ -93,8 +97,6 @@ A read in the `else` branch, or under `!process.env.PAYMENTS`, does happen witho
 suss doesn't see that a program sets a variable itself, as in `process.env.PAYMENTS = "stripe"`, so a read that depends on such a variable is left out although it can happen.
 
 To see the finding, read the variable where the code uses it without a test, as `chargeCard` does above.
-
-A Lambda function that sets `AWS_LAMBDA_EXEC_WRAPPER` starts through a script, and that script can set more variables. suss doesn't read the script, so the finding gets low confidence there.
 
 #### GraphQL
 
