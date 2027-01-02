@@ -1,6 +1,6 @@
 # How the extractor assembles a summary
 
-This document covers five parts of `@suss/extractor`: how wrappers fold into a unit, how the throws of the functions a unit calls fold into it, which branch an effect belongs to, how the extraction cache decides what to reuse, and how an adapter loads a tree-sitter grammar. The [README](./README.md) says what the package is for.
+This document covers these parts of `@suss/extractor`: how wrappers fold into a unit, how the throws of the functions a unit calls fold into it, which branch an effect belongs to, which response fields a client needs, when a program works without a variable, how the extraction cache decides what to reuse, and how an adapter loads a tree-sitter grammar. The [README](./README.md) says what the package is for.
 
 ## Composing the wrappers around a unit
 
@@ -524,6 +524,24 @@ The two things a test can rule out are kept apart. `body.error !== null` is true
 A comparison with a value, such as `body.code === "LIMIT"`, isn't a test of whether the field is there. A server that renames `code` breaks that client without an error, so a field with no other test is still needed. In a ternary or an `&&` it's optional, because there any read inside the test counts as asking for the field. suss can't always read a test: when `isReady(body.error)` in an `if` calls a function it has no source for, the read after it is still needed.
 
 An environment read uses the same reader to decide whether the program works without the variable.
+
+## A variable the code only compares
+
+```ts
+const usesS3 = process.env.STORAGE === "s3";
+
+if (!usesS3) {
+  throw new Error("only s3 is supported");
+}
+```
+
+A program needs a variable when it fails without it. Here `STORAGE` is only compared with a fixed value, so the extractor works out which way the comparison goes when the variable is missing, and looks at what runs there. This program throws, so it needs the variable. Without the throw it wouldn't.
+
+`comparedWhenMissing` works out the comparison, and `isSafeUse` decides whether the program goes on. An adapter only says how its language writes a comparison, a throw and a failing exit, and which value a missing variable has. That is `""` in Go.
+
+The result is followed through up to three names in the file, such as `usesS3` above. `keptOutcome` gives the other uses of a name. It returns null when the result goes into a field or out of the function that returns it, and then the variable counts as one the program can do without. So suss misses a failure that comes from the result there, even in the same file. The Ruby adapter counts an instance variable such as `@on` as a name, and looks for its uses in the class around it. An exported name is followed in its own file, and a failure in a file that imports it is missed.
+
+An exit that the program reaches whichever way the test goes doesn't count as a failure, and neither does one behind a second test, which may fail over something else.
 
 ## Extraction cache
 

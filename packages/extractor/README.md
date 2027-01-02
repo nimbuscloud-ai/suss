@@ -54,6 +54,7 @@ const summary = assembleSummary(raw);
 | `enumerateStructuredPaths`, `enumerateOrDegrade` | Walks lowered control-flow blocks (`if`, `switch`, loops, `try`/`catch`) and lists the paths to each exit up to `MAX_PATHS`. |
 | `firesOn`, `statementSites` | Places calls and pack-recognized effects onto the branches where they run, skipping lines jumped over by an earlier throw. |
 | `composeWrappers`, `composeUnits`, `splitAtHandOffs` | Folds middleware, error handlers, uncaught callee throws, and response helpers into a route's summary. |
+| `isSafeUse`, `comparedWhenMissing` | Says whether a program works when a variable it tests or compares is missing. A failure isn't seen when the result of a comparison goes into a field, an export or a caller first. [The design](./DESIGN.md#a-variable-the-code-only-compares) has the details. |
 | `PatternPack`, `RouteTableDeclaration` | The types a pack uses to declare routes, wrappers, terminals, and request inputs. |
 | `treeSitterGrammar`, `MirroredTree` | Loads a WASM tree-sitter grammar once per process and copies syntax trees into plain objects. |
 | `storedPathsOfRun`, `processCodeHasher` | Hashes files and packs and manages the per-checkout extraction cache on disk. |

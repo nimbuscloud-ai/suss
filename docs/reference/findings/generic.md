@@ -56,7 +56,27 @@ if (!key) {
 }
 ```
 
-The summary marks such a read `defaulted: true` on its `config-read` effect, and the check leaves it out. The code already says what happens when the variable is missing.
+A variable that the code only compares with a fixed value isn't reported either. A missing value isn't equal to `"true"`, so this code skips the logging and goes on:
+
+```ts
+if (process.env.LOG_QUERIES === "true") {
+  logQueries();
+}
+```
+
+It's reported when the code throws, or exits with a failure, on the way a missing value takes:
+
+```ts
+if (process.env.STORAGE !== "s3") {
+  throw new Error("only s3 is supported");
+}
+```
+
+The result of the comparison can also be in a name, as in `const usesS3 = process.env.STORAGE === "s3"`. suss follows that name through its file, so a later `if (!usesS3) { throw … }` there is reported too.
+
+suss doesn't follow the result into an object's field, out of the function that returns it, or through an export into another file. When the code that uses it there throws, the missing variable isn't reported. A Ruby instance variable such as `@on` is followed inside its class.
+
+The summary marks each of these reads that isn't reported `defaulted: true` on its `config-read` effect, and the check leaves it out. The code already says what happens when the variable is missing.
 
 To see the finding, read the variable where the code uses it without a test, as `chargeCard` does above.
 
