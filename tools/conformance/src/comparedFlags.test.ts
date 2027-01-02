@@ -226,9 +226,84 @@ const python: Program = {
   },
 };
 
+const ruby: Program = {
+  files: (cases) => ({
+    "app/controllers/flags_controller.rb": `${topsOf(cases)}\nclass FlagsController < ApplicationController\n${cases
+      .map(({ name, body }) => `  def ${name}\n${indented(body)}\n  end`)
+      .join("\n")}\nend\n`,
+    "config/routes.rb": `Rails.application.routes.draw do\n${cases
+      .map(({ name }) => `  get "/${name}", to: "flags#${name}"`)
+      .join("\n")}\nend\n`,
+  }),
+  works: {
+    constant_goes_on: {
+      top: 'KEPT = ENV["X"] == "true"',
+      body: "KEPT ? 1 : 2",
+    },
+    top_goes_on: {
+      top: 'on = ENV["X"] == "true"\nputs "on" if on',
+      body: "1",
+    },
+    field_goes_on: {
+      top: 'class KEPT\n  def initialize\n    @on = ENV["X"] == "true"\n  end\n\n  def run\n    @on ? 1 : 2\n  end\nend',
+      body: "KEPT.new.run",
+    },
+    equal: 'ENV["X"] == "true"',
+    differs: 'puts "off" if ENV["X"] != "true"',
+    listed: '["a", "b"].include?(ENV["X"])',
+    listed_words: '%w[a b].include?(ENV["X"])',
+    switched: 'case ENV["X"]\nwhen "a" then 1\nelse 2\nend',
+    lowered: 'ENV["X"]&.downcase == "true"',
+    as_text: 'ENV["X"].to_s.downcase == "true"',
+    named: 'mode = ENV["X"]\nmode == "a" ? 1 : 2',
+    only_wrong_value_raises: 'raise "no longer there" if ENV["X"] == "old"\n1',
+    only_wrong_value_exits: 'exit 1 if ENV["X"] == "old"\n1',
+    ends_without_error: 'exit unless ENV["X"] == "true"\nputs "on"',
+    exits_either_way: 'puts "on" if ENV["X"] == "true"\nabort "done"',
+    set_first: 'ENV["X"] ||= "true"\nraise "no" if ENV["X"] == "true"\n1',
+    exits_over_something_else:
+      'if ENV["X"] != "true"\n  exit 1 if File.exist?("lock")\nend\n1',
+  },
+  needed: {
+    constant_raises: {
+      top: 'KEPT = ENV["X"] == "true"\nraise "no" unless KEPT',
+      body: "1",
+    },
+    constant_raises_in_method: {
+      top: 'KEPT = ENV["X"] == "true"',
+      body: 'raise "no" unless KEPT\n1',
+    },
+    top_raises: {
+      top: 'fine = ENV["X"] == "true"\nraise "no" unless fine',
+      body: "1",
+    },
+    field_raises: {
+      top: 'class KEPT\n  def initialize\n    @on = ENV["X"] == "true"\n  end\n\n  def run\n    raise "no" unless @on\n  end\nend',
+      body: "KEPT.new.run",
+    },
+    kept_twice_raises: {
+      top: 'KEPT = ENV["X"] == "true"\nKEPT_OFF = !KEPT',
+      body: 'raise "no" if KEPT_OFF\n1',
+    },
+    kept_exits: 'fine = ENV["X"] == "a"\nexit 1 unless fine',
+    exits: 'unless ENV["X"] == "prod"\n  warn "no"\n  exit 1\nend',
+    exits_after: 'return 1 if ENV["X"] == "a"\nabort "no"',
+    thrown: 'raise "no" if ENV["X"] != "prod"',
+    raises: 'ENV.fetch("X") == "true"',
+    lowered_first: 'ENV["X"].downcase == "true"',
+    lowered_twice: 'ENV["X"]&.strip.downcase == "true"',
+    switched_raises: 'case ENV["X"]\nwhen "a" then 1\nelse raise "no"\nend',
+    listed_raises: 'raise "no" unless ["a", "b"].include?(ENV["X"])',
+    as_text_raises: 'raise "no" if ENV["X"].to_s.empty?',
+    kept_raises: 'fine = ENV["X"] == "a"\nraise "no" unless fine',
+    also_used: 'return "" if ENV["X"] == "a"\nENV["X"].strip',
+  },
+};
+
 const PROGRAMS: Partial<Record<Language, Program>> = {
   typescript,
   python,
+  ruby,
 };
 
 /** Each variable has the name of its case, and so does a name in `top`, so that one run covers all of them. */

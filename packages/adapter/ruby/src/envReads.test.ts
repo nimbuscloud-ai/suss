@@ -1813,6 +1813,87 @@ describe("a parameter default", () => {
   });
 });
 
+describe("a read that is only compared with a fixed value", () => {
+  const handlerDefaults = async (...body: string[]): Promise<boolean[]> => {
+    const source = ["def handler", ...body, "end", ""].join("\n");
+    const reads = await methodReads(source, "handler");
+    return reads.map(({ defaulted }) => defaulted);
+  };
+
+  it.each([
+    ["a test that goes on", ['ENV["X"] == "a"']],
+    ["a list", ['run if ["a", "b"].include?(ENV["X"])']],
+    ["a list of words", ['run if %w[a b].include?(ENV["X"])']],
+    ["a case", ['case ENV["X"]', 'when "a" then run', "else stop", "end"]],
+    ["a value as text", ['ENV["X"].to_s.downcase == "a"']],
+    ["an exit that reports success", ['exit unless ENV["X"] == "a"', "run"]],
+    [
+      "a failure that only a value that is there gets to",
+      ['exit 1 if ENV["X"] == "old"', "run"],
+    ],
+    ["an outcome in another object", ['config.on = ENV["X"] == "a"']],
+    ["a name that is only tested", ['on = ENV["X"] == "a"', "run if on"]],
+    ["an instance variable", ['@on = ENV["X"] == "a"', "run if @on"]],
+  ])("is defaulted for %s", async (_, body) => {
+    expect(await handlerDefaults(...body)).toEqual([true]);
+  });
+
+  it.each([
+    ["raises", ['raise "no" if ENV["X"] != "a"']],
+    ["exits with an error", ['exit 1 unless ENV["X"] == "a"']],
+    ["aborts", ['return 1 if ENV["X"] == "a"', 'abort "no"']],
+    ["exits through Kernel", ['Kernel.exit(1) if ENV["X"] != "a"']],
+    [
+      "raises in the else of a case",
+      ['case ENV["X"]', 'when "a" then run', 'else raise "no"', "end"],
+    ],
+    [
+      "raises over a name with the outcome",
+      ['on = ENV["X"] == "a"', 'raise "no" unless on'],
+    ],
+  ])("isn't defaulted when a missing value %s", async (_, body) => {
+    expect(await handlerDefaults(...body)).toEqual([false]);
+  });
+
+  it("follows a constant into the methods of its file", async () => {
+    const raisesLater = [
+      'ON = ENV["X"] == "a"',
+      "def handler",
+      '  raise "no" unless ON',
+      "end",
+      "",
+    ].join("\n");
+    expect(await fileReads(raisesLater)).toEqual([
+      { name: "X", defaulted: false },
+    ]);
+  });
+
+  it("looks for an instance variable in the class it's set in", async () => {
+    const inClass = (...check: string[]): string =>
+      [
+        "class Worker",
+        "  def handler",
+        '    @on = ENV["X"] == "a"',
+        "  end",
+        ...check,
+        "end",
+        "class Other",
+        "  def run",
+        '    raise "no" unless @on',
+        "  end",
+        "end",
+        "",
+      ].join("\n");
+    expect(await methodReads(inClass(), "handler")).toEqual([
+      { name: "X", defaulted: true },
+    ]);
+    const checked = ["  def check", '    raise "no" unless @on', "  end"];
+    expect(await methodReads(inClass(...checked), "handler")).toEqual([
+      { name: "X", defaulted: false },
+    ]);
+  });
+});
+
 describe("defaulting environment assignments", () => {
   it("marks ENV['X'] ||= ... and subsequent reads in the same method defaulted", async () => {
     expect(

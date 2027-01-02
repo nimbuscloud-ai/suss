@@ -12,18 +12,29 @@
  * node runs, and `testAround` says whether a read is only asked about.
  */
 
+import { askedAround, eitherWayRound, isShownByFixed } from "@suss/extractor";
+
 import {
   children,
   enclosingDefinition,
   field,
   isRaiseCall,
   readCallArgs,
+  stringLiteralValue,
 } from "./ast.js";
 import { soleValueOf } from "./facts/locals.js";
-import { caseArmOf } from "./paths/caseArms.js";
+import { caseArmOf, matchesAnything } from "./paths/caseArms.js";
 
 import type { Database } from "@suss/datalog";
-import type { PassedTest, RuledOut } from "@suss/extractor";
+import type {
+  AskedAt,
+  ComparisonReading,
+  FixedComparison,
+  FixedValue,
+  PassedTest,
+  RuledOut,
+  TestStep,
+} from "@suss/extractor";
 import type { RbNode } from "./parser.js";
 
 /** Methods a library adds to every object, nil included, and what each returns for a receiver that is present. */
@@ -70,6 +81,8 @@ export interface Tested {
   readonly leavesOut?: "typeTests" | "valueTests";
   /** Whether to go on into what a local in the test was set to. */
   readonly followsNames?: boolean;
+  /** The test whose outcome a name has, for a name the caller followed itself. */
+  outcomeIn?(name: RbNode): RbNode | null;
 }
 
 /** How many locals one test is followed through. */
@@ -90,8 +103,103 @@ export function isShownBy(
   if (tested.is(expression)) {
     return outcome;
   }
+  if (isShownByFixed(expression, outcome, tested, comparisonsOf(tested))) {
+    return true;
+  }
+  const kept =
+    followed < MAX_FOLLOWED ? (tested.outcomeIn?.(expression) ?? null) : null;
+  if (kept !== null) {
+    return isShownBy(kept, outcome, tested, followed + 1);
+  }
   const shown = SHOWN_BY[expression.type];
   return shown?.({ expression, outcome, tested, followed }) ?? false;
+}
+
+/** How Ruby compares the value with fixed ones. */
+const comparisonsOf = (tested: Tested): ComparisonReading<RbNode> => ({
+  comparisonsAt,
+  fixedValue,
+  whenMissing: (node) => whenMissing(node, tested),
+});
+
+/** Methods of a string that give an empty one back for an empty one. */
+const TEXT_METHODS = new Set([
+  "to_s",
+  "strip",
+  "downcase",
+  "upcase",
+  "capitalize",
+  "chomp",
+]);
+
+/** What an expression is when the value is missing: `x&.strip` is nil, `x.to_s.strip` is "", and `x.strip` raises. */
+function whenMissing(node: RbNode, tested: Tested): "" | null | undefined {
+  const value = peelParens(node);
+  if (tested.is(value)) {
+    return null;
+  }
+  const receiver = value.type === "call" ? field(value, "receiver") : null;
+  const missing = receiver === null ? undefined : whenMissing(receiver, tested);
+  if (missing === null && field(value, "operator")?.text === "&.") {
+    return null;
+  }
+  const method = field(value, "method")?.text ?? "";
+  const givesText =
+    (missing === null && method === "to_s") ||
+    (missing === "" && TEXT_METHODS.has(method));
+  return givesText ? "" : undefined;
+}
+
+const LIST_TYPES = new Set(["array", "string_array", "symbol_array"]);
+
+/** `x == "a"`, `x != "a"`, `["a", "b"].include?(x)` and a `when "a"`. */
+function comparisonsAt(node: RbNode): FixedComparison<RbNode>[] {
+  const arm = caseArmOf(node);
+  if (arm !== null) {
+    const values = arm.tests.filter((test) => test.kind === "equals");
+    const [first] = values;
+    const isDecided = arm.guard === null && values.length === arm.tests.length;
+    const fixed = values.map(({ pattern }) => pattern);
+    return isDecided && first !== undefined
+      ? [{ value: first.subject, fixed, whenEqual: true }]
+      : [];
+  }
+  const left = field(node, "left");
+  const right = field(node, "right");
+  const whenEqual = EQUAL_OPERATORS[field(node, "operator")?.text ?? ""];
+  if (left !== null && right !== null && whenEqual !== undefined) {
+    return eitherWayRound(left, right, whenEqual);
+  }
+  const receiver = node.type === "call" ? field(node, "receiver") : null;
+  const [value] = readCallArgs(field(node, "arguments")).positional;
+  const method = field(node, "method")?.text;
+  return receiver !== null &&
+    value !== undefined &&
+    LIST_TYPES.has(receiver.type) &&
+    (method === "include?" || method === "member?")
+    ? [{ value, fixed: children(receiver), whenEqual: true }]
+    : [];
+}
+
+const KEYWORD_VALUES: Readonly<Record<string, FixedValue>> = {
+  nil: null,
+  true: true,
+  false: false,
+};
+
+const WORD_TYPES = new Set(["bare_string", "bare_symbol", "simple_symbol"]);
+
+function fixedValue(node: RbNode): FixedValue | undefined {
+  const written = peelParens(node);
+  if (written.type === "integer" || written.type === "float") {
+    return Number(written.text.replaceAll("_", ""));
+  }
+  if (WORD_TYPES.has(written.type)) {
+    return written.text;
+  }
+  return written.type in KEYWORD_VALUES
+    ? KEYWORD_VALUES[written.type]
+    : (stringLiteralValue(written) ?? undefined);
 }
 
 /** Whether a test asks nothing except whether the value is there: both operands of an `&&` or an `||` have to. */
@@ -389,7 +497,7 @@ const EARLY_EXIT_TYPES = new Set([
   "unless_modifier",
 ]);
 
-const LEAVING_TYPES = new Set(["return", "next", "break"]);
+export const LEAVING_TYPES = new Set(["return", "next", "break"]);
 
 /** Nodes whose statements run one after another. */
 export const STATEMENT_LIST_TYPES = new Set([
@@ -557,70 +665,53 @@ export function exitOf(statement: RbNode): Exit | null {
     : null;
 }
 
-/** The question a read is part of, and where its answer goes. */
-export interface AskedAt {
-  /** What takes the answer. */
-  parent: RbNode;
-  /** The whole question, as `parent` has it. */
-  child: RbNode;
-  /** Whether it asks in so many words: `nil?`, a comparison with `nil`, or a test of the class. */
-  compared: boolean;
-  negated: boolean;
-  throughLogical: boolean;
-  /** Whether the read is on the left side of an `&&` / `and`, guarding its right side. */
-  guardsAnd: boolean;
+interface Asking {
+  readonly methods: PresenceMethods;
+  /** Goes on through `if (x = value)`, for a caller that reads each use of the name as well. */
+  readonly namesCount?: boolean;
+  /** The value, for a caller that counts a comparison with a fixed value as a test too. */
+  readonly compares?: Tested;
 }
 
 /**
  * Climbs from a read through everything that only asks whether its value
- * is there. Null when something on the way uses the value. `namesCount`
- * goes on through `if (x = value)`, for a caller that reads each use of
- * the name as well.
+ * is there. Null when something on the way uses the value.
  */
 export function testAround(
   read: RbNode,
-  {
-    methods,
-    namesCount = false,
-  }: { methods: PresenceMethods; namesCount?: boolean },
-): AskedAt | null {
-  const seen = {
-    compared: false,
-    negated: false,
-    throughLogical: false,
-    guardsAnd: false,
-  };
-  let child = climbParens(read);
-  let parent = child.parent;
-  while (parent !== null) {
-    const step =
-      namesCount && isAssignedInTest(parent, child)
-        ? "throughLogical"
-        : stepOf(parent, child, methods);
-    if (step === "uses") {
-      return null;
-    }
-    if (step === "answer") {
-      return { parent, child, ...seen };
-    }
-    seen[step] = true;
-    if (
-      step === "throughLogical" &&
-      isAnd(parent) &&
-      field(parent, "left")?.id === child.id
-    ) {
-      seen.guardsAnd = true;
-    }
-    child = climbParens(parent);
-    parent = child.parent;
-  }
-  return null;
+  { methods, namesCount = false, compares }: Asking,
+): AskedAt<RbNode> | null {
+  return askedAround(
+    read,
+    {
+      // An argument is a part of its call, and the list around it says nothing.
+      parentOf: ({ parent }) =>
+        parent?.type === "argument_list" ? parent.parent : parent,
+      climbed: climbParens,
+      stepOf: (parent, child) =>
+        namesCount && isAssignedInTest(parent, child)
+          ? "throughLogical"
+          : stepOf(parent, child, methods),
+      isLeftOfAnd: (parent, child) =>
+        isAnd(parent) && field(parent, "left")?.id === child.id,
+      armsOf: (node) =>
+        CASE_TYPES.has(node.type)
+          ? children(node).filter((clause) => {
+              const arm = caseArmOf(clause);
+              return arm !== null && !matchesAnything(arm);
+            })
+          : null,
+    },
+    compares && comparisonsOf(compares),
+  );
 }
 
-type Step = "compared" | "negated" | "throughLogical" | "uses" | "answer";
-
 /** What `parent` does with the value or the question in `child`. */
-function stepOf(parent: RbNode, child: RbNode, methods: PresenceMethods): Step {
+function stepOf(
+  parent: RbNode,
+  child: RbNode,
+  methods: PresenceMethods,
+): TestStep {
   if (isNegation(parent)) {
     return "negated";
   }
