@@ -7,6 +7,83 @@ description: What changed in each suss release, newest first.
 
 One section per release, newest first.
 
+## 0.43.4 (2027-01-02)
+
+0.43.4 is about repositories with several services and about environment variables. Each service is compared with its own API document or GraphQL schema, and suss stops asking for variables that nobody has to declare.
+
+### Services with an API document each
+
+```
+services/a/openapi.yaml    GET /health  ->  { name }
+services/a/src/app.ts      returns { name }
+services/b/openapi.yaml    GET /health  ->  { uptime }
+services/b/src/app.ts      returns { uptime }
+```
+
+suss compared both services with both documents, so `services/a` got errors because its response doesn't match the document of `services/b`. A document now belongs to the package whose folder it's in ([#2159](https://github.com/nimbuscloud-ai/suss/pull/2159)). GraphQL schemas work the same way, and the subgraphs of a federated graph count as one service ([#2160](https://github.com/nimbuscloud-ai/suss/pull/2160)).
+
+One case is still mixed up: two services whose documents only differ in the port, such as `localhost:4001` and `localhost:4002`.
+
+### Calls with a fixed text where the route has a parameter
+
+```ts
+app.get("/domains/:name/validate", validate);
+
+await fetch("/domains/example/validate");
+```
+
+suss didn't compare this call with anything. It now finds the route, and when several routes fit, it picks the one that the framework picks ([#2158](https://github.com/nimbuscloud-ai/suss/pull/2158)). More calls are compared this way, so a project can get new findings, and some of them are errors.
+
+### Routes that turn errors into responses in one shared function
+
+```ts
+export function handleError(err: ApiError) {
+  switch (err.type) {
+    case "not_found":
+      return Response.json({ error: "missing" }, { status: 404 });
+    default:
+      return Response.json({ error: "internal" }, { status: 500 });
+  }
+}
+```
+
+A route that returns `handleError(err)` got every status in the function, so suss gave errors for a 404 that the route can't send. suss now reads the conditions too. A call such as `handleError({ type: "internal" })` gives 500 only. When suss can't tell which branch runs, as with an error from a `catch`, the finding stays with low confidence and doesn't fail the run ([#2162](https://github.com/nimbuscloud-ai/suss/pull/2162)).
+
+This is for TypeScript and JavaScript. Ruby already worked this way, and Go and Python still have the mistake.
+
+### Environment variables
+
+These no longer give a finding:
+
+- a variable that the code tests on the left of `&&` or `and`, as in `process.env.API_PREFIX && process.env.API_PREFIX.trim()` ([#2143](https://github.com/nimbuscloud-ai/suss/pull/2143))
+- command line arguments such as `process.argv[2]`, and variables that get a default through `??=` or `||=` ([#2146](https://github.com/nimbuscloud-ai/suss/pull/2146))
+- variables that the language or AWS Lambda reads itself, such as `NODE_OPTIONS` ([#2149](https://github.com/nimbuscloud-ai/suss/pull/2149))
+- variables that a Python module reads when it's in the folder of the script that imports it ([#2144](https://github.com/nimbuscloud-ai/suss/pull/2144))
+
+When a Lambda function has layers, a variable that no code reads now gets low confidence, because the code in the layer can read it. The same goes for a missing variable when a script in `AWS_LAMBDA_EXEC_WRAPPER` can set it ([#2161](https://github.com/nimbuscloud-ai/suss/pull/2161)).
+
+### Mistakes that suss missed
+
+```ts
+@Post()
+async create() {
+  return this.orders.create(); // Promise<OrderDto>, without await
+}
+```
+
+suss didn't know which fields this route sends. It does now, so it finds a client that reads a field `OrderDto` doesn't have ([#2145](https://github.com/nimbuscloud-ai/suss/pull/2145)). It also reads the code in a folder called `stories`, which it took for Storybook files before ([#2150](https://github.com/nimbuscloud-ai/suss/pull/2150)).
+
+### Fixes
+
+- A call to a host that suss can't place gives findings with low confidence ([#2156](https://github.com/nimbuscloud-ai/suss/pull/2156)).
+- In Go, a client only needs the fields that it uses after it decodes the response, and no longer every field of the struct ([#2157](https://github.com/nimbuscloud-ai/suss/pull/2157)).
+- A comparison outside an `if`, such as `setAvailable(data.status === "available")`, counts as handling both values ([#2153](https://github.com/nimbuscloud-ai/suss/pull/2153)).
+- A variable at the end of an address can be the query string ([#2152](https://github.com/nimbuscloud-ai/suss/pull/2152)).
+- In NestJS, a route that a module from a package may serve is reported as missing with low confidence ([#2154](https://github.com/nimbuscloud-ai/suss/pull/2154)).
+- suss doesn't report unknown GraphQL fields when it hasn't read any server or schema ([#2147](https://github.com/nimbuscloud-ai/suss/pull/2147)).
+- An API document no longer counts as running code, so one mistake isn't reported twice ([#2148](https://github.com/nimbuscloud-ai/suss/pull/2148)).
+- `suss extract -f activerecord` and other packs find their settings in the project, as `suss init` does ([#2151](https://github.com/nimbuscloud-ai/suss/pull/2151)).
+
 ## 0.43.3 (2026-12-31)
 
 0.43.3 stops more findings on code that's right: clients that check the response in a helper or add their own fields to it, columns that a query does use, and message fields that a consumer can do without. It also finds three kinds of mistakes that 0.43.2 missed.

@@ -1,6 +1,6 @@
 {
   "name": "@suss/framework-database-sql",
-  "version": "0.43.3",
+  "version": "0.43.4",
   "type": "module",
   "description": "Pattern pack that says which SQL tables a Go function reads and writes through database/sql.",
   "keywords": [
@@ -48,9 +48,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@suss/adapter-go": "0.43.3",
-    "@suss/extractor": "0.43.3",
-    "@suss/recognize": "0.43.3",
+    "@suss/adapter-go": "0.43.4",
+    "@suss/extractor": "0.43.4",
+    "@suss/recognize": "0.43.4",
     "zod": "^4.0.0"
   },
   "devDependencies": {

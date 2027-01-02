@@ -1,6 +1,6 @@
 {
   "name": "@suss/client-go-http",
-  "version": "0.43.3",
+  "version": "0.43.4",
   "type": "module",
   "description": "Client pack for extracting suss client behavioral summaries from Go net/http call sites.",
   "keywords": [
@@ -47,8 +47,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@suss/adapter-go": "0.43.3",
-    "@suss/recognize": "0.43.3"
+    "@suss/adapter-go": "0.43.4",
+    "@suss/recognize": "0.43.4"
   },
   "devDependencies": {
     "@suss/datalog": "*",
