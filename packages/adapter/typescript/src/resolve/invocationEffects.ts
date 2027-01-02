@@ -30,6 +30,7 @@ import {
   rawConditionToPredicate,
   readFromConstant,
   recordPackFailure,
+  withPreconditions,
 } from "@suss/extractor";
 
 import { packOfRecognizer } from "../bodyWalks.js";
@@ -648,7 +649,10 @@ export function runInvocationRecognizers(
       }
       for (const eff of emitted) {
         site.push({
-          effect: placedAt(withPreconditions(eff, preconditions), node),
+          effect: placedAt(
+            withPreconditions(eff, preconditions.map(rawConditionToPredicate)),
+            node,
+          ),
           line,
           preconditions,
           cleansUpFrom,
@@ -843,7 +847,10 @@ function dispatchAccessRecognizers(
         continue;
       }
       for (const eff of emitted) {
-        const effect = withPreconditions(eff, preconditions);
+        const effect = withPreconditions(
+          eff,
+          preconditions.map(rawConditionToPredicate),
+        );
         const key = `${line}:${JSON.stringify(effect)}`;
         if (seenEffects.has(key)) {
           continue;
@@ -1212,31 +1219,6 @@ function cleanupStartLine(node: Node, root: Node): number | undefined {
 /** The effect, with the lines of the node a recognizer built it from. */
 function placedAt(effect: Effect, node: Node): Effect {
   return { ...effect, location: lineRangeOf(node) };
-}
-
-/**
- * The same effect, saying what had to be true for it to happen. Only
- * an invocation and an interaction have somewhere to put that, so
- * every other kind comes back as it went in, and a recognizer that
- * worked its own guards out keeps them.
- */
-function withPreconditions(
-  effect: Effect,
-  preconditions: RawCondition[],
-): Effect {
-  if (preconditions.length === 0) {
-    return effect;
-  }
-  if (effect.type !== "invocation" && effect.type !== "interaction") {
-    return effect;
-  }
-  if (effect.preconditions !== undefined) {
-    return effect;
-  }
-  return {
-    ...effect,
-    preconditions: preconditions.map(rawConditionToPredicate),
-  };
 }
 
 /**

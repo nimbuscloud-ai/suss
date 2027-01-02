@@ -41,6 +41,7 @@ import { functionOf } from "../calls/callFacts.js";
 import { markedLowForEach, sideReason } from "../confidence.js";
 import { makeSide } from "../coverage/responseMatch.js";
 import { chargeRuntimes, type RuntimeCharge } from "./chargedReads.js";
+import { readsThatCannotRun } from "./unsetConditions.js";
 
 import type {
   BehavioralSummary,
@@ -50,7 +51,9 @@ import type {
   Finding,
   PlacedRuntime,
   Placement,
+  Predicate,
   RuntimeConfigSemantics,
+  Transition,
   UnitScope,
   UnitsByFile,
 } from "@suss/behavioral-ir";
@@ -98,6 +101,8 @@ export interface EnvVarRead {
    * read found in a call's arguments, with no config-read effect, has none.
    */
   binding?: BoundaryBinding;
+  /** What has to be true for the read to run: the conditions of its transition, and its own. */
+  conditions?: readonly Predicate[];
 }
 
 /** Every environment read in the code, and where each runtime's code is. */
@@ -242,6 +247,7 @@ export function checkRuntimeConfig(
     findings.push(makeScopeUnknownFinding(runtime, binding));
   }
   const placed = placement.placed;
+  const cannotRun = readsThatCannotRun(codeReads);
 
   const scoped: ScopedRuntime[] = [];
   const chargedSomewhere = new Set<BehavioralSummary>();
@@ -254,8 +260,13 @@ export function checkRuntimeConfig(
     recordCompared(compared, runtime, binding, reads.charged);
     // A read with a fallback may be left undeclared on purpose, so only
     // a read that would have been a finding is worth listing as unjudged.
+    const mayBeIncomplete = unlistedVariablesReasons(runtime, binding).some(
+      (reason) => reason !== null,
+    );
     const wouldFind = (read: EnvVarRead): boolean =>
-      !read.defaulted && !providedSet.has(read.name);
+      !read.defaulted &&
+      !providedSet.has(read.name) &&
+      (mayBeIncomplete || !cannotRun(read, (name) => providedSet.has(name)));
     for (const { read, reason } of reads.unchecked) {
       if (wouldFind(read)) {
         unchecked?.push({
@@ -641,7 +652,7 @@ function lookupConfigReads(
 function namedRead(
   effect: Effect,
   summary: BehavioralSummary,
-  transitionId: string,
+  transition: Transition,
 ): EnvVarRead | null {
   if (
     effect.type !== "interaction" ||
@@ -654,9 +665,10 @@ function namedRead(
   return {
     name: effect.interaction.name,
     summary,
-    transitionId,
+    transitionId: transition.id,
     defaulted: effect.interaction.defaulted === true,
     binding: effect.binding,
+    conditions: [...transition.conditions, ...(effect.preconditions ?? [])],
     ...(effect.callee === undefined ? {} : { spelling: effect.callee }),
   };
 }
@@ -700,11 +712,7 @@ function collectEnvVarReads(
       if (!summarySet.has(record.summary)) {
         continue;
       }
-      const read = namedRead(
-        record.effect,
-        record.summary,
-        record.transitionId,
-      );
+      const read = namedRead(record.effect, record.summary, record.transition);
       if (read !== null) {
         sawConfigReadEffect = true;
         reads.push(read);
@@ -714,7 +722,7 @@ function collectEnvVarReads(
     for (const summary of summaries) {
       for (const transition of summary.transitions) {
         for (const effect of transition.effects) {
-          const read = namedRead(effect, summary, transition.id);
+          const read = namedRead(effect, summary, transition);
           if (read !== null) {
             sawConfigReadEffect = true;
             reads.push(read);
@@ -871,12 +879,20 @@ function makeUnprovidedFinding(
     severity: "error",
     sources: [runtimeRef],
   };
-  return markedLowForEach(finding, [
+  return markedLowForEach(finding, unlistedVariablesReasons(runtime, binding));
+}
+
+/** Why the runtime may have variables that suss's list for it doesn't have. Without a reason the list is complete. */
+function unlistedVariablesReasons(
+  runtime: BehavioralSummary,
+  binding: BoundaryBinding,
+): Array<string | null> {
+  return [
     runtime.confidence.level === "low"
-      ? sideReason(runtimeRef, runtime.confidence.reason)
+      ? sideReason(summaryIdentifier(runtime), runtime.confidence.reason)
       : null,
-    wrapperReason(runtime, semantics),
-  ]);
+    wrapperReason(runtime, binding.semantics as RuntimeConfigSemantics),
+  ];
 }
 
 /** Why a variable the template leaves out may be set after all, or null. */

@@ -47,6 +47,10 @@ A deployment runs a read when a call from its handler reaches the function that 
 
 A read in a file that a deployment loads but never calls into is listed under `unchecked.runtimeConfig` instead.
 
+A Lambda function that sets `AWS_LAMBDA_EXEC_WRAPPER` starts through a script, and that script can set more variables. suss doesn't read the script, so the finding gets low confidence there.
+
+#### Runtime config: variables a deployment can leave out
+
 A read the code already copes with isn't reported. That is a read with a fallback, as in `process.env.STRIPE_API_KEY ?? ""`, or one whose value is used only after a presence test, when the path a missing value takes returns instead of throwing:
 
 ```ts
@@ -78,9 +82,21 @@ suss doesn't follow the result into an object's field, out of the function that 
 
 The summary marks each of these reads that isn't reported `defaulted: true` on its `config-read` effect, and the check leaves it out. The code already says what happens when the variable is missing.
 
-To see the finding, read the variable where the code uses it without a test, as `chargeCard` does above.
+A comparison can also decide whether the code gets to another read. A deployment of this code can leave out both variables:
 
-A Lambda function that sets `AWS_LAMBDA_EXEC_WRAPPER` starts through a script, and that script can set more variables. suss doesn't read the script, so the finding gets low confidence there.
+```ts
+if (process.env.PAYMENTS === "stripe") {
+  connect(process.env.STRIPE_API_KEY);
+}
+```
+
+Once the deployment sets `PAYMENTS`, it needs `STRIPE_API_KEY` too, and a missing one is reported. If the code throws without `PAYMENTS`, only `PAYMENTS` is reported until the deployment sets it.
+
+A read in the `else` branch, or under `!process.env.PAYMENTS`, does happen without `PAYMENTS`, so it's reported. So is a read under a condition that suss can't decide.
+
+suss doesn't see that a program sets a variable itself, as in `process.env.PAYMENTS = "stripe"`, so a read that depends on such a variable is left out although it can happen.
+
+To see the finding, read the variable where the code uses it without a test, as `chargeCard` does above.
 
 #### GraphQL
 

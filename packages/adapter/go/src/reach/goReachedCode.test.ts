@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 
 import {
+  formatConditions,
   linkCallsToSummaries,
   summaryIdentifier,
   unfollowedCallGap,
@@ -18,6 +19,8 @@ import { goReachedCode } from "./goReachedCode.js";
 import { startingBodies } from "./startingBodies.js";
 
 import type { BehavioralSummary, Effect } from "@suss/behavioral-ir";
+import type { GoPack } from "../pack.js";
+import type { GoNode } from "../parser.js";
 
 afterAll(removePackProjects);
 
@@ -31,12 +34,13 @@ type Invocation = Extract<Effect, { type: "invocation" }>;
 async function reachedIn(
   files: Record<string, string>,
   literal?: string,
+  packs: readonly GoPack[] = [GO_ENVIRONMENT],
 ): Promise<Map<string, BehavioralSummary>> {
   const project = await packProject(files);
   const { db, facts, read } = project;
   stateImplementations(db);
   const code = goReachedCode({ db, facts, read }, project.files(), {
-    packs: [GO_ENVIRONMENT],
+    packs,
   });
   const literals = read.files.flatMap(({ path, root }) =>
     root
@@ -73,6 +77,25 @@ function calls(summary: BehavioralSummary): Invocation[] {
     transition.effects.filter(
       (effect): effect is Invocation => effect.type === "invocation",
     ),
+  );
+}
+
+/** The conditions of each environment read in a unit, by the variable. */
+function readConditions(summary: BehavioralSummary): Record<string, string> {
+  return Object.fromEntries(
+    summary.transitions
+      .flatMap(({ effects }) => effects)
+      .flatMap((effect) =>
+        effect.type === "interaction" &&
+        effect.interaction.class === "config-read"
+          ? [
+              [
+                effect.interaction.name ?? "",
+                formatConditions(effect.preconditions ?? []),
+              ],
+            ]
+          : [],
+      ),
   );
 }
 
@@ -655,5 +678,110 @@ func connect() string { return os.Getenv("DATABASE_URL") }
         interaction: expect.objectContaining({ class: "config-read" }),
       }),
     ]);
+  });
+
+  it("writes the conditions that an environment read runs under", async () => {
+    const units = await reachedIn({
+      "main.go": `package main
+
+import "os"
+
+func main() { connect() }
+
+func connect() {
+	kind := os.Getenv("KIND")
+	if kind == "s3" {
+		use(os.Getenv("BUCKET"))
+	} else {
+		use(os.Getenv("FOLDER"))
+	}
+	if place, ok := os.LookupEnv("PLACE"); ok && place != "" && use(os.Getenv("REGION")) {
+		use(place)
+	}
+	switch os.Getenv("MODE") {
+	case "fast":
+		use(os.Getenv("CACHE"))
+	}
+	func() {
+		use(os.Getenv("INNER"))
+	}()
+}
+
+func use(value string) bool { return value != "" }
+`,
+    });
+    expect(readConditions(unit(units, "connect"))).toMatchObject({
+      KIND: "",
+      BUCKET: 'os.Getenv.KIND === "s3"',
+      FOLDER: '!(os.Getenv.KIND === "s3")',
+      CACHE: 'os.Getenv.MODE === "fast"',
+      REGION: 'os.LookupEnv.PLACE && os.LookupEnv.PLACE !== ""',
+      INNER: "",
+    });
+  });
+
+  it("doesn't take a name for the variable once the name may be set again", async () => {
+    const connect = (between: string): string => `package main
+
+import "os"
+
+func main() { connect() }
+
+func connect() {
+	_, ok := os.LookupEnv("PLACE")
+${between}	if ok {
+		use(os.Getenv("REGION"))
+	}
+}
+
+func use(value string) bool { return value != "" }
+`;
+    const conditionsWith = async (between: string) =>
+      readConditions(
+        unit(await reachedIn({ "main.go": connect(between) }), "connect"),
+      ).REGION;
+    expect(await conditionsWith("")).toBe("os.LookupEnv.PLACE");
+    expect(await conditionsWith('\tok = use("always")\n')).not.toContain(
+      "PLACE",
+    );
+  });
+
+  it("leaves every other effect as the pack wrote it", async () => {
+    const save: Effect = {
+      type: "mutation",
+      target: "orders",
+      operation: "create",
+    };
+    const store: GoPack = {
+      name: "store",
+      protocol: "in-process",
+      accessRecognizers: [
+        (node) => ((node as GoNode).text === 'save("order")' ? [save] : null),
+      ],
+    };
+    const units = await reachedIn(
+      {
+        "main.go": `package main
+
+import "os"
+
+func main() { connect() }
+
+func connect() {
+	if os.Getenv("KIND") == "s3" {
+		save("order")
+	}
+}
+
+func save(name string) {}
+`,
+      },
+      undefined,
+      [GO_ENVIRONMENT, store],
+    );
+    const effects = unit(units, "connect").transitions.flatMap(
+      (transition) => transition.effects,
+    );
+    expect(effects).toContainEqual(save);
   });
 });

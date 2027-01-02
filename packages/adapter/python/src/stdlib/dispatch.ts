@@ -10,6 +10,7 @@ import {
   numberRepeatedCallSites,
   SKIP_CHILDREN,
   walkDescendants,
+  withPreconditions,
 } from "@suss/extractor";
 import { factCallOps, factReadOps } from "@suss/recognize/ops";
 
@@ -17,10 +18,12 @@ import { children, rangeOf } from "../ast.js";
 import { factSourceOf } from "../factSource.js";
 import { resolutionKeyOf } from "../values/evaluator.js";
 import { environmentReads } from "./environment.js";
+import { conditionsAt } from "./readConditions.js";
 import { streamWriteHooks } from "./streams.js";
 
 import type { Database } from "@suss/datalog";
 import type { CallOps, FactSource, ReadOps } from "@suss/extractor";
+import type { PythonFactSource } from "../factSource.js";
 import type { PyNode } from "../parser.js";
 import type { EffectAt } from "../paths/effects.js";
 
@@ -48,7 +51,7 @@ interface Site {
  * its body, or the module node for what runs at import time.
  */
 export function stdlibReads(root: PyNode, db: Database): EffectAt[] {
-  return readsAt(sitesUnder(root, db));
+  return readsAt(sitesUnder(root, db), factSourceOf(db));
 }
 
 /**
@@ -61,14 +64,17 @@ export function stdlibEffects(
   db: Database,
 ): { reads: EffectAt[]; writes: EffectAt[] } {
   const sites = sitesUnder(root, db);
-  return { reads: readsAt(sites), writes: writesAt(sites) };
+  return { reads: readsAt(sites, factSourceOf(db)), writes: writesAt(sites) };
 }
 
-function readsAt(sites: readonly Site[]): EffectAt[] {
+function readsAt(sites: readonly Site[], source: PythonFactSource): EffectAt[] {
   return sites.flatMap(({ node, context }) => {
     const effects = context === null ? null : environmentReads(node, context);
     return (effects ?? []).map((effect) => ({
-      effect: { ...effect, location: rangeOf(node) },
+      effect: withPreconditions(
+        { ...effect, location: rangeOf(node) },
+        conditionsAt(node, source),
+      ),
       at: node,
     }));
   });
