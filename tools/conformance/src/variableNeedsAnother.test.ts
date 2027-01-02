@@ -44,6 +44,7 @@ const STILL_READ = [
   "X_EITHER",
   "X_OTHER_VALUE",
   "X_DEFAULT",
+  "X_SET_LATER",
 ];
 
 const PROGRAMS: Record<Language, Program> = {
@@ -114,6 +115,15 @@ const PROGRAMS: Record<Language, Program> = {
     connect(process.env.X_DEFAULT!);
   }
 }`,
+      X_SET_LATER: `let later = process.env.TYPE;
+export function choose() {
+  later = "s3";
+}
+export function setLater() {
+  if (later) {
+    connect(process.env.X_SET_LATER!);
+  }
+}`,
     },
   },
   python: {
@@ -169,6 +179,16 @@ const PROGRAMS: Record<Language, Program> = {
       X_DEFAULT: `def with_default():
     if os.environ.get("TYPE", "s3") == "s3":
         open(os.environ["X_DEFAULT"])
+`,
+      X_SET_LATER: `later = os.environ.get("TYPE")
+
+def choose():
+    global later
+    later = "s3"
+
+def set_later():
+    if later:
+        open(os.environ["X_SET_LATER"])
 `,
     },
   },
@@ -232,6 +252,16 @@ const PROGRAMS: Record<Language, Program> = {
     File.read(ENV["X_DEFAULT"]) if ENV.fetch("TYPE", "s3") == "s3"
   end
 `,
+      X_SET_LATER: `  $later = ENV["TYPE"]
+
+  def choose
+    $later = "s3"
+  end
+
+  def set_later
+    File.read(ENV["X_SET_LATER"]) if $later
+  end
+`,
     },
   },
   go: {
@@ -252,6 +282,8 @@ const PROGRAMS: Record<Language, Program> = {
 	Either(ready)
 	OtherValue()
 	WithDefault()
+	Choose()
+	SetLater()
 }
 `,
     ],
@@ -329,6 +361,16 @@ const PROGRAMS: Record<Language, Program> = {
 	}
 	if kind == "s3" {
 		os.ReadFile(os.Getenv("X_DEFAULT"))
+	}
+}
+`,
+      X_SET_LATER: `var later = os.Getenv("TYPE")
+
+func Choose() { later = "s3" }
+
+func SetLater() {
+	if later != "" {
+		os.ReadFile(os.Getenv("X_SET_LATER"))
 	}
 }
 `,
